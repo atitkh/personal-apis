@@ -180,6 +180,8 @@
     "POST /admin/api/lifelog/episodes/:id/restore",
     "GET /admin/api/lifelog/episodes/:id/delete-preview",
     "DELETE /admin/api/lifelog/episodes/:id",
+    "GET /admin/api/lifelog/cancelled/delete-preview",
+    "DELETE /admin/api/lifelog/cancelled",
     "POST /admin/api/lifelog/episodes/:id/observations",
     "POST /admin/api/lifelog/episodes/:id/observations/unlink",
     "USE /admin/api/ fn"

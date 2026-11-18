@@ -195,3 +195,44 @@ describe('delete one episode (admin only)', () => {
         conn().prepare("DELETE FROM links WHERE from_domain = 'trips'").run();
     });
 });
+
+describe('delete all cancelled episodes (admin only)', () => {
+    test('preview counts only cancelled; delete removes them with their history and links, keeps active ones and raw lines', () => {
+        const ids = push([obs(), obs({ at: '2026-11-13T18:10:00Z', text: 'another line' })]).ids || lifelog.listObservations(conn()).observations.map((o) => o.id);
+        const mk = (title, start) => lifelog.createEpisode(conn(), { kind: 'work', title, start_at: start }, 'test', { now: NOW });
+        const dead1 = mk('Cancelled one', '2026-11-13T10:00:00Z');
+        const dead2 = mk('Cancelled two', '2026-11-13T11:00:00Z');
+        const alive = mk('Still active', '2026-11-13T12:00:00Z');
+        lifelog.link(conn(), dead1.id, ids, 'test');
+        lifelog.link(conn(), alive.id, ids.slice(0, 1), 'test');
+        conn().prepare("INSERT INTO links (from_domain, from_id, to_domain, to_id, created_at, actor) VALUES ('entities', '5', 'lifelog', ?, '2026-11-13T00:00:00Z', 'test')").run(String(dead2.id));
+        conn().prepare("INSERT INTO links (from_domain, from_id, to_domain, to_id, created_at, actor) VALUES ('entities', '5', 'lifelog', ?, '2026-11-13T00:00:00Z', 'test')").run(String(alive.id));
+        lifelog.updateEpisode(conn(), dead1.id, { status: 'cancelled' }, 'test');
+        lifelog.updateEpisode(conn(), dead2.id, { status: 'cancelled' }, 'test');
+        const pre = lifelog.removeCancelledPreview(conn(), {});
+        expect(pre.counts).toEqual({ episodes: 2, revisions: 4, observation_links: 2, links: 1 });
+        expect(pre.ids.sort()).toEqual([dead1.id, dead2.id].sort());
+        expect(code(() => lifelog.removeCancelled(conn(), {}))).toBe('confirm_required');
+        expect(lifelog.getEpisode(conn(), dead1.id).title).toBe('Cancelled one');
+        const r = lifelog.removeCancelled(conn(), { confirm: true });
+        expect(r).toEqual({ status: 'deleted', counts: pre.counts });
+        expect(code(() => lifelog.getEpisode(conn(), dead1.id))).toBe('no_episode');
+        expect(code(() => lifelog.getEpisode(conn(), dead2.id))).toBe('no_episode');
+        expect(lifelog.getEpisode(conn(), alive.id)).toMatchObject({ title: 'Still active', observation_count: 1 });
+        expect(n('SELECT COUNT(*) AS n FROM lifelog_observations')).toBe(2);
+        expect(n(`SELECT COUNT(*) AS n FROM links WHERE to_domain = 'lifelog' AND to_id = '${dead2.id}'`)).toBe(0);
+        expect(n(`SELECT COUNT(*) AS n FROM links WHERE to_domain = 'lifelog' AND to_id = '${alive.id}'`)).toBe(1);
+        expect(lifelog.removedCancelledAuditDetail(r)).toEqual(pre.counts);
+        expect(lifelog.removeCancelled(conn(), { confirm: true }).counts.episodes).toBe(0);
+        conn().prepare("DELETE FROM links WHERE from_domain = 'entities'").run();
+    });
+    test('older_than_days keeps recently cancelled ones; a bad value is refused', () => {
+        const e = lifelog.createEpisode(conn(), { kind: 'work', title: 'Fresh cancel', start_at: '2026-11-13T09:00:00Z' }, 'test', { now: NOW });
+        lifelog.updateEpisode(conn(), e.id, { status: 'cancelled' }, 'test');
+        expect(lifelog.removeCancelledPreview(conn(), { older_than_days: 7 }).counts.episodes).toBe(0);
+        expect(lifelog.removeCancelledPreview(conn(), { older_than_days: 0 }).counts.episodes).toBe(1);
+        expect(code(() => lifelog.removeCancelledPreview(conn(), { older_than_days: 'x' }))).toBe('bad_older_than');
+        expect(code(() => lifelog.removeCancelledPreview(conn(), { older_than_days: -1 }))).toBe('bad_older_than');
+        lifelog.removeCancelled(conn(), { confirm: true });
+    });
+});

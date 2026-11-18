@@ -100,6 +100,8 @@ describe('routes', () => {
         expect(ep).toBeTruthy();
         await request(app).delete(`/hub/lifelog/episodes/${ep.id}`).set(auth('all-lifelog')).send({ confirm: true }).expect(404);
         await as('all-lifelog').get(`/hub/lifelog/episodes/${ep.id}/delete-preview`).expect(404);
+        await request(app).delete('/hub/lifelog/cancelled').set(auth('all-lifelog')).send({ confirm: true }).expect(404);
+        await as('all-lifelog').get('/hub/lifelog/cancelled/delete-preview').expect(404);
         await as('reader').get(`/hub/lifelog/episodes/${ep.id}`).expect(200);
     });
 

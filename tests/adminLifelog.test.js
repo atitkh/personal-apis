@@ -90,4 +90,25 @@ describe('admin lifelog', () => {
         expect(lastAudit('lifelog_episode_deleted').detail).toEqual({ id: ep.id, kind: 'sleep', revisions: 1, observation_links: 0, links: 0 });
         expect(JSON.stringify(audit.recent(conn(), 200))).not.toMatch(/Secret nap|hidden words/);
     });
+    test('delete all cancelled: session, header, preview, confirm, active ones stay, audit with counts only', async () => {
+        const mk = async (title, extra = {}) => (await agent.post('/admin/api/lifelog/episodes').set(H).send({ title, kind: 'sit', start_at: '2026-11-06T15:00:00Z', ...extra }).expect(201)).body;
+        const a = await mk('Cancelled private title');
+        const b = await mk('Active private title');
+        await agent.patch(`/admin/api/lifelog/episodes/${a.id}`).set(H).send({ status: 'cancelled' }).expect(200);
+        await request(app).get('/admin/api/lifelog/cancelled/delete-preview').expect(401);
+        await request(app).delete('/admin/api/lifelog/cancelled').set(H).send({ confirm: true }).expect(401);
+        await agent.delete('/admin/api/lifelog/cancelled').send({ confirm: true }).expect(403);
+        const pre = (await agent.get('/admin/api/lifelog/cancelled/delete-preview').expect(200)).body;
+        expect(pre.counts.episodes).toBeGreaterThanOrEqual(1);
+        expect(pre.ids).toBeUndefined();
+        expect((await agent.delete('/admin/api/lifelog/cancelled').set(H).send({}).expect(400)).body.code).toBe('confirm_required');
+        await agent.get('/admin/api/lifelog/cancelled/delete-preview?older_than_days=abc').expect(400);
+        const r = (await agent.delete('/admin/api/lifelog/cancelled').set(H).send({ confirm: true }).expect(200)).body;
+        expect(r).toMatchObject({ status: 'deleted', backup: null });
+        expect(r.counts.episodes).toBe(pre.counts.episodes);
+        await agent.get(`/admin/api/lifelog/episodes/${a.id}`).expect(404);
+        await agent.get(`/admin/api/lifelog/episodes/${b.id}`).expect(200);
+        expect(lastAudit('lifelog_cancelled_deleted').detail).toEqual(r.counts);
+        expect(JSON.stringify(audit.recent(conn(), 200))).not.toMatch(/Cancelled private|Active private/);
+    });
 });

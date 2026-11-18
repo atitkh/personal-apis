@@ -75,4 +75,15 @@ describe('Lifelog page: calls and content', () => {
         mod.setTz('Asia/Kathmandu');
         expect(mod.fromLocalInput('2026-11-13T14:05')).toBe('2026-11-13T08:20:00.000Z');
     });
+
+    test('Manage has Delete all cancelled: one preview, one confirmed bulk call, no per-episode loop', () => {
+        const fn = view.slice(view.indexOf('async function deleteCancelled('), view.indexOf('function manageMenu('));
+        expect(view).toMatch(/text: 'Delete all cancelled…'[^)]*'data-key': 'delete-cancelled'/);
+        expect(fn).toContain("ctx.api('/lifelog/cancelled/delete-preview')");
+        expect(fn).toContain('deleteDialog({');
+        expect(fn).toContain("ctx.api('/lifelog/cancelled', { method: 'DELETE', body: { confirm: true, backup: o.backup } })");
+        expect(fn).not.toMatch(/for \(|forEach|\.map\(/);
+        expect(fn).toContain('Every active episode');
+        expect(fn).not.toMatch(/style=|setAttribute\('style'/);
+    });
 });

@@ -598,6 +598,47 @@ function removeEpisode(db, id, input) {
     })();
 }
 
+// Every cancelled episode (optionally only those last changed more than `older_than_days` days ago): the same deletes as
+// removeEpisode, in one transaction. Active episodes are never touched. Observations stay.
+function cancelledWhere(input) {
+    const days = input && input.older_than_days != null ? Number(input.older_than_days) : null;
+    if (days != null && (!Number.isFinite(days) || days < 0 || days > 3650)) throw bad('bad_older_than', 'older_than_days is a number of days between 0 and 3650.');
+    return days == null ? { sql: "status = 'cancelled'", args: [] }
+        : { sql: "status = 'cancelled' AND updated_at < ?", args: [new Date(Date.now() - days * 86400000).toISOString()] };
+}
+
+function removeCancelledPreview(db, input) {
+    const w = cancelledWhere(input);
+    const ids = db.prepare(`SELECT id FROM lifelog_episodes WHERE ${w.sql}`).all(...w.args).map((r) => r.id);
+    const marks = ids.map(() => '?').join(',') || 'NULL';
+    const sids = ids.map(String);
+    return {
+        ids,
+        counts: {
+            episodes: ids.length,
+            revisions: count(db, `SELECT COUNT(*) AS n FROM lifelog_episode_revisions WHERE episode_id IN (${marks})`, ...ids),
+            observation_links: count(db, `SELECT COUNT(*) AS n FROM lifelog_episode_observations WHERE episode_id IN (${marks})`, ...ids),
+            links: count(db, `SELECT COUNT(*) AS n FROM links WHERE (from_domain = 'lifelog' AND from_id IN (${marks})) OR (to_domain = 'lifelog' AND to_id IN (${marks}))`, ...sids, ...sids),
+        },
+    };
+}
+
+// Body { confirm: true, older_than_days?: n }.
+function removeCancelled(db, input) {
+    needConfirm(bad, input);
+    return db.transaction(() => {
+        const pre = removeCancelledPreview(db, input);
+        for (const id of pre.ids) {
+            const sid = String(id);
+            db.prepare('DELETE FROM lifelog_episode_revisions WHERE episode_id = ?').run(id);
+            db.prepare('DELETE FROM lifelog_episode_observations WHERE episode_id = ?').run(id);
+            db.prepare(`DELETE FROM links WHERE (from_domain = 'lifelog' AND from_id = ?) OR (to_domain = 'lifelog' AND to_id = ?)`).run(sid, sid);
+            db.prepare('DELETE FROM lifelog_episodes WHERE id = ?').run(id);
+        }
+        return { status: 'deleted', counts: pre.counts };
+    })();
+}
+
 /* ---------- audit details: ids, kinds, counts, field names; never text, titles or detail ---------- */
 
 const auditDetail = (r) => {
@@ -612,13 +653,14 @@ const auditDetail = (r) => {
 };
 const pushAuditDetail = (r) => ({ sources: r.sources.slice(0, 10), accepted: r.accepted, duplicates: r.duplicates, rejected: r.rejected.length });
 const removedAuditDetail = (r) => ({ id: r.id, kind: r.kind, ...r.counts });
+const removedCancelledAuditDetail = (r) => ({ ...r.counts });
 const forgetAuditDetail = (r) => ({ from: r.from, to: r.to, ...(r.source ? { source: r.source } : {}), ...r.counts });
 
 module.exports = {
     LifelogError, MAX_BATCH, LIST_MAX, FIELDS, STATUSES,
     push, addObservation, listObservations,
     listEpisodes, getEpisode, history, createEpisode, updateEpisode, restoreEpisode, link, unlink,
-    day, sources, stats, forgetPreview, forget, removeEpisodePreview, removeEpisode,
-    auditDetail, pushAuditDetail, forgetAuditDetail, removedAuditDetail,
+    day, sources, stats, forgetPreview, forget, removeEpisodePreview, removeEpisode, removeCancelledPreview, removeCancelled,
+    auditDetail, pushAuditDetail, forgetAuditDetail, removedAuditDetail, removedCancelledAuditDetail,
     bounds, startOfDay,
 };

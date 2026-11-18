@@ -86,6 +86,19 @@ module.exports = (api) => {
         detail: lifelog.removedAuditDetail,
     })));
 
+    // Delete every cancelled episode at once. Body { confirm: true, backup?: true, older_than_days?: n }. Same deletes as one
+    // episode; active episodes are never touched. A fixed word, so it comes before the /:id routes in matching terms.
+    api.get('/lifelog/cancelled/delete-preview', handler((req, res, conn) => {
+        const { counts } = lifelog.removeCancelledPreview(conn, { older_than_days: req.query.older_than_days });
+        res.json({ counts });
+    }));
+
+    api.delete('/lifelog/cancelled', handler((req, res, conn) => removal(req, res, conn, 'lifelog_cancelled_deleted', {
+        plan: () => { needConfirm(bad, req.body); lifelog.removeCancelledPreview(conn, req.body); },
+        run: () => lifelog.removeCancelled(conn, req.body),
+        detail: lifelog.removedCancelledAuditDetail,
+    })));
+
     // Body { observation_ids: [...] }.
     api.post('/lifelog/episodes/:id/observations', handler((req, res, conn) => {
         changed(req, res, conn, 'lifelog_episode_linked', lifelog.link(conn, req.params.id, (req.body || {}).observation_ids, 'admin'));

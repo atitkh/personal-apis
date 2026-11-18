@@ -55,7 +55,7 @@ const ICON = {
     note_created: 'notes', note_updated: 'notes', note_restored: 'notes', note_trashed: 'notes', note_untrashed: 'notes', note_deleted: 'notes',
     entity_created: 'entities', entity_updated: 'entities', entity_restored: 'entities', entity_deleted: 'entities', entity_suggestion_filed: 'entities', entity_suggestion_accepted: 'entities', entity_suggestion_dismissed: 'entities', entity_suggestion_deleted: 'entities', entity_suggestions_dismissed: 'entities',
     lifelog_pushed: 'agents', lifelog_observation_added: 'agents', lifelog_episode_created: 'agents', lifelog_episode_updated: 'agents',
-    lifelog_episode_restored: 'agents', lifelog_episode_linked: 'agents', lifelog_episode_unlinked: 'agents', lifelog_forgotten: 'warn', lifelog_episode_deleted: 'warn',
+    lifelog_episode_restored: 'agents', lifelog_episode_linked: 'agents', lifelog_episode_unlinked: 'agents', lifelog_forgotten: 'warn', lifelog_episode_deleted: 'warn', lifelog_cancelled_deleted: 'warn',
     deadline_created: 'calendar', deadline_updated: 'calendar', deadline_done: 'calendar', deadline_ended: 'calendar', deadline_restored: 'calendar',
 };
 const RULE_NAME = { street: 'street', zone: 'zone', radius: 'circle' };
@@ -143,6 +143,7 @@ function sentence(e) {
     case 'lifelog_episode_restored': return [who, ' restored an older version of a lifelog episode'];
     case 'lifelog_episode_linked': return [who, ` linked ${d.linked || 0} observation${d.linked === 1 ? '' : 's'} to a lifelog episode`];
     case 'lifelog_episode_unlinked': return [who, ` took ${d.unlinked || 0} observation${d.unlinked === 1 ? '' : 's'} off a lifelog episode`];
+    case 'lifelog_cancelled_deleted': return [who, ` deleted ${d.episodes != null ? d.episodes : 'all'} cancelled lifelog episode${d.episodes === 1 ? '' : 's'} forever`];
     case 'lifelog_episode_deleted': return [who, ` deleted a lifelog episode${d.kind ? ` (${d.kind})` : ''} forever`];
     case 'lifelog_forgotten': return [who, ` forgot the lifelog from ${d.from || '?'} to ${d.to || '?'}${d.source ? ` for ${d.source}` : ''} (${d.observations || 0} observations, ${d.episodes || 0} episodes)`];
     case 'deadline_created': return [who, ' added the deadline ', strong(d.title || 'a deadline')];

@@ -6,7 +6,7 @@
 //   #/lifelog?new=episode|note     the New episode / Add note dialog (the palette uses it)
 // The most private page: raw lines can describe people and places. Server text only ever goes in as text. Nothing
 // here is kept in browser storage. Deleting: one episode with "Delete forever" in its drawer (its revisions and links
-// go, the raw lines stay), or "Forget a time range" under Manage. Cancelling is the usual way to drop an episode.
+// go, the raw lines stay), "Delete all cancelled" or "Forget a time range" under Manage. Cancelling is the usual way to drop an episode.
 import { linkedSection } from './linked.js';
 import {
     h, button, plural, when, ago, emptyState, errorState, toast, confirmDialog, formDialog, deleteDialog, openDrawer, fact, hidden,
@@ -653,11 +653,31 @@ function dayBar(ctx, date, isToday) {
         } }, search, button({ text: 'Search', variant: 'quiet', type: 'submit', 'data-key': 'search-go' })));
 }
 
+// Every cancelled episode in one confirmed call (one request, not one per episode). Active episodes are never touched.
+async function deleteCancelled(ctx, date) {
+    let pre;
+    try { pre = await ctx.api('/lifelog/cancelled/delete-preview'); } catch (err) { if (err.status !== 401) toast(`Could not check what a clean-up would take. ${err.message}`, { kind: 'bad' }); return; }
+    const c = pre.counts;
+    if (!c.episodes) { toast('There are no cancelled episodes to delete.'); return; }
+    const out = await deleteDialog({
+        title: `Delete ${plural(c.episodes, 'cancelled episode')}?`,
+        goes: [plural(c.episodes, 'cancelled episode'), plural(c.revisions, 'revision'), `${plural(c.observation_links, 'link')} to raw lines`, `${plural(c.links, 'link')} to other records`, 'Their entries in search'],
+        stays: ['Every active episode', 'The raw lines the episodes were made from', 'Anything the episodes were linked to'],
+        warn: 'Cancelled episodes can be restored; after this they cannot.',
+        run: (o) => ctx.api('/lifelog/cancelled', { method: 'DELETE', body: { confirm: true, backup: o.backup } }),
+    });
+    if (!out) return;
+    toast(`Deleted ${plural(out.counts.episodes, 'cancelled episode')}`);
+    if (drawer) { const d = drawer; drawer = null; if (d.handle) d.handle.close(true); }
+    if (parse().parts[0] === 'episode') navigate(dayHref(date), { replace: true }); else ctx.rerender();
+}
+
 function manageMenu(ctx, date, sources) {
     const item = button({ text: 'Forget a time range…', variant: 'quiet-danger', iconName: 'trash', 'data-key': 'forget', onClick: () => { menu.open = false; forgetRange(ctx, date, sources || []); } });
+    const cancelledItem = button({ text: 'Delete all cancelled…', variant: 'quiet-danger', iconName: 'trash', 'data-key': 'delete-cancelled', onClick: () => { menu.open = false; deleteCancelled(ctx, date); } });
     const menu = h('details', { class: 'lifelog-menu', 'data-key': 'manage' },
         h('summary', { class: 'btn quiet' }, h('span', { text: 'Manage' })),
-        h('div', { class: 'lifelog-menu-list' }, item));
+        h('div', { class: 'lifelog-menu-list' }, item, cancelledItem));
     const away = (event) => { if (menu.open && !menu.contains(event.target)) menu.open = false; };
     document.addEventListener('click', away);
     menu.addEventListener('keydown', (event) => { if (event.key === 'Escape' && menu.open) { event.stopPropagation(); menu.open = false; menu.querySelector('summary').focus(); } });
