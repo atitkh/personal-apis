@@ -53,12 +53,14 @@ function createAdminRouter({ loginMax = 5, loginWindowMs = 15 * 60 * 1000 } = {}
     });
 
     // Only API calls count: one page load fetches about 30 static files, which would use the budget up fast.
+    // '/api/' with the slash: the page's own script is /api.js, and refusing that one leaves a blank page.
+    // The budget is per 15 minutes and a single bulk clean-up (delete 50 episodes: preview, delete and refresh each) used up 600.
     router.use(rateLimit({
         windowMs: 15 * 60 * 1000,
-        max: 600,
+        max: 3000,
         standardHeaders: true,
         legacyHeaders: false,
-        skip: (req) => !req.path.startsWith('/api'),
+        skip: (req) => !req.path.startsWith('/api/'),
     }));
 
     // The page uses relative URLs, so /admin must become /admin/ first.
