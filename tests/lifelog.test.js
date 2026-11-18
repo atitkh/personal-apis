@@ -163,3 +163,35 @@ describe('settings', () => {
         expect(settings.get(conn(), 'lifelog.retention_days')).toBeNull();
     });
 });
+
+describe('delete one episode (admin only)', () => {
+    const addLink = (fd, fi, td, ti) => conn().prepare("INSERT INTO links (from_domain, from_id, to_domain, to_id, created_at, actor) VALUES (?, ?, ?, ?, '2026-11-13T00:00:00Z', 'test')").run(fd, fi, td, ti);
+    test('preview counts; delete takes revisions, observation links and links, keeps observations and other episodes', () => {
+        const ids = push([obs(), obs({ at: '2026-11-13T18:10:00Z', text: 'second line' })]).ids || lifelog.listObservations(conn()).observations.map((o) => o.id);
+        const a = lifelog.createEpisode(conn(), { kind: 'eat', title: 'Gone lunch', start_at: '2026-11-13T18:00:00Z', detail: 'secret detail' }, 'test', { now: NOW });
+        const b = lifelog.createEpisode(conn(), { kind: 'walk', title: 'Kept walk', start_at: '2026-11-13T19:00:00Z' }, 'test', { now: NOW });
+        lifelog.updateEpisode(conn(), a.id, { detail: 'changed' }, 'test');
+        lifelog.link(conn(), a.id, ids, 'test');
+        lifelog.link(conn(), b.id, ids.slice(0, 1), 'test');
+        addLink('lifelog', String(a.id), 'lifelog', String(b.id));
+        addLink('trips', '5', 'lifelog', String(a.id));
+        addLink('trips', '5', 'lifelog', String(b.id));
+        const pre = lifelog.removeEpisodePreview(conn(), a.id);
+        expect(pre).toEqual({ id: a.id, kind: 'eat', label: 'Gone lunch', counts: { revisions: 2, observation_links: 2, links: 2 } });
+        expect(code(() => lifelog.removeEpisode(conn(), a.id, {}))).toBe('confirm_required');
+        expect(code(() => lifelog.removeEpisode(conn(), a.id, { confirm: 'yes' }))).toBe('confirm_required');
+        expect(lifelog.getEpisode(conn(), a.id).title).toBe('Gone lunch');
+        const r = lifelog.removeEpisode(conn(), a.id, { confirm: true });
+        expect(r).toMatchObject({ status: 'deleted', id: a.id, counts: pre.counts });
+        expect(code(() => lifelog.getEpisode(conn(), a.id))).toBe('no_episode');
+        expect(n(`SELECT COUNT(*) AS n FROM lifelog_episode_revisions WHERE episode_id = ${a.id}`)).toBe(0);
+        expect(n(`SELECT COUNT(*) AS n FROM lifelog_episode_observations WHERE episode_id = ${a.id}`)).toBe(0);
+        expect(n(`SELECT COUNT(*) AS n FROM links WHERE (from_domain = 'lifelog' AND from_id = '${a.id}') OR (to_domain = 'lifelog' AND to_id = '${a.id}')`)).toBe(0);
+        expect(n('SELECT COUNT(*) AS n FROM lifelog_observations')).toBe(2);
+        expect(lifelog.getEpisode(conn(), b.id)).toMatchObject({ title: 'Kept walk', observation_count: 1 });
+        expect(n(`SELECT COUNT(*) AS n FROM links WHERE to_domain = 'lifelog' AND to_id = '${b.id}'`)).toBe(1);
+        expect(lifelog.removedAuditDetail(r)).toEqual({ id: a.id, kind: 'eat', revisions: 2, observation_links: 2, links: 2 });
+        expect(code(() => lifelog.removeEpisodePreview(conn(), 999999))).toBe('no_episode');
+        conn().prepare("DELETE FROM links WHERE from_domain = 'trips'").run();
+    });
+});

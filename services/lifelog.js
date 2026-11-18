@@ -10,6 +10,9 @@
 //   lifelog_episodes      { kind, title, start_at, end_at?, local_date, place?, place_id, detail?, source
 //                         ('manual' | 'derived' | a label), confidence?, status (active | cancelled) } with revisions
 //                         and restore like trips; linked to observations in lifelog_episode_observations.
+//                         One episode can be deleted permanently (admin only, removeEpisode): its revisions, its
+//                         observation links and its rows in `links` go (cascades and the 021 trigger); the
+//                         observations stay.
 //
 // WHO MAY PUSH UNDER WHICH SOURCE: source defaults to the key's name; a key may only push under its own name unless
 // it also holds lifelog:api-write, so a push-only key cannot pretend to be another source.
@@ -25,7 +28,7 @@ const { hubTz, todayIn } = require('./lib/tz');
 const validate = require('./lib/validate');
 const { needRow, commitRevision, findRevision } = require('./lib/revisions');
 const { limitOrDefault, clampOffset } = require('./lib/listing');
-const { needConfirm } = require('./lib/remove');
+const { needConfirm, count } = require('./lib/remove');
 const apiKeys = require('./apiKeys');
 const { toId } = validate;
 
@@ -565,6 +568,36 @@ function forget(db, input) {
     })();
 }
 
+/* ---------- delete one episode permanently (admin only: never /hub or MCP) ---------- */
+
+// What removeEpisode would take. The title is only for the person at the dashboard; the audit row never has it.
+function removeEpisodePreview(db, id) {
+    const ep = needEpisode(db, id);
+    const sid = String(ep.id);
+    return {
+        id: ep.id, kind: ep.kind, label: ep.title,
+        counts: {
+            revisions: count(db, 'SELECT COUNT(*) AS n FROM lifelog_episode_revisions WHERE episode_id = ?', ep.id),
+            observation_links: count(db, 'SELECT COUNT(*) AS n FROM lifelog_episode_observations WHERE episode_id = ?', ep.id),
+            links: count(db, `SELECT COUNT(*) AS n FROM links WHERE (from_domain = 'lifelog' AND from_id = ?) OR (to_domain = 'lifelog' AND to_id = ?)`, sid, sid),
+        },
+    };
+}
+
+// Body { confirm: true }. One transaction; the observations themselves stay (raw data, append-only).
+function removeEpisode(db, id, input) {
+    needConfirm(bad, input);
+    return db.transaction(() => {
+        const pre = removeEpisodePreview(db, id);
+        const sid = String(pre.id);
+        db.prepare('DELETE FROM lifelog_episode_revisions WHERE episode_id = ?').run(pre.id);
+        db.prepare('DELETE FROM lifelog_episode_observations WHERE episode_id = ?').run(pre.id);
+        db.prepare(`DELETE FROM links WHERE (from_domain = 'lifelog' AND from_id = ?) OR (to_domain = 'lifelog' AND to_id = ?)`).run(sid, sid);
+        db.prepare('DELETE FROM lifelog_episodes WHERE id = ?').run(pre.id);
+        return { status: 'deleted', ...pre };
+    })();
+}
+
 /* ---------- audit details: ids, kinds, counts, field names; never text, titles or detail ---------- */
 
 const auditDetail = (r) => {
@@ -578,13 +611,14 @@ const auditDetail = (r) => {
     return out;
 };
 const pushAuditDetail = (r) => ({ sources: r.sources.slice(0, 10), accepted: r.accepted, duplicates: r.duplicates, rejected: r.rejected.length });
+const removedAuditDetail = (r) => ({ id: r.id, kind: r.kind, ...r.counts });
 const forgetAuditDetail = (r) => ({ from: r.from, to: r.to, ...(r.source ? { source: r.source } : {}), ...r.counts });
 
 module.exports = {
     LifelogError, MAX_BATCH, LIST_MAX, FIELDS, STATUSES,
     push, addObservation, listObservations,
     listEpisodes, getEpisode, history, createEpisode, updateEpisode, restoreEpisode, link, unlink,
-    day, sources, stats, forgetPreview, forget,
-    auditDetail, pushAuditDetail, forgetAuditDetail,
+    day, sources, stats, forgetPreview, forget, removeEpisodePreview, removeEpisode,
+    auditDetail, pushAuditDetail, forgetAuditDetail, removedAuditDetail,
     bounds, startOfDay,
 };

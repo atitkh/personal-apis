@@ -24,7 +24,7 @@ const ACTIVITY_TYPES = {
     entities: ['entity_created', 'entity_updated', 'entity_restored', 'entity_deleted'],
     notes: ['note_created', 'note_updated', 'note_restored', 'note_trashed', 'note_untrashed', 'note_deleted'],
     lifelog: ['lifelog_pushed', 'lifelog_observation_added', 'lifelog_episode_created', 'lifelog_episode_updated', 'lifelog_episode_restored',
-        'lifelog_episode_linked', 'lifelog_episode_unlinked', 'lifelog_forgotten'],
+        'lifelog_episode_linked', 'lifelog_episode_unlinked', 'lifelog_forgotten', 'lifelog_episode_deleted'],
     signins: ['login', 'logout', 'login_failed'],
 };
 

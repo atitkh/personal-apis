@@ -96,6 +96,11 @@ describe('routes', () => {
     test('no DELETE and no forget over /hub', async () => {
         await request(app).delete('/hub/lifelog/observations').set(auth('all-lifelog')).send({ from: '2026-01-01', to: '2027-01-01', confirm: true }).expect(404);
         await as('all-lifelog').get('/hub/lifelog/forget-preview?from=2026-01-01&to=2027-01-01').expect(404);
+        const ep = (await as('all-lifelog').get('/hub/lifelog/episodes').expect(200)).body.episodes[0];
+        expect(ep).toBeTruthy();
+        await request(app).delete(`/hub/lifelog/episodes/${ep.id}`).set(auth('all-lifelog')).send({ confirm: true }).expect(404);
+        await as('all-lifelog').get(`/hub/lifelog/episodes/${ep.id}/delete-preview`).expect(404);
+        await as('reader').get(`/hub/lifelog/episodes/${ep.id}`).expect(200);
     });
 
     test('batch and body limits: 101 items is a 413, a full batch fits, a body over 1 MB is a 413 in plain words', async () => {

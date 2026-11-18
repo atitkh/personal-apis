@@ -1,6 +1,6 @@
 // Lifelog: what the dashboard needs (day, observations, episodes with history and restore, links, a manual note,
-// sources, stats) and the one way anything is ever deleted: "forget a time range" (preview, confirm: true, optional
-// pre-delete backup). Works while the domain is switched off. Audited as `admin` with ids, kinds, revisions, field
+// sources, stats) and the two ways anything is ever deleted: "forget a time range" and deleting one episode (each
+// with a preview, confirm: true and an optional pre-delete backup). Works while the domain is switched off. Audited as `admin` with ids, kinds, revisions, field
 // names, ranges and counts (lifelog.auditDetail / forgetAuditDetail), never text, titles or detail.
 // Fixed words (day, observations, episodes, sources, stats, forget-preview) come before /:id.
 const lifelog = require('../../../services/lifelog');
@@ -73,6 +73,18 @@ module.exports = (api) => {
     api.post('/lifelog/episodes/:id/restore', handler((req, res, conn) => {
         changed(req, res, conn, 'lifelog_episode_restored', lifelog.restoreEpisode(conn, req.params.id, (req.body || {}).rev, 'admin'));
     }));
+
+    // Delete one episode permanently. Body { confirm: true, backup?: true }. Its revisions, observation links and
+    // links go; the observations stay. Admin only: never on /hub or MCP.
+    api.get('/lifelog/episodes/:id/delete-preview', handler((req, res, conn) => {
+        res.json(lifelog.removeEpisodePreview(conn, req.params.id));
+    }));
+
+    api.delete('/lifelog/episodes/:id', handler((req, res, conn) => removal(req, res, conn, 'lifelog_episode_deleted', {
+        plan: () => { needConfirm(bad, req.body); lifelog.removeEpisodePreview(conn, req.params.id); },
+        run: () => lifelog.removeEpisode(conn, req.params.id, req.body),
+        detail: lifelog.removedAuditDetail,
+    })));
 
     // Body { observation_ids: [...] }.
     api.post('/lifelog/episodes/:id/observations', handler((req, res, conn) => {

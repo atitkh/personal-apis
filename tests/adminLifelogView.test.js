@@ -31,8 +31,9 @@ describe('Lifelog page: calls and content', () => {
             .map((m) => `${m[3] || 'GET'} ${m[2].replace(/\?.*$/, '').replace(/\$\{[^}]*\}/g, ':x')}`);
         expect(calls.length).toBeGreaterThanOrEqual(10);
         for (const call of new Set(calls)) expect({ call, known: routes.has(call) }).toEqual({ call, known: true });
-        // the admin API has no episode delete, so the page must not call one
-        expect(routes.has('DELETE /lifelog/episodes/:x')).toBe(false);
+        // one episode can be deleted forever, through its preview
+        expect(calls).toContain('GET /lifelog/episodes/:x/delete-preview');
+        expect(calls).toContain('DELETE /lifelog/episodes/:x');
     });
 
     test('has the day view, panels, dialogs, drawer sections and the privacy copy', () => {
@@ -43,6 +44,19 @@ describe('Lifelog page: calls and content', () => {
             expect(view).toContain(text);
         }
         expect(view).toContain("href('lifelog', ['episode', String(id)], { date: d })");
+    });
+
+    test('the drawer has a Delete forever button wired to the preview and deleteDialog, for every episode', () => {
+        const drawer = view.slice(view.indexOf('function episodeDrawer('), view.indexOf('function syncDrawer('));
+        expect(drawer).toMatch(/button\(\{ text: 'Delete forever', variant: 'danger'[^)]*'data-key': 'delete-episode', onClick: removeIt \}\)/);
+        const fn = drawer.slice(drawer.indexOf('async function removeIt('));
+        expect(fn).toContain('/delete-preview`');
+        expect(fn).toContain('deleteDialog({');
+        expect(fn).toContain("method: 'DELETE', body: { confirm: true, backup: o.backup }");
+        expect(fn).toMatch(/handle\.close\(true\)[\s\S]*ctx\.rerender\(\)/);
+        expect(fn).toContain('cancel it instead');
+        expect(drawer).not.toContain('Episodes are never deleted');
+        expect(drawer).not.toMatch(/style=|setAttribute\('style'/);
     });
 
     test('server text goes in as text and nothing is kept in browser storage', () => {

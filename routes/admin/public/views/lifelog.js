@@ -5,8 +5,8 @@
 //   #/lifelog?q=biryani            search across all days (raw lines and episodes)
 //   #/lifelog?new=episode|note     the New episode / Add note dialog (the palette uses it)
 // The most private page: raw lines can describe people and places. Server text only ever goes in as text. Nothing
-// here is kept in browser storage. Episodes are never deleted here (the API has no such call);
-// "Forget a time range" under Manage is the one way anything goes.
+// here is kept in browser storage. Deleting: one episode with "Delete forever" in its drawer (its revisions and links
+// go, the raw lines stay), or "Forget a time range" under Manage. Cancelling is the usual way to drop an episode.
 import { linkedSection } from './linked.js';
 import {
     h, button, plural, when, ago, emptyState, errorState, toast, confirmDialog, formDialog, deleteDialog, openDrawer, fact, hidden,
@@ -594,9 +594,31 @@ function episodeDrawer(ctx, id, date, fromList, mark) {
             linksSection(),
             linkedSection(ctx, 'lifelog', id),
             historySection(),
-            h('section', { class: 'drawer-section' },
-                h('p', { class: 'note', text: 'Episodes are never deleted here: cancel one instead. To remove a whole span of lines and episodes, use Manage, Forget a time range.' })),
+            h('section', { class: 'drawer-section', 'aria-labelledby': 'ed-delete' },
+                h('h3', { id: 'ed-delete', text: 'Delete' }),
+                h('p', { class: 'note', text: 'Cancel an episode that is just wrong; it stays in the day, muted. Delete forever removes this one episode, its history and links; the raw lines stay. To remove a whole span, use Manage, Forget a time range.' }),
+                button({ text: 'Delete forever', variant: 'danger', size: 'small', 'data-key': 'delete-episode', onClick: removeIt })),
         ];
+    }
+
+    async function removeIt() {
+        let pre;
+        try { pre = await ctx.api(`/lifelog/episodes/${id}/delete-preview`); } catch (err) { if (err.status !== 401) toast(`Could not check what a delete would take. ${err.message}`, { kind: 'bad' }); return; }
+        const c = pre.counts;
+        const out = await deleteDialog({
+            title: `Delete ${pre.label}?`,
+            goes: ['This episode', plural(c.revisions, 'revision'), `${plural(c.observation_links, 'link')} to raw lines`, `${plural(c.links, 'link')} to other records`, 'Its entry in search'],
+            stays: ['The raw lines it was made from', 'Other episodes and the records it was linked to'],
+            warn: ep && ep.status !== 'cancelled' ? 'This episode is active. If it is just wrong, cancel it instead: it stays in the day, muted, and can be restored.' : null,
+            run: (o) => ctx.api(`/lifelog/episodes/${id}`, { method: 'DELETE', body: { confirm: true, backup: o.backup } }),
+        });
+        if (!out) return;
+        toast(`Deleted ${pre.label}`);
+        form = null;
+        drawer = null;
+        handle.close(true);
+        closeDrawerTo(fromList, date);
+        ctx.rerender();
     }
 
     mark.handle = handle;

@@ -71,4 +71,23 @@ describe('admin lifelog', () => {
         expect(JSON.stringify(audit.recent(conn(), 200))).not.toMatch(/private caption|manual note|river|Walk/);
         expect(lifelog.listObservations(conn()).observations.map((o) => o.text)).toEqual(['kept line']);
     });
+    test('delete one episode: session, header, preview, confirm, 404, audit with counts only', async () => {
+        const ep = (await agent.post('/admin/api/lifelog/episodes').set(H).send({ title: 'Secret nap title', kind: 'sleep', start_at: '2026-11-05T15:00:00Z', detail: 'hidden words' }).expect(201)).body;
+        const kept = (await agent.post('/admin/api/lifelog/episodes').set(H).send({ title: 'Kept', kind: 'sit', start_at: '2026-11-05T16:00:00Z' }).expect(201)).body;
+        await request(app).get(`/admin/api/lifelog/episodes/${ep.id}/delete-preview`).expect(401);
+        await request(app).delete(`/admin/api/lifelog/episodes/${ep.id}`).set(H).send({ confirm: true }).expect(401);
+        await agent.delete(`/admin/api/lifelog/episodes/${ep.id}`).send({ confirm: true }).expect(403);
+        const pre = (await agent.get(`/admin/api/lifelog/episodes/${ep.id}/delete-preview`).expect(200)).body;
+        expect(pre).toEqual({ id: ep.id, kind: 'sleep', label: 'Secret nap title', counts: { revisions: 1, observation_links: 0, links: 0 } });
+        const del = (id, body) => agent.delete(`/admin/api/lifelog/episodes/${id}`).set(H).send(body);
+        expect((await del(ep.id, {}).expect(400)).body.code).toBe('confirm_required');
+        await del(999999, { confirm: true }).expect(404);
+        await agent.get('/admin/api/lifelog/episodes/999999/delete-preview').expect(404);
+        const r = (await del(ep.id, { confirm: true }).expect(200)).body;
+        expect(r).toMatchObject({ status: 'deleted', id: ep.id, backup: null });
+        await agent.get(`/admin/api/lifelog/episodes/${ep.id}`).expect(404);
+        await agent.get(`/admin/api/lifelog/episodes/${kept.id}`).expect(200);
+        expect(lastAudit('lifelog_episode_deleted').detail).toEqual({ id: ep.id, kind: 'sleep', revisions: 1, observation_links: 0, links: 0 });
+        expect(JSON.stringify(audit.recent(conn(), 200))).not.toMatch(/Secret nap|hidden words/);
+    });
 });
