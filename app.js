@@ -22,6 +22,7 @@ const attendanceRoute = require('./routes/kerkarcreations/attendance');
 const { createAdminRouter } = require('./routes/admin/admin');
 const hubRoute = require('./routes/hub/hub');
 const hubMcpRoute = require('./routes/hub/mcp');
+const { createOAuthRouter } = require('./routes/oauth');
 
 //Middleware
 // Security middleware
@@ -84,6 +85,10 @@ app.use(express.static("html"));
 
 // Admin dashboard (off unless ADMIN_KEY is set in .env)
 app.use('/admin', createAdminRouter());
+
+// OAuth for /hub/mcp (off unless HUB_PUBLIC_URL and ADMIN_KEY are set): well-known metadata, /authorize, /token,
+// /register and /revoke at the root, as the MCP SDK requires. Consent happens on the dashboard.
+app.use(createOAuthRouter());
 
 // Private hub API: key-protected, with its own limit, deliberately not listed in /api.
 // The MCP endpoint goes first, because the hub router answers every other /hub path.

@@ -156,7 +156,7 @@ module.exports = {
         case 'add_observation': {
             need(args.text, 'text', action);
             const input = { ...pick(args, ['text', 'kind', 'place', 'tags']), at: args.at || new Date().toISOString() };
-            return lifelog.addObservation(db, input, { source: String(key.name).slice(0, 60), keyId: key.id });
+            return lifelog.addObservation(db, input, { source: String(key.name).slice(0, 60), keyId: Number.isInteger(key.id) ? key.id : null }); // OAuth ids are not api_keys ids
         }
         case 'link':
             return lifelog.link(db, need(args.episode_id, 'an episode_id', action), need(args.observation_ids, 'observation_ids', action), key.name);

@@ -1,5 +1,5 @@
 // /hub/mcp: the hub as an MCP server for agents (streamable HTTP, stateless: a fresh server per request).
-// Auth is the same API key as the rest of /hub; which tools a key sees is decided per request in
+// Auth is the same API key as the rest of /hub, or an OAuth access token (services/oauth.js); which tools a key sees is decided per request in
 // services/mcp/registry.js. One audit row per tool call, never with its content. Not listed in /api.
 const express = require('express');
 const rateLimit = require('express-rate-limit');
@@ -7,7 +7,7 @@ const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/ser
 const db = require('../../db');
 const audit = require('../../services/audit');
 const registry = require('../../services/mcp/registry');
-const { requireKey } = require('../../middleware/apiKey');
+const { requireMcpKey } = require('../../middleware/apiKey');
 
 const router = express.Router();
 router.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 1000, standardHeaders: true, legacyHeaders: false }));
@@ -16,7 +16,7 @@ router.use((req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     next();
 });
-router.use(requireKey());
+router.use(requireMcpKey());
 
 // Names and actions go into the audit log, so only short plain words are kept.
 const word = (v) => (typeof v === 'string' && /^[a-z][a-z0-9_]{0,39}$/.test(v) ? v : null);
