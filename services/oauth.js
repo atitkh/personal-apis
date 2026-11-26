@@ -180,8 +180,15 @@ function createProvider(getDb) {
         },
 
         async challengeForAuthorizationCode(client, code) {
-            const row = codeRow(getDb(), client, code);
-            if (!row || row.used_at) throw badCode();
+            const conn = getDb();
+            const row = codeRow(conn, client, code);
+            if (!row) throw badCode();
+            if (row.used_at) {
+                // A code used twice: someone else may hold it. End everything it gave out. (The SDK asks for the
+                // challenge before the exchange, so a replay ends here.)
+                revokeGrantRow(conn, row.grant_id);
+                throw badCode();
+            }
             return row.code_challenge;
         },
 
