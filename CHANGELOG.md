@@ -3,6 +3,16 @@
 Versioned from 1.1.0 on (earlier history is in the git log). Each release is a `vX.Y.Z` tag; deploys name the tag they ran.
 Rule: minor for a new feature or view, patch for fixes. One entry per release, newest first.
 
+## 1.5.0 - 2026-11-26
+
+### Added
+- OAuth for the agent endpoint `/hub/mcp`, so MCP clients (custom connectors and the like) can connect with the standard flow instead of an API key. Built on the MCP SDK's auth router: `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource` (plain and `/hub/mcp`), `/authorize`, `/token`, `/register` (dynamic client registration) and `/revoke`. A 401 from `/hub/mcp` carries `WWW-Authenticate: Bearer resource_metadata="..."`.
+- Clients are public: PKCE S256, authorization code and refresh token only, no client secret; redirect URIs must be https or http on localhost/127.0.0.1/[::1]. Registration is rate limited (20 an hour per address), capped at 50 clients, and clients never approved are removed after 7 days.
+- Consent page `/admin/consent.html` (dashboard sign-in first when needed): the app, where it returns to, and what it may use. Read scopes of the domains agents can see are ticked (lifelog is not); writes sit behind "Allow changes" and are never ticked; `*` is never offered.
+- Tokens: `hat_` access tokens (1 hour) and `hrt_` refresh tokens (30 days, rotated; reusing an old one revokes the grant), SHA-256 hashed at rest. They work only on `/hub/mcp`, never on the REST routes. Calls are audited like a key's (`oauth: <app>`).
+- Connected apps page (Access group): each approved app, its scopes, when it was approved and last used, and Revoke. Activity shows `oauth_client_registered`, `oauth_grant` and `oauth_revoke` (under Keys).
+- Migration 025 (`oauth_clients`, `oauth_pending`, `oauth_grants`, `oauth_codes`, `oauth_tokens`). New setting `HUB_PUBLIC_URL`; OAuth is off unless it and `ADMIN_KEY` are set. API keys are unchanged.
+
 ## 1.4.0 - 2026-11-16
 
 ### Added
