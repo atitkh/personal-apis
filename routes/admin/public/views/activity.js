@@ -36,6 +36,7 @@ const DOMAIN_TITLE = { digests: 'Digests', portfolio: 'Portfolio', places: 'Plac
 const ICON = {
     login: 'user', logout: 'user', login_failed: 'warn',
     key_created: 'keys', key_updated: 'keys', key_revoked: 'keys',
+    oauth_client_registered: 'agents', oauth_grant: 'agents', oauth_revoke: 'agents',
     domain_enabled: 'overview', domain_disabled: 'overview', domain_mcp_changed: 'agents',
     digest_edited: 'digests', digest_restored: 'digests', digest_deleted: 'digests',
     backup_run: 'backup', backup_failed: 'warn', backup_verified: 'backup', setting_changed: 'settings', mcp_call: 'agents',
@@ -106,6 +107,10 @@ function sentence(e) {
     case 'key_created': return [who, ' created key ', keyRef(d), d.scopes ? ` (${d.scopes.map(readableScope).join(', ')})` : ''];
     case 'key_updated': return [who, ' updated key ', keyRef(d), keyChanges(d)];
     case 'key_revoked': return [who, ' revoked key ', keyRef(d)];
+    case 'oauth_client_registered': return ['App ', strong(d.name || 'unnamed'), ' registered for OAuth'];
+    case 'oauth_grant': return [who, ' connected app ', strong(d.name || 'unnamed'), d.scopes ? ` (${d.scopes.map(readableScope).join(', ')})` : ''];
+    case 'oauth_revoke': return d.reason === 'refresh_reuse' ? ['A connected app was revoked: an old refresh token was used again']
+        : d.reason === 'client' ? ['A connected app signed itself out'] : [who, ' revoked app ', strong(d.name || 'unnamed')];
     case 'domain_enabled': return [who, ' turned on ', domainName(d.name)];
     case 'domain_disabled': return [who, ' turned off ', domainName(d.name)];
     case 'domain_mcp_changed': return [who, ` set agent access for ${domainName(d.name)} to ${(MCP_LABEL[d.to] || d.to || 'an unknown mode').toLowerCase()}`];

@@ -6,7 +6,7 @@ const apiKeys = require('../../../services/apiKeys');
 // Activity filters: which audit actions each chip shows.
 const ACTIVITY_TYPES = {
     all: null,
-    keys: ['key_created', 'key_updated', 'key_revoked'],
+    keys: ['key_created', 'key_updated', 'key_revoked', 'oauth_client_registered', 'oauth_grant', 'oauth_revoke'],
     agents: ['mcp_call', 'domain_mcp_changed'],
     backups: ['backup_run', 'backup_failed', 'backup_verified'],
     settings: ['setting_changed'],

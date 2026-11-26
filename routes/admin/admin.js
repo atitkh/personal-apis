@@ -143,6 +143,7 @@ function createAdminRouter({ loginMax = 5, loginWindowMs = 15 * 60 * 1000 } = {}
     require('./api/keys')(api, ctx);
     require('./api/domains')(api, ctx);
     require('./api/agents')(api, ctx);
+    require('./api/oauth')(api, ctx);
     require('./api/digests')(api, ctx);
     require('./api/places')(api, ctx);
     require('./api/flights')(api, ctx);
