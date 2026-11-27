@@ -66,9 +66,9 @@ describe('Projects page: calls and content', () => {
         }
     });
 
-    test('has the filter chips, the five tabs, the editors and the plain-words copy', () => {
+    test('has the filter chips, the six tabs, the editors and the plain-words copy', () => {
         for (const text of ["['active', 'Active']", "['paused', 'Paused']", "['idea', 'Idea']", "['shipped', 'Shipped']", "['archived', 'Archived']",
-            "['published', 'Published']", "['private', 'Private']", "['overview', 'Overview']", "['where', 'Where it lives']", "['public', 'Public page']",
+            "['published', 'Published']", "['private', 'Private']", "['overview', 'Overview']", "['where', 'Where it lives']", "['activity', 'Activity']", "['public', 'Public page']",
             "['notes', 'Notes']", "['history', 'History']", 'Add a repo', 'Add a location', 'Add a deployment', 'Add a command', 'Stack notes', 'Gotchas',
             'Page text (markdown)', 'Working notes (markdown)', 'Preview', 'Vault item name', 'Discord thread id', 'Card path', 'Collaborators',
             'toggleSwitch(', 'Delete permanently', 'deleteDialog(', 'Compare', 'Restore',
@@ -124,6 +124,56 @@ describe('Projects page: calls and content', () => {
         expect(view).not.toMatch(/innerHTML|insertAdjacentHTML|outerHTML/);
         expect(view).not.toMatch(/style\s*[:=]\s*['"`]/);
         expect(view).not.toMatch(/\.setAttribute\('style'/);
+    });
+});
+
+describe('Projects page: Gitea activity', () => {
+    test('calls the three admin Gitea routes with POST, and nothing of Gitea is ever written from here', () => {
+        expect(view).toContain("ctx.api(`/projects/${encodeURIComponent(item.slug)}/refresh`, { method: 'POST'");
+        expect(view).toContain("ctx.api('/projects/refresh-all', { method: 'POST'");
+        expect(view).toContain("ctx.api('/projects/suggest-repos', { method: 'POST'");
+    });
+
+    test('the card shows last touched and open pull requests; the filter has Recently touched and Stale 21+ days', () => {
+        const cardFn = view.slice(view.indexOf('function card('), view.indexOf('function filterBar'));
+        expect(cardFn).toContain('open-prs');
+        expect(cardFn).toContain('Touched ${ago(p.last_touched_at)}');
+        expect(view).toContain('const STALE_DAYS = 21;');
+        expect(view).toContain("p.status === 'active' && Boolean(p.last_touched_at)");
+        expect(view).toContain("['recent', 'Recently touched']");
+        expect(view).toContain('Stale ${STALE_DAYS}+ days');
+        expect(view).toContain("q.get('act')");
+    });
+
+    test('the Activity tab names the repo, its errors in words, the token as an environment variable and never a token value', () => {
+        for (const text of ["'refresh-activity'", "'activity-not-configured'", "'activity-no-repos'", 'Gitea activity', 'Commits, last 30 days', 'Open pull requests', 'Latest tag',
+            'GITEA_ACCESS_TOKEN', "'Find Gitea repos'", "'Refresh Gitea'", 'Link to ${sug.title}', 'REPO_ERRORS']) expect(view).toContain(text);
+        for (const code of ['not_found', 'unauthorized', 'rate_limited', 'timeout', 'network']) expect(view).toMatch(new RegExp(`\\b${code}: '`));
+        // the refresh replaces the panel, not the whole drawer: unsaved edits survive
+        const panel = view.slice(view.indexOf('function activityPanel'), view.indexOf('function content()'));
+        expect(panel).not.toContain('changed(');
+        expect(panel).toContain('panel.replaceChildren');
+    });
+
+    test('linking sends the repo to the project as a normal repos edit (host Gitea) and never auto-links', () => {
+        const fn = view.slice(view.indexOf('function findRepos'), view.indexOf('async function refreshAll'));
+        expect(fn).toContain("host: 'gitea'");
+        expect(fn).toContain("method: 'PATCH', body: { repos }");
+        expect(fn.match(/PATCH/g)).toHaveLength(1);
+        expect(fn).toContain("addEventListener('click'"); // only on a click
+    });
+
+    test('the Settings page has the Gitea section (address, interval), says whether the token is set, and cannot enter one', () => {
+        const forms = read('views/settingsForms.js');
+        const g = forms.slice(forms.indexOf('export function giteaSection'), forms.indexOf('export function backupSection'));
+        expect(g).toContain("name: 'gitea_base_url'");
+        expect(g).toContain("name: 'gitea_refresh_hours'");
+        expect(g).toContain('gitea_token_set');
+        expect(g).toContain('GITEA_ACCESS_TOKEN');
+        expect(g).not.toMatch(/type: 'password'|name: '[^']*token/i);
+        expect(read('views/settings.js')).toContain('giteaSection(ctx, conf)');
+        const activity = read('views/activity.js');
+        for (const a of ['project_refreshed', 'projects_refreshed', 'gitea_base_url', 'gitea_refresh_hours']) expect(activity).toContain(a);
     });
 });
 

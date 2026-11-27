@@ -1,13 +1,17 @@
 // Projects: the private source of truth for all of your projects (where the code lives, how to run it, where it runs,
 // status, next step, notes) and, for each one, the fields of its public portfolio page.
-//   #/projects                       cards grouped by status (?status=active|paused|idea|shipped|archived, ?vis=published|private, ?q= narrow them)
-//   #/projects/data-echo             that project's drawer: Overview, Where it lives, Public page, Notes, History
+//   #/projects                       cards grouped by status (?status=active|paused|idea|shipped|archived, ?vis=published|private, ?act=recent|stale, ?q= narrow them)
+//   #/projects/data-echo             that project's drawer: Overview, Where it lives, Activity, Public page, Notes, History
 //   #/projects?new=1                 the New project drawer (the palette uses it)
 // The list never loads page text or notes (the API's list rows are short). Server text goes in as text, never as HTML.
 // The Public page tab holds the publish switch. Before it, the check of the saved public text for private details
 // (GET /projects/:slug/lint): a clean result, or the findings. Publishing with findings, or saving a public field of a published
 // project that would add some, asks for a confirm (the API answers 409 { code: 'lint', findings } until confirm: true is sent).
 // Unpublishing is one click.
+// Activity: what the hub read from the project's Gitea repos (admin only, private; the public site never gets it). The card shows
+// when the project was last touched and its open pull requests; the Activity tab has the commits, branches, tag and counts per repo,
+// a Refresh button and the error of a repo that could not be read. "Refresh all" and "Find Gitea repos" (repos no project lists,
+// with a proposed project to link each to; nothing links by itself) are in the page header. The access token is never shown here.
 import {
     h, icon, button, plural, when, ago, emptyState, errorState, toast, confirmDialog, deleteDialog, openDrawer, chipNav, fact, hidden, actorName, pageHeader,
     formActions, segmented, toggleSwitch } from '../ui.js';
@@ -18,7 +22,7 @@ const STATUSES = [['active', 'Active'], ['paused', 'Paused'], ['idea', 'Idea'], 
 const STATUS = Object.fromEntries(STATUSES);
 const VIS = [['published', 'Published'], ['private', 'Private']];
 const HOSTS = [['gitea', 'Gitea'], ['github', 'GitHub'], ['other', 'Other']];
-const TABS = [['overview', 'Overview'], ['where', 'Where it lives'], ['public', 'Public page'], ['notes', 'Notes'], ['history', 'History']];
+const TABS = [['overview', 'Overview'], ['where', 'Where it lives'], ['activity', 'Activity'], ['public', 'Public page'], ['notes', 'Notes'], ['history', 'History']];
 const LINES = ['tech', 'categories', 'links', 'collaborators'];
 const TEXTS = ['title', 'summary', 'page_md', 'date_text', 'image', 'video', 'doi', 'kind', 'next_step', 'started_on', 'discord_thread_id', 'card_path',
     'vault_ref', 'stack_notes', 'gotchas', 'notes_md'];
@@ -34,6 +38,24 @@ const CODE_FIELD = { bad_title: 'title', bad_status: 'status', bad_kind: 'kind',
     secret_like: 'vault_ref', bad_repo: 'repos', bad_location: 'locations', bad_deployment: 'deployments', bad_command: 'commands' };
 const FIELD_LABEL = { title: 'Title', summary: 'Summary', page_md: 'Page text', tech: 'Tech', categories: 'Categories', date_text: 'Date', image: 'Image', video: 'Video', links: 'Links', doi: 'DOI', extras: 'Extras' };
 const SECRET_HELP = 'The name of the vault item only, like "DataEcho server". Never a password, a number or a key: text that looks like one is refused.';
+
+const STALE_DAYS = 21;
+const DAY_MS = 86400000;
+const isStale = (p) => p.status === 'active' && Boolean(p.last_touched_at) && Date.now() - Date.parse(p.last_touched_at) >= STALE_DAYS * DAY_MS;
+const ACT = [['recent', 'Recently touched'], ['stale', 'Stale']];
+const REPO_ERRORS = {
+    not_found: 'Gitea has no such repo, or the token cannot see it.',
+    unauthorized: 'Gitea refused the access token.',
+    rate_limited: 'Gitea is rate limiting the hub. Try again later.',
+    timeout: 'Gitea did not answer in time.',
+    network: 'The hub could not reach Gitea. Check the Gitea address in Settings.',
+    bad_response: 'Gitea answered with something the hub could not read.',
+    no_base_url: 'There is no Gitea address. Set it in Settings.',
+    bad_repo: 'The repo has no owner or name.',
+    not_configured: 'The hub has no Gitea access token.',
+};
+const repoError = (code) => REPO_ERRORS[code] || `Gitea answered with an error (${code}).`;
+const NO_TOKEN = 'The hub has no Gitea access token: set the environment variable GITEA_ACCESS_TOKEN on the hub and restart it. Until then nothing is read from Gitea.';
 
 const projectHref = (slug) => href('projects', [slug]);
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
@@ -522,6 +544,56 @@ function projectDrawer(ctx, slug, fromList, mark) {
                 item.last_touched_at ? fact('Last touched', when(item.last_touched_at)) : null));
     }
 
+    // What the hub last read from the project's Gitea repos. Refresh replaces this panel only (an open form keeps its edits).
+    function activityPanel() {
+        const panel = h('div', { class: 'pj-panel', id: 'pj-panel-activity', role: 'tabpanel', 'aria-labelledby': 'pj-tab-activity', 'data-panel': 'activity', hidden: true });
+        const refresh = button({ text: 'Refresh', variant: 'quiet', size: 'small', iconName: 'retry', 'data-key': 'refresh-activity', onClick: async () => {
+            refresh.disabled = true;
+            try {
+                const r = await ctx.api(`/projects/${encodeURIComponent(item.slug)}/refresh`, { method: 'POST', body: {} });
+                item.activity = r.activity;
+                item.last_touched_at = r.activity.last_touched_at;
+                paint();
+                const bad = r.repos.filter((x) => !x.ok).length;
+                toast(!r.configured ? 'The hub has no Gitea token' : bad ? `Refreshed, ${plural(bad, 'repo')} could not be read` : 'Refreshed', { kind: !r.configured || bad ? 'info' : 'good' });
+            } catch (e) {
+                if (e.status !== 401) toast(`Could not refresh. ${e.message}`, { kind: 'bad' });
+            } finally { refresh.disabled = false; }
+        } });
+        function repoBlock(r) {
+            const listed = (item.repos || []).find((x) => x.host === 'gitea' && `${x.owner}/${x.name}`.toLowerCase() === r.full_name.toLowerCase());
+            const c = r.last_commit;
+            return h('section', { class: 'pj-repo', 'data-repo': r.full_name, 'aria-label': r.full_name },
+                h('h4', {}, listed && listed.url ? h('a', { href: listed.url, target: '_blank', rel: 'noopener noreferrer', text: r.full_name }) : r.full_name),
+                r.error ? h('p', { class: 'error pj-repo-error', role: 'status', 'data-key': 'repo-error' }, repoError(r.error), r.ok_at ? ` Showing what was read ${ago(r.ok_at)}.` : null) : null,
+                !r.fetched_at ? h('p', { class: 'note', text: 'Not read yet. Use Refresh.' }) : null,
+                r.ok_at ? h('dl', { class: 'facts' },
+                    fact('Last commit', c && c.at ? `${ago(c.at)}${c.author ? ` by ${c.author}` : ''}` : 'No commits'),
+                    fact('Commits, last 30 days', r.commit_count_30d == null ? 'Unknown' : String(r.commit_count_30d)),
+                    fact('Open pull requests', r.open_prs == null ? 'Unknown' : String(r.open_prs)),
+                    fact('Open issues', r.open_issues == null ? 'Unknown' : String(r.open_issues)),
+                    fact('Default branch', r.default_branch || 'Unknown'),
+                    fact('Latest tag', r.latest_tag ? `${r.latest_tag}${r.latest_release_at ? ` (released ${ago(r.latest_release_at)})` : ''}` : 'None'),
+                    fact('Branches', r.branches && r.branches.length ? r.branches.slice(0, 8).join(', ') + (r.branches.length > 8 ? ` +${r.branches.length - 8}` : '') : 'None'),
+                    fact('Read', ago(r.ok_at))) : null,
+                r.recent_commits && r.recent_commits.length ? h('ol', { class: 'pj-commits', 'aria-label': `Recent commits in ${r.full_name}` }, r.recent_commits.map((k) => h('li', { 'data-key': 'commit' },
+                    h('code', { text: k.sha }), ' ', h('span', { text: k.message || '(no message)' }),
+                    h('span', { class: 'muted', text: ` ${k.author ? `${k.author}, ` : ''}${k.at ? ago(k.at) : ''}` })))) : null);
+        }
+        function paint() {
+            const a = item.activity || { configured: false, repos: [] };
+            panel.replaceChildren(h('section', { class: 'drawer-section', 'aria-labelledby': 'pj-activity-title' },
+                h('div', { class: 'section-head' }, h('h3', { id: 'pj-activity-title', text: 'Gitea activity' }), a.configured && a.repos.length ? refresh : null),
+                h('p', { class: 'note', text: 'Read from Gitea by the hub (read only). Private: it is not part of the public page.' }),
+                !a.configured ? h('p', { class: 'note', 'data-key': 'activity-not-configured', text: NO_TOKEN }) : null,
+                !a.repos.length ? h('p', { class: 'note', 'data-key': 'activity-no-repos', text: 'No Gitea repo is listed for this project. Add one under Where it lives (host Gitea, with its owner and name), or use Find Gitea repos on the Projects page.' }) : null,
+                item.last_touched_at ? h('dl', { class: 'facts' }, fact('Last touched', `${when(item.last_touched_at)} (${ago(item.last_touched_at)})`)) : null,
+                ...a.repos.map(repoBlock)));
+        }
+        paint();
+        return panel;
+    }
+
     function content() {
         form = projectForm(ctx, {
             item,
@@ -544,7 +616,8 @@ function projectDrawer(ctx, slug, fromList, mark) {
             },
         });
         const hist = historySection();
-        const panels = { ...form.panels, history: hist };
+        const act = activityPanel();
+        const panels = { ...form.panels, history: hist, activity: act };
         const tabEls = TABS.map(([id, label]) => h('button', {
             type: 'button', role: 'tab', class: 'vtab', id: `pj-tab-${id}`, 'data-key': `tab:${id}`, 'aria-controls': `pj-panel-${id}`, tabindex: '-1', 'aria-selected': 'false',
             onclick: () => show(id),
@@ -567,7 +640,7 @@ function projectDrawer(ctx, slug, fromList, mark) {
                 tabEls[i].tabIndex = on ? 0 : -1;
                 panels[k].hidden = !on;
             });
-            saveBtn.hidden = id === 'history';
+            saveBtn.hidden = id === 'history' || id === 'activity';
         }
         form.el.addEventListener('opentab', (event) => show(event.detail));
 
@@ -575,7 +648,7 @@ function projectDrawer(ctx, slug, fromList, mark) {
         const dirtyNote = h('span', { class: 'muted pj-dirty', 'aria-live': 'polite' });
         function paintDirty() { dirtyNote.textContent = form && form.dirty() ? 'Unsaved changes' : ''; }
         const del = button({ text: 'Delete permanently', variant: 'quiet-danger', iconName: 'trash', 'data-key': 'drawer-delete', onClick: deleteIt });
-        form.el.append(hist, form.err, formActions(saveBtn, dirtyNote, del));
+        form.el.append(hist, act, form.err, formActions(saveBtn, dirtyNote, del));
         show(TABS.some(([k]) => k === drawerTab) ? drawerTab : 'overview');
         return [tabs, form.el];
     }
@@ -671,7 +744,9 @@ function addProject(ctx) {
 function card(p) {
     const link = h('a', { class: 'row-link pj-title', href: projectHref(p.slug), 'data-key': `project:${p.slug}` }, p.title);
     const chips = [publishedChip(p), p.kind ? h('span', { class: 'chip kind-chip' }, h('span', { text: p.kind })) : null,
-        p.date_text ? h('span', { class: 'muted pj-date', text: p.date_text }) : null];
+        p.date_text ? h('span', { class: 'muted pj-date', text: p.date_text }) : null,
+        p.open_prs ? h('span', { class: 'chip pj-prs', 'data-key': 'open-prs', title: 'Open pull requests in its Gitea repos' }, h('span', { text: plural(p.open_prs, 'open PR') })) : null,
+        p.last_touched_at ? h('span', { class: `muted pj-touched${isStale(p) ? ' is-stale' : ''}`, 'data-key': 'touched', title: when(p.last_touched_at), text: `Touched ${ago(p.last_touched_at)}` }) : null];
     const tech = (p.tech || []).slice(0, 4);
     return h('li', { class: `pj-card is-${p.status}`, 'data-slug': p.slug, onclick: (event) => { if (!event.target.closest('a, button')) link.click(); } },
         h('div', { class: 'pj-card-head' }, link, statusChip(p.status)),
@@ -685,32 +760,99 @@ function card(p) {
 }
 
 function filterBar(f, all, base) {
-    const query = (patch) => ({ status: f.status, vis: f.vis, q: f.q, ...patch });
+    const query = (patch) => ({ status: f.status, vis: f.vis, act: f.act, q: f.q, ...patch });
     const n = (pred) => all.filter(pred).length;
     const statusItems = [{ id: '', label: `All, ${all.length}`, href: href('projects', [], query({ status: '' })) },
         ...STATUSES.map(([k, label]) => ({ id: k, label: `${label}, ${n((p) => p.status === k)}`, href: href('projects', [], query({ status: k })) }))];
     const visItems = [{ id: '', label: 'Any visibility', href: href('projects', [], query({ vis: '' })) },
         ...VIS.map(([k, label]) => ({ id: k, label: `${label}, ${n((p) => (k === 'published') === Boolean(p.published))}`, href: href('projects', [], query({ vis: k })) }))];
+    const actItems = [{ id: '', label: 'Any activity', href: href('projects', [], query({ act: '' })) },
+        { id: 'recent', label: `Recently touched, ${n((p) => p.last_touched_at)}`, href: href('projects', [], query({ act: 'recent' })) },
+        { id: 'stale', label: `Stale ${STALE_DAYS}+ days, ${n(isStale)}`, href: href('projects', [], query({ act: 'stale' })) }];
     const search = h('input', { type: 'search', name: 'q', value: f.q, placeholder: 'Search projects', 'aria-label': 'Search projects by title, summary, kind, next step or notes', 'data-key': 'p-search', enterkeyhint: 'search' });
     const searchForm = h('form', { class: 'search-form', role: 'search', onsubmit: (event) => { event.preventDefault(); navigate(href('projects', [], query({ q: search.value.trim() }))); } },
         icon('search', 'search-icon'), search,
         f.q ? h('a', { class: 'btn ghost small', href: href('projects', [], query({ q: '' })), text: 'Clear' }) : null);
     return h('div', { class: 'toolbar filter-bar' },
-        h('div', { class: 'filters' }, chipNav({ label: 'Filter by status', items: statusItems, current: f.status }), chipNav({ label: 'Filter by visibility', items: visItems, current: f.vis })),
+        h('div', { class: 'filters' }, chipNav({ label: 'Filter by status', items: statusItems, current: f.status }), chipNav({ label: 'Filter by visibility', items: visItems, current: f.vis }), chipNav({ label: 'Filter by activity', items: actItems, current: f.act })),
         searchForm);
+}
+
+// Gitea repos no project lists yet, each with the projects its name looks like. Linking adds the repo to that project's repos
+// (host Gitea, owner, name); nothing links by itself and nothing is written to Gitea.
+function findRepos(ctx) {
+    if (side) return;
+    const body = h('div', {}, h('p', { class: 'muted', text: 'Asking Gitea…' }));
+    const handle = openDrawer({
+        title: 'Find Gitea repos', subtitle: 'Repos that no project lists yet', content: body, wide: true,
+        onClose: () => { if (side === handle) side = null; },
+        returnFocus: () => document.querySelector('[data-key="find-repos"]'),
+    });
+    side = handle;
+
+    async function link(r, sug, btn) {
+        btn.disabled = true;
+        try {
+            const cur = await ctx.api(`/projects/${encodeURIComponent(sug.slug)}`);
+            const repos = (cur.repos || []).map(({ url, host, owner, name, role }) => ({ url, host, owner, name, role }));
+            repos.push({ url: r.url || `${r.owner}/${r.name}`, host: 'gitea', owner: r.owner, name: r.name });
+            await ctx.api(`/projects/${encodeURIComponent(sug.slug)}`, { method: 'PATCH', body: { repos } });
+            toast(`${r.full_name} linked to ${sug.title}`, { kind: 'good' });
+            const row = btn.closest('li');
+            if (row) { row.dataset.linked = 'true'; row.replaceChildren(h('span', { class: 'muted', text: `${r.full_name} linked to ${sug.title}.` })); }
+            ctx.rerender();
+        } catch (e) {
+            btn.disabled = false;
+            if (e.status !== 401) toast(`Could not link. ${e.message}`, { kind: 'bad' });
+        }
+    }
+
+    function paint(res) {
+        if (!res.configured) return [h('p', { class: 'note', 'data-key': 'finder-not-configured', text: NO_TOKEN })];
+        if (!res.ok) return [h('p', { class: 'error', role: 'status', 'data-key': 'finder-error', text: repoError(res.error) })];
+        if (!res.repos.length) return [h('p', { class: 'note', 'data-key': 'finder-empty', text: `Every one of the ${plural(res.total, 'repo')} Gitea shows is already listed by a project.` })];
+        return [
+            h('p', { class: 'note', text: `${res.unlinked} of ${plural(res.total, 'repo')} not listed by any project. A proposal is only a guess from the names.` }),
+            h('ul', { class: 'pj-finder' }, res.repos.map((r) => h('li', { 'data-repo': r.full_name },
+                h('p', {}, h('strong', { text: r.full_name }), r.archived ? h('span', { class: 'chip', text: 'Archived' }) : null,
+                    r.updated_at ? h('span', { class: 'muted', text: ` updated ${ago(r.updated_at)}` }) : null),
+                r.description ? h('p', { class: 'muted', text: r.description }) : null,
+                r.suggestions.length ? h('p', { class: 'pj-sugg' }, r.suggestions.map((sug) => {
+                    const b = button({ text: `Link to ${sug.title}`, variant: 'quiet', size: 'small', 'data-key': `link:${r.full_name}:${sug.slug}`, label: `Link ${r.full_name} to ${sug.title}` });
+                    b.addEventListener('click', () => link(r, sug, b));
+                    return b;
+                })) : h('p', { class: 'muted', text: 'No project looks like it. Add the repo to a project under Where it lives.' })))),
+        ];
+    }
+    ctx.api('/projects/suggest-repos', { method: 'POST', body: {} }).then(
+        (res) => body.replaceChildren(...paint(res)),
+        (e) => body.replaceChildren(h('p', { class: 'error', role: 'status', text: e.message })));
+}
+
+async function refreshAll(ctx, btn) {
+    btn.disabled = true;
+    try {
+        const r = await ctx.api('/projects/refresh-all', { method: 'POST', body: {} });
+        if (!r.configured) toast('The hub has no Gitea token (GITEA_ACCESS_TOKEN)', { kind: 'info' });
+        else toast(r.failed ? `Refreshed ${plural(r.projects, 'project')}, ${plural(r.failed, 'repo')} could not be read` : `Refreshed ${plural(r.projects, 'project')}`, { kind: r.failed ? 'info' : 'good' });
+        ctx.rerender();
+    } catch (e) {
+        if (e.status !== 401) toast(`Could not refresh. ${e.message}`, { kind: 'bad' });
+    } finally { btn.disabled = false; }
 }
 
 function listView(ctx, data, extra) {
     const q = ctx.route.query;
-    const f = { status: STATUS[q.get('status')] ? q.get('status') : '', vis: VIS.some(([k]) => k === q.get('vis')) ? q.get('vis') : '', q: (q.get('q') || '').trim().slice(0, 80) };
+    const f = { status: STATUS[q.get('status')] ? q.get('status') : '', vis: VIS.some(([k]) => k === q.get('vis')) ? q.get('vis') : '', act: ACT.some(([k]) => k === q.get('act')) ? q.get('act') : '', q: (q.get('q') || '').trim().slice(0, 80) };
     const all = data.projects;
     const needle = f.q.toLowerCase();
     // The API searches the notes as well; the list rows carry no notes, so this search covers what a row shows (the server-side search is used when words are typed).
     const matches = extra.matched;
     const shown = all.filter((p) => (!f.status || p.status === f.status)
         && (!f.vis || (f.vis === 'published') === Boolean(p.published))
+        && (f.act !== 'recent' || p.last_touched_at) && (f.act !== 'stale' || isStale(p))
         && (!needle || (matches ? matches.has(p.slug) : [p.title, p.slug, p.summary, p.kind, p.next_step].some((t) => t && String(t).toLowerCase().includes(needle)))));
-    const filtered = Boolean(f.status || f.vis || f.q);
+    const filtered = Boolean(f.status || f.vis || f.act || f.q);
 
     const addButton = button({ text: 'New project', size: 'small', iconName: 'plus', 'data-key': 'empty-new', onClick: () => addProject(ctx) });
     let body;
@@ -720,8 +862,14 @@ function listView(ctx, data, extra) {
         body = emptyState({ title: 'No project matches.', text: 'Try other words or clear a filter.', iconName: 'search', action: h('a', { class: 'btn quiet small', href: href('projects'), text: 'Show every project' }) });
     } else {
         const groups = STATUSES.filter(([k]) => shown.some((p) => p.status === k));
-        body = groups.map(([k, label]) => {
+        // Recently touched is one flat list, newest first; stale keeps the groups (they are all active), stalest first.
+        if (f.act === 'recent') {
+            const rows = [...shown].sort((a, b) => Date.parse(b.last_touched_at) - Date.parse(a.last_touched_at));
+            body = h('section', { class: 'pj-group', 'data-status': 'recent', 'aria-labelledby': 'pj-g-recent' },
+                h('h2', { id: 'pj-g-recent', class: 'section-title', text: `Recently touched, ${rows.length}` }), h('ul', { class: 'pj-grid' }, rows.map(card)));
+        } else body = groups.map(([k, label]) => {
             const rows = shown.filter((p) => p.status === k);
+            if (f.act === 'stale') rows.sort((a, b) => Date.parse(a.last_touched_at) - Date.parse(b.last_touched_at));
             return h('section', { class: 'pj-group', 'data-status': k, 'aria-labelledby': `pj-g-${k}` },
                 h('h2', { id: `pj-g-${k}`, class: 'section-title', text: `${label}, ${rows.length}` }),
                 h('ul', { class: 'pj-grid' }, rows.map(card)));
@@ -762,10 +910,12 @@ export async function render(ctx) {
 
     const published = data.projects.filter((p) => p.published).length;
     const add = button({ text: 'New project', iconName: 'plus', 'data-key': 'new-project', onClick: () => addProject(ctx) });
+    const find = button({ text: 'Find Gitea repos', variant: 'quiet', iconName: 'search', 'data-key': 'find-repos', onClick: () => findRepos(ctx) });
+    const all = button({ text: 'Refresh Gitea', variant: 'quiet', iconName: 'retry', 'data-key': 'refresh-all', onClick: (event) => refreshAll(ctx, event.currentTarget) });
     return h('div', { class: 'view projects' },
         pageHeader({
             lede: `Every project in one place: where the code lives, how to run it, where it runs, what is next. ${plural(data.total, 'project')}, ${published} marked published. Agents can read all of it and edit the private parts; publishing stays with you.`,
-            actions: add,
+            actions: [find, all, add],
         }),
         listView(ctx, data, { matched }));
 }

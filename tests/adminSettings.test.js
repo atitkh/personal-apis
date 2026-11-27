@@ -45,7 +45,7 @@ describe('settings API: access', () => {
 describe('settings API: read and write', () => {
     test('GET gives the defaults, the status and the schedule in words', async () => {
         const r = (await agent.get('/admin/api/settings').expect(200)).body;
-        expect(r.settings).toEqual({ timezone: 'America/Chicago', backup: { enabled: true, dir: null, every_hours: 24, keep: 7, verify_after: true } });
+        expect(r.settings).toEqual({ timezone: 'America/Chicago', backup: { enabled: true, dir: null, every_hours: 24, keep: 7, verify_after: true }, gitea: { base_url: 'http://host.docker.internal:9999', refresh_hours: 6 } });
         expect(r.status.schedule).toBe('every 24 h, keep 7');
         expect(r.custom).toEqual([]);
     });
