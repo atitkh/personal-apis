@@ -126,3 +126,13 @@ describe('Projects page: calls and content', () => {
         expect(view).not.toMatch(/\.setAttribute\('style'/);
     });
 });
+
+describe('Portfolio page: wording after projects moved to the database', () => {
+    test('no longer says that saving the file is publishing; points to the Projects page', () => {
+        const portfolio = read('views/portfolio.js');
+        expect(portfolio).not.toMatch(/saving the file is publishing|reads atit\.json and its files directly/);
+        expect(portfolio).toContain('Projects publish from the Projects page');
+        const stats = fs.readFileSync(path.join(__dirname, '../services/adminStats.js'), 'utf8');
+        expect(stats).toMatch(/file-only numbers, by design/);
+    });
+});

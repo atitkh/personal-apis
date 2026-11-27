@@ -28,6 +28,8 @@ function backups(conn = db.get()) {
     return require('./backup').list(conn);
 }
 
+// Counts the portfolio FILE (atit.json, md/, img/, pdf/) as it sits on disk: file-only numbers, by design. What the public site
+// shows is the projection (services/portfolioProjection.js: file highlights + published projects); projects publish from the Projects page.
 function portfolio() {
     const file = path.join(ATIT_DIR, 'atit.json');
     const data = readJson(file);

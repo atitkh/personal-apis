@@ -56,7 +56,7 @@ export async function render(ctx) {
     });
 
     return h('div', { class: 'view portfolio' },
-        pageHeader({ lede: `The public portfolio site reads atit.json and its files directly; saving the file is publishing. Last edited ${ago(p.updatedAt)} (${when(p.updatedAt)}).` }),
+        pageHeader({ lede: `These numbers count the portfolio file (atit.json) and its files only. Projects publish from the Projects page: the public site shows the file's press, talks and events plus the projects you have published. File last edited ${ago(p.updatedAt)} (${when(p.updatedAt)}).` }),
         h('section', { class: 'counts', 'aria-label': 'Counts' },
             count('Entries', p.entryCount.toLocaleString(), `${withPage} with a detail page`),
             count('Detail pages', p.files.pages.count.toLocaleString(), bytes(p.files.pages.bytes)),
