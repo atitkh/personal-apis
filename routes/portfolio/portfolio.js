@@ -3,9 +3,10 @@ const publicationService = require('./publicationService');
 const path = require('path');
 const { readJson } = require('./freshJson');
 const { requireDomain } = require('../../middleware/domain');
+// /atit is generated from the projects domain (published projects) plus the file's highlights; see the service.
+const projection = require('../../services/portfolioProjection');
 
-// atit.json is re-read when it changes on disk, so edits show up without restarting the container.
-const ATIT_JSON = path.join(__dirname, 'atit', 'atit.json');
+// atit.json is re-read when it changes on disk (freshJson), and is read only through the projection.
 const ASHLESHA_JSON = path.join(__dirname, 'ashlesha', 'ashlesha.json');
 
 // <atit>/<folder>/<id><ext>, or null if the id would reach outside that folder.
@@ -14,6 +15,12 @@ function assetPath(folder, id, ext) {
     const file = path.join(dir, String(id) + ext);
     return file.startsWith(dir + path.sep) ? file : null;
 }
+
+// The asset name as the file system resolves it (folder-relative, no extension), for the ownership check.
+const nameOf = (folder, file, ext) => path.relative(path.join(__dirname, 'atit', folder), file).split(path.sep).join('/').slice(0, -ext.length);
+
+// An asset that only unpublished projects point at does not exist for the public.
+const hidden = (kind, folder, file, ext) => projection.assetHidden(kind, nameOf(folder, file, ext));
 
 // A domain the operator switched off in the dashboard answers 503. With no readable database the portfolio
 // stays on (see services/domains.js).
@@ -24,8 +31,7 @@ router.get('/', (req, res) => {
 });
 
 router.get('/atit', (req, res) => {
-    const atitPortfolio = readJson(ATIT_JSON);
-    res.json(atitPortfolio);
+    res.json(projection.atit());
 });
 
 router.get('/atit/md', (req, res) => {
@@ -33,6 +39,11 @@ router.get('/atit/md', (req, res) => {
     const fs = require('fs');
     const filePath = assetPath('md', id, '.md');
     if (!filePath) return res.status(400).send('Error');
+
+    // A project's page comes from the db: published with a page -> the page, otherwise 404. The ownership check
+    // uses the name the file system would resolve (so `./15` is 15), not the raw query.
+    const page = projection.page(nameOf('md', filePath, '.md'));
+    if (page.owner === 'project') return page.text == null ? res.status(404).send('Error') : res.send(page.text);
 
     fs.readFile(filePath, 'utf8', (err, data) => {
         if (err) {
@@ -47,6 +58,7 @@ router.get('/atit/pdf', (req, res) => {
     const fs = require('fs');
     const filePath = assetPath('pdf', id, '.pdf');
     if (!filePath) return res.status(400).send('Error');
+    if (hidden('pdf', 'pdf', filePath, '.pdf')) return res.status(404).send('Error');
 
     fs.readFile(filePath, (err, data) => {
         if (err) {
@@ -62,6 +74,7 @@ router.get('/atit/img', (req, res) => {
     const fs = require('fs');
     const filePath = assetPath('img', id, '.png');
     if (!filePath) return res.status(400).send('Error');
+    if (hidden('img', 'img', filePath, '.png')) return res.status(404).send('Error');
 
     fs.readFile(filePath, (err, data) => {
         if (err) {
@@ -83,6 +96,16 @@ router.use('/atit/demo', (req, res, next) => {
     res.header('Content-Security-Policy', "frame-ancestors 'self' https://atitkharel.com.np https://*.atitkharel.com.np http://localhost:*");
     res.header('Cross-Origin-Resource-Policy', 'cross-origin');
     next();
+}, (req, res, next) => {
+    // The demo folder (first path segment) of an unpublished project answers 404. Resolved like the static handler does.
+    let rel;
+    try { rel = decodeURIComponent(req.path); } catch (e) { return next(); }
+    const dir = path.join(__dirname, 'atit', 'demo');
+    const full = path.join(dir, rel);
+    if (!full.startsWith(dir + path.sep)) return next();
+    const first = path.relative(dir, full).split(path.sep)[0];
+    if (first && projection.assetHidden('demo', first)) return res.status(404).send('Error');
+    next();
 }, require('express').static(require('path').join(__dirname, 'atit', 'demo'), { index: 'index.html' }));
 
 // Animated images (GIF). Same folder as /atit/img, id without the extension.
@@ -97,6 +120,7 @@ router.get('/atit/gif', (req, res) => {
     if (!filePath.startsWith(dir + path.sep)) {
         return res.status(400).send('Error');
     }
+    if (projection.assetHidden('gif', path.relative(dir, filePath).split(path.sep).join('/').slice(0, -4))) return res.status(404).send('Error');
 
     fs.readFile(filePath, (err, data) => {
         if (err) {
@@ -118,7 +142,7 @@ router.get('/ashlesha', (req, res) => {
 // NEW: Get publications from ORCID
 router.get('/atit/publications', async (req, res) => {
     try {
-        const atitPortfolio = readJson(ATIT_JSON);
+        const atitPortfolio = projection.atit();
         const orcidId = atitPortfolio.social_links.orcid.split('/').pop(); // Extract ORCID ID from URL
         const useCache = req.query.cache !== 'false'; // Allow cache bypass with ?cache=false
         
@@ -144,8 +168,8 @@ router.get('/atit/full', async (req, res) => {
     try {
         const useCache = req.query.cache !== 'false';
         
-        // Get static portfolio
-        const atitPortfolio = readJson(ATIT_JSON);
+        // Get static portfolio (the projection: published projects and highlights)
+        const atitPortfolio = projection.atit();
         const orcidId = atitPortfolio.social_links.orcid.split('/').pop(); // Extract ORCID ID from URL
         
         // Get dynamic publications
@@ -179,8 +203,7 @@ router.get('/atit/full', async (req, res) => {
         res.json(merged);
     } catch (error) {
         // If publication fetch fails, return static portfolio only
-        const atitPortfolio = readJson(ATIT_JSON);
-        res.json(atitPortfolio);
+        res.json(projection.atit());
     }
 });
 

@@ -1,0 +1,178 @@
+// The public portfolio, generated: the base keys and the highlights (press, talks, events) come from atit.json, the
+// projects come from the projects domain, and only the PUBLISHED ones, in the legacy entry shape the site reads.
+//
+//   - A file entry whose id is the public_id of ANY project (published or not) is that project's stale copy and is never
+//     served: the db is the source of truth. The other file entries are highlights and are served as they are.
+//   - Projects are written out by an allowlist serializer (public fields + extras); a db row is never serialized.
+//     extras._legacy (key order, int date) only shapes the output and is never written out.
+//   - Nothing is cached here (the file is cached by mtime in freshJson): a publish, unpublish or edit shows on the next request.
+//   - If the db cannot be read, or anything here throws, the file is served exactly as it is (logged), so the site stays up.
+const fs = require('fs');
+const path = require('path');
+const { readJson } = require('../routes/portfolio/freshJson');
+
+const ATIT_DIR = path.join(__dirname, '..', 'routes', 'portfolio', 'atit');
+const ATIT_JSON = path.join(ATIT_DIR, 'atit.json');
+const MD_DIR = path.join(ATIT_DIR, 'md');
+
+// The columns the projection may read. Private fields are not even selected.
+const COLUMNS = 'public_id, published, title, summary, page_md, tech, categories, date_text, image, video, links, doi, extras';
+// Entry keys built from the public fields; extras may add keys, never replace these.
+const CORE = ['id', 'title', 'description', 'image', 'video', 'projectLink', 'categories', 'mainCategory', 'date', 'doi', 'more'];
+// Key order for a project that was not imported from the file (the file's most common shape).
+const DEFAULT_ORDER = ['id', 'doi', 'image', 'video', 'title', 'description', 'more', 'projectLink', 'categories', 'date', 'mainCategory'];
+
+const parse = (v, fallback) => { try { const x = JSON.parse(v); return x == null ? fallback : x; } catch (e) { return fallback; } };
+const plainObject = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const hasPage = (row) => typeof row.page_md === 'string' && row.page_md !== '';
+
+let conn = () => require('../db').get();
+// Tests point the projection at a broken db to check the fallback.
+const useDb = (fn) => { conn = fn; };
+
+function rows(db) {
+    return db.prepare(`SELECT ${COLUMNS} FROM projects WHERE public_id IS NOT NULL`).all();
+}
+
+// One published project -> the legacy entry. Only the fields named here can ever reach the public site.
+function entryOf(row) {
+    const all = plainObject(parse(row.extras, {}));
+    const legacy = plainObject(all._legacy);
+    const extras = {};
+    for (const [k, v] of Object.entries(all)) if (!k.startsWith('_') && !CORE.includes(k)) extras[k] = v;
+    const text = row.date_text == null ? '' : String(row.date_text);
+    const values = {
+        id: row.public_id,
+        title: row.title == null ? '' : row.title,
+        description: row.summary == null ? '' : row.summary,
+        image: row.image == null ? '' : row.image,
+        video: row.video == null ? '' : row.video,
+        projectLink: parse(row.links, []),
+        categories: parse(row.tech, []),
+        mainCategory: parse(row.categories, []),
+        date: legacy.date_number && /^-?\d+$/.test(text) ? Number(text) : text,
+    };
+    if (row.doi != null && row.doi !== '') values.doi = row.doi;
+    // `more` tells the site there is a detail page: an imported project keeps what it had (some had a page and no `more`),
+    // a new one gets true; neither points at a missing page.
+    if (hasPage(row)) {
+        if ('more' in all) values.more = all.more;
+        else if (!Array.isArray(legacy.key_order)) values.more = true;
+    }
+    Object.assign(values, extras);
+    const order = Array.isArray(legacy.key_order) ? legacy.key_order.map(String) : DEFAULT_ORDER;
+    const out = {};
+    for (const k of order) if (values[k] !== undefined && !(k in out)) out[k] = values[k];
+    for (const k of Object.keys(values)) if (!(k in out)) out[k] = values[k];
+    return out;
+}
+
+// { base, highlights, projects (published entries), owned: Set of every project public_id, rows }. Throws if the db fails.
+function build(db) {
+    const file = readJson(ATIT_JSON);
+    const list = rows(db);
+    const owned = new Set(list.map((r) => String(r.public_id)));
+    const highlights = (Array.isArray(file.portfolio) ? file.portfolio : []).filter((e) => !owned.has(String(e && e.id)));
+    const projects = list.filter((r) => r.published === 1).map(entryOf);
+    const base = {};
+    for (const [k, v] of Object.entries(file)) if (k !== 'portfolio') base[k] = v;
+    const byId = (a, b) => Number(a.id) - Number(b.id);
+    const portfolio = [...highlights, ...projects].sort(byId);
+    // Keep the file's key position for `portfolio`.
+    const out = {};
+    for (const k of Object.keys(file)) out[k] = k === 'portfolio' ? portfolio : base[k];
+    if (!('portfolio' in out)) out.portfolio = portfolio;
+    return { data: out, owned, rows: list };
+}
+
+let lastError = null;
+function fallback(err) {
+    const msg = err && err.message ? err.message : String(err);
+    if (msg !== lastError) console.error(`Portfolio projection failed, serving atit.json as it is: ${msg}`);
+    lastError = msg;
+    return readJson(ATIT_JSON);
+}
+
+// The whole public portfolio object. `db` optional (default: the hub db).
+function atit(db) {
+    try {
+        const r = build(db || conn());
+        lastError = null;
+        return r.data;
+    } catch (err) {
+        return fallback(err);
+    }
+}
+
+// The public entries (what /portfolio/atit lists).
+const entries = (db) => {
+    const d = atit(db);
+    return Array.isArray(d.portfolio) ? d.portfolio : [];
+};
+
+// The project with this public id, or null if no project has it. Throws if the db cannot be read.
+function projectById(db, id) {
+    const s = String(id == null ? '' : id);
+    // Only the canonical form (15, not 015): any other spelling is not a project id and keeps the file behaviour.
+    if (!/^\d+$/.test(s) || String(Number(s)) !== s) return null;
+    return db.prepare('SELECT public_id, published, page_md FROM projects WHERE public_id = ?').get(Number(s)) || null;
+}
+
+// The detail page for a public id: { owner: 'project'|'file', text } (text null = no page / not public).
+// A project's page comes from the db (published only); an id no project has keeps the md file. Db failure -> the file.
+function page(id, db) {
+    let p = null;
+    try { p = projectById(db || conn(), id); } catch (err) { fallback(err); p = null; }
+    if (p) return { owner: 'project', text: p.published === 1 && hasPage(p) ? p.page_md : null };
+    const file = path.join(MD_DIR, `${id}.md`);
+    if (!file.startsWith(MD_DIR + path.sep) || !fs.existsSync(file)) return { owner: 'file', text: null };
+    return { owner: 'file', text: fs.readFileSync(file, 'utf8') };
+}
+
+/* ---------- asset ownership ---------- */
+
+// References to served assets inside a text: /portfolio/atit/img?id=NAME, /pdf?id=NAME, /gif?id=NAME, /demo/NAME.
+const REF_QUERY = /\/portfolio\/atit\/(img|pdf|gif)\?(?:[^"'\s)<>\\]*&)?id=([^&#"'\s)<>\\]+)/g;
+const REF_DEMO = /\/portfolio\/atit\/demo\/([^/?#"'\s)<>\\]+)/g;
+const decode = (s) => { try { return decodeURIComponent(s); } catch (e) { return s; } };
+// Asset names are compared normalised, the way the routes resolve them on disk (`a/./b` = `a/b`).
+const norm = (s) => path.posix.normalize(String(s).replace(/\\/g, '/')).replace(/^\/+/, '');
+const keyOf = (kind, name) => `${kind}:${norm(name)}`;
+
+function refsIn(texts) {
+    const out = new Set();
+    for (const v of texts) {
+        const t = typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v);
+        if (!t) continue;
+        for (const m of t.matchAll(REF_QUERY)) out.add(keyOf(m[1], decode(m[2])));
+        for (const m of t.matchAll(REF_DEMO)) out.add(keyOf('demo', decode(m[1])));
+    }
+    return out;
+}
+// A project owns what its image, video, links and page point at. Highlights (file entries) count as public owners.
+const projectRefs = (row) => refsIn([row.image, row.video, row.links, row.page_md, row.extras]);
+const entryRefs = (e) => refsIn([JSON.stringify(e)]);
+
+// Hidden asset keys: owned by at least one unpublished project and by no published project or highlight.
+function hiddenAssets(db) {
+    const { rows: list, owned } = build(db);
+    const pub = new Set();
+    const priv = new Set();
+    for (const r of list) for (const k of projectRefs(r)) (r.published === 1 ? pub : priv).add(k);
+    const file = readJson(ATIT_JSON);
+    for (const e of Array.isArray(file.portfolio) ? file.portfolio : []) if (e && !owned.has(String(e.id))) for (const k of entryRefs(e)) pub.add(k);
+    return new Set([...priv].filter((k) => !pub.has(k)));
+}
+
+// True when the asset (kind img|pdf|gif|demo, name relative to its folder, no extension) must answer 404.
+// Db failure -> false: the site behaves as today.
+function assetHidden(kind, name, db) {
+    try {
+        return hiddenAssets(db || conn()).has(keyOf(kind, name));
+    } catch (err) {
+        fallback(err);
+        return false;
+    }
+}
+
+module.exports = { atit, entries, page, assetHidden, entryOf, build, useDb, ATIT_JSON, ATIT_DIR, MD_DIR };
