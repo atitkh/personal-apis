@@ -301,6 +301,11 @@ await check('a bad port is refused with a message and the Where tab stays on scr
     eq(await page.locator(`${P} #pj-panel-where`).isVisible(), true);
     eq((await one('orbit-tracker')).rev, rev, 'nothing saved');
     await page.locator(`${P} [data-key="rows:deployments"] .pj-row`).first().locator('input[name="deployments-port"]').fill('8081');
+    eq(await page.locator(`${P} [data-key="save:where"]`).isDisabled(), true, 'back to what was saved: nothing to save');
+    await page.locator(`${P} [data-key="rows:deployments"] .pj-row`).first().locator('input[name="deployments-port"]').fill('8082');
+    await saveTab('where');
+    eq((await one('orbit-tracker')).deployments[0].port, 8082);
+    await page.locator(`${P} [data-key="rows:deployments"] .pj-row`).first().locator('input[name="deployments-port"]').fill('8081');
     await saveTab('where');
     eq((await one('orbit-tracker')).deployments[0].port, 8081);
 });
