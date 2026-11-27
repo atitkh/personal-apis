@@ -41,7 +41,8 @@ async function call(path, { fetch, baseUrl, token, timeoutMs }) {
         if (res.status === 429) return { ok: false, status: 429, error: 'rate_limited' };
         if (!res.ok) return { ok: false, status: res.status, error: `http_${res.status}` };
         const body = await res.json();
-        const header = res.headers && typeof res.headers.get === 'function' ? Number(res.headers.get('x-total-count')) : NaN;
+        const raw = res.headers && typeof res.headers.get === 'function' ? res.headers.get('x-total-count') : null;
+        const header = raw == null || raw === '' ? NaN : Number(raw);
         return { ok: true, body, total: Number.isInteger(header) && header >= 0 ? header : null };
     } catch (err) {
         return { ok: false, status: 0, error: err && err.name === 'AbortError' ? 'timeout' : err instanceof SyntaxError ? 'bad_response' : 'network' };
