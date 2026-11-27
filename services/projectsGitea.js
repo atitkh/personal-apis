@@ -8,6 +8,7 @@
 const gitea = require('./adapters/gitea');
 const settings = require('./settings');
 const projects = require('./projects');
+const links = require('./giteaLinks');
 
 const STALE_DAYS = 21;
 const TICK_MS = 10 * 60 * 1000;
@@ -135,6 +136,18 @@ async function refreshAll(conn, opts = {}) {
 
 /* ---------- reading ---------- */
 
+// Browser links (public address, built by giteaLinks, never Gitea's html_url): the repo, its pulls and issues, each recent commit,
+// the latest tag, and the branches in the same order as `branches`.
+function withLinks(pub, r, a) {
+    const { owner, name } = r;
+    const out = { ...a, url: links.repoUrl(pub, owner, name), pulls_url: links.pullsUrl(pub, owner, name), issues_url: links.issuesUrl(pub, owner, name) };
+    if (a.last_commit && a.last_commit.sha) out.last_commit = { ...a.last_commit, url: links.commitUrl(pub, owner, name, a.last_commit.sha) };
+    if (Array.isArray(a.recent_commits)) out.recent_commits = a.recent_commits.map((c) => (c && c.sha ? { ...c, url: links.commitUrl(pub, owner, name, c.sha) } : c));
+    if (Array.isArray(a.branches)) out.branch_urls = a.branches.map((b) => links.branchUrl(pub, owner, name, b));
+    if (a.latest_tag) out.tag_url = links.tagUrl(pub, owner, name, a.latest_tag);
+    return out;
+}
+
 const shapeRow = (a) => ({
     full_name: a.repo_full_name,
     default_branch: a.default_branch,
@@ -154,11 +167,12 @@ const shapeRow = (a) => ({
 // The cached activity of a project row: { configured, last_touched_at, repos } with one entry per Gitea repo the project lists
 // (fetched_at null while never fetched), in the project's order. Private: only for admin, REST and MCP `get`.
 function activity(conn, row, { env = process.env } = {}) {
+    const pub = links.publicOf(conn);
     const have = new Map(conn.prepare('SELECT * FROM project_repo_activity WHERE project_id = ?').all(row.id).map((a) => [a.repo_full_name, a]));
     return {
         configured: gitea.configured(env),
         last_touched_at: row.last_touched_at || null,
-        repos: reposOf(row).map((r) => (have.has(r.full_name) ? shapeRow(have.get(r.full_name)) : { full_name: r.full_name, fetched_at: null, error: null })),
+        repos: reposOf(row).map((r) => withLinks(pub, r, have.has(r.full_name) ? shapeRow(have.get(r.full_name)) : { full_name: r.full_name, fetched_at: null, error: null })),
     };
 }
 
@@ -264,7 +278,9 @@ async function suggestRepos(conn, opts = {}) {
     for (const r of conn.prepare('SELECT repos FROM projects').all()) for (const g of reposOf(r)) linked.add(g.full_name.toLowerCase());
     const list = conn.prepare('SELECT slug, title FROM projects ORDER BY id').all();
     const free = res.repos.filter((r) => !linked.has(r.full_name.toLowerCase()));
-    const matched = matchRepos(free, list).map(({ html_url, ...r }) => ({ ...r, url: html_url }));
+    // Gitea's html_url points at the address the hub reaches it at; the link people open is rebuilt from owner and name.
+    const pub = links.publicOf(conn);
+    const matched = matchRepos(free, list).map(({ html_url, ...r }) => ({ ...r, url: links.repoUrl(pub, r.owner, r.name) }));
     matched.sort((a, b) => (b.suggestions.length ? 1 : 0) - (a.suggestions.length ? 1 : 0) || String(b.updated_at).localeCompare(String(a.updated_at)));
     return { ...out, ok: true, total: res.repos.length, unlinked: free.length, repos: matched.slice(0, SUGGEST_MAX) };
 }

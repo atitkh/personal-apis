@@ -10,6 +10,7 @@
 //                       anything yet, and the Settings page does not show it.
 //   gitea_base_url      http(s) URL the hub reaches Gitea at, no credentials (default http://host.docker.internal:9999).
 //                       The API token is NOT a setting: it is read from the GITEA_ACCESS_TOKEN environment variable.
+//   gitea_public_url    http(s) URL people open Gitea links at, no credentials (default https://git.atitkharel.com.np); every link the hub shows or stores uses it.
 //   gitea_refresh_hours integer 0..168, default 6: how often the hub refreshes linked repos' activity (0 = off)
 const path = require('path');
 
@@ -78,6 +79,18 @@ DEFS.gitea_base_url = {
         return `${u.origin}${u.pathname.replace(/\/+$/, '')}`;
     },
     def: () => GITEA_DEFAULT_URL,
+};
+const GITEA_PUBLIC_DEFAULT = 'https://git.atitkharel.com.np';
+DEFS.gitea_public_url = {
+    parse: (v) => {
+        const bad = () => new SettingError('gitea_public_url must be an http or https address such as https://git.example.com (no user name, password or query).', 'gitea_public_url');
+        if (typeof v !== 'string' || !v.trim() || v.length > 200) throw bad();
+        let u;
+        try { u = new URL(v.trim()); } catch (e) { throw bad(); }
+        if (!/^https?:$/.test(u.protocol) || !u.hostname || u.username || u.password || u.search || u.hash) throw bad();
+        return `${u.origin}${u.pathname.replace(/\/+$/, '')}`;
+    },
+    def: () => GITEA_PUBLIC_DEFAULT,
 };
 DEFS.gitea_refresh_hours = { parse: int('gitea_refresh_hours', 0, 168), def: () => 6 };
 const KEYS = Object.keys(DEFS);

@@ -45,8 +45,8 @@ describe('settings', () => {
         expect(settings.all(conn()).defaults).toMatchObject({ gitea_base_url: 'http://host.docker.internal:9999', gitea_refresh_hours: 6 });
     });
 
-    test('there is no token setting: only these two keys mention Gitea', () => {
-        expect(settings.KEYS.filter((k) => /gitea|token/i.test(k)).sort()).toEqual(['gitea_base_url', 'gitea_refresh_hours']);
+    test('there is no token setting: only these three keys mention Gitea', () => {
+        expect(settings.KEYS.filter((k) => /gitea|token/i.test(k)).sort()).toEqual(['gitea_base_url', 'gitea_public_url', 'gitea_refresh_hours']);
     });
 });
 
@@ -274,7 +274,7 @@ describe('suggest-repos', () => {
         const out = await svc.suggestRepos(conn(), { ...run, fetch: server({ repos: {}, search }) });
         expect(out).toMatchObject({ configured: true, ok: true, error: null, total: 4, unlinked: 3 });
         expect(out.repos.map((r) => r.full_name)).toEqual(['atit/dials-ui', 'atit/flange-tool', 'atit/misc-notes']); // proposals first, then newest
-        expect(out.repos[0]).toMatchObject({ owner: 'atit', name: 'dials-ui', url: `${BASE}/atit/dials-ui`, suggestions: [{ slug: 'dials', title: 'Dials', score: 0.8 }] });
+        expect(out.repos[0]).toMatchObject({ owner: 'atit', name: 'dials-ui', url: "https://git.atitkharel.com.np/atit/dials-ui", suggestions: [{ slug: 'dials', title: 'Dials', score: 0.8 }] });
         expect(out.repos[1].suggestions[0]).toMatchObject({ slug: 'flange-tool', score: 1 });
         expect(out.repos[2].suggestions).toEqual([]);
         expect(conn().prepare('SELECT COUNT(*) AS n, MAX(current_rev) AS r FROM projects').get()).toEqual(before);

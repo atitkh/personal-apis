@@ -1,11 +1,11 @@
 // Settings: the hub time zone, the backup schedule and Gitea (base URL, refresh interval; never the token). Admin session only; never over /hub or MCP.
-// Shape (GET and PUT body): { timezone, backup: { enabled, dir, every_hours, keep, verify_after }, gitea: { base_url, refresh_hours } }. PUT is partial: only the
+// Shape (GET and PUT body): { timezone, backup: { enabled, dir, every_hours, keep, verify_after }, gitea: { base_url, public_url, refresh_hours } }. PUT is partial: only the
 // keys sent change; every one is checked before any is saved. backup.dir null (or empty) goes back to the default folder.
 const settings = require('../../../services/settings');
 const backup = require('../../../services/backup');
 
 const BACKUP_KEYS = ['enabled', 'dir', 'every_hours', 'keep', 'verify_after'];
-const GITEA_KEYS = ['base_url', 'refresh_hours'];
+const GITEA_KEYS = ['base_url', 'public_url', 'refresh_hours'];
 
 const shape = (conn) => {
     const { values, defaults, custom } = settings.all(conn);

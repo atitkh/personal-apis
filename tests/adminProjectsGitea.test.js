@@ -58,7 +58,7 @@ test('REST and MCP cannot refresh: no route, no action, no scope', async () => {
 
 test('get before any refresh: configured, repos never fetched, in the admin API, REST and MCP', async () => {
     const admin = (await agent.get('/admin/api/projects/quartz-console').expect(200)).body;
-    expect(admin.activity).toEqual({ configured: true, last_touched_at: null, repos: [{ full_name: 'atit/quartz', fetched_at: null, error: null }, { full_name: 'atit/broken', fetched_at: null, error: null }] });
+    expect(admin.activity).toEqual({ configured: true, last_touched_at: null, repos: ['quartz', 'broken'].map((n) => ({ full_name: `atit/${n}`, fetched_at: null, error: null, url: `https://git.atitkharel.com.np/atit/${n}`, pulls_url: `https://git.atitkharel.com.np/atit/${n}/pulls`, issues_url: `https://git.atitkharel.com.np/atit/${n}/issues` })) });
     const rest = (await request(app).get('/hub/projects/quartz-console').set(auth('reader')).expect(200)).body;
     expect(rest.activity.repos).toHaveLength(2);
     expect((await agent.get('/admin/api/projects/dials').expect(200)).body.activity).toEqual({ configured: true, last_touched_at: null, repos: [] });
@@ -80,7 +80,7 @@ test('POST /admin/api/projects/:slug/refresh: reads Gitea, stores a failed repo 
 test('get now carries the activity over the admin API, REST and MCP (commit messages and authors included: private domain)', async () => {
     const rest = (await request(app).get('/hub/projects/quartz-console').set(auth('reader')).expect(200)).body;
     expect(rest.last_touched_at).toBe('2026-11-20T10:00:00.000Z');
-    expect(rest.activity.repos[0].recent_commits[0]).toEqual({ sha: 'aaaaaaa', message: 'Wire the quartz dials', author: 'Quill Marrow', at: '2026-11-20T10:00:00.000Z' });
+    expect(rest.activity.repos[0].recent_commits[0]).toEqual({ sha: 'aaaaaaa', message: 'Wire the quartz dials', author: 'Quill Marrow', at: '2026-11-20T10:00:00.000Z', url: 'https://git.atitkharel.com.np/atit/quartz/commit/aaaaaaa' });
     const mcp = (await rpc('agent', 'tools/call', { name: 'projects', arguments: { action: 'get', slug: 'quartz-console' } }).expect(200)).body.result;
     const body = JSON.parse(mcp.content[0].text.replace(`${DATA_NOTE}\n`, ''));
     expect(body.activity.repos[0]).toMatchObject({ full_name: 'atit/quartz', open_issues: 3, default_branch: 'main' });
@@ -125,14 +125,14 @@ test('without GITEA_ACCESS_TOKEN: "not configured" everywhere, nothing called, n
 describe('settings API', () => {
     test('shape, edit, validation, audit; the token is not a setting and never shown', async () => {
         const g = (await agent.get('/admin/api/settings').expect(200)).body;
-        expect(g.settings.gitea).toEqual({ base_url: 'http://host.docker.internal:9999', refresh_hours: 6 });
-        expect(g.defaults.gitea).toEqual({ base_url: 'http://host.docker.internal:9999', refresh_hours: 6 });
+        expect(g.settings.gitea).toEqual({ base_url: 'http://host.docker.internal:9999', public_url: 'https://git.atitkharel.com.np', refresh_hours: 6 });
+        expect(g.defaults.gitea).toEqual({ base_url: 'http://host.docker.internal:9999', public_url: 'https://git.atitkharel.com.np', refresh_hours: 6 });
         expect(g.gitea_token_set).toBe(true);
         expect(JSON.stringify(g)).not.toContain(TOKEN);
         const put = (gitea) => agent.put('/admin/api/settings').set(H).send({ gitea });
         const ok = (await put({ base_url: 'http://172.23.0.1:9999/', refresh_hours: 12 }).expect(200)).body;
         expect(ok.changed.sort()).toEqual(['gitea_base_url', 'gitea_refresh_hours']);
-        expect(ok.settings.gitea).toEqual({ base_url: 'http://172.23.0.1:9999', refresh_hours: 12 });
+        expect(ok.settings.gitea).toEqual({ base_url: 'http://172.23.0.1:9999', public_url: 'https://git.atitkharel.com.np', refresh_hours: 12 });
         expect((await put({ base_url: 'ftp://nope' }).expect(400)).body.field).toBe('gitea_base_url');
         expect((await put({ refresh_hours: 500 }).expect(400)).body.field).toBe('gitea_refresh_hours');
         expect((await put({ token: TOKEN }).expect(400)).body.field).toBe('gitea_token');

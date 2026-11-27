@@ -176,10 +176,11 @@ function freeSlug(db, base) {
 }
 
 // Hosts, owners and names from a repo url, best effort: https://github.com/atitkh/Hub.git -> github, atitkh, Hub.
-function repoParts(url) {
+// `giteaHosts`: more host names that count as our Gitea (the public and the internal address, see giteaLinks.giteaHosts).
+function repoParts(url, giteaHosts = []) {
     const m = /^(?:https?:\/\/(?:[^/@]+@)?|ssh:\/\/(?:[^/@]+@)?|git@)([^/:]+)(?::\d+)?[/:]+([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(url);
     if (!m) return {};
-    const host = /github\.com$/i.test(m[1]) ? 'github' : /gitea/i.test(m[1]) ? 'gitea' : 'other';
+    const host = /github\.com$/i.test(m[1]) ? 'github' : /gitea/i.test(m[1]) || giteaHosts.includes(m[1].toLowerCase()) ? 'gitea' : 'other';
     return { host, owner: m[2], name: m[3] };
 }
 
@@ -189,20 +190,24 @@ const item = (v, name, allowed) => {
     return v;
 };
 
-function cleanRepos(v) {
+// A Gitea repo with owner and name is stored with the public link (giteaLinks), never the address the hub reaches Gitea at.
+function cleanRepos(v, ctx = {}) {
+    const links = ctx.db ? require('./giteaLinks') : null;
+    const known = links ? links.giteaHosts(ctx.db) : [];
     return listOf(v, 'repos', 10).map((r) => {
         item(r, 'repos', ['url', 'host', 'owner', 'name', 'role']);
         const url = line(r.url, 'repo url', 300);
         if (!url) throw fieldErr('bad_repo', 'Each repo needs a url.', 'repos');
-        const parts = repoParts(url);
+        const parts = repoParts(url, known);
         const host = r.host == null || r.host === '' ? parts.host || 'other' : r.host;
         if (!HOSTS.includes(host)) throw fieldErr('bad_repo', `repo host must be one of: ${HOSTS.join(', ')}.`, 'repos');
-        return {
+        const out = {
             url, host,
             owner: line(r.owner, 'repo owner', 80) || parts.owner || null,
             name: line(r.name, 'repo name', 80) || parts.name || null,
             role: line(r.role, 'repo role', 40),
         };
+        return links ? links.publicRepo(links.publicOf(ctx.db), out) : out;
     });
 }
 
@@ -347,7 +352,7 @@ const CLEAN = {
     extras: (v, V) => cleanExtras(v, V),
     status: (v) => { if (!STATUSES.includes(v)) throw fieldErr('bad_status', `status must be one of: ${STATUSES.join(', ')}.`, 'status'); return v; },
     kind: (v) => cleanKind(v),
-    repos: (v) => cleanRepos(v),
+    repos: (v, V, ctx) => cleanRepos(v, ctx),
     locations: (v, V, ctx) => cleanLocations(v, ctx),
     deployments: (v, V, ctx) => cleanDeployments(v, ctx),
     commands: (v) => cleanCommands(v),
@@ -419,7 +424,9 @@ function resolveItem(reg, it) {
 }
 function resolveHosts(db, f, known) {
     const reg = known || registry(db);
-    return { ...f, locations: f.locations.map((l) => resolveItem(reg, l)), deployments: f.deployments.map((d) => resolveItem(reg, d)) };
+    // Gitea repo links are rebuilt on every read from the public address: legacy rows may still hold http://localhost:9999/... urls.
+    const links = require('./giteaLinks');
+    return { ...f, repos: links.publicRepos(links.publicOf(db), f.repos), locations: f.locations.map((l) => resolveItem(reg, l)), deployments: f.deployments.map((d) => resolveItem(reg, d)) };
 }
 const countUnlinked = (reg, f) => [...f.locations, ...f.deployments].filter((x) => x && x.host && !(x.host_id != null && reg.byId.has(Number(x.host_id)))).length;
 
