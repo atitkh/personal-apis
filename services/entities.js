@@ -1,6 +1,10 @@
 // Entities: the people, projects, organizations and topics other records can point at through links. A link to
 // "Mira" is a link to the entity, so everything about that person is one click away from any record.
 //
+// MACHINE REGISTRY (migration 028): kinds `device` and `network` are the registry of machines. A project location or
+// deployment host has to be one of them, by name or alias (services/projects.js stores its id and follows a rename).
+// Specs stay in the notes ("Device. ..."); there is no separate devices table.
+//
 // MODEL (migration 022)
 //   entities          one row per (kind, name), names compared without regard to case. aliases is a JSON array of up to
 //                     10 other names ("MD", "Mira D."); notes is free text.

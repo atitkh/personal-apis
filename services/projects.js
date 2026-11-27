@@ -9,6 +9,12 @@
 //   project_revisions every change stores the editable fields as a new revision (rev 1 = as first filed, never
 //                     rewritten); restore puts a project back to an earlier revision as a new revision.
 //
+// MACHINES (migration 028): a location or deployment `host` is a device or network entity (services/entities.js), matched by
+// name or alias without regard to case. Each item stores { host_id, host } with host = the canonical name at save time; reads
+// resolve the current name from host_id (a rename follows) and add host_kind and host_aliases. An unknown host is refused (400
+// unknown_host, with the valid names). Rows saved before 028 keep their text with host_id null and are flagged `unlinked`
+// (get, the unlinked_hosts count on list rows, hostCheck, the briefing); a restore or the import keeps such text as it is.
+//
 // IDENTITY: slug (kebab, unique, never changes, at most 40 characters: it is the id used by REST, MCP and links) and
 // public_id (the portfolio's existing integer id; imported projects keep theirs, a new one is assigned at first publish).
 //

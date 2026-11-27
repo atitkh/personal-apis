@@ -5,6 +5,11 @@ const projects = require('/app/services/projects');
 
 const c = db.get();
 const ADMIN = { admin: true };
+// Hosts have to be device or network entities (the machine registry): the machines the invented projects live on.
+require('/app/services/entities');
+for (const name of ['dev box', 'laptop', 'docker host', 'nas', 'edge']) {
+    require('/app/services/entities').create(c, { kind: 'device', name }, 'seed');
+}
 const add = (o) => projects.create(c, o, 'seed', ADMIN);
 
 add({
