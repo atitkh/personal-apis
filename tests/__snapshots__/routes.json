@@ -176,6 +176,7 @@
     "POST /admin/api/projects",
     "GET /admin/api/projects/:slug",
     "GET /admin/api/projects/:slug/history",
+    "GET /admin/api/projects/:slug/lint",
     "PATCH /admin/api/projects/:slug",
     "POST /admin/api/projects/:slug/note",
     "POST /admin/api/projects/:slug/restore",
