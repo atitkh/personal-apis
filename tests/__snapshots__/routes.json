@@ -171,6 +171,7 @@
     "GET /admin/api/trips/:id/delete-preview",
     "DELETE /admin/api/trips/:id",
     "GET /admin/api/projects",
+    "GET /admin/api/projects/stats",
     "GET /admin/api/projects/locate",
     "POST /admin/api/projects/import",
     "POST /admin/api/projects/refresh-all",

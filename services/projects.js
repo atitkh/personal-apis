@@ -564,6 +564,40 @@ function stats(db) {
     return { records: r.n, label: r.n === 1 ? 'project' : 'projects', lastChange: r.last || null };
 }
 
+// The Projects home page: per project the machines it uses (names only, from locations and deployments), plus the totals the
+// stat tiles show. Read only, admin dashboard only; no notes, paths, commands or addresses.
+// { totals: { projects, by_status, published, private, needs_details, unlinked_hosts }, projects: { slug: { hosts: [{ host, host_id, kind, unlinked, uses }] } },
+//   machines: [{ id, kind, name, projects }] }
+function boardStats(db) {
+    const reg = registry(db);
+    const by_status = Object.fromEntries(STATUSES.map((s) => [s, 0]));
+    const totals = { projects: 0, by_status, published: 0, private: 0, needs_details: 0, unlinked_hosts: 0 };
+    const per = {};
+    const use = new Map();
+    for (const row of db.prepare('SELECT * FROM projects').all()) {
+        const f = editable(row);
+        totals.projects++;
+        if (f.status in by_status) by_status[f.status]++;
+        if (row.published) totals.published++; else totals.private++;
+        if (!f.repos.length || !f.locations.length) totals.needs_details++;
+        totals.unlinked_hosts += countUnlinked(reg, f);
+        const hosts = new Map();
+        for (const [uses, list] of [['location', f.locations], ['deployment', f.deployments]]) {
+            for (const x of list) {
+                if (!x || !x.host) continue;
+                const m = x.host_id != null ? reg.byId.get(Number(x.host_id)) : null;
+                const key = m ? `m${m.id}` : `t${String(x.host).toLowerCase()}`;
+                const have = hosts.get(key) || (m ? { host: m.name, host_id: m.id, kind: m.kind, unlinked: false, uses: [] } : { host: x.host, host_id: null, kind: null, unlinked: true, uses: [] });
+                if (!have.uses.includes(uses)) have.uses.push(uses);
+                hosts.set(key, have);
+                if (m) use.set(m.id, (use.get(m.id) || new Set()).add(row.id));
+            }
+        }
+        per[row.slug] = { hosts: [...hosts.values()] };
+    }
+    return { totals, projects: per, machines: reg.list.map((m) => ({ id: m.id, kind: m.kind, name: m.name, projects: use.has(m.id) ? use.get(m.id).size : 0 })) };
+}
+
 /* ---------- writes ---------- */
 
 // What an audit row may say: id, rev and the NAMES of the fields that changed (and the publish state when it changed).
@@ -727,6 +761,6 @@ const removedAuditDetail = (r) => ({ id: r.id, published: r.published, ...r.coun
 module.exports = {
     ProjectError, STATUSES, HOSTS, FIELDS, PUBLIC_FIELDS, PRIVATE_FIELDS, JSON_FIELDS, LIST_MAX, SLUG_MAX, NOTE_APPEND_MAX, ATIT_JSON,
     build, editable, insert, commit, need, slugify, freeSlug, deriveDateSort, nextPublicId, repoParts,
-    shape, brief, list, get, locate, history, stats, hostCheck, registry, matchMachine, MACHINE_KINDS, create, update, addNote, restore, auditDetail,
+    shape, brief, list, get, locate, history, stats, boardStats, hostCheck, registry, matchMachine, MACHINE_KINDS, create, update, addNote, restore, auditDetail,
     removalPreview, remove, removedAuditDetail,
 };

@@ -172,6 +172,19 @@ function badges(conn) {
     return out;
 }
 
+// For the Projects home: commits in the last 30 days over every repo read successfully ({ commits_30d, projects: { slug: n }, read_repos }).
+function commitStats(conn) {
+    const out = { commits_30d: 0, read_repos: 0, projects: {} };
+    for (const a of conn.prepare(`SELECT p.slug, SUM(CASE WHEN a.ok_at IS NOT NULL THEN a.commit_count_30d END) AS n, COUNT(a.ok_at) AS ok FROM project_repo_activity a
+        JOIN projects p ON p.id = a.project_id GROUP BY p.slug`).all()) {
+        if (!a.ok) continue;
+        out.projects[a.slug] = a.n || 0;
+        out.commits_30d += a.n || 0;
+        out.read_repos += a.ok;
+    }
+    return out;
+}
+
 // Active projects untouched for STALE_DAYS or more (last_touched_at known): [{ slug, title, days }], stalest first.
 function stale(conn, now = new Date()) {
     return conn.prepare(`SELECT slug, title, last_touched_at FROM projects WHERE status = 'active' AND last_touched_at IS NOT NULL`).all()
@@ -257,5 +270,5 @@ async function suggestRepos(conn, opts = {}) {
 }
 
 module.exports = {
-    STALE_DAYS, config, giteaRepos, refreshProject, refreshAll, activity, badges, stale, tick, start, suggestRepos, matchRepos, similarity,
+    STALE_DAYS, config, giteaRepos, refreshProject, refreshAll, activity, badges, commitStats, stale, tick, start, suggestRepos, matchRepos, similarity,
 };

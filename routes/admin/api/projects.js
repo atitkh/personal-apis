@@ -23,6 +23,21 @@ module.exports = (api) => {
         res.json({ ...out, projects: out.projects.map((p) => (badges[p.slug] ? { ...p, ...badges[p.slug] } : p)) });
     }));
 
+    // The Projects home: machines per project, the totals, commits over the last 30 days, stale projects. Read only, admin only.
+    api.get('/projects/stats', projectHandler((req, res, conn) => {
+        const board = projects.boardStats(conn);
+        const commits = projectsGitea.commitStats(conn);
+        const stale = projectsGitea.stale(conn);
+        for (const [slug, row] of Object.entries(board.projects)) { row.commits_30d = commits.projects[slug] == null ? null : commits.projects[slug]; }
+        res.json({
+            totals: { ...board.totals, stale: stale.length, commits_30d: commits.commits_30d, read_repos: commits.read_repos },
+            stale: stale.map((s) => ({ slug: s.slug, days: s.days })),
+            projects: board.projects,
+            machines: board.machines,
+            stale_days: projectsGitea.STALE_DAYS,
+        });
+    }));
+
     api.get('/projects/locate', projectHandler((req, res, conn) => {
         res.json(projects.locate(conn, req.query.q));
     }));
