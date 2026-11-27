@@ -32,10 +32,8 @@ const DESCRIBE = {
     // Titles only, never the body. A note in the trash does not exist for links.
     notes: (db, id) => { const r = db.prepare('SELECT title, kind, updated_at FROM notes WHERE id = ? AND removed_at IS NULL').get(id); return r && { title: r.title, kind: r.kind, date: r.updated_at.slice(0, 10) }; },
     portfolio(db, id) {
-        const path = require('path');
-        const { readJson } = require('../routes/portfolio/freshJson');
-        const data = readJson(path.join(__dirname, '..', 'routes', 'portfolio', 'atit', 'atit.json'));
-        const e = (Array.isArray(data.portfolio) ? data.portfolio : []).find((x) => String(x.id) === id);
+        // The public projection: an unpublished project does not exist for portfolio links (hidden, like a deleted record).
+        const e = require('./portfolioProjection').entries(db).find((x) => String(x.id) === id);
         return e ? { title: e.title || '', date: e.date ? String(e.date) : undefined } : null;
     },
 };

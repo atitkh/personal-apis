@@ -19,9 +19,12 @@ const REGISTRY = {
         defaultEnabled: true,
         // Turning this off takes the public site down, so the dashboard asks twice.
         confirmOff: 'Your public portfolio site stops loading until this is turned back on.',
-        stats: () => {
+        // Counts what the public sees (the projection: highlights + published projects), so a count says nothing about
+        // unpublished projects. lastChange is the file's.
+        stats: (db) => {
             const p = require('./adminStats').portfolio();
-            return { records: p.entryCount, label: p.entryCount === 1 ? 'entry' : 'entries', lastChange: p.updatedAt };
+            const n = require('./portfolioProjection').entries(db).length;
+            return { records: n, label: n === 1 ? 'entry' : 'entries', lastChange: p.updatedAt };
         },
     },
     places: {
@@ -67,7 +70,7 @@ const REGISTRY = {
     },
     // Atit's projects: private working facts (where the code lives, how to run it, status, next step) plus the public fields a
     // published project feeds the portfolio with (services/projects.js). Agent tool services/mcp/domains/projects.js; no
-    // briefing hook. The public portfolio domain is unchanged and reads no data from here yet.
+    // briefing hook. The public portfolio is generated from the published projects (services/portfolioProjection.js).
     projects: {
         title: 'Projects',
         sensitivity: 'private',   // code paths, hosts, deployments and working notes

@@ -123,7 +123,8 @@ function projectById(db, id) {
 function page(id, db) {
     let p = null;
     try { p = projectById(db || conn(), id); } catch (err) { fallback(err); p = null; }
-    if (p) return { owner: 'project', text: p.published === 1 && hasPage(p) ? p.page_md : null };
+    // An empty page ('' from an empty md file) is still a page, as the file was.
+    if (p) return { owner: 'project', text: p.published === 1 && typeof p.page_md === 'string' ? p.page_md : null };
     const file = path.join(MD_DIR, `${id}.md`);
     if (!file.startsWith(MD_DIR + path.sep) || !fs.existsSync(file)) return { owner: 'file', text: null };
     return { owner: 'file', text: fs.readFileSync(file, 'utf8') };

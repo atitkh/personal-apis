@@ -190,10 +190,8 @@ const ADAPTERS = {
     },
 
     portfolio(db, terms, limit) {
-        const { readJson } = require('../routes/portfolio/freshJson');
-        const path = require('path');
-        const data = readJson(path.join(__dirname, '..', 'routes', 'portfolio', 'atit', 'atit.json'));
-        const entries = Array.isArray(data.portfolio) ? data.portfolio : [];
+        // The public projection: an unpublished project is not in the portfolio domain.
+        const entries = require('./portfolioProjection').entries(db);
         const out = [];
         for (const e of entries) {
             const text = [e.title, e.description, [].concat(e.mainCategory || []).join(' '), [].concat(e.categories || []).join(' ')].join(' ').toLowerCase();

@@ -1,22 +1,10 @@
-// MCP tool for the portfolio domain: read-only, from the same files the public /portfolio routes serve.
-const fs = require('fs');
-const path = require('path');
-const { readJson } = require('../../../routes/portfolio/freshJson');
+// MCP tool for the portfolio domain: read-only, exactly what the public /portfolio routes serve (the projection:
+// file highlights + published projects; an unpublished project does not exist here).
+const projection = require('../../../services/portfolioProjection');
 const { ToolError, clip, MAX_TEXT_CHARS } = require('../util');
 
-const ATIT_DIR = path.join(__dirname, '..', '..', '..', 'routes', 'portfolio', 'atit');
-const MD_DIR = path.join(ATIT_DIR, 'md');
-
-const entries = () => {
-    const data = readJson(path.join(ATIT_DIR, 'atit.json'));
-    return Array.isArray(data.portfolio) ? data.portfolio : [];
-};
-
-function page(id) {
-    const file = path.join(MD_DIR, `${id}.md`);
-    if (!file.startsWith(MD_DIR + path.sep) || !fs.existsSync(file)) return null;
-    return fs.readFileSync(file, 'utf8');
-}
+const entries = () => projection.entries();
+const page = (id) => projection.page(id).text;
 
 module.exports = {
     domain: 'portfolio',

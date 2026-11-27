@@ -175,11 +175,9 @@ const SOURCES = {
         .map((r) => ({ id: r.id, title: r.title, text: [r.title, r.destination, r.kind, r.notes, r.items].filter(Boolean).join('. '), snippet: r.destination || r.notes || r.kind, date: r.start_date || undefined, kind: r.kind })),
     lifelog: (db) => db.prepare("SELECT id, kind, title, detail, place, local_date FROM lifelog_episodes WHERE status = 'active'").all()
         .map((r) => ({ id: r.id, title: r.title, text: [r.kind, r.title, r.detail, r.place].filter(Boolean).join('. '), snippet: r.detail || r.kind, date: r.local_date, kind: r.kind })),
-    portfolio() {
-        const path = require('path');
-        const { readJson } = require('../routes/portfolio/freshJson');
-        const data = readJson(path.join(__dirname, '..', 'routes', 'portfolio', 'atit', 'atit.json'));
-        return (Array.isArray(data.portfolio) ? data.portfolio : []).map((e) => ({
+    // The public projection: an unpublished project is not embedded (and a vector it had is dropped on the next pass).
+    portfolio(db) {
+        return require('./portfolioProjection').entries(db).map((e) => ({
             id: e.id, title: e.title || '', text: [e.title, e.description, [].concat(e.mainCategory || []).join(' '), [].concat(e.categories || []).join(' ')].filter(Boolean).join('. '),
             snippet: e.description || '', date: e.date ? String(e.date) : undefined, kind: [].concat(e.mainCategory || [])[0] || undefined,
         }));
@@ -274,9 +272,12 @@ async function query(conn, q, { visible = null, domains: only, per = 10, fetchIm
     if (!names.length) return {};
     const [qv] = await embed(conn, [clip(q, 500)], { fetchImpl, timeoutMs: QUERY_TIMEOUT_MS });
     const rows = conn.prepare(`SELECT domain, record_id, title, snippet, date, kind, dim, vector FROM embeddings WHERE model = ? AND domain IN (${names.map(() => '?').join(',')})`).all(c.model, ...names);
+    // A portfolio vector stored before its project was unpublished must not answer before the next indexing pass.
+    const publicIds = names.includes('portfolio') ? new Set(require('./portfolioProjection').entries(conn).map((e) => String(e.id))) : null;
     const scored = [];
     for (const r of rows) {
         if (r.dim !== qv.length) continue;
+        if (r.domain === 'portfolio' && !publicIds.has(String(r.record_id))) continue;
         const v = fromBlob(r.vector);
         let s = 0;
         for (let i = 0; i < v.length; i++) s += v[i] * qv[i];
