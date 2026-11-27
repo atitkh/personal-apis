@@ -64,10 +64,10 @@ async function signIn() {
     await page.waitForLoadState('networkidle');
 }
 const D = 'dialog.drawer[open]';
-const tab = async (id) => { await page.locator(`${D} [data-key="tab:${id}"]`).click(); await page.waitForSelector(`${D} #pj-panel-${id}:not([hidden])`); };
+const P = '.pj-page';
+const tab = async (id) => { await page.locator(`${P} [data-key="tab:${id}"]`).click(); await page.waitForSelector(`${P} #pj-panel-${id}:not([hidden])`); };
 const one = async (slug) => (await api(`/projects/${slug}`)).body;
-const openProject = async (slug) => { await go(`projects/${slug}`); await page.waitForSelector(`${D} .pj-tabs`); };
-const save = async () => { await page.locator(`${D} [data-key="pj-save"]`).click(); await waitToast(/Changes saved|Nothing changed/); await quiet(); };
+const openProject = async (slug) => { await go(`projects/${slug}`); await page.waitForSelector(`${P} .pj-tabs`); };
 
 await signIn();
 const cards = () => page.locator('.pj-card').evaluateAll((els) => els.map((e) => e.getAttribute('data-slug')));
@@ -88,13 +88,11 @@ await check('Dusty Tool (active, 45 days) is marked stale; the idea is not', asy
     eq(await page.locator('.pj-card[data-slug="orbit-probe"] .pj-touched.is-stale').count(), 0);
     eq(await page.locator('.pj-card[data-slug="old-idea"] .pj-touched.is-stale').count(), 0);
 });
-await check('Recently touched: a flat list, newest first, only projects with a date', async () => {
+await check('Recently touched: only projects with a date, newest first within each status column', async () => {
     await go('projects?act=recent');
     await page.waitForSelector('.pj-card');
     eq((await cards()).join(','), 'orbit-probe,dusty-tool,old-idea');
-    eq(await page.locator('.pj-group').count(), 1);
-    ok(/Recently touched, 3/.test(await text('.pj-group h2')), 'heading');
-    eq(await page.locator('[aria-label="Filter by activity"] [aria-current]').innerText().then((t) => t.replace(/,.*/, '')), 'Recently touched');
+    eq(await page.locator('[aria-label="Filter by state"] [aria-current]').innerText().then((t) => t.replace(/,.*/, '')), 'Recently touched');
 });
 await check('Stale 21+ days: only active projects untouched for 21 days', async () => {
     await go('projects?act=stale');
@@ -108,31 +106,31 @@ await check('Stale 21+ days: only active projects untouched for 21 days', async 
 await check('Activity tab: a repo read fine shows counts, tag, branches and commits; the failing repo says why', async () => {
     await openProject('orbit-probe');
     await tab('activity');
-    const panel = `${D} #pj-panel-activity`;
+    const panel = `${P} #pj-panel-activity`;
     eq(await page.locator(`${panel} .pj-repo`).count(), 2);
     const ok1 = page.locator(`${panel} [data-repo="example/orbit-probe"]`);
     const t = await ok1.innerText();
-    for (const w of ['Open pull requests', '2', 'Open issues', '4', 'v2.0.1', 'main, dials', 'Wire the dials', 'Fix the flange', 'Pat Example', 'abc1234']) ok(t.includes(w), `missing ${w} in ${t.slice(0, 200)}`);
+    for (const w of ['Open pull requests', '2', 'Open issues', '4', 'v2.0.1', 'main', 'dials', 'Wire the dials', 'Fix the flange', 'Pat Example', 'abc1234']) ok(t.includes(w), `missing ${w} in ${t.slice(0, 200)}`);
     const bad = page.locator(`${panel} [data-repo="example/orbit-docs"]`);
     ok(/no such repo/i.test(await bad.locator('[data-key="repo-error"]').innerText()), 'error words');
     ok(/Not read yet/.test(await bad.innerText()) === false, 'a repo with an error but no data is not "not read yet"... shows only the error');
     await shot('projects-gitea-activity');
 });
 await check('the scratch hub has no token: the tab says so in words (naming the environment variable) and has no Refresh button', async () => {
-    const panel = `${D} #pj-panel-activity`;
+    const panel = `${P} #pj-panel-activity`;
     ok(/GITEA_ACCESS_TOKEN/.test(await text(`${panel} [data-key="activity-not-configured"]`)), 'notice');
     eq(await page.locator(`${panel} [data-key="refresh-activity"]`).count(), 0);
 });
-await check('the Save button is hidden on the Activity tab and back on Overview', async () => {
-    ok(await page.locator(`${D} [data-key="pj-save"]`).isHidden(), 'hidden on activity');
+await check('the Activity tab has no Save bar; Overview has its own', async () => {
+    eq(await page.locator(`${P} [data-key="save:details"]`).isVisible(), false, 'hidden on activity');
     await tab('overview');
-    ok(await page.locator(`${D} [data-key="pj-save"]`).isVisible(), 'visible on overview');
+    ok(await page.locator(`${P} [data-key="save:details"]`).isVisible(), 'visible on overview');
 });
 await check('a project without a Gitea repo says how to add one', async () => {
     await openProject('no-repo-project');
     await tab('activity');
-    ok(/No Gitea repo is listed/.test(await text(`${D} [data-key="activity-no-repos"]`)), 'notice');
-    eq(await page.locator(`${D} [data-repo]`).count(), 0);
+    ok(/No Gitea repo is listed/.test(await text(`${P} [data-key="activity-no-repos"]`)), 'notice');
+    eq(await page.locator(`${P} [data-repo]`).count(), 0);
 });
 await check('the activity is in the project API (admin) and absent from the public portfolio', async () => {
     const p = (await api('/projects/orbit-probe')).body;
@@ -187,14 +185,14 @@ await check('the activity page words the setting change', async () => {
     await page.waitForFunction(() => /Gitea address/.test(document.querySelector('.content .view').innerText), null, { timeout: 8000 });
     ok(/Gitea address/.test(await text('.content .view')), 'wording');
 });
-await check('390 px: list and Activity tab fit', async () => {
+await check('390 px: board and Activity tab fit', async () => {
     await page.setViewportSize({ width: 390, height: 800 });
     await go('projects');
     await page.waitForSelector('.pj-card');
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'page width');
     await openProject('orbit-probe');
     await tab('activity');
-    ok(await page.evaluate(() => { const d = document.querySelector('dialog.drawer .drawer-body'); return d.scrollWidth <= d.clientWidth + 1; }), 'no sideways scroll');
+    ok(await page.evaluate(() => { const d = document.querySelector('.pj-page .pj-panels'); return d.scrollWidth <= d.clientWidth + 1; }), 'no sideways scroll');
     await shot('projects-gitea-mobile');
     await page.setViewportSize({ width: 1280, height: 900 });
 });

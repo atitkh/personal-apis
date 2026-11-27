@@ -281,7 +281,7 @@ await check('edit where it lives: change a path, add a location (pick nas), remo
     await dep.locator('select[name="deployments-host"]').selectOption('edge');
     await dep.locator('input[name="deployments-port"]').fill('9090');
     ok((await text(`${P} [data-key="save:where-state"]`)).includes('Unsaved'), 'unsaved note');
-    ok((await text(`${P} [data-key="unsaved"]`)).includes('Where it lives'), 'page-level unsaved note');
+    await page.waitForFunction(() => /Where it lives/.test(document.querySelector('.pj-page [data-key="unsaved"]').textContent), null, { timeout: 3000 });
     await saveTab('where');
     ok((await text(`${P} [data-key="save:where-state"]`)).includes('Saved at'), 'saved note');
     eq(await page.locator(`${P} [data-key="unsaved"]`).isVisible(), false, 'page-level note gone');
@@ -344,7 +344,7 @@ await check('Overview: the next step edits in place and saves with Enter; Escape
     eq((await text(`${P} [data-key="next-text"]`)).trim(), 'Ship the pass predictor');
     await page.locator(`${P} [data-key="next-edit"]`).click();
     await page.fill(`${P} [data-key="next-input"]`, 'Ship the pass predictor and docs');
-    ok((await text(`${P} [data-key="unsaved"]`)).includes('next step'), 'page note');
+    await page.waitForFunction(() => /next step/.test(document.querySelector('.pj-page [data-key="unsaved"]').textContent), null, { timeout: 3000 });
     await page.keyboard.press('Enter');
     await waitToast(/Next step saved/); await quiet();
     eq((await one('orbit-tracker')).next_step, 'Ship the pass predictor and docs');
