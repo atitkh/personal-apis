@@ -58,6 +58,43 @@ test('only the admin API publishes; a published project keeps its public id; adm
     await agent.patch('/admin/api/projects/zorblax-console').set(H).send({ published: 'maybe' }).expect(400);
 });
 
+test('publishing is linted: findings answer 409 and change nothing unless confirm is sent; unpublishing never needs it', async () => {
+    const A = '/admin/api/projects/leaky-demo';
+    const rowCount = () => db.get().prepare('SELECT COUNT(*) AS n FROM project_revisions').get().n;
+    const auditCount = () => db.get().prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action LIKE 'project_%'").get().n;
+    await agent.post('/admin/api/projects').set(H).send({
+        title: 'Leaky Demo', summary: 'Runs at 192.168.4.20 for now', locations: [{ host: 'vortexbox', path: '/srv/x' }], page_md: 'Token pak_abcdefghij1234567890 here',
+    }).expect(201);
+    const lintOut = (await agent.get(`${A}/lint`).expect(200)).body;
+    expect(lintOut.findings.map((f) => `${f.kind}:${f.field}`).sort()).toEqual(['private_ip:summary', 'token:page_md']);
+    expect(JSON.stringify(lintOut)).not.toContain('abcdefghij1234567890');
+    await agent.get('/admin/api/projects/nope/lint').expect(404);
+    const revs = rowCount();
+    const audits = auditCount();
+    const refused = await agent.patch(A).set(H).send({ published: 1 }).expect(409);
+    expect(refused.body).toMatchObject({ code: 'lint', findings: expect.any(Array) });
+    expect(refused.body.findings).toHaveLength(2);
+    expect(JSON.stringify(refused.body)).not.toContain('abcdefghij1234567890');
+    expect((await agent.get(A).expect(200)).body).toMatchObject({ published: 0, public_id: null });
+    expect(rowCount()).toBe(revs);
+    expect(auditCount()).toBe(audits);
+    await agent.patch(A).set(H).send({ published: 1, confirm: 'yes' }).expect(409);
+    expect((await agent.patch(A).set(H).send({ published: 1, confirm: true }).expect(200)).body).toMatchObject({ published: 1, fields: ['published'] });
+    expect((await agent.get(A).expect(200)).body).toMatchObject({ published: 1 });
+    // a published project: a change to a public field is linted, one to a private field is not
+    await agent.patch(A).set(H).send({ next_step: 'ssh 10.0.0.5' }).expect(200);
+    expect((await agent.patch(A).set(H).send({ summary: 'Now at 10.0.0.9' }).expect(409)).body.findings.length).toBeGreaterThan(0);
+    expect((await agent.get(A).expect(200)).body.summary).toBe('Runs at 192.168.4.20 for now');
+    await agent.patch(A).set(H).send({ summary: 'Clean summary' }).expect(409);
+    await agent.patch(A).set(H).send({ summary: 'Clean summary', page_md: 'Clean page', locations: [] }).expect(200);
+    // unpublish is one step, even while the text is dirty
+    await agent.patch(A).set(H).send({ summary: 'again 10.0.0.9', confirm: true }).expect(200);
+    expect((await agent.patch(A).set(H).send({ published: 0 }).expect(200)).body).toMatchObject({ published: 0 });
+    // an unpublished project's public fields are not linted until it is published
+    await agent.patch(A).set(H).send({ summary: 'draft 10.0.0.8' }).expect(200);
+    await agent.delete(A).set(H).send({ confirm: true }).expect(200);
+});
+
 test('delete needs confirm, previews the links, takes them with it and audits without the title', async () => {
     links.add(db.get(), { from: { domain: 'projects', id: 'zorblax-console' }, to: { domain: 'projects', id: 'hub' } }, 't');
     expect((await agent.get('/admin/api/projects/zorblax-console/delete-preview').expect(200)).body).toMatchObject({ label: TITLE, counts: { links: 1 } });
