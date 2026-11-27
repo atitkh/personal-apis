@@ -200,7 +200,7 @@ await check('a secret-looking vault name is refused and points at the Overview f
 });
 
 // ---- public page ----
-await check('Public page: public fields, Published indicator, disabled publish switch with its label', async () => {
+await check('Public page: public fields, Published indicator, an enabled publish switch showing it is on', async () => {
     await openProject('orbit-tracker');
     await tab('public');
     eq(await page.inputValue(`${D} input[name="title"]`), 'Orbit Tracker');
@@ -209,11 +209,12 @@ await check('Public page: public fields, Published indicator, disabled publish s
     ok((await text(`${D} [data-key="published-state"]`)).includes('Published'), 'indicator');
     const sw = page.locator(`${D} [data-key="publish-switch"]`);
     eq(await sw.getAttribute('role'), 'switch');
-    eq(await sw.isDisabled(), true, 'disabled');
+    eq(await sw.isDisabled(), false, 'enabled');
     eq(await sw.getAttribute('aria-checked'), 'true');
-    ok((await text(`${D} .pj-switch-row`)).includes('Publishing arrives in stage 3'), 'label');
-    await sw.click({ force: true, timeout: 1500 }).catch(() => {});
-    eq((await one('orbit-tracker')).published, 1, 'still published');
+    ok((await text(`${D} .pj-switch-row`)).includes('Switch off to unpublish'), 'label');
+    ok(!(await text(`${D} .pj-switch-row`)).includes('stage 3'), 'no stage 3 wording');
+    ok((await text(`${D} [data-key="lint-state"]`)).startsWith('Clean'), 'lint clean');
+    eq(await page.locator(`${D} [data-key="lint-finding"]`).count(), 0);
 });
 await check('the markdown editor shows the existing page text and Preview renders it', async () => {
     ok((await page.inputValue(`${D} textarea[name="page_md"]`)).startsWith('# Orbit Tracker'), 'existing text');
@@ -324,6 +325,92 @@ await check('palette: New project and project titles are offered; Go to lists Pr
     await page.keyboard.type('aurora');
     await page.waitForFunction(() => /Aurora Mapper/.test(document.querySelector('dialog[open]').innerText));
     await page.keyboard.press('Escape');
+});
+
+// ---- publish switch and lint ----
+const sw = () => page.locator(`${D} [data-key="publish-switch"]`);
+const dlg = 'dialog[open]:not(.drawer)';
+await check('publish switch, clean project: lint says Clean; one click publishes; one click unpublishes, no dialog either way', async () => {
+    await openProject('lunar-notes');
+    await tab('public');
+    ok((await text(`${D} [data-key="lint-state"]`)).startsWith('Clean'), 'clean');
+    eq(await sw().getAttribute('aria-checked'), 'false');
+    eq((await one('lunar-notes')).published, 0);
+    await sw().click();
+    await waitToast(/Published/); await quiet();
+    eq(await page.locator(dlg).count(), 0, 'no dialog');
+    const p = await one('lunar-notes');
+    eq(p.published, 1); ok(Number.isInteger(p.public_id), 'public id');
+    await tab('public');
+    eq(await sw().getAttribute('aria-checked'), 'true');
+    await shot('projects-publish-clean');
+    await sw().click();
+    await waitToast(/Unpublished/); await quiet();
+    eq(await page.locator(dlg).count(), 0, 'no dialog');
+    eq((await one('lunar-notes')).published, 0);
+});
+await check('publish switch, findings: the list shows before the switch; cancelling changes nothing; confirming publishes; unpublishing is one click', async () => {
+    const r = await page.evaluate(async () => (await fetch('/admin/api/projects/nebula-sketches', { method: 'PATCH', headers: { 'X-Requested-With': 'hub-admin', 'Content-Type': 'application/json' }, body: JSON.stringify({ summary: 'Runs at 192.168.4.20 and /home/atit/art' }) })).status);
+    eq(r, 200);
+    await openProject('nebula-sketches');
+    await tab('public');
+    ok((await text(`${D} [data-key="lint-state"]`)).includes('2 private details'), 'count');
+    const items = await page.locator(`${D} [data-key="lint-finding"]`).allInnerTexts();
+    eq(items.length, 2);
+    ok(items.some((t) => t.includes('Private address') && t.includes('192.168.4.20')), 'ip finding');
+    ok(items.some((t) => t.includes('Absolute path') && t.includes('/home/atit/art')), 'path finding');
+    ok((await text(`${D} .pj-switch-row`)).includes('asked to confirm'), 'switch text');
+    await shot('projects-publish-findings');
+    await sw().click();
+    await page.waitForSelector(dlg);
+    ok((await text(dlg)).includes('gives away private details'), 'dialog title');
+    eq(await page.locator(`${dlg} [data-key="lint-finding"]`).count(), 2);
+    await page.locator(`${dlg} .dialog-actions .btn`).first().click();
+    await page.waitForTimeout(300);
+    eq((await one('nebula-sketches')).published, 0, 'cancel keeps it private');
+    await sw().click();
+    await page.waitForSelector(dlg);
+    await confirmYes();
+    await waitToast(/Published/); await quiet();
+    eq((await one('nebula-sketches')).published, 1);
+    await tab('public');
+    await sw().click();
+    await waitToast(/Unpublished/); await quiet();
+    eq(await page.locator(dlg).count(), 0, 'no dialog to unpublish');
+    eq((await one('nebula-sketches')).published, 0);
+});
+await check('unsaved edits stop the switch (publishing reads the saved text); the API refuses without confirm', async () => {
+    await tab('public');
+    const was = await page.inputValue(`${D} textarea[name="summary"]`);
+    await page.fill(`${D} textarea[name="summary"]`, 'Something else');
+    await sw().click();
+    await waitToast(/Save or discard/);
+    eq(await page.locator(dlg).count(), 0);
+    eq((await one('nebula-sketches')).published, 0);
+    await page.fill(`${D} textarea[name="summary"]`, was);
+    const raw = await page.evaluate(async () => { const r = await fetch('/admin/api/projects/nebula-sketches', { method: 'PATCH', headers: { 'X-Requested-With': 'hub-admin', 'Content-Type': 'application/json' }, body: JSON.stringify({ published: 1 }) }); return { status: r.status, body: await r.json() }; });
+    eq(raw.status, 409); eq(raw.body.code, 'lint'); eq(raw.body.findings.length, 2);
+    eq((await one('nebula-sketches')).published, 0);
+});
+await check('saving a public field of a published project that adds findings asks to confirm; Cancel saves nothing, Save anyway saves', async () => {
+    await page.evaluate(async () => { await fetch('/admin/api/projects/nebula-sketches', { method: 'PATCH', headers: { 'X-Requested-With': 'hub-admin', 'Content-Type': 'application/json' }, body: JSON.stringify({ summary: 'Digital paintings.' }) }); });
+    await openProject('orbit-tracker');
+    await tab('public');
+    const was = (await one('orbit-tracker')).summary;
+    await page.fill(`${D} textarea[name="summary"]`, 'Now served from localhost:8081');
+    await page.locator(`${D} [data-key="pj-save"]`).click();
+    await page.waitForSelector(dlg);
+    ok((await text(dlg)).includes('localhost'), 'finding shown');
+    await page.locator(`${dlg} .dialog-actions .btn`).first().click();
+    await page.waitForTimeout(300);
+    eq((await one('orbit-tracker')).summary, was, 'nothing saved');
+    await page.locator(`${D} [data-key="pj-save"]`).click();
+    await page.waitForSelector(dlg);
+    await confirmYes();
+    await waitToast(/Changes saved/); await quiet();
+    eq((await one('orbit-tracker')).summary, 'Now served from localhost:8081');
+    await page.evaluate(async (w) => { await fetch('/admin/api/projects/orbit-tracker', { method: 'PATCH', headers: { 'X-Requested-With': 'hub-admin', 'Content-Type': 'application/json' }, body: JSON.stringify({ summary: w, confirm: true }) }); }, was);
+    eq((await one('orbit-tracker')).summary, was);
 });
 
 // ---- delete ----
