@@ -170,18 +170,30 @@ function entities(db) {
 }
 
 // Active projects untouched for 21+ days by their Gitea repos (last_touched_at; a project with no known date gives nothing).
-// One info item per project with a fixed id (projects:<slug>:stale); text: the title and the days only.
+// One info item per project with a fixed id (projects:<slug>:stale); text: the title and the days only. Also one item per
+// project whose location or deployment hosts are not device or network entities (projects:<slug>:hosts): title and a count.
 function projects(db, { now }) {
     const svc = require('./projectsGitea');
-    return {
-        attention: [],
-        upcoming: svc.stale(db, now).map((p) => ({
-            id: `projects:${p.slug}:stale`,
-            severity: 'info',
-            text: `${p.title} has not been touched for ${plural(p.days, 'day')}`,
-            ref: { domain: 'projects', id: p.slug },
-        })),
-    };
+    const stale = svc.stale(db, now).map((p) => ({
+        id: `projects:${p.slug}:stale`,
+        severity: 'info',
+        text: `${p.title} has not been touched for ${plural(p.days, 'day')}`,
+        ref: { domain: 'projects', id: p.slug },
+    }));
+    // Machine names that are not in the registry (old free text): one item per project, the title and a count only.
+    const bySlug = new Map();
+    for (const u of require('./projects').hostCheck(db).unlinked) {
+        const e = bySlug.get(u.slug) || { slug: u.slug, title: u.title, n: 0 };
+        e.n += 1;
+        bySlug.set(u.slug, e);
+    }
+    const hosts = [...bySlug.values()].map((e) => ({
+        id: `projects:${e.slug}:hosts`,
+        severity: 'info',
+        text: `${e.title} has ${plural(e.n, 'machine name')} that ${e.n === 1 ? 'is' : 'are'} not in the device registry`,
+        ref: { domain: 'projects', id: e.slug },
+    }));
+    return { attention: [], upcoming: [...stale, ...hosts] };
 }
 
 module.exports = { flights, places, digests, deadlines, trips, entities, projects };

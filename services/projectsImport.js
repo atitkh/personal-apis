@@ -65,7 +65,7 @@ function importPortfolio(db, { file = projects.ATIT_JSON, mdDir, dryRun = false,
                 continue;
             }
             const md = readMd(dir, line.public_id);
-            const f = projects.build(fieldsOf(entry, md), undefined, { verbatim: true });
+            const f = projects.build(fieldsOf(entry, md), undefined, { verbatim: true, db });
             const base = projects.slugify(entry.title);
             const slug = projects.freeSlug(db, base);
             if (slug !== base) report.slug_dedupes += 1;

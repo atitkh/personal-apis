@@ -3,12 +3,13 @@ process.env.HUB_DB_FILE = ':memory:';
 // Every project in this file is invented.
 const db = require('../db');
 const projects = require('../services/projects');
+const { seedMachines } = require('./fixtures/machines');
 const links = require('../services/links');
 const search = require('../services/search');
 const audit = require('../services/audit');
 
 let conn;
-beforeEach(() => { conn = db.open(':memory:'); });
+beforeEach(() => { conn = db.open(':memory:'); seedMachines(conn, ['builder', 'docker1']); });
 afterEach(() => conn.close());
 
 const code = (fn) => { try { fn(); } catch (err) { return err.code; } return 'no error'; };
@@ -68,7 +69,7 @@ describe('create and validation', () => {
         const p = projects.get(conn, r.slug);
         expect(p.repos[0]).toEqual({ url: 'https://github.com/atitkh/Frob.git', host: 'github', owner: 'atitkh', name: 'Frob', role: null });
         expect(p.repos[1]).toMatchObject({ host: 'gitea', owner: 'voltex', name: 'frob', role: 'origin' });
-        expect(p.locations).toEqual([{ host: 'builder', path: '/srv/frob', note: 'main checkout' }]);
+        expect(p.locations).toEqual([{ host: 'builder', host_id: expect.any(Number), host_kind: 'device', host_aliases: [], path: '/srv/frob', note: 'main checkout' }]);
         expect(p.deployments[0]).toMatchObject({ host: 'docker1', port: 8080, container: 'frob', url: null });
         expect(p.commands).toEqual([{ label: 'test', command: 'npm test' }]);
         expect(p.collaborators).toEqual(['Mira', 'Ola']);

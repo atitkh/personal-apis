@@ -6,12 +6,14 @@ process.env.HUB_DB_FILE = ':memory:';
 const request = require('supertest');
 const db = require('../db');
 const links = require('../services/links');
+const { seedMachines } = require('./fixtures/machines');
 const app = require('../app');
 
 const H = { 'X-Requested-With': 'hub-admin' };
 const TITLE = 'Zorblax Console';
 let agent;
 beforeAll(async () => {
+    seedMachines(db.get(), ['vortexbox']);
     agent = request.agent(app);
     await agent.post('/admin/api/login').set(H).send({ key: KEY }).expect(200);
 });

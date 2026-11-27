@@ -24,10 +24,20 @@ function migrate(db) {
     for (const file of files) {
         if (applied.has(file)) continue;
         const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8');
-        db.transaction(() => {
-            db.exec(sql);
-            db.prepare('INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)').run(file, new Date().toISOString());
-        })();
+        // A table rebuild (create new, copy, drop, rename) must not cascade through foreign keys, and PRAGMA foreign_keys does
+        // nothing inside a transaction: a migration that starts a line with `PRAGMA foreign_keys = OFF;` gets enforcement
+        // switched off around its transaction, checked with foreign_key_check before the commit, and switched back on.
+        const fkOff = /^PRAGMA\s+foreign_keys\s*=\s*OFF\s*;/im.test(sql);
+        if (fkOff) db.pragma('foreign_keys = OFF');
+        try {
+            db.transaction(() => {
+                db.exec(sql);
+                if (fkOff && db.pragma('foreign_key_check').length) throw new Error(`Migration ${file} left rows with a missing parent; rolled back.`);
+                db.prepare('INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)').run(file, new Date().toISOString());
+            })();
+        } finally {
+            if (fkOff) db.pragma('foreign_keys = ON');
+        }
     }
 }
 

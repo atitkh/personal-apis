@@ -45,10 +45,12 @@ function ownHosts(p) {
         const t = String(s || '').trim().toLowerCase();
         if (t.length >= MIN_HOST) out.add(t);
     };
-    for (const l of Array.isArray(p.locations) ? p.locations : []) add(l && l.host);
+    // A linked machine also counts by its aliases (its hostnames), which the project may not use as its host text.
+    for (const l of Array.isArray(p.locations) ? p.locations : []) { add(l && l.host); for (const a of (l && l.host_aliases) || []) add(a); }
     for (const d of Array.isArray(p.deployments) ? p.deployments : []) {
         if (!d) continue;
         add(d.host);
+        for (const a of d.host_aliases || []) add(a);
         const m = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/@\s]*@)?([^/:?#\s]+)/i.exec(String(d.url || '').trim());
         add(m ? m[1] : d.url && !/[\s/]/.test(String(d.url)) ? d.url : null);
     }

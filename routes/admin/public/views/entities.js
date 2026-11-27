@@ -1,5 +1,5 @@
 // Entities: the people, projects, organizations and topics your records are linked to.
-//   #/entities                the list (?kind=person|project|organization|topic|other and ?q= narrow it)
+//   #/entities                the list (?kind=person|project|organization|topic|device|network|other and ?q= narrow it)
 //   #/entities/12             that entity's drawer: edit, Linked records, history (restore), delete permanently
 //   #/entities?new=1          the New entity dialog (the palette uses it)
 // Names, aliases and notes are your own text and go in as text. Deleting is permanent and takes the entity's links with it;
@@ -12,7 +12,7 @@ import {
 import { href, navigate, parse } from '../router.js';
 
 const KINDS = [['person', 'Person', 'People'], ['project', 'Project', 'Projects'], ['organization', 'Organization', 'Organizations'],
-    ['topic', 'Topic', 'Topics'], ['other', 'Other', 'Other']];
+    ['topic', 'Topic', 'Topics'], ['device', 'Device', 'Devices'], ['network', 'Network', 'Networks'], ['other', 'Other', 'Other']];
 const KIND = Object.fromEntries(KINDS.map(([k, one]) => [k, one]));
 const FIELDS = ['kind', 'name', 'aliases', 'notes'];
 const entHref = (id) => href('entities', [String(id)]);

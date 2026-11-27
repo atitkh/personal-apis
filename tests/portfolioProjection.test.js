@@ -19,6 +19,7 @@ const projection = require('../services/portfolioProjection');
 const { importPortfolio } = require('../services/projectsImport');
 const publicationService = require('../routes/portfolio/publicationService');
 const { DATA_NOTE } = require('../services/mcp/util');
+const { seedMachines } = require('./fixtures/machines');
 const app = require('../app');
 
 const H = { 'X-Requested-With': 'hub-admin' };
@@ -89,6 +90,7 @@ beforeAll(async () => {
     agent = request.agent(app);
     await agent.post('/admin/api/login').set(H).send({ key: KEY }).expect(200);
     make('portfolio-only', 'portfolio:read, links:read, search:read, overview:read');
+    seedMachines(db.get(), ['canaryhost-feldspar']);
     before = {
         atit: (await request(app).get('/portfolio/atit').expect(200)).text,
         full: (await request(app).get('/portfolio/atit/full').expect(200)).text,

@@ -200,22 +200,78 @@ function cleanRepos(v) {
     });
 }
 
-function cleanLocations(v) {
+/* ---------- machine registry (migration 028): hosts are device or network entities ---------- */
+
+const MACHINE_KINDS = ['device', 'network'];
+const HOST_LIST_MAX = 50;
+
+// The registry as the db has it now: [{ id, kind, name, aliases }] and a lookup by id. Read per call, never cached.
+function registry(db) {
+    const list = db.prepare("SELECT id, kind, name, aliases FROM entities WHERE kind IN ('device', 'network') ORDER BY kind, name COLLATE NOCASE").all()
+        .map((r) => ({ id: r.id, kind: r.kind, name: r.name, aliases: parse(r.aliases, []).filter((a) => typeof a === 'string') }));
+    return { list, byId: new Map(list.map((m) => [m.id, m])) };
+}
+
+// The machine whose name (else whose alias) equals `text`, any case. Null when none; 400 when the text names several.
+function matchMachine(reg, text) {
+    const n = String(text).trim().toLowerCase();
+    const named = reg.list.filter((m) => m.name.toLowerCase() === n);
+    const hits = named.length ? named : reg.list.filter((m) => m.aliases.some((a) => a.toLowerCase() === n));
+    if (hits.length > 1) throw bad('ambiguous_host', `More than one device or network goes by that name (${hits.map((m) => m.name).join(', ')}). Give the exact name.`);
+    return hits[0] || null;
+}
+
+function unknownHost(reg, text, field) {
+    const names = reg.list.map((m) => m.name);
+    const shown = names.slice(0, HOST_LIST_MAX).join(', ');
+    const msg = names.length
+        ? `${text ? `"${String(text).slice(0, 60)}" is not a known machine.` : 'host_id is not a device or network.'} Valid hosts in ${field}: ${shown}${names.length > HOST_LIST_MAX ? ', ...' : ''}. A machine that is not listed has to be added in Entities first (kind device or network); then use its name or an alias here.`
+        : `There are no devices or networks yet. Add the machine in Entities first (kind device or network); then use its name or an alias in ${field}.`;
+    return bad('unknown_host', msg, 400, { field, valid: names.slice(0, HOST_LIST_MAX) });
+}
+
+// text and/or host_id as sent -> { host_id, host } with host = the canonical name now. The text decides when it names a
+// machine; a host_id fills in when the text is empty or names nothing. Without a match a save is refused (400); the import
+// and a restore (verbatim) keep the text as an unlinked legacy value instead. No db (a bare build): the text is kept as it is.
+function linkHost(ctx, text, rawId, field) {
+    let id = null;
+    if (rawId != null && rawId !== '') {
+        id = Number(rawId);
+        if (!Number.isInteger(id) || id < 1) throw fieldErr('bad_request', 'host_id is the id of a device or network entity.', field);
+    }
+    if (!ctx.db) return { host_id: id, host: text };
+    const reg = ctx.registry();
+    let m = null;
+    if (text) {
+        try { m = matchMachine(reg, text); } catch (err) { if (!ctx.verbatim) throw err; }
+    }
+    if (!m && id != null) m = reg.byId.get(id) || null;
+    if (m) return { host_id: m.id, host: m.name };
+    if (!text) {
+        if (id == null || ctx.verbatim) return { host_id: null, host: null };
+        throw unknownHost(reg, null, field);
+    }
+    if (ctx.verbatim) return { host_id: null, host: text };
+    throw unknownHost(reg, text, field);
+}
+
+function cleanLocations(v, ctx) {
     return listOf(v, 'locations', 20).map((l) => {
-        item(l, 'locations', ['host', 'path', 'note']);
+        item(l, 'locations', ['host', 'host_id', 'path', 'note', 'unlinked', 'host_aliases', 'host_kind']);
         const host = line(l.host, 'location host', 60);
         const p = line(l.path, 'location path', 300);
-        if (!host || !p) throw fieldErr('bad_location', 'Each location needs a host and a path.', 'locations');
-        return { host, path: p, note: line(l.note, 'location note', 200) };
+        if ((!host && (l.host_id == null || l.host_id === '')) || !p) throw fieldErr('bad_location', 'Each location needs a host and a path.', 'locations');
+        return { ...linkHost(ctx, host, l.host_id, 'locations'), path: p, note: line(l.note, 'location note', 200) };
     });
 }
 
-function cleanDeployments(v) {
+function cleanDeployments(v, ctx) {
     return listOf(v, 'deployments', 20).map((d) => {
-        item(d, 'deployments', ['host', 'url', 'port', 'container', 'note']);
+        item(d, 'deployments', ['host', 'host_id', 'url', 'port', 'container', 'note', 'unlinked', 'host_aliases', 'host_kind']);
         let port = d.port == null || d.port === '' ? null : Number(d.port);
         if (port != null && !(Number.isInteger(port) && port >= 1 && port <= 65535)) throw fieldErr('bad_deployment', 'port is a number from 1 to 65535.', 'deployments');
-        const out = { host: line(d.host, 'deployment host', 60), url: line(d.url, 'deployment url', 300), port, container: line(d.container, 'deployment container', 80), note: line(d.note, 'deployment note', 200) };
+        const text = line(d.host, 'deployment host', 60);
+        const out = { ...linkHost(ctx, text, d.host_id, 'deployments'), url: line(d.url, 'deployment url', 300), port, container: line(d.container, 'deployment container', 80), note: line(d.note, 'deployment note', 200) };
         if (!out.host && !out.url && !out.container) throw fieldErr('bad_deployment', 'Each deployment needs a host, a url or a container.', 'deployments');
         return out;
     });
@@ -286,8 +342,8 @@ const CLEAN = {
     status: (v) => { if (!STATUSES.includes(v)) throw fieldErr('bad_status', `status must be one of: ${STATUSES.join(', ')}.`, 'status'); return v; },
     kind: (v) => cleanKind(v),
     repos: (v) => cleanRepos(v),
-    locations: (v) => cleanLocations(v),
-    deployments: (v) => cleanDeployments(v),
+    locations: (v, V, ctx) => cleanLocations(v, ctx),
+    deployments: (v, V, ctx) => cleanDeployments(v, ctx),
     commands: (v) => cleanCommands(v),
     stack_notes: (v) => block(v, 'stack_notes', 4000),
     gotchas: (v) => block(v, 'gotchas', 4000),
@@ -309,13 +365,15 @@ const DEFAULTS = {
 
 // Input -> the full set of editable fields. Only fields that were sent are cleaned; the rest come from `current`.
 // A changed date_text without a date_sort derives the sort key again.
-function build(input, current = DEFAULTS, { verbatim = false, allow = [] } = {}) {
+function build(input, current = DEFAULTS, { verbatim = false, allow = [], db } = {}) {
     const given = input || {};
     for (const k of Object.keys(given)) {
         if (!FIELDS.includes(k) && k !== 'note' && !allow.includes(k)) throw bad('bad_field', `Unknown field ${k.slice(0, 40)}.`);
     }
     const f = {};
-    for (const k of FIELDS) f[k] = given[k] === undefined ? current[k] : CLEAN[k](given[k], verbatim);
+    let reg = null;
+    const ctx = { db, verbatim, registry: () => reg || (reg = registry(db)) };
+    for (const k of FIELDS) f[k] = given[k] === undefined ? current[k] : CLEAN[k](given[k], verbatim, ctx);
     if (given.date_text !== undefined && given.date_sort === undefined) f.date_sort = deriveDateSort(f.date_text);
     return f;
 }
@@ -343,6 +401,22 @@ const need = (db, ref) => {
 
 const clip = (s, n) => { const t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
+// A location or deployment as read: a host_id that still names a device or network gives the CURRENT name (a rename follows)
+// plus its aliases and kind; anything else keeps the text it was saved with, host_id null, and `unlinked: true` when there
+// was a host text at all (old free-text rows, or a machine that was deleted or is no longer a device or network).
+function resolveItem(reg, it) {
+    if (!it || typeof it !== 'object') return it;
+    const { host_id: id, ...rest } = it;
+    const m = id != null ? reg.byId.get(Number(id)) : null;
+    if (m) return { ...rest, host_id: m.id, host: m.name, host_kind: m.kind, host_aliases: m.aliases.slice() };
+    return { ...rest, host_id: null, ...(rest.host ? { unlinked: true } : {}) };
+}
+function resolveHosts(db, f, known) {
+    const reg = known || registry(db);
+    return { ...f, locations: f.locations.map((l) => resolveItem(reg, l)), deployments: f.deployments.map((d) => resolveItem(reg, d)) };
+}
+const countUnlinked = (reg, f) => [...f.locations, ...f.deployments].filter((x) => x && x.host && !(x.host_id != null && reg.byId.has(Number(x.host_id)))).length;
+
 function shape(row, o = {}) {
     const f = editable(row);
     const out = {
@@ -356,13 +430,13 @@ function shape(row, o = {}) {
 }
 
 // What a list row says: enough to pick a project, never the page or the notes.
-function brief(row) {
+function brief(row, reg) {
     const f = editable(row);
     return {
         id: row.id, slug: row.slug, public_id: row.public_id == null ? null : row.public_id, published: row.published ? 1 : 0, title: f.title,
         summary: f.summary == null ? null : clip(f.summary, 200), status: f.status, kind: f.kind, next_step: f.next_step, tech: f.tech, categories: f.categories,
         date_text: f.date_text, date_sort: f.date_sort, has_page: row.page_md != null && row.page_md !== '',
-        repo_count: f.repos.length, location_count: f.locations.length, started_on: f.started_on, last_touched_at: row.last_touched_at || null,
+        repo_count: f.repos.length, location_count: f.locations.length, ...(reg ? { unlinked_hosts: countUnlinked(reg, f) } : {}), started_on: f.started_on, last_touched_at: row.last_touched_at || null,
         rev: row.current_rev, updated_at: row.updated_at,
     };
 }
@@ -397,19 +471,20 @@ function list(db, { status, published, kind, q, limit, offset } = {}) {
     const off = clampOffset(offset);
     const lim = cleanLimit(limit, LIST_MAX);
     const rows = db.prepare(`SELECT * FROM projects ${clause} ORDER BY ${STATUS_ORDER}, title COLLATE NOCASE, id LIMIT @lim OFFSET @off`).all({ ...args, lim, off });
-    return { total, offset: off, limit: lim, projects: rows.map(brief) };
+    const reg = registry(db);
+    return { total, offset: off, limit: lim, projects: rows.map((r) => brief(r, reg)) };
 }
 
 // One project by slug. `rev` shows it as it was at that revision (published, public_id and slug are always the current ones).
 function get(db, ref, { rev, noPage } = {}) {
     const row = need(db, ref);
-    if (rev == null || rev === '' || Number(rev) === row.current_rev) return { ...shape(row, { noPage }), revisions: row.current_rev };
+    if (rev == null || rev === '' || Number(rev) === row.current_rev) return { ...resolveHosts(db, shape(row, { noPage })), revisions: row.current_rev };
     const r = findRevision(db, REVISIONS, row.id, rev);
     if (!r) throw bad('no_revision', `Revision ${String(rev).slice(0, 10)} does not exist.`, 404);
     const snap = JSON.parse(r.snapshot);
     const old = { ...row };
     for (const k of FIELDS) if (k in snap) old[k] = JSON_FIELDS.includes(k) ? JSON.stringify(snap[k]) : snap[k];
-    return { ...shape({ ...old, current_rev: r.rev, updated_at: r.at, updated_by: r.actor }, { noPage }), revisions: row.current_rev };
+    return { ...resolveHosts(db, shape({ ...old, current_rev: r.rev, updated_at: r.at, updated_by: r.actor }, { noPage })), revisions: row.current_rev };
 }
 
 // "Where is it": a title, a slug, a path (inside a project's folder counts) or a repo or container fragment -> the
@@ -419,8 +494,9 @@ function locate(db, q, { limit = 10 } = {}) {
     if (!raw || raw.length < 2) throw fieldErr('bad_request', 'Give at least two characters to look for.', 'q');
     const n = raw.toLowerCase();
     const found = [];
+    const reg = registry(db);
     for (const row of db.prepare('SELECT * FROM projects').all()) {
-        const f = editable(row);
+        const f = resolveHosts(db, editable(row), reg);
         let score = 0;
         const title = String(f.title || '').toLowerCase();
         if (row.slug === n || title === n) score = 100;
@@ -436,6 +512,12 @@ function locate(db, q, { limit = 10 } = {}) {
         }
         for (const d of f.deployments) {
             if ([d.container, d.url].some((x) => x && String(x).toLowerCase().includes(n))) score = Math.max(score, 40);
+        }
+        // Machines: by the entity's current name or any of its aliases (a hostname), also for old rows by their text.
+        for (const x of [...f.locations, ...f.deployments]) {
+            const names = [x.host, ...(x.host_aliases || [])].filter(Boolean).map((t) => String(t).toLowerCase());
+            if (names.includes(n)) score = Math.max(score, 65);
+            else if (names.some((t) => t.includes(n))) score = Math.max(score, 35);
         }
         if (score) found.push({ score, row, f });
     }
@@ -455,6 +537,20 @@ function history(db, ref) {
     const row = need(db, ref);
     return db.prepare('SELECT rev, source, actor, note, at FROM project_revisions WHERE project_id = ? ORDER BY rev DESC').all(row.id)
         .map((r) => ({ ...r, current: r.rev === row.current_rev }));
+}
+
+// The `projects` check for machine names: every location or deployment host that is not linked to a device or network yet
+// (old free-text rows, a deleted machine): [{ slug, title, where, host }]. Read only; fixing one is a normal save of the project.
+function hostCheck(db) {
+    const reg = registry(db);
+    const out = [];
+    for (const row of db.prepare('SELECT * FROM projects ORDER BY title COLLATE NOCASE').all()) {
+        const f = editable(row);
+        for (const [where, list] of [['locations', f.locations], ['deployments', f.deployments]]) {
+            for (const x of list) if (x && x.host && !(x.host_id != null && reg.byId.has(Number(x.host_id)))) out.push({ slug: row.slug, title: f.title, where, host: x.host });
+        }
+    }
+    return { count: out.length, unlinked: out };
 }
 
 function stats(db) {
@@ -502,7 +598,7 @@ function insert(db, f, { slug, public_id = null, published = 0, source, actor })
 function create(db, input, actor, { admin = false, file } = {}) {
     const given = input || {};
     guardAdminOnly(given, admin);
-    const f = build(given, DEFAULTS, { allow: ['slug', 'published'] });
+    const f = build(given, DEFAULTS, { allow: ['slug', 'published'], db });
     if (!f.title) throw fieldErr('bad_title', 'title is required (1 to 120 characters).', 'title');
     return db.transaction(() => {
         let slug;
@@ -551,7 +647,7 @@ function update(db, ref, input, actor, { admin = false, file } = {}) {
     return db.transaction(() => {
         const row = need(db, ref);
         const was = editable(row);
-        const f = build(given, was, { allow: ['published'] });
+        const f = build(given, was, { allow: ['published'], db });
         const changed = FIELDS.filter((k) => !same(f[k], was[k]));
         if (!admin && row.published && changed.some((k) => PUBLIC_FIELDS.includes(k))) throw bad('published_locked', PUBLIC_LOCKED, 403);
         let publishedNow = null;
@@ -588,7 +684,7 @@ function restore(db, ref, rev, actor, { admin = false } = {}) {
         if (!old) throw bad('no_revision', `Revision ${String(rev).slice(0, 10)} does not exist.`, 404);
         const { published: _p, ...snap } = JSON.parse(old.snapshot);
         const now = editable(row);
-        const was = build(Object.fromEntries(FIELDS.filter((k) => k in snap).map((k) => [k, snap[k]])), now, { verbatim: true });
+        const was = build(Object.fromEntries(FIELDS.filter((k) => k in snap).map((k) => [k, snap[k]])), now, { verbatim: true, db });
         const changed = FIELDS.filter((k) => !same(was[k], now[k]));
         if (!changed.length) return { status: 'unchanged', id: row.id, slug: row.slug, rev: row.current_rev };
         if (!admin && row.published && changed.some((k) => PUBLIC_FIELDS.includes(k))) throw bad('published_locked', PUBLIC_LOCKED, 403);
@@ -625,6 +721,6 @@ const removedAuditDetail = (r) => ({ id: r.id, published: r.published, ...r.coun
 module.exports = {
     ProjectError, STATUSES, HOSTS, FIELDS, PUBLIC_FIELDS, PRIVATE_FIELDS, JSON_FIELDS, LIST_MAX, SLUG_MAX, NOTE_APPEND_MAX, ATIT_JSON,
     build, editable, insert, commit, need, slugify, freeSlug, deriveDateSort, nextPublicId, repoParts,
-    shape, brief, list, get, locate, history, stats, create, update, addNote, restore, auditDetail,
+    shape, brief, list, get, locate, history, stats, hostCheck, registry, matchMachine, MACHINE_KINDS, create, update, addNote, restore, auditDetail,
     removalPreview, remove, removedAuditDetail,
 };

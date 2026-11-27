@@ -17,8 +17,9 @@ module.exports = {
     readScope: 'entities:read',
     // Names, aliases and notes are free text written by people and agents, so results are marked as data.
     untrusted: true,
-    description: "Atit's entities: the people, projects, organizations and topics his records can point at (links). "
+    description: "Atit's entities: the people, projects, organizations, topics and machines (devices and networks) his records can point at (links). "
         + `Each has a kind (${entities.KINDS.join(', ')}), a name, optional aliases (other names it goes by) and notes. `
+        + 'Devices and networks are the machine registry: a project location or deployment host must be one of them (by name or alias). '
         + 'Use find to turn a name such as "Mira" into an id, then get to see what is linked to it.',
     actions: {
         list: { scope: 'entities:read', describe: `list: entities by kind then name (optional kind, q = part of the name, an alias or the notes; limit 1-${LIST_MAX})` },

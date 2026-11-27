@@ -9,6 +9,7 @@ const projects = require('../services/projects');
 const links = require('../services/links');
 const search = require('../services/search');
 const { DATA_NOTE } = require('../services/mcp/util');
+const { seedMachines } = require('./fixtures/machines');
 const app = require('../app');
 
 const keys = {};
@@ -20,6 +21,7 @@ beforeAll(() => {
     make('edit-only', 'projects:agent-write');
     make('other', 'flights:read');
     const conn = db.get();
+    seedMachines(conn, ['builder']);
     projects.create(conn, { title: 'Zorblax Console', status: 'active', summary: 'Console for zorblaxes', page_md: '# Zorblax\nthe page', locations: [{ host: 'builder', path: '/srv/zorblax' }],
         commands: [{ label: 'test', command: 'npm test' }], next_step: 'wire the dials' }, 'seed');
     projects.create(conn, { title: 'Published One', summary: 'live', status: 'shipped' }, 'seed');
@@ -124,4 +126,15 @@ test('links and graph know projects by slug', () => {
     const graph = require('../services/graph');
     const g = graph.unlinked(conn, { domain: 'projects' });
     expect(g.counts.projects.total).toBeGreaterThan(0);
+});
+
+test('locate by a machine alias; an unknown host in add is refused with the valid names', async () => {
+    const entities = require('../services/entities');
+    entities.create(db.get(), { kind: 'device', name: 'Rack Server', aliases: ['rack-1'] }, 'test');
+    domains.setMcpMode(db.get(), 'projects', 'write', 'test');
+    expect(jsonOf(await call('editor', { action: 'add', title: 'Rack Thing', new_slug: 'rack-thing', locations: [{ host: 'rack-1', path: '/srv/rack' }] })).status).toBe('created');
+    expect(jsonOf(await call('reader', { action: 'locate', q: 'rack-1' })).projects[0]).toMatchObject({ slug: 'rack-thing', locations: [{ host: 'Rack Server' }] });
+    const bad = await call('editor', { action: 'add', title: 'Typo', locations: [{ host: 'rakc-1', path: '/p' }] });
+    expect(errOf(bad)).toBe('unknown_host');
+    expect(JSON.stringify(bad)).toMatch(/Rack Server/);
 });
