@@ -69,14 +69,15 @@ const REGISTRY = {
         stats: (db) => require('./preferences').stats(db),
     },
     // Atit's projects: private working facts (where the code lives, how to run it, status, next step) plus the public fields a
-    // published project feeds the portfolio with (services/projects.js). Agent tool services/mcp/domains/projects.js; no
-    // briefing hook. The public portfolio is generated from the published projects (services/portfolioProjection.js).
+    // published project feeds the portfolio with (services/projects.js). Agent tool services/mcp/domains/projects.js; the
+    // briefing hook names active projects untouched for 21+ days (last_touched_at comes from services/projectsGitea.js). The public portfolio is generated from the published projects (services/portfolioProjection.js).
     projects: {
         title: 'Projects',
         sensitivity: 'private',   // code paths, hosts, deployments and working notes
         storage: 'db',
         defaultEnabled: true,
         stats: (db) => require('./projects').stats(db),
+        briefing: (db, o) => require('./briefingHooks').projects(db, o),
     },
     // Links between records of any two domains (services/links.js). Agent tool services/mcp/domains/links.js; no briefing hook.
     links: {

@@ -1,6 +1,7 @@
 const projects = require('../../../services/projects');
 const projectsImport = require('../../../services/projectsImport');
 const projectsLint = require('../../../services/projectsLint');
+const projectsGitea = require('../../../services/projectsGitea');
 const audit = require('../../../services/audit');
 const { adminHandler } = require('../../lib/handle');
 const { adminChanged } = require('../../lib/changed');
@@ -17,7 +18,9 @@ module.exports = (api) => {
 
     api.get('/projects', projectHandler((req, res, conn) => {
         const { status, published, kind, q, limit, offset } = req.query;
-        res.json(projects.list(conn, { status, published, kind, q, limit: limit || 500, offset }));
+        const out = projects.list(conn, { status, published, kind, q, limit: limit || 500, offset });
+        const badges = projectsGitea.badges(conn);
+        res.json({ ...out, projects: out.projects.map((p) => (badges[p.slug] ? { ...p, ...badges[p.slug] } : p)) });
     }));
 
     api.get('/projects/locate', projectHandler((req, res, conn) => {
@@ -32,12 +35,35 @@ module.exports = (api) => {
         res.json(report);
     }));
 
+    // Gitea activity (read-only calls with the GITEA_ACCESS_TOKEN environment variable; admin only: never over /hub or MCP). A repo that
+    // fails stores its error code and the answer says so; without a token nothing is called ({ configured: false }). The audit
+    // rows carry counts only.
+    api.post('/projects/refresh-all', projectHandler(async (req, res, conn) => {
+        const report = await projectsGitea.refreshAll(conn);
+        if (report.configured) audit.record(conn, 'admin', 'projects_refreshed', { projects: report.projects, repos: report.repos, failed: report.failed }, req.ip);
+        res.json(report);
+    }));
+
+    // Gitea repos no project lists yet, with proposed matches by name (never links anything).
+    api.post('/projects/suggest-repos', projectHandler(async (req, res, conn) => {
+        res.json(await projectsGitea.suggestRepos(conn));
+    }));
+
+    api.post('/projects/:slug/refresh', projectHandler(async (req, res, conn) => {
+        const out = await projectsGitea.refreshProject(conn, req.params.slug);
+        if (out.configured) {
+            audit.record(conn, 'admin', 'project_refreshed', { id: projects.need(conn, req.params.slug).id, repos: out.repos.length, failed: out.repos.filter((r) => !r.ok).length }, req.ip);
+        }
+        res.json({ ...out, activity: projectsGitea.activity(conn, projects.need(conn, req.params.slug)) });
+    }));
+
     api.post('/projects', projectHandler((req, res, conn) => {
         projectChanged(req, res, conn, 'project_created', projects.create(conn, req.body, 'admin', ADMIN), 201);
     }));
 
     api.get('/projects/:slug', projectHandler((req, res, conn) => {
-        res.json({ ...projects.get(conn, req.params.slug, { rev: req.query.rev }), history: projects.history(conn, req.params.slug) });
+        const one = projects.get(conn, req.params.slug, { rev: req.query.rev });
+        res.json({ ...one, history: projects.history(conn, req.params.slug), activity: projectsGitea.activity(conn, projects.need(conn, req.params.slug)) });
     }));
 
     api.get('/projects/:slug/history', projectHandler((req, res, conn) => {

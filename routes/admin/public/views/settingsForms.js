@@ -1,4 +1,4 @@
-// The two editable sections of Settings: the hub time zone and the backups (folder, schedule, keep, verify). Each section
+// The editable sections of Settings: the hub time zone, Gitea (address, refresh interval) and the backups (folder, schedule, keep, verify). Each section
 // saves on its own (PUT /api/settings with only its own keys); errors from the hub show inline next to the field.
 import { h, button, toggleSwitch, toast, bytes, hidden } from '../ui.js';
 
@@ -64,6 +64,40 @@ export function timezoneSection(ctx, data) {
         field('s-tz-input', 'Hub time zone', input, `Default is ${data.defaults.timezone}. Pick from the list or type a name.`, null),
         preview, err,
         h('div', { class: 'form-actions' }, save));
+}
+
+// Where the hub reaches Gitea and how often it refreshes project activity. The token is an environment variable of the hub
+// (GITEA_ACCESS_TOKEN): the page only says whether it is set.
+export function giteaSection(ctx, data) {
+    const s = data.settings.gitea;
+    const err = h('p', { class: 'error', role: 'alert', id: 's-gt-err' });
+    const url = h('input', { type: 'text', id: 's-gt-url', name: 'gitea_base_url', value: s.base_url, placeholder: data.defaults.gitea.base_url, autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 's-gt-url-help' });
+    const hours = h('input', { type: 'number', id: 's-gt-hours', name: 'gitea_refresh_hours', min: '0', max: '168', step: '1', value: String(s.refresh_hours), inputmode: 'numeric', 'aria-describedby': 's-gt-hours-help' });
+    const save = button({ text: 'Save Gitea settings', iconName: 'good', 'data-key': 'save-gitea' });
+    save.addEventListener('click', async () => {
+        err.textContent = '';
+        for (const el of [url, hours]) el.removeAttribute('aria-invalid');
+        if (hours.value.trim() === '') { hours.setAttribute('aria-invalid', 'true'); err.textContent = 'Fill in the number of hours (0 is off).'; hours.focus(); return; }
+        save.disabled = true;
+        try {
+            await ctx.api('/settings', { method: 'PUT', body: { gitea: { base_url: url.value.trim() || null, refresh_hours: Number(hours.value) } } });
+            toast('Gitea settings saved');
+            ctx.rerender();
+        } catch (e) {
+            err.textContent = e.message;
+            const bad = e.data && e.data.field && document.querySelector(`[name="${e.data.field}"]`);
+            if (bad) { bad.setAttribute('aria-invalid', 'true'); bad.focus(); }
+        } finally { save.disabled = false; }
+    });
+    return h('section', { class: 'panel settings-form', 'aria-labelledby': 's-gt' },
+        h('h2', { id: 's-gt', text: 'Gitea' }),
+        h('p', { class: 'note', text: 'Projects that list a Gitea repo show its recent commits, branches and open pull requests. The hub only reads from Gitea.' }),
+        h('p', { class: 'note', id: 's-gt-token', text: data.gitea_token_set ? 'The access token is set (environment variable GITEA_ACCESS_TOKEN).' : 'No access token: set the environment variable GITEA_ACCESS_TOKEN on the hub, then restart it. Until then nothing is read from Gitea.' }),
+        field('s-gt-url', 'Gitea address', url, `How the hub container reaches Gitea. Default ${data.defaults.gitea.base_url}. Leave empty for the default.`, null),
+        field('s-gt-hours', 'Refresh every (hours)', hours, 'From 1 to 168; 0 switches the automatic refresh off (the Refresh buttons still work). Default 6.', null),
+        err,
+        h('div', { class: 'form-actions' }, save),
+        hidden('Gitea settings'));
 }
 
 export function backupSection(ctx, data) {

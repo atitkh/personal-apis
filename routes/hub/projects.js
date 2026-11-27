@@ -7,6 +7,7 @@
 // Changes are audited with projects.auditDetail: id, rev and field names, never titles, paths or notes.
 const express = require('express');
 const projects = require('../../services/projects');
+const projectsGitea = require('../../services/projectsGitea');
 const { keyChanged } = require('../lib/changed');
 const apiKeys = require('../../services/apiKeys');
 const { requireScope } = require('../../middleware/apiKey');
@@ -37,7 +38,7 @@ module.exports = (handle) => {
     }));
 
     router.get('/:slug', read, handle((req, res, conn) => {
-        res.json(projects.get(conn, req.params.slug, { rev: req.query.rev }));
+        res.json({ ...projects.get(conn, req.params.slug, { rev: req.query.rev }), activity: projectsGitea.activity(conn, projects.need(conn, req.params.slug)) });
     }));
 
     router.get('/:slug/history', read, handle((req, res, conn) => {

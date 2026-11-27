@@ -1,18 +1,21 @@
-// Settings: the hub time zone and the backup schedule. Admin session only; never over /hub or MCP.
-// Shape (GET and PUT body): { timezone, backup: { enabled, dir, every_hours, keep, verify_after } }. PUT is partial: only the
+// Settings: the hub time zone, the backup schedule and Gitea (base URL, refresh interval; never the token). Admin session only; never over /hub or MCP.
+// Shape (GET and PUT body): { timezone, backup: { enabled, dir, every_hours, keep, verify_after }, gitea: { base_url, refresh_hours } }. PUT is partial: only the
 // keys sent change; every one is checked before any is saved. backup.dir null (or empty) goes back to the default folder.
 const settings = require('../../../services/settings');
 const backup = require('../../../services/backup');
 
 const BACKUP_KEYS = ['enabled', 'dir', 'every_hours', 'keep', 'verify_after'];
+const GITEA_KEYS = ['base_url', 'refresh_hours'];
 
 const shape = (conn) => {
     const { values, defaults, custom } = settings.all(conn);
     const pick = (v) => ({
         timezone: v.timezone,
         backup: Object.fromEntries(BACKUP_KEYS.map((k) => [k, v[`backup.${k}`]])),
+        gitea: Object.fromEntries(GITEA_KEYS.map((k) => [k, v[`gitea_${k}`]])),
     });
-    return { settings: pick(values), defaults: pick(defaults), custom, status: backup.status(conn) };
+    // gitea_token_set: only whether GITEA_ACCESS_TOKEN is set in the environment, never the token.
+    return { settings: pick(values), defaults: pick(defaults), custom, status: backup.status(conn), gitea_token_set: require('../../../services/adapters/gitea').configured() };
 };
 
 // { timezone, backup: {..} } -> [[key, value], ...]; unknown keys are a 400.
@@ -25,6 +28,11 @@ function flatten(body) {
             for (const [bk, bv] of Object.entries(v)) {
                 if (!BACKUP_KEYS.includes(bk)) throw new settings.SettingError(`Unknown backup setting ${String(bk).slice(0, 40)}.`, `backup.${bk}`);
                 out.push([`backup.${bk}`, bv]);
+            }
+        } else if (k === 'gitea' && v && typeof v === 'object' && !Array.isArray(v)) {
+            for (const [gk, gv] of Object.entries(v)) {
+                if (!GITEA_KEYS.includes(gk)) throw new settings.SettingError(`Unknown gitea setting ${String(gk).slice(0, 40)}.`, `gitea_${gk}`);
+                out.push([`gitea_${gk}`, gv]);
             }
         } else throw new settings.SettingError(`Unknown setting ${String(k).slice(0, 40)}.`, k);
     }

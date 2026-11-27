@@ -4,6 +4,7 @@
 // publish switch, cannot change the public fields of a published project and cannot delete (a person does that at the
 // dashboard). The audit row (mcp_call) never holds arguments or results.
 const projects = require('../../projects');
+const projectsGitea = require('../../projectsGitea');
 const { ToolError } = require('../util');
 
 const LIST_MAX = 100;
@@ -25,7 +26,7 @@ module.exports = {
         + 'Use locate to find the project for a name, a path or a repo, then get for everything about it.',
     actions: {
         list: { scope: 'projects:read', describe: `list: projects, active first (optional status, is_published 0 or 1, kind, q = part of the title, slug, summary or notes; limit 1-${LIST_MAX}). Rows are short: no page, no notes` },
-        get: { scope: 'projects:read', describe: 'get: one project by slug with every field except the page (include_page=true adds the page text)' },
+        get: { scope: 'projects:read', describe: 'get: one project by slug with every field except the page (include_page=true adds the page text) plus its cached Gitea activity (read-only; refreshing is the dashboard's)' },
         locate: { scope: 'projects:read', describe: 'locate: where is it? A title, slug, path (a file inside the folder works), repo or container fragment (q) -> matching projects with their locations, repos, deployments and run commands' },
         add: { scope: 'projects:agent-write', write: true, describe: 'add: file a project (title required; the slug is made from it unless given; optional status, kind, repos [{url, host, owner, name, role}], locations [{host, path, note}], deployments [{host, url, port, container, note}], commands [{label, command}], stack_notes, gotchas, notes_md, next_step, collaborators, discord_thread_id, card_path, vault_ref (the vault item NAME, never a secret), started_on, and public draft fields summary, page_md, tech, categories, date_text, date_sort, image, video, links, doi). It starts unpublished' },
         edit: { scope: 'projects:agent-write', write: true, describe: 'edit: change one project (slug; only the fields sent change, null clears; optional note = why). Private fields, status, next_step and notes change freely; public fields (title, summary, page_md, tech, categories, date, image, video, links, doi) only while it is unpublished. Earlier versions are kept' },
@@ -91,7 +92,7 @@ module.exports = {
             return { count: r.projects.length, total: r.total, projects: r.projects.map(({ id: _i, ...p }) => p) };
         }
         case 'get':
-            return clean(projects.get(db, need(args.slug, 'a slug'), { noPage: args.include_page !== true }));
+            return { ...clean(projects.get(db, need(args.slug, 'a slug'), { noPage: args.include_page !== true })), activity: projectsGitea.activity(db, projects.need(db, args.slug)) };
         case 'locate':
             return projects.locate(db, need(args.q, 'q (a name, path, repo or container fragment)'));
         case 'add': {

@@ -169,4 +169,19 @@ function entities(db) {
     };
 }
 
-module.exports = { flights, places, digests, deadlines, trips, entities };
+// Active projects untouched for 21+ days by their Gitea repos (last_touched_at; a project with no known date gives nothing).
+// One info item per project with a fixed id (projects:<slug>:stale); text: the title and the days only.
+function projects(db, { now }) {
+    const svc = require('./projectsGitea');
+    return {
+        attention: [],
+        upcoming: svc.stale(db, now).map((p) => ({
+            id: `projects:${p.slug}:stale`,
+            severity: 'info',
+            text: `${p.title} has not been touched for ${plural(p.days, 'day')}`,
+            ref: { domain: 'projects', id: p.slug },
+        })),
+    };
+}
+
+module.exports = { flights, places, digests, deadlines, trips, entities, projects };

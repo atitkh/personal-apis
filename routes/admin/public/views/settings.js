@@ -6,7 +6,7 @@ import * as router from '../router.js';
 import { SETTINGS_SECTIONS, DEFAULT_SETTINGS_SECTION } from '../settingsNav.js';
 import { shortcutList } from '../shortcuts.js';
 import { THEMES, preference, setPreference, onThemeChange } from '../theme.js';
-import { timezoneSection, backupSection, everyWords } from './settingsForms.js';
+import { timezoneSection, giteaSection, backupSection, everyWords } from './settingsForms.js';
 import { webhooksSection } from './webhooksSection.js';
 import { searchSection } from './searchSection.js';
 
@@ -33,7 +33,7 @@ export async function render(ctx) {
     ctx.onCleanup(() => clearInterval(tick));
 
     const sections = {
-        general: () => [timezoneSection(ctx, conf)],
+        general: () => [timezoneSection(ctx, conf), giteaSection(ctx, conf)],
         appearance: () => [
         h('section', { class: 'panel setting', 'aria-labelledby': 's-theme' },
             h('div', {}, h('h2', { id: 's-theme', text: 'Theme' }),

@@ -8,6 +8,9 @@
 //   backup.verify_after bool, default true: check each scheduled backup after writing it
 //   lifelog.retention_days  integer 1..36500 or null (default null = keep forever). Stored only: no job deletes
 //                       anything yet, and the Settings page does not show it.
+//   gitea_base_url      http(s) URL the hub reaches Gitea at, no credentials (default http://host.docker.internal:9999).
+//                       The API token is NOT a setting: it is read from the GITEA_ACCESS_TOKEN environment variable.
+//   gitea_refresh_hours integer 0..168, default 6: how often the hub refreshes linked repos' activity (0 = off)
 const path = require('path');
 
 class SettingError extends Error {
@@ -64,6 +67,19 @@ const DEFS = {
     'backup.verify_after': { parse: bool('backup.verify_after'), def: () => true },
     'lifelog.retention_days': { parse: int('lifelog.retention_days', 1, 36500), def: () => null },
 };
+const GITEA_DEFAULT_URL = 'http://host.docker.internal:9999';
+DEFS.gitea_base_url = {
+    parse: (v) => {
+        const bad = () => new SettingError('gitea_base_url must be an http or https address such as http://host.docker.internal:9999 (no user name, password or query).', 'gitea_base_url');
+        if (typeof v !== 'string' || !v.trim() || v.length > 200) throw bad();
+        let u;
+        try { u = new URL(v.trim()); } catch (e) { throw bad(); }
+        if (!/^https?:$/.test(u.protocol) || !u.hostname || u.username || u.password || u.search || u.hash) throw bad();
+        return `${u.origin}${u.pathname.replace(/\/+$/, '')}`;
+    },
+    def: () => GITEA_DEFAULT_URL,
+};
+DEFS.gitea_refresh_hours = { parse: int('gitea_refresh_hours', 0, 168), def: () => 6 };
 const KEYS = Object.keys(DEFS);
 const INTERNAL = ['last_backup_error'];
 

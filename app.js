@@ -244,6 +244,7 @@ if (!config.isTest()) {
         require('./services/backup').start();
         require('./services/webhooks').start(() => db.get());
         require('./services/embeddings').start(() => db.get());
+        require('./services/projectsGitea').start(() => db.get());
     } catch (err) {
         console.error('Hub database failed to open:', err);
     }
