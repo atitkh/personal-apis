@@ -65,6 +65,16 @@ const REGISTRY = {
         defaultEnabled: true,
         stats: (db) => require('./preferences').stats(db),
     },
+    // Atit's projects: private working facts (where the code lives, how to run it, status, next step) plus the public fields a
+    // published project feeds the portfolio with (services/projects.js). Agent tool services/mcp/domains/projects.js; no
+    // briefing hook. The public portfolio domain is unchanged and reads no data from here yet.
+    projects: {
+        title: 'Projects',
+        sensitivity: 'private',   // code paths, hosts, deployments and working notes
+        storage: 'db',
+        defaultEnabled: true,
+        stats: (db) => require('./projects').stats(db),
+    },
     // Links between records of any two domains (services/links.js). Agent tool services/mcp/domains/links.js; no briefing hook.
     links: {
         title: 'Links',

@@ -100,6 +100,19 @@ const ADAPTERS = {
             });
     },
 
+    // Title, slug, summary, kind, status, tech, next step and the working notes. Never the vault name, repos, hosts, paths or commands.
+    projects(db, terms, limit) {
+        const w = where(['title', 'slug', 'summary', 'kind', 'status', 'tech', 'next_step', 'stack_notes', 'gotchas', 'notes_md'], terms);
+        return db.prepare(`SELECT slug, title, summary, kind, next_step, notes_md, date_sort FROM projects WHERE ${w.sql}
+            ORDER BY title COLLATE NOCASE LIMIT ?`).all(...w.args, limit).map((r) => ({
+            id: r.slug,
+            title: clip(r.title, TITLE_CHARS),
+            snippet: snippetOf([r.summary, r.next_step, r.notes_md].filter(Boolean).join(' · '), terms) || clip(r.kind, 40),
+            date: r.date_sort || undefined,
+            kind: r.kind || undefined,
+        }));
+    },
+
     // Title, kind, tags and body; the snippet is the part of the body around the match (digests do the same).
     notes(db, terms, limit) {
         const w = where(['title', 'kind', 'tags', 'body'], terms);

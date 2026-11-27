@@ -1,0 +1,629 @@
+// Projects: the private source of truth for all of Atit's projects (code locations, run commands, where it runs, status,
+// next step, notes) with a per-project publish switch that later feeds the public portfolio.
+//
+// MODEL (migration 026)
+//   projects          one row per project. PUBLIC fields (the shape the portfolio uses): title, summary, page_md, tech,
+//                     categories, date_text + date_sort, image, video, links, doi, extras. PRIVATE fields: status, kind,
+//                     repos, locations, deployments, commands, stack_notes, gotchas, notes_md, next_step, collaborators,
+//                     discord_thread_id, card_path, vault_ref, started_on. List fields are JSON arrays of small objects.
+//   project_revisions every change stores the editable fields as a new revision (rev 1 = as first filed, never
+//                     rewritten); restore puts a project back to an earlier revision as a new revision.
+//
+// IDENTITY: slug (kebab, unique, never changes, at most 40 characters: it is the id used by REST, MCP and links) and
+// public_id (the portfolio's existing integer id; imported projects keep theirs, a new one is assigned at first publish).
+//
+// WHO MAY WRITE WHAT (plan decisions 5 and 10): every write takes { admin }. Without it (REST api key, MCP agent):
+//   - `published` cannot be sent at all (403 admin_only); the publish switch is the dashboard's;
+//   - private fields, status, next_step and notes change freely;
+//   - public fields may be drafted only while the project is unpublished; on a published project any change to a public
+//     field is refused (403 published_locked), restore included.
+// There is no delete on /hub or MCP; the dashboard deletes permanently (preview with counts, confirm).
+//
+// PRIVACY: titles, notes and paths are content. Audit rows carry id, rev and field NAMES only, never values.
+const fs = require('fs');
+const path = require('path');
+const { HubError } = require('./errors');
+const validate = require('./lib/validate');
+const { commitRevision, findRevision } = require('./lib/revisions');
+const { limitOrDefault, clampOffset } = require('./lib/listing');
+const { needConfirm, count } = require('./lib/remove');
+const { toId } = validate;
+
+const STATUSES = ['idea', 'active', 'paused', 'shipped', 'archived'];
+const HOSTS = ['gitea', 'github', 'other'];
+const PUBLIC_FIELDS = ['title', 'summary', 'page_md', 'tech', 'categories', 'date_text', 'date_sort', 'image', 'video', 'links', 'doi', 'extras'];
+const PRIVATE_FIELDS = ['status', 'kind', 'repos', 'locations', 'deployments', 'commands', 'stack_notes', 'gotchas', 'notes_md', 'next_step',
+    'collaborators', 'discord_thread_id', 'card_path', 'vault_ref', 'started_on'];
+const FIELDS = [...PUBLIC_FIELDS, ...PRIVATE_FIELDS];
+const JSON_FIELDS = ['tech', 'categories', 'links', 'extras', 'repos', 'locations', 'deployments', 'commands', 'collaborators'];
+const LIST_MAX = 200;
+const PAGE_MAX = 100000;
+const NOTES_MAX = 100000;
+const NOTE_APPEND_MAX = 5000;
+const SLUG_MAX = 40;
+const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const VAULT_SENTENCE = 'Keep passwords, numbers and keys in the vault, not here: this field is only the name of the vault item.';
+
+class ProjectError extends HubError {
+    constructor(status, code, message, extra) {
+        super(status, code, message);
+        if (extra) this.extra = extra;
+    }
+}
+
+const bad = (code, message, status = 400, extra) => new ProjectError(status, code, message, extra);
+const REVISIONS = { table: 'projects', revTable: 'project_revisions', fk: 'project_id' };
+const stamp = () => new Date().toISOString();
+const who = (actor) => String(actor || 'unknown');
+const fieldErr = (code, message, field) => bad(code, message, 400, { field });
+
+/* ---------- cleaning ---------- */
+
+// Single-line text: NFKC, whitespace collapsed (like the other domains). `verbatim` (the import) keeps strings exactly.
+const line = (v, name, max, o = {}) => validate.text(bad, v, name, max, { field: true, collapse: true, ...o });
+
+// Multi-line text (markdown, notes): kept as written apart from trimming the ends; blank means none.
+function block(v, name, max) {
+    if (v == null) return null;
+    if (typeof v !== 'string') throw fieldErr('bad_request', `${name} must be text.`, name);
+    if (v.length > max) throw fieldErr('bad_request', `${name} is longer than ${max} characters.`, name);
+    const s = v.trim();
+    return s ? s : null;
+}
+
+function exact(v, name, max) {
+    if (v == null) return null;
+    if (typeof v !== 'string') throw fieldErr('bad_request', `${name} must be text.`, name);
+    if (v.length > max) throw fieldErr('bad_request', `${name} is longer than ${max} characters.`, name);
+    return v;
+}
+
+function listOf(v, name, max) {
+    if (v == null || v === '') return [];
+    const arr = typeof v === 'string' ? safeJson(v) : v;
+    if (!Array.isArray(arr)) throw fieldErr('bad_request', `${name} must be a list.`, name);
+    if (arr.length > max) throw fieldErr('bad_request', `${name} has more than ${max} entries.`, name);
+    return arr;
+}
+
+function safeJson(s) { try { return JSON.parse(s); } catch (e) { return s; } }
+
+// A list of short strings: tidy, no blanks, no duplicates. Verbatim keeps every entry as it is.
+function strings(v, name, max, len, verbatim) {
+    const out = [];
+    for (const item of listOf(v, name, max)) {
+        if (verbatim) {
+            if (typeof item !== 'string') throw fieldErr('bad_request', `${name} must be a list of text.`, name);
+            out.push(item);
+            continue;
+        }
+        const s = line(item, `each of ${name}`, len);
+        if (s && !out.includes(s)) out.push(s);
+    }
+    return out;
+}
+
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const two = (n) => String(n).padStart(2, '0');
+
+// Best effort sort key from the display text: "2022" -> 2022, "October 2024" -> 2024-10, "Dec 10, 2024" -> 2024-12-10.
+function deriveDateSort(t) {
+    if (t == null) return null;
+    const s = String(t).trim();
+    if (!s) return null;
+    const iso = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(s);
+    if (iso) return iso[3] ? `${iso[1]}-${iso[2]}-${iso[3]}` : iso[2] ? `${iso[1]}-${iso[2]}` : iso[1];
+    const y = /\b((?:19|20)\d{2})\b/.exec(s);
+    if (!y) return null;
+    const rest = s.replace(y[0], ' ');
+    const m = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i.exec(rest);
+    if (!m) return y[1];
+    const mon = MONTHS[m[1].toLowerCase()];
+    const d = /\b(\d{1,2})\b/.exec(rest.replace(m[0], ' '));
+    const day = d ? Number(d[1]) : 0;
+    return day >= 1 && day <= 31 ? `${y[1]}-${two(mon)}-${two(day)}` : `${y[1]}-${two(mon)}`;
+}
+
+function cleanDateSort(v) {
+    const s = line(v, 'date_sort', 10);
+    if (s == null) return null;
+    if (!/^\d{4}(-\d{2}(-\d{2})?)?$/.test(s)) throw fieldErr('bad_date', 'date_sort is a year, a month or a day: 2024, 2024-10 or 2024-10-05.', 'date_sort');
+    return s;
+}
+
+function cleanDay(v, name) {
+    const s = line(v, name, 10);
+    if (s == null) return null;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    const d = m && new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    if (!m || d.getUTCFullYear() !== Number(m[1]) || d.getUTCMonth() !== Number(m[2]) - 1 || d.getUTCDate() !== Number(m[3])) {
+        throw fieldErr('bad_date', `${name} is a date like 2026-11-27.`, name);
+    }
+    return s;
+}
+
+function cleanSlug(v) {
+    const s = line(v, 'slug', SLUG_MAX);
+    if (!s || !SLUG_RE.test(s)) throw fieldErr('bad_slug', `slug is lowercase letters, numbers and single dashes, up to ${SLUG_MAX} characters (like data-echo).`, 'slug');
+    return s;
+}
+
+// A slug from a title: "NFT Viewer - VR" -> nft-viewer-vr. Never empty.
+function slugify(title) {
+    let s = String(title == null ? '' : title).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    if (s.length > SLUG_MAX) s = s.slice(0, SLUG_MAX).replace(/-+$/g, '');
+    return s || 'project';
+}
+
+// First free slug: base, base-2, base-3 ... (kept within SLUG_MAX).
+function freeSlug(db, base) {
+    const taken = (s) => !!db.prepare('SELECT 1 FROM projects WHERE slug = ? COLLATE NOCASE').get(s);
+    if (!taken(base)) return base;
+    for (let n = 2; n < 10000; n++) {
+        const suffix = `-${n}`;
+        const cand = `${base.slice(0, SLUG_MAX - suffix.length).replace(/-+$/g, '')}${suffix}`;
+        if (!taken(cand)) return cand;
+    }
+    throw bad('exists', 'Could not find a free slug.', 409);
+}
+
+// Hosts, owners and names from a repo url, best effort: https://github.com/atitkh/Hub.git -> github, atitkh, Hub.
+function repoParts(url) {
+    const m = /^(?:https?:\/\/(?:[^/@]+@)?|ssh:\/\/(?:[^/@]+@)?|git@)([^/:]+)(?::\d+)?[/:]+([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(url);
+    if (!m) return {};
+    const host = /github\.com$/i.test(m[1]) ? 'github' : /gitea/i.test(m[1]) ? 'gitea' : 'other';
+    return { host, owner: m[2], name: m[3] };
+}
+
+const item = (v, name, allowed) => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw fieldErr('bad_request', `Each of ${name} must be an object.`, name);
+    for (const k of Object.keys(v)) if (!allowed.includes(k)) throw fieldErr('bad_field', `${name}: unknown key ${k.slice(0, 30)}.`, name);
+    return v;
+};
+
+function cleanRepos(v) {
+    return listOf(v, 'repos', 10).map((r) => {
+        item(r, 'repos', ['url', 'host', 'owner', 'name', 'role']);
+        const url = line(r.url, 'repo url', 300);
+        if (!url) throw fieldErr('bad_repo', 'Each repo needs a url.', 'repos');
+        const parts = repoParts(url);
+        const host = r.host == null || r.host === '' ? parts.host || 'other' : r.host;
+        if (!HOSTS.includes(host)) throw fieldErr('bad_repo', `repo host must be one of: ${HOSTS.join(', ')}.`, 'repos');
+        return {
+            url, host,
+            owner: line(r.owner, 'repo owner', 80) || parts.owner || null,
+            name: line(r.name, 'repo name', 80) || parts.name || null,
+            role: line(r.role, 'repo role', 40),
+        };
+    });
+}
+
+function cleanLocations(v) {
+    return listOf(v, 'locations', 20).map((l) => {
+        item(l, 'locations', ['host', 'path', 'note']);
+        const host = line(l.host, 'location host', 60);
+        const p = line(l.path, 'location path', 300);
+        if (!host || !p) throw fieldErr('bad_location', 'Each location needs a host and a path.', 'locations');
+        return { host, path: p, note: line(l.note, 'location note', 200) };
+    });
+}
+
+function cleanDeployments(v) {
+    return listOf(v, 'deployments', 20).map((d) => {
+        item(d, 'deployments', ['host', 'url', 'port', 'container', 'note']);
+        let port = d.port == null || d.port === '' ? null : Number(d.port);
+        if (port != null && !(Number.isInteger(port) && port >= 1 && port <= 65535)) throw fieldErr('bad_deployment', 'port is a number from 1 to 65535.', 'deployments');
+        const out = { host: line(d.host, 'deployment host', 60), url: line(d.url, 'deployment url', 300), port, container: line(d.container, 'deployment container', 80), note: line(d.note, 'deployment note', 200) };
+        if (!out.host && !out.url && !out.container) throw fieldErr('bad_deployment', 'Each deployment needs a host, a url or a container.', 'deployments');
+        return out;
+    });
+}
+
+function cleanCommands(v) {
+    return listOf(v, 'commands', 30).map((c) => {
+        item(c, 'commands', ['label', 'command']);
+        const label = line(c.label, 'command label', 60);
+        const command = exact(c.command, 'command', 500);
+        if (!label || !command || !command.trim()) throw fieldErr('bad_command', 'Each command needs a label and a command.', 'commands');
+        return { label, command: command.trim() };
+    });
+}
+
+function cleanExtras(v, verbatim) {
+    if (v == null || v === '') return {};
+    const o = typeof v === 'string' ? safeJson(v) : v;
+    if (!o || typeof o !== 'object' || Array.isArray(o)) throw fieldErr('bad_extras', 'extras must be an object.', 'extras');
+    if (JSON.stringify(o).length > 4000) throw fieldErr('bad_extras', 'extras is longer than 4000 characters.', 'extras');
+    return verbatim ? o : JSON.parse(JSON.stringify(o));
+}
+
+// The vault item NAME only. Reuses the preferences check for text that looks like a key, a token or a long number.
+function cleanVaultRef(v) {
+    const s = line(v, 'vault_ref', 120);
+    if (s == null) return null;
+    if (require('./preferences').looksSecret(s)) throw fieldErr('secret_like', `That looks like a password, number or key. ${VAULT_SENTENCE}`, 'vault_ref');
+    return s;
+}
+
+function cleanCardPath(v) {
+    const s = line(v, 'card_path', 200);
+    if (s == null) return null;
+    if (s.startsWith('/') || s.split('/').includes('..')) throw fieldErr('bad_path', 'card_path is a relative path like memory/projects/dataecho.md.', 'card_path');
+    return s;
+}
+
+function cleanKind(v) {
+    const s = line(v, 'kind', 30);
+    if (s == null) return null;
+    const k = s.toLowerCase().replace(/[\s/&]+/g, '-');
+    if (!/^[a-z][a-z0-9_-]{0,29}$/.test(k)) throw fieldErr('bad_kind', 'kind is a short slug like research, product, tool, art, bot or game.', 'kind');
+    return k;
+}
+
+function cleanDiscord(v) {
+    if (v == null || v === '') return null;
+    const s = String(v).trim();
+    if (!/^\d{5,30}$/.test(s)) throw fieldErr('bad_discord', 'discord_thread_id is the thread id (digits only).', 'discord_thread_id');
+    return s;
+}
+
+// One cleaner per field. `V` = verbatim: the import keeps what is in the portfolio file exactly (an empty video stays "").
+const CLEAN = {
+    title: (v, V) => { const t = V ? exact(v, 'title', 120) : line(v, 'title', 120); if (!t || !t.trim()) throw fieldErr('bad_title', 'title is required (1 to 120 characters).', 'title'); return t; },
+    summary: (v, V) => (V ? exact(v, 'summary', 2000) : block(v, 'summary', 2000)),
+    page_md: (v, V) => (V ? exact(v, 'page_md', PAGE_MAX) : block(v, 'page_md', PAGE_MAX)),
+    tech: (v, V) => strings(v, 'tech', 40, 60, V),
+    categories: (v, V) => strings(v, 'categories', 20, 40, V),
+    date_text: (v, V) => (V ? exact(v, 'date_text', 40) : line(v, 'date_text', 40)),
+    date_sort: (v) => cleanDateSort(v),
+    image: (v, V) => (V ? exact(v, 'image', 500) : line(v, 'image', 500, { collapse: false })),
+    video: (v, V) => (V ? exact(v, 'video', 500) : line(v, 'video', 500, { collapse: false })),
+    links: (v, V) => strings(v, 'links', 20, 500, V),
+    doi: (v, V) => (V ? exact(v, 'doi', 120) : line(v, 'doi', 120)),
+    extras: (v, V) => cleanExtras(v, V),
+    status: (v) => { if (!STATUSES.includes(v)) throw fieldErr('bad_status', `status must be one of: ${STATUSES.join(', ')}.`, 'status'); return v; },
+    kind: (v) => cleanKind(v),
+    repos: (v) => cleanRepos(v),
+    locations: (v) => cleanLocations(v),
+    deployments: (v) => cleanDeployments(v),
+    commands: (v) => cleanCommands(v),
+    stack_notes: (v) => block(v, 'stack_notes', 4000),
+    gotchas: (v) => block(v, 'gotchas', 4000),
+    notes_md: (v) => block(v, 'notes_md', NOTES_MAX),
+    next_step: (v) => line(v, 'next_step', 500),
+    collaborators: (v) => strings(v, 'collaborators', 20, 80, false),
+    discord_thread_id: (v) => cleanDiscord(v),
+    card_path: (v) => cleanCardPath(v),
+    vault_ref: (v) => cleanVaultRef(v),
+    started_on: (v) => cleanDay(v, 'started_on'),
+};
+
+// The fields as the editor sees them: defaults for a new project.
+const DEFAULTS = {
+    title: null, summary: null, page_md: null, tech: [], categories: [], date_text: null, date_sort: null, image: null, video: null, links: [], doi: null,
+    extras: {}, status: 'idea', kind: null, repos: [], locations: [], deployments: [], commands: [], stack_notes: null, gotchas: null, notes_md: null,
+    next_step: null, collaborators: [], discord_thread_id: null, card_path: null, vault_ref: null, started_on: null,
+};
+
+// Input -> the full set of editable fields. Only fields that were sent are cleaned; the rest come from `current`.
+// A changed date_text without a date_sort derives the sort key again.
+function build(input, current = DEFAULTS, { verbatim = false, allow = [] } = {}) {
+    const given = input || {};
+    for (const k of Object.keys(given)) {
+        if (!FIELDS.includes(k) && k !== 'note' && !allow.includes(k)) throw bad('bad_field', `Unknown field ${k.slice(0, 40)}.`);
+    }
+    const f = {};
+    for (const k of FIELDS) f[k] = given[k] === undefined ? current[k] : CLEAN[k](given[k], verbatim);
+    if (given.date_text !== undefined && given.date_sort === undefined) f.date_sort = deriveDateSort(f.date_text);
+    return f;
+}
+
+/* ---------- rows, shapes, reads ---------- */
+
+const parse = (v, fallback) => { try { const x = JSON.parse(v); return x == null ? fallback : x; } catch (e) { return fallback; } };
+
+// The editable fields as stored in a revision (lists as real arrays); `published` rides along for the history only.
+function editable(row) {
+    const f = {};
+    for (const k of FIELDS) f[k] = JSON_FIELDS.includes(k) ? parse(row[k], DEFAULTS[k]) : row[k] == null ? null : row[k];
+    return f;
+}
+const snapshot = (row) => ({ ...editable(row), published: row.published ? 1 : 0 });
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+const need = (db, ref) => {
+    const s = typeof ref === 'string' || typeof ref === 'number' ? String(ref).trim() : '';
+    const row = s && s.length <= SLUG_MAX ? db.prepare('SELECT * FROM projects WHERE slug = ? COLLATE NOCASE').get(s) : null;
+    if (!row) throw bad('not_found', `There is no project ${String(ref).slice(0, 40)}.`, 404);
+    return row;
+};
+
+const clip = (s, n) => { const t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+
+function shape(row, o = {}) {
+    const f = editable(row);
+    const out = {
+        id: row.id, slug: row.slug, public_id: row.public_id == null ? null : row.public_id, published: row.published ? 1 : 0,
+        ...f,
+        last_touched_at: row.last_touched_at || null,
+        rev: row.current_rev, created_at: row.created_at, updated_at: row.updated_at, updated_by: row.updated_by,
+    };
+    if (o.noPage) { delete out.page_md; out.page_chars = row.page_md == null ? 0 : row.page_md.length; }
+    return out;
+}
+
+// What a list row says: enough to pick a project, never the page or the notes.
+function brief(row) {
+    const f = editable(row);
+    return {
+        id: row.id, slug: row.slug, public_id: row.public_id == null ? null : row.public_id, published: row.published ? 1 : 0, title: f.title,
+        summary: f.summary == null ? null : clip(f.summary, 200), status: f.status, kind: f.kind, next_step: f.next_step, tech: f.tech, categories: f.categories,
+        date_text: f.date_text, date_sort: f.date_sort, has_page: row.page_md != null && row.page_md !== '',
+        repo_count: f.repos.length, location_count: f.locations.length, started_on: f.started_on, last_touched_at: row.last_touched_at || null,
+        rev: row.current_rev, updated_at: row.updated_at,
+    };
+}
+
+const cleanLimit = (v, def) => limitOrDefault(v, def, LIST_MAX);
+const STATUS_ORDER = `CASE status ${['active', 'paused', 'idea', 'shipped', 'archived'].map((s, i) => `WHEN '${s}' THEN ${i}`).join(' ')} END`;
+
+// Filters: status, published (0/1/true/false), kind, q (a piece of the title, slug, summary, kind, next step or notes).
+// Active first, then paused, idea, shipped, archived; by title within a status.
+function list(db, { status, published, kind, q, limit, offset } = {}) {
+    const where = [];
+    const args = {};
+    if (status != null && status !== '') {
+        if (!STATUSES.includes(status)) throw fieldErr('bad_status', `status must be one of: ${STATUSES.join(', ')}.`, 'status');
+        where.push('status = @status');
+        args.status = status;
+    }
+    if (published != null && published !== '') {
+        const p = published === true || published === 1 || published === '1' || published === 'true' ? 1
+            : published === false || published === 0 || published === '0' || published === 'false' ? 0 : null;
+        if (p == null) throw fieldErr('bad_request', 'published is 0 or 1.', 'published');
+        where.push('published = @published');
+        args.published = p;
+    }
+    if (kind != null && kind !== '') { where.push('kind = @kind'); args.kind = cleanKind(kind); }
+    if (typeof q === 'string' && q.trim()) {
+        args.q = `%${q.trim().slice(0, 80).toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+        where.push(`LOWER(COALESCE(title, '') || ' ' || slug || ' ' || COALESCE(summary, '') || ' ' || COALESCE(kind, '') || ' ' || COALESCE(next_step, '') || ' ' || COALESCE(notes_md, '')) LIKE @q ESCAPE '\\'`);
+    }
+    const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const total = db.prepare(`SELECT COUNT(*) AS n FROM projects ${clause}`).get(args).n;
+    const off = clampOffset(offset);
+    const lim = cleanLimit(limit, LIST_MAX);
+    const rows = db.prepare(`SELECT * FROM projects ${clause} ORDER BY ${STATUS_ORDER}, title COLLATE NOCASE, id LIMIT @lim OFFSET @off`).all({ ...args, lim, off });
+    return { total, offset: off, limit: lim, projects: rows.map(brief) };
+}
+
+// One project by slug. `rev` shows it as it was at that revision (published, public_id and slug are always the current ones).
+function get(db, ref, { rev, noPage } = {}) {
+    const row = need(db, ref);
+    if (rev == null || rev === '' || Number(rev) === row.current_rev) return { ...shape(row, { noPage }), revisions: row.current_rev };
+    const r = findRevision(db, REVISIONS, row.id, rev);
+    if (!r) throw bad('no_revision', `Revision ${String(rev).slice(0, 10)} does not exist.`, 404);
+    const snap = JSON.parse(r.snapshot);
+    const old = { ...row };
+    for (const k of FIELDS) if (k in snap) old[k] = JSON_FIELDS.includes(k) ? JSON.stringify(snap[k]) : snap[k];
+    return { ...shape({ ...old, current_rev: r.rev, updated_at: r.at, updated_by: r.actor }, { noPage }), revisions: row.current_rev };
+}
+
+// "Where is it": a title, a slug, a path (inside a project's folder counts) or a repo or container fragment -> the
+// projects it matches, best first, with where they live and how to run them.
+function locate(db, q, { limit = 10 } = {}) {
+    const raw = line(q, 'q', 200);
+    if (!raw || raw.length < 2) throw fieldErr('bad_request', 'Give at least two characters to look for.', 'q');
+    const n = raw.toLowerCase();
+    const found = [];
+    for (const row of db.prepare('SELECT * FROM projects').all()) {
+        const f = editable(row);
+        let score = 0;
+        const title = String(f.title || '').toLowerCase();
+        if (row.slug === n || title === n) score = 100;
+        else if (row.slug.includes(n) || title.includes(n)) score = 60;
+        for (const l of f.locations) {
+            const p = l.path.toLowerCase().replace(/\/+$/, '');
+            if (p === n.replace(/\/+$/, '')) score = Math.max(score, 90);
+            else if (p && n.startsWith(`${p}/`)) score = Math.max(score, 80 + Math.min(p.length, 10) / 100);
+            else if (p.includes(n)) score = Math.max(score, 50);
+        }
+        for (const r of f.repos) {
+            if ([r.url, r.name, r.owner && r.name ? `${r.owner}/${r.name}` : ''].some((x) => x && String(x).toLowerCase().includes(n))) score = Math.max(score, 55);
+        }
+        for (const d of f.deployments) {
+            if ([d.container, d.url].some((x) => x && String(x).toLowerCase().includes(n))) score = Math.max(score, 40);
+        }
+        if (score) found.push({ score, row, f });
+    }
+    found.sort((a, b) => b.score - a.score || String(a.f.title).localeCompare(String(b.f.title)));
+    const max = Math.min(Math.max(Number(limit) || 10, 1), 20);
+    return {
+        count: Math.min(found.length, max), total: found.length,
+        projects: found.slice(0, max).map(({ row, f }) => ({
+            slug: row.slug, title: f.title, status: f.status, published: row.published ? 1 : 0, kind: f.kind, next_step: f.next_step,
+            locations: f.locations, repos: f.repos, deployments: f.deployments, commands: f.commands, card_path: f.card_path, discord_thread_id: f.discord_thread_id,
+        })),
+    };
+}
+
+// Newest first; what changed is read with get(slug, { rev }). Revision rows carry no field values.
+function history(db, ref) {
+    const row = need(db, ref);
+    return db.prepare('SELECT rev, source, actor, note, at FROM project_revisions WHERE project_id = ? ORDER BY rev DESC').all(row.id)
+        .map((r) => ({ ...r, current: r.rev === row.current_rev }));
+}
+
+function stats(db) {
+    const r = db.prepare('SELECT COUNT(*) AS n, MAX(updated_at) AS last FROM projects').get();
+    return { records: r.n, label: r.n === 1 ? 'project' : 'projects', lastChange: r.last || null };
+}
+
+/* ---------- writes ---------- */
+
+// What an audit row may say: id, rev and the NAMES of the fields that changed (and the publish state when it changed).
+const auditDetail = (r) => ({ id: r.id, rev: r.rev, ...(r.fields ? { fields: r.fields } : {}), ...(r.published != null ? { published: r.published } : {}) });
+
+const commit = (db, id, meta) => commitRevision(db, REVISIONS, id, meta, snapshot);
+
+function guardAdminOnly(given, admin) {
+    if (!admin && ('published' in given || 'public_id' in given)) {
+        throw bad('admin_only', 'Only the dashboard changes the publish switch.', 403);
+    }
+}
+
+function write(db, id, f) {
+    const sets = FIELDS.map((k) => `${k} = @${k}`).join(', ');
+    const args = { id };
+    for (const k of FIELDS) args[k] = JSON_FIELDS.includes(k) ? JSON.stringify(f[k]) : f[k];
+    db.prepare(`UPDATE projects SET ${sets} WHERE id = @id`).run(args);
+}
+
+function insert(db, f, { slug, public_id = null, published = 0, source, actor }) {
+    const at = stamp();
+    const args = { slug, public_id, published, at, actor: who(actor) };
+    for (const k of FIELDS) args[k] = JSON_FIELDS.includes(k) ? JSON.stringify(f[k]) : f[k];
+    let id;
+    try {
+        id = Number(db.prepare(`INSERT INTO projects (slug, public_id, published, ${FIELDS.join(', ')}, current_rev, created_at, updated_at, updated_by)
+            VALUES (@slug, @public_id, @published, ${FIELDS.map((k) => `@${k}`).join(', ')}, 0, @at, @at, @actor)`).run(args).lastInsertRowid);
+    } catch (err) {
+        if (!/UNIQUE/.test(String(err.message))) throw err;
+        const other = db.prepare('SELECT slug FROM projects WHERE slug = ? COLLATE NOCASE').get(slug);
+        throw bad('exists', other ? 'There is already a project with that slug.' : 'That public id is already taken.', 409, other ? { slug: other.slug } : undefined);
+    }
+    return { id, rev: commit(db, id, { source, actor }) };
+}
+
+// A new project (unpublished). The slug is the one given or one made from the title, with -2, -3 ... if taken.
+function create(db, input, actor, { admin = false, file } = {}) {
+    const given = input || {};
+    guardAdminOnly(given, admin);
+    const f = build(given, DEFAULTS, { allow: ['slug', 'published'] });
+    if (!f.title) throw fieldErr('bad_title', 'title is required (1 to 120 characters).', 'title');
+    return db.transaction(() => {
+        let slug;
+        if (given.slug != null && given.slug !== '') {
+            slug = cleanSlug(given.slug);
+            if (db.prepare('SELECT 1 FROM projects WHERE slug = ? COLLATE NOCASE').get(slug)) throw bad('exists', 'There is already a project with that slug.', 409, { slug });
+        } else {
+            slug = freeSlug(db, slugify(f.title));
+        }
+        const r = insert(db, f, { slug, source: 'create', actor });
+        const published = 'published' in given ? applyPublished(db, { id: r.id, public_id: null }, given.published, { file }) : 0;
+        return { status: 'created', id: r.id, slug, rev: r.rev, ...(published ? { published } : {}) };
+    })();
+}
+
+// The dashboard's switch: 1 publishes (a first publish assigns the public id), 0 unpublishes. Admin only by construction:
+// callers are the admin API; update() refuses `published` without { admin }.
+function applyPublished(db, row, want, { file } = {}) {
+    const to = want === true || want === 1 || want === '1' || want === 'true' ? 1 : want === false || want === 0 || want === '0' || want === 'false' ? 0 : null;
+    if (to == null) throw fieldErr('bad_request', 'published is 0 or 1.', 'published');
+    if (to === 1 && row.public_id == null) {
+        db.prepare('UPDATE projects SET public_id = ? WHERE id = ?').run(nextPublicId(db, { file }), row.id);
+    }
+    db.prepare('UPDATE projects SET published = ? WHERE id = ?').run(to, row.id);
+    return to;
+}
+
+const ATIT_JSON = path.join(__dirname, '..', 'routes', 'portfolio', 'atit', 'atit.json');
+
+// max(ids in the portfolio file, ids in the database) + 1: the site's int ids never collide.
+function nextPublicId(db, { file } = {}) {
+    let max = db.prepare('SELECT MAX(public_id) AS m FROM projects').get().m || 0;
+    try {
+        const data = JSON.parse(fs.readFileSync(file || ATIT_JSON, 'utf8'));
+        for (const e of Array.isArray(data.portfolio) ? data.portfolio : []) if (Number.isInteger(e.id) && e.id > max) max = e.id;
+    } catch (err) { /* no file: the database ids alone decide */ }
+    return max + 1;
+}
+
+const PUBLIC_LOCKED = 'This project is published: only the dashboard changes its public fields (title, summary, page, tech, categories, date, image, video, links, doi, extras).';
+
+function update(db, ref, input, actor, { admin = false, file } = {}) {
+    const given = input || {};
+    guardAdminOnly(given, admin);
+    if (!Object.keys(given).some((k) => FIELDS.includes(k) || k === 'published')) throw bad('bad_request', `Send at least one of: ${FIELDS.join(', ')}.`);
+    return db.transaction(() => {
+        const row = need(db, ref);
+        const was = editable(row);
+        const f = build(given, was, { allow: ['published'] });
+        const changed = FIELDS.filter((k) => !same(f[k], was[k]));
+        if (!admin && row.published && changed.some((k) => PUBLIC_FIELDS.includes(k))) throw bad('published_locked', PUBLIC_LOCKED, 403);
+        let publishedNow = null;
+        if ('published' in given) {
+            const to = applyPublished(db, row, given.published, { file });
+            if (to !== (row.published ? 1 : 0)) { publishedNow = to; changed.push('published'); }
+        }
+        if (!changed.length) return { status: 'unchanged', id: row.id, slug: row.slug, rev: row.current_rev };
+        write(db, row.id, f);
+        const rev = commit(db, row.id, { source: publishedNow != null && changed.length === 1 ? 'publish' : 'edit', actor, note: given.note ? String(given.note).slice(0, 200) : null });
+        return { status: 'updated', id: row.id, slug: row.slug, rev, fields: changed, ...(publishedNow != null ? { published: publishedNow } : {}) };
+    })();
+}
+
+// Adds text at the end of notes_md (a blank line between). Private field: allowed for agents on any project.
+function addNote(db, ref, text, actor) {
+    const t = block(text, 'text', NOTE_APPEND_MAX);
+    if (!t) throw fieldErr('bad_request', 'text is required.', 'text');
+    return db.transaction(() => {
+        const row = need(db, ref);
+        const next = row.notes_md ? `${row.notes_md}\n\n${t}` : t;
+        if (next.length > NOTES_MAX) throw fieldErr('bad_request', `notes_md would be longer than ${NOTES_MAX} characters.`, 'notes_md');
+        db.prepare('UPDATE projects SET notes_md = ? WHERE id = ?').run(next, row.id);
+        return { status: 'updated', id: row.id, slug: row.slug, rev: commit(db, row.id, { source: 'note', actor }), fields: ['notes_md'] };
+    })();
+}
+
+// Puts the project back to how it was at `rev` (default: as it is now). `published`, `public_id` and the slug never move.
+function restore(db, ref, rev, actor, { admin = false } = {}) {
+    return db.transaction(() => {
+        const row = need(db, ref);
+        const target = rev == null || rev === '' ? row.current_rev : toId(rev);
+        const old = target && findRevision(db, REVISIONS, row.id, target);
+        if (!old) throw bad('no_revision', `Revision ${String(rev).slice(0, 10)} does not exist.`, 404);
+        const { published: _p, ...snap } = JSON.parse(old.snapshot);
+        const now = editable(row);
+        const was = build(Object.fromEntries(FIELDS.filter((k) => k in snap).map((k) => [k, snap[k]])), now, { verbatim: true });
+        const changed = FIELDS.filter((k) => !same(was[k], now[k]));
+        if (!changed.length) return { status: 'unchanged', id: row.id, slug: row.slug, rev: row.current_rev };
+        if (!admin && row.published && changed.some((k) => PUBLIC_FIELDS.includes(k))) throw bad('published_locked', PUBLIC_LOCKED, 403);
+        write(db, row.id, was);
+        return { status: 'updated', id: row.id, slug: row.slug, rev: commit(db, row.id, { source: 'restore', actor, note: `Restored revision ${old.rev}` }), fields: changed };
+    })();
+}
+
+/* ---------- permanent delete (admin only: never on /hub or MCP) ---------- */
+
+const linkCount = (db, slug) => count(db, `SELECT COUNT(*) AS n FROM links WHERE (from_domain = 'projects' AND from_id = ?) OR (to_domain = 'projects' AND to_id = ?)`, slug, slug);
+
+// The links the project has (they go with it) and its revisions. The title is only in the preview shown to the person at
+// the dashboard; the audit row never has it.
+function removalPreview(db, ref) {
+    const p = need(db, ref);
+    return {
+        id: p.id, label: p.title, published: p.published ? 1 : 0,
+        counts: { links: linkCount(db, p.slug), revisions: count(db, 'SELECT COUNT(*) AS n FROM project_revisions WHERE project_id = ?', p.id) },
+    };
+}
+
+function remove(db, ref, input) {
+    needConfirm(bad, input);
+    return db.transaction(() => {
+        const pre = removalPreview(db, ref);
+        db.prepare('DELETE FROM projects WHERE id = ?').run(pre.id);
+        return { status: 'deleted', ...pre };
+    })();
+}
+
+const removedAuditDetail = (r) => ({ id: r.id, published: r.published, ...r.counts });
+
+module.exports = {
+    ProjectError, STATUSES, HOSTS, FIELDS, PUBLIC_FIELDS, PRIVATE_FIELDS, JSON_FIELDS, LIST_MAX, SLUG_MAX, NOTE_APPEND_MAX, ATIT_JSON,
+    build, editable, insert, commit, need, slugify, freeSlug, deriveDateSort, nextPublicId, repoParts,
+    shape, brief, list, get, locate, history, stats, create, update, addNote, restore, auditDetail,
+    removalPreview, remove, removedAuditDetail,
+};

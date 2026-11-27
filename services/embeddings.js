@@ -154,6 +154,11 @@ const SOURCES = {
         try { al = JSON.parse(r.aliases); } catch (e) { al = []; }
         return { id: r.id, title: r.name, text: [r.name, r.kind, al.join(', '), r.notes].filter(Boolean).join('. '), snippet: r.notes || al.join(', ') || r.kind, kind: r.kind };
     }),
+    projects: (db) => db.prepare('SELECT slug, title, summary, kind, status, tech, next_step, stack_notes, notes_md, date_sort FROM projects').all().map((r) => {
+        let tech = [];
+        try { tech = JSON.parse(r.tech); } catch (e) { tech = []; }
+        return { id: r.slug, title: r.title, text: [r.title, r.kind, r.status, r.summary, tech.join(', '), r.next_step, r.stack_notes, r.notes_md].filter(Boolean).join('. '), snippet: r.summary || r.next_step || r.kind, date: r.date_sort || undefined, kind: r.kind || undefined };
+    }),
     // The body is clipped to TEXT_CHARS when indexed, like every other source.
     notes: (db) => db.prepare('SELECT id, title, kind, body FROM notes WHERE removed_at IS NULL').all()
         .map((r) => ({ id: r.id, title: r.title, text: [r.kind, r.body].filter(Boolean).join('. '), snippet: clip(r.body, 160) || r.kind, kind: r.kind })),

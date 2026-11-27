@@ -1,0 +1,112 @@
+// MCP tool for the projects domain: Atit's projects with where they live, how to run them and what is next. Reuses
+// services/projects.js, so validation, revisions and the agent rules behave exactly as through /hub/projects. Agents may
+// read (list, get, locate) and, in write mode with projects:agent-write, add, edit and note. They cannot change the
+// publish switch, cannot change the public fields of a published project and cannot delete (a person does that at the
+// dashboard). The audit row (mcp_call) never holds arguments or results.
+const projects = require('../../projects');
+const { ToolError } = require('../util');
+
+const LIST_MAX = 100;
+
+// What an agent does not need from a row: housekeeping.
+const clean = ({ created_at: _c, updated_by: _u, id: _i, ...out }) => out;
+
+const SCALAR = ['title', 'summary', 'page_md', 'date_text', 'date_sort', 'image', 'video', 'doi', 'status', 'kind', 'stack_notes', 'gotchas', 'notes_md',
+    'next_step', 'discord_thread_id', 'card_path', 'vault_ref', 'started_on'];
+const LISTS = ['tech', 'categories', 'links', 'repos', 'locations', 'deployments', 'commands', 'collaborators'];
+
+module.exports = {
+    domain: 'projects',
+    readScope: 'projects:read',
+    // Titles, notes and commands are free text written by people and agents, so results are marked as data.
+    untrusted: true,
+    description: "Atit's projects: what he works on, where the code lives per machine, where it runs, how to run, test and deploy it, status, next step and notes. "
+        + `Each has a slug (its id here), a status (${projects.STATUSES.join(', ')}) and a published flag for the public portfolio (only a person changes that). `
+        + 'Use locate to find the project for a name, a path or a repo, then get for everything about it.',
+    actions: {
+        list: { scope: 'projects:read', describe: `list: projects, active first (optional status, published 0 or 1, kind, q = part of the title, slug, summary or notes; limit 1-${LIST_MAX}). Rows are short: no page, no notes` },
+        get: { scope: 'projects:read', describe: 'get: one project by slug with every field except the page (include_page=true adds the page text)' },
+        locate: { scope: 'projects:read', describe: 'locate: where is it? A title, slug, path (a file inside the folder works), repo or container fragment (q) -> matching projects with their locations, repos, deployments and run commands' },
+        add: { scope: 'projects:agent-write', write: true, describe: 'add: file a project (title required; the slug is made from it unless given; optional status, kind, repos [{url, host, owner, name, role}], locations [{host, path, note}], deployments [{host, url, port, container, note}], commands [{label, command}], stack_notes, gotchas, notes_md, next_step, collaborators, discord_thread_id, card_path, vault_ref (the vault item NAME, never a secret), started_on, and public draft fields summary, page_md, tech, categories, date_text, date_sort, image, video, links, doi). It starts unpublished' },
+        edit: { scope: 'projects:agent-write', write: true, describe: 'edit: change one project (slug; only the fields sent change, null clears; optional note = why). Private fields, status, next_step and notes change freely; public fields (title, summary, page_md, tech, categories, date, image, video, links, doi) only while it is unpublished. Earlier versions are kept' },
+        note: { scope: 'projects:agent-write', write: true, describe: `note: add text at the end of the project's working notes (slug, text up to ${projects.NOTE_APPEND_MAX} characters)` },
+    },
+
+    input(z, actions) {
+        const shape = {};
+        const has = (...names) => names.some((n) => actions.includes(n));
+        if (has('list')) {
+            shape.published = z.number().int().min(0).max(1).optional().describe('list: 1 only published projects, 0 only private ones');
+            shape.limit = z.number().int().min(1).max(LIST_MAX).optional().describe('list: how many');
+        }
+        if (has('list', 'add', 'edit')) shape.status = z.string().max(20).optional().describe(`${projects.STATUSES.join(', ')}`);
+        if (has('list', 'add', 'edit')) shape.kind = z.string().max(30).nullable().optional().describe('a short slug: research, product, tool, art, bot, game, ...');
+        if (has('list', 'locate')) shape.q = z.string().max(200).optional().describe('list: words in the title, slug, summary, next step or notes; locate: a name, path, repo or container fragment');
+        if (has('get', 'edit', 'note')) shape.slug = z.string().max(40).optional().describe('get/edit/note: the project slug');
+        if (has('add')) shape.new_slug = z.string().max(40).optional().describe('add: the slug (default: made from the title)');
+        if (has('get')) shape.include_page = z.boolean().optional().describe('get: include page_md (the public page text)');
+        if (has('add', 'edit')) {
+            const str = (n, d) => z.string().max(n).nullable().optional().describe(d);
+            shape.title = z.string().max(120).optional().describe('add/edit: the title (public field)');
+            shape.summary = str(2000, 'add/edit: one or two sentences (public field)');
+            shape.page_md = str(100000, 'add/edit: the public page, markdown (public field)');
+            shape.tech = z.array(z.string().max(60)).max(40).nullable().optional().describe('add/edit: technologies (public field)');
+            shape.categories = z.array(z.string().max(40)).max(20).nullable().optional().describe('add/edit: portfolio categories (public field)');
+            shape.date_text = str(40, 'add/edit: the date as shown, like "October 2024" (public field)');
+            shape.date_sort = str(10, 'add/edit: sort date 2024, 2024-10 or 2024-10-05; derived from date_text when not sent');
+            shape.image = str(500, 'add/edit: image url (public field)');
+            shape.video = str(500, 'add/edit: video url (public field)');
+            shape.links = z.array(z.string().max(500)).max(20).nullable().optional().describe('add/edit: public links (public field)');
+            shape.doi = str(120, 'add/edit: DOI (public field)');
+            shape.repos = z.array(z.object({ url: z.string().max(300), host: z.string().max(10).optional(), owner: z.string().max(80).nullable().optional(), name: z.string().max(80).nullable().optional(), role: z.string().max(40).nullable().optional() })).max(10).nullable().optional().describe('add/edit: repos; host gitea, github or other (guessed from the url)');
+            shape.locations = z.array(z.object({ host: z.string().max(60), path: z.string().max(300), note: z.string().max(200).nullable().optional() })).max(20).nullable().optional().describe('add/edit: where the code lives per machine');
+            shape.deployments = z.array(z.object({ host: z.string().max(60).nullable().optional(), url: z.string().max(300).nullable().optional(), port: z.number().int().min(1).max(65535).nullable().optional(), container: z.string().max(80).nullable().optional(), note: z.string().max(200).nullable().optional() })).max(20).nullable().optional().describe('add/edit: where it runs');
+            shape.commands = z.array(z.object({ label: z.string().max(60), command: z.string().max(500) })).max(30).nullable().optional().describe('add/edit: run, test, build and deploy commands');
+            shape.stack_notes = str(4000, 'add/edit: stack notes');
+            shape.gotchas = str(4000, 'add/edit: things that bite');
+            shape.notes_md = str(100000, 'add/edit: working notes, markdown (the note action appends)');
+            shape.next_step = str(500, 'add/edit: what to do next');
+            shape.collaborators = z.array(z.string().max(80)).max(20).nullable().optional().describe('add/edit: names');
+            shape.discord_thread_id = str(30, 'add/edit: the Discord thread id (digits)');
+            shape.card_path = str(200, 'add/edit: the memory card path, like memory/projects/dataecho.md');
+            shape.vault_ref = str(120, 'add/edit: the NAME of the Bitwarden item (never a password, number or key; those are refused)');
+            shape.started_on = str(10, 'add/edit: start date 2026-11-27');
+            shape.note = z.string().max(200).optional().describe('edit: why it changed');
+        }
+        if (has('note')) shape.text = z.string().max(projects.NOTE_APPEND_MAX).optional().describe('note: the text to add');
+        return shape;
+    },
+
+    run(action, args, { db, key }) {
+        const need = (v, what) => { if (v == null || v === '') throw new ToolError('bad_request', `The ${action} action needs ${what}.`); return v; };
+        // Fields as sent: undefined = not sent (leave), null = clear.
+        const fields = () => {
+            const input = {};
+            for (const k of [...SCALAR, ...LISTS, 'note']) if (args[k] !== undefined) input[k] = args[k];
+            return input;
+        };
+        switch (action) {
+        case 'list': {
+            const r = projects.list(db, { status: args.status, published: args.published, kind: args.kind, q: args.q, limit: args.limit || LIST_MAX });
+            return { count: r.projects.length, total: r.total, projects: r.projects.map(({ id: _i, ...p }) => p) };
+        }
+        case 'get':
+            return clean(projects.get(db, need(args.slug, 'a slug'), { noPage: args.include_page !== true }));
+        case 'locate':
+            return projects.locate(db, need(args.q, 'q (a name, path, repo or container fragment)'));
+        case 'add': {
+            need(args.title, 'a title');
+            const input = fields();
+            if (args.new_slug) input.slug = args.new_slug;
+            delete input.note;
+            return projects.create(db, input, key.name);
+        }
+        case 'edit':
+            return projects.update(db, need(args.slug, 'a slug'), fields(), key.name);
+        case 'note':
+            return projects.addNote(db, need(args.slug, 'a slug'), need(args.text, 'text'), key.name);
+        default:
+            throw new ToolError('bad_action', `Unknown action "${action}".`);
+        }
+    },
+};

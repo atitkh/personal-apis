@@ -119,6 +119,15 @@ export const CATALOGUE = [
         ],
     },
     {
+        domain: 'projects',
+        title: 'Projects',
+        scopes: [
+            { scope: 'projects:read', label: 'Read', text: 'Read your projects (status, next step, where the code lives per machine, repos, where it runs, run and test commands, working notes, and the public page text) through the agent endpoint and /hub, and look up where a project is. It cannot change whether a project is published.' },
+            { scope: 'projects:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). Lets an agent add projects, change their private fields, status, next step and notes, and append notes. Public fields (title, summary, page, tech, links ...) only while a project is unpublished. It can never publish, unpublish or delete.' },
+            { scope: 'projects:api-write', label: 'API write', text: 'Write through the API (jobs and scripts). Add and change projects and restore older versions through the /hub REST API, with the same limits as the agent tool: no publish switch, no changes to the public fields of a published project, no delete (the dashboard does those).' },
+        ],
+    },
+    {
         domain: 'lifelog',
         title: 'Lifelog',
         note: 'The most private domain: a key with "*" (everything) does not get it. Grant Lifelog: everything or the scopes below on purpose.',

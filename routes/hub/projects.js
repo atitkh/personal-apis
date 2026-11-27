@@ -1,0 +1,60 @@
+// /hub/projects: the projects domain over REST. Mounted by hub.js, which supplies the rate limit, the JSON body parser,
+// no-store and `handle` (turns a ProjectError into a JSON error). A project is addressed by its slug.
+//   projects:read       list, locate, get, history
+//   projects:api-write  create, update, note, restore (also needs projects:read: the answer is the project)
+// There is no DELETE and no way to change `published` or `public_id` here: the publish switch and deleting are the
+// dashboard's (403 admin_only). The public fields of a published project cannot be changed here either (403 published_locked).
+// Changes are audited with projects.auditDetail: id, rev and field names, never titles, paths or notes.
+const express = require('express');
+const projects = require('../../services/projects');
+const { keyChanged } = require('../lib/changed');
+const apiKeys = require('../../services/apiKeys');
+const { requireScope } = require('../../middleware/apiKey');
+const { requireDomain } = require('../../middleware/domain');
+
+module.exports = (handle) => {
+    const router = express.Router();
+    const read = [requireScope('projects:read'), requireDomain('projects')];
+    // One requireScope only: each one counts the call against the key's limit.
+    const alsoRead = (req, res, next) => (apiKeys.hasScope(req.apiKey.scopes, 'projects:read') ? next()
+        : res.status(403).json({ error: 'Forbidden', message: 'This key lacks the "projects:read" scope' }));
+    const write = [requireScope('projects:api-write'), alsoRead, requireDomain('projects')];
+
+    const changed = keyChanged(projects.auditDetail);
+
+    router.get('/', read, handle((req, res, conn) => {
+        const { status, published, kind, q, limit, offset } = req.query;
+        res.json(projects.list(conn, { status, published, kind, q, limit, offset }));
+    }));
+
+    // Before /:slug: "where is it".
+    router.get('/locate', read, handle((req, res, conn) => {
+        res.json(projects.locate(conn, req.query.q));
+    }));
+
+    router.post('/', write, handle((req, res, conn) => {
+        changed(req, res, conn, 'project_created', projects.create(conn, req.body, req.apiKey.name), 201);
+    }));
+
+    router.get('/:slug', read, handle((req, res, conn) => {
+        res.json(projects.get(conn, req.params.slug, { rev: req.query.rev }));
+    }));
+
+    router.get('/:slug/history', read, handle((req, res, conn) => {
+        res.json({ revisions: projects.history(conn, req.params.slug) });
+    }));
+
+    router.patch('/:slug', write, handle((req, res, conn) => {
+        changed(req, res, conn, 'project_updated', projects.update(conn, req.params.slug, req.body, req.apiKey.name));
+    }));
+
+    router.post('/:slug/note', write, handle((req, res, conn) => {
+        changed(req, res, conn, 'project_updated', projects.addNote(conn, req.params.slug, (req.body || {}).text, req.apiKey.name));
+    }));
+
+    router.post('/:slug/restore', write, handle((req, res, conn) => {
+        changed(req, res, conn, 'project_restored', projects.restore(conn, req.params.slug, (req.body || {}).rev, req.apiKey.name));
+    }));
+
+    return router;
+};
