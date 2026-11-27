@@ -143,7 +143,8 @@ function cleanDay(v, name) {
 }
 
 function cleanSlug(v) {
-    const s = line(v, 'slug', SLUG_MAX);
+    const raw = line(v, 'slug', SLUG_MAX);
+    const s = raw && raw.toLowerCase();
     if (!s || !SLUG_RE.test(s)) throw fieldErr('bad_slug', `slug is lowercase letters, numbers and single dashes, up to ${SLUG_MAX} characters (like data-echo).`, 'slug');
     return s;
 }

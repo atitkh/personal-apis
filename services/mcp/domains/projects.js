@@ -24,7 +24,7 @@ module.exports = {
         + `Each has a slug (its id here), a status (${projects.STATUSES.join(', ')}) and a published flag for the public portfolio (only a person changes that). `
         + 'Use locate to find the project for a name, a path or a repo, then get for everything about it.',
     actions: {
-        list: { scope: 'projects:read', describe: `list: projects, active first (optional status, published 0 or 1, kind, q = part of the title, slug, summary or notes; limit 1-${LIST_MAX}). Rows are short: no page, no notes` },
+        list: { scope: 'projects:read', describe: `list: projects, active first (optional status, is_published 0 or 1, kind, q = part of the title, slug, summary or notes; limit 1-${LIST_MAX}). Rows are short: no page, no notes` },
         get: { scope: 'projects:read', describe: 'get: one project by slug with every field except the page (include_page=true adds the page text)' },
         locate: { scope: 'projects:read', describe: 'locate: where is it? A title, slug, path (a file inside the folder works), repo or container fragment (q) -> matching projects with their locations, repos, deployments and run commands' },
         add: { scope: 'projects:agent-write', write: true, describe: 'add: file a project (title required; the slug is made from it unless given; optional status, kind, repos [{url, host, owner, name, role}], locations [{host, path, note}], deployments [{host, url, port, container, note}], commands [{label, command}], stack_notes, gotchas, notes_md, next_step, collaborators, discord_thread_id, card_path, vault_ref (the vault item NAME, never a secret), started_on, and public draft fields summary, page_md, tech, categories, date_text, date_sort, image, video, links, doi). It starts unpublished' },
@@ -36,7 +36,7 @@ module.exports = {
         const shape = {};
         const has = (...names) => names.some((n) => actions.includes(n));
         if (has('list')) {
-            shape.published = z.number().int().min(0).max(1).optional().describe('list: 1 only published projects, 0 only private ones');
+            shape.is_published = z.number().int().min(0).max(1).optional().describe('list: 1 only published projects, 0 only private ones (a filter; agents cannot publish)');
             shape.limit = z.number().int().min(1).max(LIST_MAX).optional().describe('list: how many');
         }
         if (has('list', 'add', 'edit')) shape.status = z.string().max(20).optional().describe(`${projects.STATUSES.join(', ')}`);
@@ -87,7 +87,7 @@ module.exports = {
         };
         switch (action) {
         case 'list': {
-            const r = projects.list(db, { status: args.status, published: args.published, kind: args.kind, q: args.q, limit: args.limit || LIST_MAX });
+            const r = projects.list(db, { status: args.status, published: args.is_published, kind: args.kind, q: args.q, limit: args.limit || LIST_MAX });
             return { count: r.projects.length, total: r.total, projects: r.projects.map(({ id: _i, ...p }) => p) };
         }
         case 'get':

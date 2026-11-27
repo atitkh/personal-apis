@@ -180,7 +180,7 @@ describe('revisions, restore, history', () => {
         expect(projects.restore(conn, slug, 4, 'tester').status).toBe('unchanged');
         expect(code(() => projects.restore(conn, slug, 99, 'tester'))).toBe('no_revision');
         expect(code(() => projects.update(conn, slug, {}, 'tester'))).toBe('bad_request');
-        expect(code(() => projects.update(conn, slug, { slug: 'other' }, 'tester'))).toBe('bad_field');
+        expect(code(() => projects.update(conn, slug, { slug: 'other', next_step: 'x' }, 'tester'))).toBe('bad_field');
     });
 
     test('note appends to notes_md with a blank line and keeps a revision', () => {
