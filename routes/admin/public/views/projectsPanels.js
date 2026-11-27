@@ -242,23 +242,26 @@ export function activitySection(page) {
     function repoBlock(r) {
         const item = page.item;
         const listed = (item.repos || []).find((x) => x.host === 'gitea' && `${x.owner}/${x.name}`.toLowerCase() === r.full_name.toLowerCase());
+        // Links come from the hub (public Gitea address); they are never built from a stored localhost address.
+        const repoLink = r.url || (listed && listed.url) || null;
+        const ext = (href, text, attrs = {}) => (href ? h('a', { href, target: '_blank', rel: 'noopener noreferrer', text, ...attrs }) : h('span', { text }));
         const c = r.last_commit;
         const days = dayCounts(r.recent_commits || []);
         return h('section', { class: 'pj-repo pj-card-panel', 'data-repo': r.full_name, 'aria-label': r.full_name },
             h('div', { class: 'pj-repo-head' },
-                h('h4', {}, icon('branch'), listed && listed.url ? h('a', { href: listed.url, target: '_blank', rel: 'noopener noreferrer', text: r.full_name }) : r.full_name),
+                h('h4', {}, icon('branch'), repoLink ? h('a', { href: repoLink, target: '_blank', rel: 'noopener noreferrer', text: r.full_name }) : r.full_name),
                 r.default_branch ? h('span', { class: 'chip', text: r.default_branch }) : null),
             r.error ? h('p', { class: 'error pj-repo-error', role: 'status', 'data-key': 'repo-error' }, repoError(r.error), r.ok_at ? ` Showing what was read ${ago(r.ok_at)}.` : null) : null,
             !r.fetched_at ? h('p', { class: 'note', text: 'Not read yet. Use Refresh.' }) : null,
             r.ok_at ? h('div', { class: 'pj-repo-body' },
                 h('ul', { class: 'pj-numbers' }, [['Commits, 30 days', r.commit_count_30d, 'commits'], ['Open pull requests', r.open_prs, 'prs'], ['Open issues', r.open_issues, 'issues'], ['Latest tag', r.latest_tag || 'None', 'tag']]
-                    .map(([label, v, k]) => h('li', { 'data-key': `num:${k}` }, h('span', { class: 'pj-num', text: v == null ? '?' : String(v) }), h('span', { class: 'muted', text: label })))),
+                    .map(([label, v, k]) => h('li', { 'data-key': `num:${k}` }, h('span', { class: 'pj-num', text: v == null ? '?' : String(v) }), k === 'prs' || k === 'issues' || (k === 'tag' && r.latest_tag) ? ext(k === 'prs' ? r.pulls_url : k === 'issues' ? r.issues_url : r.tag_url, label, { class: 'muted', 'data-key': `link:${k}` }) : h('span', { class: 'muted', text: label })))),
                 h('div', { class: 'pj-sparkbox' }, sparkline(days, { label: `${r.full_name}: latest commits by day over the last 30 days` }),
                     h('p', { class: 'muted pj-spark-cap' }, `Last 30 days, from the latest ${plural((r.recent_commits || []).length, 'commit')} the hub stored.`, c && c.at ? ` Last commit ${ago(c.at)}${c.author ? ` by ${c.author}` : ''}.` : ' No commits.')),
                 r.latest_release_at ? h('p', { class: 'muted', text: `Latest release ${ago(r.latest_release_at)}.` }) : null,
-                r.branches && r.branches.length ? h('p', { class: 'pj-branches', 'aria-label': 'Branches' }, r.branches.slice(0, 10).map((b) => h('span', { class: 'chip pj-branch' }, icon('branch'), h('span', { text: b }))), r.branches.length > 10 ? h('span', { class: 'muted', text: `+${r.branches.length - 10}` }) : null) : null,
+                r.branches && r.branches.length ? h('p', { class: 'pj-branches', 'aria-label': 'Branches' }, r.branches.slice(0, 10).map((b, i) => h('span', { class: 'chip pj-branch' }, icon('branch'), ext((r.branch_urls || [])[i], b))), r.branches.length > 10 ? h('span', { class: 'muted', text: `+${r.branches.length - 10}` }) : null) : null,
                 r.recent_commits && r.recent_commits.length ? h('ol', { class: 'pj-commits', 'aria-label': `Recent commits in ${r.full_name}` }, r.recent_commits.map((k) => h('li', { 'data-key': 'commit' },
-                    h('code', { text: k.sha }), ' ', h('span', { text: k.message || '(no message)' }),
+                    k.url ? h('a', { class: 'pj-sha', href: k.url, target: '_blank', rel: 'noopener noreferrer' }, h('code', { text: k.sha })) : h('code', { text: k.sha }), ' ', h('span', { text: k.message || '(no message)' }),
                     h('span', { class: 'muted', text: ` ${k.author ? `${k.author}, ` : ''}${k.at ? ago(k.at) : ''}` })))) : null,
                 h('p', { class: 'muted pj-read', text: `Read ${ago(r.ok_at)}` })) : null);
     }
