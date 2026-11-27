@@ -20,6 +20,7 @@ const FLOWS = {
     keys: ['run-keys.mjs', null, null],
     deadlines: ['run-deadlines.mjs', null, 'deadlines-seed.js'],
     trips: ['run-trips.mjs', null, 'trips-seed.js'],
+    projects: ['run-projects.mjs', null, 'projects-seed.js'],
     entities: ['run-entities.mjs', null, 'entities-seed.js'],
     notes: ['run-notes.mjs', null, 'notes-seed.js'],
     graph: ['run-graph.mjs', null, 'graph-seed.js'],

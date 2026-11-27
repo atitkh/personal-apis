@@ -1,6 +1,6 @@
 # Browser flows (tests/e2e)
 
-Headless-browser checks of the admin dashboard: Flights, Passport, Globe, Keys, Deadlines, Trips, Preferences, Today card,
+Headless-browser checks of the admin dashboard: Flights, Passport, Globe, Keys, Deadlines, Trips, Projects, Preferences, Today card,
 Overview, permanent Delete and Settings. Each flow gets its **own fresh scratch hub** (this repo's code in a `node:20`
 container, a temp data dir, a random free port, admin key `eeee…`, invented seed data). Nothing here touches the live
 hub: the scripts refuse port 3000, non-local hosts, and any data dir inside the repo or equal to `HUB_DATA_DIR`.
@@ -37,7 +37,7 @@ node tests/e2e/run-all.mjs --list
 ```
 
 Flows: `flights flights-empty sources passport passport-plain globe keys deadlines preferences briefing briefing-empty
-overview overview-empty delete settings trips lifelog entities notes domain-off`. Output per flow looks like
+overview overview-empty delete settings trips projects lifelog entities notes domain-off`. Output per flow looks like
 `PASS keys            27 checks passed, 0 failed`; the per-check output of each flow is in `$E2E_LOGS/<flow>.log`
 and screenshots in `$E2E_LOGS/shots/`. Exit code 1 when any flow fails.
 

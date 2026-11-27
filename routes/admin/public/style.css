@@ -2113,3 +2113,4 @@ textarea.pj-md { width: 100%; min-height: 280px; padding: 12px 14px; font-family
     .pj-grid { grid-template-columns: minmax(0, 1fr); }
     .pj-row { grid-template-columns: minmax(0, 1fr); }
 }
+.pj-tabs .vtab { white-space: nowrap; flex: 0 0 auto; }
