@@ -18,6 +18,7 @@ const TYPES = [
     ['flights', 'Flights'],
     ['deadlines', 'Deadlines'],
     ['trips', 'Trips'],
+    ['projects', 'Projects'],
     ['preferences', 'Preferences'],
     ['entities', 'Entities'],
     ['notes', 'Notes'],
@@ -31,8 +32,8 @@ const SETTING_NAME = {
     'backup.keep': 'copies to keep', 'backup.verify_after': 'check each new backup',
 };
 const settingChange = (d) => (d.from === undefined || d.to === undefined ? '' : ` from ${d.from === null ? 'default' : d.from} to ${d.to === null ? 'default' : d.to}`);
-const NONE = { keys: 'No key changes yet.', agents: 'No agent calls yet.', backups: 'No backups yet.', domains: 'No domain changes yet.', digests: 'No digest edits yet.', places: 'No place changes yet.', flights: 'No flight changes yet.', deadlines: 'No deadline changes yet.', trips: 'No trip changes yet.', preferences: 'No preference changes yet.', lifelog: 'No lifelog changes yet.', settings: 'No settings changes yet.', signins: 'No sign-ins yet.' };
-const DOMAIN_TITLE = { digests: 'Digests', portfolio: 'Portfolio', places: 'Places', flights: 'Flights', deadlines: 'Deadlines', trips: 'Trips', preferences: 'Preferences', entities: 'Entities', notes: 'Notes', lifelog: 'Lifelog' };
+const NONE = { keys: 'No key changes yet.', agents: 'No agent calls yet.', backups: 'No backups yet.', domains: 'No domain changes yet.', digests: 'No digest edits yet.', places: 'No place changes yet.', flights: 'No flight changes yet.', deadlines: 'No deadline changes yet.', trips: 'No trip changes yet.', projects: 'No project changes yet.', preferences: 'No preference changes yet.', lifelog: 'No lifelog changes yet.', settings: 'No settings changes yet.', signins: 'No sign-ins yet.' };
+const DOMAIN_TITLE = { digests: 'Digests', portfolio: 'Portfolio', places: 'Places', flights: 'Flights', deadlines: 'Deadlines', trips: 'Trips', projects: 'Projects', preferences: 'Preferences', entities: 'Entities', notes: 'Notes', lifelog: 'Lifelog' };
 const ICON = {
     login: 'user', logout: 'user', login_failed: 'warn',
     key_created: 'keys', key_updated: 'keys', key_revoked: 'keys',
@@ -44,6 +45,7 @@ const ICON = {
     place_rule_added: 'places', place_rule_updated: 'places', place_rule_removed: 'places',
     place_suggestion_accepted: 'places', place_suggestion_dismissed: 'places', place_suggestion_deleted: 'places', place_suggestions_dismissed: 'places',
     flight_created: 'calendar', flight_updated: 'calendar', flight_restored: 'calendar',
+    project_created: 'portfolio', project_updated: 'portfolio', project_restored: 'portfolio', project_deleted: 'portfolio', projects_imported: 'portfolio',
     trip_created: 'calendar', trip_updated: 'calendar', flight_settings_changed: 'calendar',
     trip_restored: 'calendar', trip_flight_linked: 'calendar', trip_flight_unlinked: 'calendar',
     trip_item_added: 'calendar', trip_item_updated: 'calendar', trip_item_removed: 'calendar',
@@ -123,6 +125,11 @@ function sentence(e) {
     case 'flight_created': return [who, ' added the flight ', strong(d.flight || 'a flight')];
     case 'flight_updated': return [who, ' changed the flight ', strong(d.flight || 'a flight')];
     case 'flight_restored': return [who, ' restored an older version of the flight ', strong(d.flight || 'a flight')];
+    case 'project_created': return [who, ' added a project'];
+    case 'project_updated': return [who, ' changed a project', d.published === 1 ? ' and published it' : d.published === 0 ? ' and took it off the site' : '', d.fields && d.fields.length ? `: ${d.fields.join(', ')}` : ''];
+    case 'project_restored': return [who, ' restored an earlier version of a project'];
+    case 'project_deleted': return [who, ` deleted a project${d.published ? ' that was published' : ''}`];
+    case 'projects_imported': return [who, ` imported ${plural(d.imported || 0, 'project')} from the portfolio file`];
     case 'trip_created': return [who, ' added the trip ', strong(d.title || 'a trip')];
     case 'trip_updated': return [who, ' changed the trip ', strong(d.title || 'a trip')];
     case 'trip_restored': return [who, ' restored an older version of the trip ', strong(d.title || 'a trip')];

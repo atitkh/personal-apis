@@ -20,6 +20,7 @@ router.register('digests', { title: 'Digests', icon: 'digests', nav: true, group
 router.register('places', { title: 'Places', icon: 'places', nav: true, group: 'data', load: () => import('./views/places.js') });
 router.register('flights', { title: 'Flights', icon: 'flights', nav: true, group: 'data', load: () => import('./views/flights.js') });
 router.register('trips', { title: 'Trips', icon: 'trips', nav: true, group: 'data', load: () => import('./views/trips.js') });
+router.register('projects', { title: 'Projects', icon: 'projects', nav: true, group: 'data', load: () => import('./views/projects.js') });
 router.register('lifelog', { title: 'Lifelog', icon: 'lifelog', nav: true, group: 'data', load: () => import('./views/lifelog.js') });
 router.register('deadlines', { title: 'Deadlines', icon: 'deadlines', nav: true, group: 'data', load: () => import('./views/deadlines.js') });
 router.register('preferences', { title: 'Preferences', icon: 'preferences', nav: true, group: 'data', load: () => import('./views/preferences.js') });
@@ -256,6 +257,10 @@ addSource(() => [
         run: () => router.navigate(router.href('trips', [], { new: '1' })),
     },
     {
+        id: 'act:project', group: 'Actions', icon: 'plus', label: 'New project', keywords: 'add project idea repo code', order: 8.55,
+        run: () => router.navigate(router.href('projects', [], { new: '1' })),
+    },
+    {
         id: 'act:lifelog', group: 'Actions', icon: 'lifelog', label: 'Open Lifelog', keywords: 'lifelog log day what i did observations episodes', order: 8.6,
         run: () => router.navigate(router.href('lifelog')),
     },
@@ -306,7 +311,7 @@ addSource(() => [
 ]);
 
 addSource(async () => {
-    const [daily, weekly, keys, places, flights, due, tripList, entityList, noteList] = await Promise.all([
+    const [daily, weekly, keys, places, flights, due, tripList, entityList, noteList, projectList] = await Promise.all([
         api('/digests?kind=daily&limit=200').catch(() => ({ digests: [] })),
         api('/digests?kind=weekly&limit=60').catch(() => ({ digests: [] })),
         api('/keys').catch(() => ({ keys: [] })),
@@ -316,6 +321,7 @@ addSource(async () => {
         api('/trips?limit=200').catch(() => ({ trips: [] })),
         api('/entities?limit=200').catch(() => ({ entities: [] })),
         api('/notes?limit=100').catch(() => ({ notes: [] })),
+        api('/projects?limit=200').catch(() => ({ projects: [] })),
     ]);
     return [
         ...daily.digests.map((d, i) => digestCommand(d, 100 + i)),
@@ -340,6 +346,12 @@ addSource(async () => {
             id: `trip:${t.id}`, group: 'Trips', icon: 'trips', label: t.title, hint: t.start_date || t.phase,
             keywords: `trip ${t.kind} ${t.phase} ${t.destination || ''}`, order: 1800 + i,
             run: () => router.navigate(router.href('trips', [String(t.id)])),
+        })),
+        // Title, slug, kind and status only: never paths, commands or notes.
+        ...projectList.projects.map((p, i) => ({
+            id: `project:${p.slug}`, group: 'Projects', icon: 'projects', label: p.title, hint: p.status,
+            keywords: `project ${p.slug} ${p.kind || ''} ${p.status}`, order: 1900 + i,
+            run: () => router.navigate(router.href('projects', [p.slug])),
         })),
         // Name, kind and aliases only (what a person types to find them): never notes.
         ...entityList.entities.map((e, i) => ({

@@ -12,6 +12,7 @@ export const GO = [
     ['p', 'places', 'Places'],
     ['f', 'flights', 'Flights'],
     ['t', 'trips', 'Trips'],
+    ['j', 'projects', 'Projects'],
     ['l', 'lifelog', 'Lifelog'],
     ['r', 'deadlines', 'Deadlines'],
     ['e', 'preferences', 'Preferences'],
