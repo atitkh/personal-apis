@@ -179,9 +179,11 @@ function quickAdd(ctx) {
 function findRepos(ctx) {
     if (side) return;
     const body = h('div', {}, h('p', { class: 'muted', text: 'Asking Gitea…' }));
+    // Linking several repos in a row keeps the drawer open; the board behind it refreshes once, when the drawer closes.
+    let linkedAny = false;
     const handle = openDrawer({
         title: 'Find Gitea repos', subtitle: 'Repos that no project lists yet', content: body, wide: true,
-        onClose: () => { if (side === handle) side = null; },
+        onClose: () => { if (side === handle) side = null; if (linkedAny) ctx.rerender(); },
         returnFocus: () => document.querySelector('[data-key="find-repos"]'),
     });
     side = handle;
@@ -196,7 +198,7 @@ function findRepos(ctx) {
             toast(`${r.full_name} linked to ${sug.title}`, { kind: 'good' });
             const row = btn.closest('li');
             if (row) { row.dataset.linked = 'true'; row.replaceChildren(h('span', { class: 'muted', text: `${r.full_name} linked to ${sug.title}.` })); }
-            ctx.rerender();
+            linkedAny = true;
         } catch (e) {
             btn.disabled = false;
             if (e.status !== 401) toast(`Could not link. ${e.message}`, { kind: 'bad' });
