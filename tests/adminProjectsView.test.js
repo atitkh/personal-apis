@@ -6,7 +6,10 @@ const path = require('path');
 
 const root = path.join(__dirname, '../routes/admin/public');
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
-const view = read('views/projects.js');
+// The page is several modules: projects.js (route), projectsBoard.js (home), projectsPage.js + projectsPanels.js (one project), projectsKit.js (shared).
+const MODULES = ['projects', 'projectsKit', 'projectsBoard', 'projectsPage', 'projectsPanels'];
+const src = Object.fromEntries(MODULES.map((m) => [m, read(`views/${m}.js`)]));
+const view = MODULES.map((m) => src[m]).join('\n');
 
 describe('Projects page: wiring', () => {
     test('is registered with a nav entry, a free shortcut, an icon, a skeleton and palette entries', () => {
@@ -57,11 +60,13 @@ describe('Projects page: calls and content', () => {
     test('every API call names an admin projects route with the right method', () => {
         const routes = new Set([...fs.readFileSync(path.join(__dirname, '../routes/admin/api/projects.js'), 'utf8')
             .matchAll(/api\.(get|post|patch|delete)\('(\/projects[^']*)'/g)].map((m) => `${m[1].toUpperCase()} ${m[2].replace(/:\w+/g, ':x')}`));
-        const calls = [...view.matchAll(/ctx\.api\((['`])(\/projects[^'`]*)\1(?:,\s*\{\s*method:\s*'(\w+)')?/g)]
-            .map((m) => `${m[3] || 'GET'} ${m[2].replace(/\?.*$/, '').replace(/\$\{[^}]*\}/g, ':x')}`);
+        const norm = (u) => u.replace(/\?.*$/, '').replace(/\$\{base\}/g, '/projects/:x').replace(/\$\{[^}]*\}/g, ':x');
+        const calls = [...view.matchAll(/\b(?:ctx\.api|page\.api|api)\((['`])((?:\/projects|\$\{base\})[^'`]*)\1(?:,\s*\{\s*method:\s*'(\w+)')?/g)].map((m) => `${m[3] || 'GET'} ${norm(m[2])}`);
+        // the page's own base address: api(base) reads, api(base, { method: 'PATCH' | 'DELETE' }) writes
+        for (const m of view.matchAll(/\bapi\(base(?:,\s*\{\s*method:\s*'(\w+)')?/g)) calls.push(`${m[1] || 'GET'} /projects/:x`);
         expect(calls.length).toBeGreaterThanOrEqual(8);
         for (const call of new Set(calls)) expect({ call, known: routes.has(call) }).toEqual({ call, known: true });
-        for (const must of ['GET /projects', 'GET /projects/:x', 'POST /projects', 'PATCH /projects/:x', 'POST /projects/:x/restore', 'GET /projects/:x/delete-preview', 'DELETE /projects/:x', 'GET /projects/:x/lint']) {
+        for (const must of ['GET /projects', 'GET /projects/stats', 'GET /projects/:x', 'POST /projects', 'PATCH /projects/:x', 'POST /projects/:x/restore', 'GET /projects/:x/delete-preview', 'DELETE /projects/:x', 'GET /projects/:x/lint']) {
             expect(calls).toContain(must);
         }
     });
@@ -70,9 +75,9 @@ describe('Projects page: calls and content', () => {
         for (const text of ["['active', 'Active']", "['paused', 'Paused']", "['idea', 'Idea']", "['shipped', 'Shipped']", "['archived', 'Archived']",
             "['published', 'Published']", "['private', 'Private']", "['overview', 'Overview']", "['where', 'Where it lives']", "['activity', 'Activity']", "['public', 'Public page']",
             "['notes', 'Notes']", "['history', 'History']", 'Add a repo', 'Add a location', 'Add a deployment', 'Add a command', 'Stack notes', 'Gotchas',
-            'Page text (markdown)', 'Working notes (markdown)', 'Preview', 'Vault item name', 'Discord thread id', 'Card path', 'Collaborators',
+            'Page text (markdown)', 'Working notes (markdown)', 'Live preview', 'Vault item name', 'Discord thread id', 'Card path', 'Collaborators',
             'toggleSwitch(', 'Delete permanently', 'deleteDialog(', 'Compare', 'Restore',
-            'New project', 'Discard your changes?']) {
+            'New project', 'Leave without saving?']) {
             expect(view).toContain(text);
         }
     });
@@ -84,25 +89,25 @@ describe('Projects page: calls and content', () => {
         for (const text of ["'Clean: no private addresses, hosts, paths or keys in the saved public text.'", 'The check found ', 'could not run', "'data-key': 'lint-state'", "'data-key': 'lint-findings'", "'data-key': 'lint-finding'"]) {
             expect(view).toContain(text);
         }
-        const fn = view.slice(view.indexOf('async function setPublished(to)'), view.indexOf('async function restore(rev)'));
+        const fn = src.projectsPage.slice(src.projectsPage.indexOf('async function setPublished(to)'), src.projectsPage.indexOf('page.publishSwitch = '));
         // publish with known findings asks first, then sends confirm; a 409 from the server is confirmed the same way
-        expect(fn).toMatch(/to === 1 && lint && lint\.length/);
-        expect(fn).toMatch(/askLint\(lint, 'Publish anyway'\)/);
+        expect(fn).toMatch(/to === 1 && lintNow && lintNow\.length/);
+        expect(fn).toMatch(/askLint\(lintNow, 'Publish anyway'\)/);
         expect(fn).toMatch(/e\.status !== 409 \|\| e\.code !== 'lint'/);
         expect(fn).toMatch(/published: to, \.\.\.\(confirm \? \{ confirm: true \} : \{\}\)/);
         // unpublishing never asks and never sends confirm: only the publish branch (to === 1) calls askLint
         expect(fn.split('askLint(').length - 1).toBe(2);
         expect(fn).not.toMatch(/to === 0/);
         // the switch reads the saved text, so unsaved edits stop it
-        expect(fn).toContain('form.dirty()');
+        expect(fn).toContain("sectionOf('public').dirty()");
         // the lint is fetched with the project
-        expect(view).toMatch(/ctx\.api\(`\/projects\/\$\{encodeURIComponent\(slug\)\}\/lint`\)/);
+        expect(src.projectsPage).toContain('api(`${base}/lint`)');
         expect(view).toContain("'Save anyway'");
         expect(view).toContain("'Restore anyway'");
     });
 
     test('Save changes never sends published: the PATCH body is built from the form fields only', () => {
-        const patchBody = view.slice(view.indexOf('const changes = () =>'), view.indexOf('const form = h(\'form\''));
+        const patchBody = src.projectsKit.slice(src.projectsKit.indexOf('export function formState'), src.projectsKit.indexOf('export function saveBar'));
         expect(patchBody).not.toContain('published');
         expect(patchBody).not.toContain('confirm');
         const publishCalls = [...view.matchAll(/published\s*:\s*to\b/g)];
@@ -111,13 +116,13 @@ describe('Projects page: calls and content', () => {
 
     test('a list row never loads page text or notes, and the list asks for at most the API maximum', () => {
         expect(view).toContain('/projects?limit=200');
-        const cardFn = view.slice(view.indexOf('function card('), view.indexOf('function filterBar'));
+        const cardFn = src.projectsBoard.slice(src.projectsBoard.indexOf('function card('), src.projectsBoard.indexOf('/* ---------- stats'));
         expect(cardFn).not.toMatch(/page_md|notes_md|locations|commands|deployments|vault_ref/);
     });
 
     test('untouched imported text is never sent back (line endings are compared, not rewritten)', () => {
         expect(view).toContain('const crlf =');
-        expect(view).toMatch(/cur\[k\] !== was\[k\]/);
+        expect(view).toMatch(/cur !== was\[k\]/);
     });
 
     test('server text goes in as text: no innerHTML and no inline style attribute', () => {
@@ -129,16 +134,16 @@ describe('Projects page: calls and content', () => {
 
 describe('Projects page: Gitea activity', () => {
     test('calls the three admin Gitea routes with POST, and nothing of Gitea is ever written from here', () => {
-        expect(view).toContain("ctx.api(`/projects/${encodeURIComponent(item.slug)}/refresh`, { method: 'POST'");
+        expect(view).toContain("api(`${base}/refresh`, { method: 'POST'");
         expect(view).toContain("ctx.api('/projects/refresh-all', { method: 'POST'");
         expect(view).toContain("ctx.api('/projects/suggest-repos', { method: 'POST'");
     });
 
     test('the card shows last touched and open pull requests; the filter has Recently touched and Stale 21+ days', () => {
-        const cardFn = view.slice(view.indexOf('function card('), view.indexOf('function filterBar'));
+        const cardFn = src.projectsBoard.slice(src.projectsBoard.indexOf('function card('), src.projectsBoard.indexOf('/* ---------- stats'));
         expect(cardFn).toContain('open-prs');
         expect(cardFn).toContain('Touched ${ago(p.last_touched_at)}');
-        expect(view).toContain('const STALE_DAYS = 21;');
+        expect(view).toContain('export const STALE_DAYS = 21;');
         expect(view).toContain("p.status === 'active' && Boolean(p.last_touched_at)");
         expect(view).toContain("['recent', 'Recently touched']");
         expect(view).toContain('Stale ${STALE_DAYS}+ days');
@@ -146,13 +151,13 @@ describe('Projects page: Gitea activity', () => {
     });
 
     test('the Activity tab names the repo, its errors in words, the token as an environment variable and never a token value', () => {
-        for (const text of ["'refresh-activity'", "'activity-not-configured'", "'activity-no-repos'", 'Gitea activity', 'Commits, last 30 days', 'Open pull requests', 'Latest tag',
+        for (const text of ["'refresh-activity'", "'activity-not-configured'", "'activity-no-repos'", 'Gitea activity', 'Commits, 30 days', 'Open pull requests', 'Latest tag',
             'GITEA_ACCESS_TOKEN', "'Find Gitea repos'", "'Refresh Gitea'", 'Link to ${sug.title}', 'REPO_ERRORS']) expect(view).toContain(text);
         for (const code of ['not_found', 'unauthorized', 'rate_limited', 'timeout', 'network']) expect(view).toMatch(new RegExp(`\\b${code}: '`));
-        // the refresh replaces the panel, not the whole drawer: unsaved edits survive
-        const panel = view.slice(view.indexOf('function activityPanel'), view.indexOf('function content()'));
-        expect(panel).not.toContain('changed(');
-        expect(panel).toContain('panel.replaceChildren');
+        // the refresh reloads the project and repaints clean sections only: unsaved edits survive
+        const reload = src.projectsPage.slice(src.projectsPage.indexOf('page.reload = async'), src.projectsPage.indexOf('page.show = '));
+        expect(reload).toContain("s.repaint(force === 'all' || s === force)");
+        expect(src.projectsPanels).toContain('repaint: (force) => { if (force || !sec.dirty()) mount(); }');
     });
 
     test('linking sends the repo to the project as a normal repos edit (host Gitea) and never auto-links', () => {
@@ -174,6 +179,76 @@ describe('Projects page: Gitea activity', () => {
         expect(read('views/settings.js')).toContain('giteaSection(ctx, conf)');
         const activity = read('views/activity.js');
         for (const a of ['project_refreshed', 'projects_refreshed', 'gitea_base_url', 'gitea_refresh_hours']) expect(activity).toContain(a);
+    });
+});
+
+describe('Projects pages: board home and a project as its own page (stage 5b)', () => {
+    test('the route sends #/projects to the board and #/projects/<slug> to a full page; no project drawer is left', () => {
+        expect(src.projects).toContain('return renderBoard(ctx);');
+        expect(src.projects).toContain('return renderPage(ctx, raw.toLowerCase());');
+        for (const m of ['projectsPage', 'projectsPanels', 'projectsKit']) expect(src[m]).not.toContain('openDrawer(');
+        expect(src.projectsBoard.match(/openDrawer\(/g)).toHaveLength(1); // only the Find Gitea repos list
+        expect(src.projectsBoard).not.toContain('Project drawer');
+    });
+
+    test('the board: stats tiles from the stats endpoint, a status strip that filters, chips, sort, search, quick add, columns by status', () => {
+        for (const text of ["'stat:total'", "'stat:published'", "'stat:stale'", "'stat:commits'", "'stat:needs'", "'stat:unlinked'", 'Needs details', 'Unlinked machines', 'Commits, 30 days',
+            "['touched', 'Recently touched']", "['edited', 'Recently edited']", "['name', 'Name']", "'p-sort'", "'quick-add'", "'pj-create'", 'pj-board', 'pj-col', "'chip:'", 'q.get(\'sort\')', 'lastQuery']) {
+            expect(src.projectsBoard).toContain(text);
+        }
+        expect(src.projectsBoard).toContain("ctx.api('/projects/stats')");
+        // the cards: machine chips (unlinked ones as a warning), open PRs, last touched, health
+        expect(src.projectsBoard).toContain('machineChip(m)');
+        expect(src.projectsKit).toContain("'machine-unlinked'");
+        expect(src.projectsKit).toContain('is-unlinked');
+    });
+
+    test('a project page: header with status select, publish switch and lint chip, Refresh Gitea, overflow menu with Delete; six tabs; deep link by ?tab=', () => {
+        for (const text of ["'status-select'", "'publish-switch'", "'lint-chip'", "'refresh-project'", "'project-menu'", "'project-delete'", "'back-to-board'", "ctx.route.query.get('tab')", "setQuery({ tab:",
+            "['overview', 'Overview']", "['where', 'Where it lives']", "['activity', 'Activity']", "['public', 'Public page']", "['notes', 'Notes']", "['history', 'History']"]) {
+            expect(src.projectsPage).toContain(text);
+        }
+        expect(src.projectsPage).toContain('deleteDialog(');
+        expect(src.projectsPage).toContain("api(`${base}/delete-preview`)");
+    });
+
+    test('each form panel saves on its own with a dirty and saved state, and leaving with unsaved edits asks first', () => {
+        for (const id of ['details', 'where', 'public', 'notes']) expect(src.projectsPanels).toContain(`id: '${id}'`);
+        expect(src.projectsKit).toContain("'Unsaved changes'");
+        expect(src.projectsKit).toContain('Saved at ');
+        expect(src.projectsPage).toContain('setGuard(guard)');
+        expect(src.projectsPage).toContain("'beforeunload'");
+        expect(src.projectsPage).toContain('Leave without saving?');
+        expect(src.projectsPage).toContain('clearGuard(guard)');
+    });
+
+    test('where it lives: the machine picker is filled from the registry (device and network entities); legacy hosts are marked and can be linked; an unknown host error is shown', () => {
+        expect(src.projectsPage).toContain("api('/entities?limit=200')");
+        expect(src.projectsPage).toMatch(/e\.kind === 'device' \|\| e\.kind === 'network'/);
+        expect(src.projectsKit).toContain('if (c.machine)');
+        expect(src.projectsPanels).toContain('machine: true');
+        expect(src.projectsKit).toContain('(not registered)');
+        expect(src.projectsKit).toContain('Link to ${near.name}');
+        expect(src.projectsKit).toContain('is not a registered machine');
+        expect(src.projectsKit).toContain("unknown_host: 'locations'");
+        expect(src.projectsPanels).toContain("e.code === 'unknown_host'");
+    });
+
+    test('overview has the inline next step, the health checklist (five checks) and the activity summary; the Activity tab draws the 30 day strip as SVG with classes only', () => {
+        for (const text of ["'next-edit'", "'next-input'", "'next-save'", "'health-list'", "'health-sum'", 'Recent activity', 'Open Activity']) expect(src.projectsPanels).toContain(text);
+        for (const id of ["'repo'", "'location'", "'hosts'", "'next'", "'page'"]) expect(src.projectsKit).toContain(`id: ${id}`);
+        expect(src.projectsKit).toContain('export function sparkline');
+        expect(src.projectsKit).toContain("svg('rect', { class: `pj-bar");
+        expect(src.projectsKit).toContain('export function dayCounts');
+    });
+
+    test('CSS: dynamic widths go through the CSSOM, never an inline style attribute; the new classes exist in the stylesheet', () => {
+        expect(src.projectsBoard).toContain("seg.style.setProperty('flex-grow'");
+        const css = read('style.css');
+        for (const cls of ['.pj-board', '.pj-col', '.pj-card', '.pj-hero', '.pj-tabs', '.pj-overview', '.pj-savebar', '.pj-md-split', '.pj-spark', '.pj-machine.is-unlinked', '.pj-legacy', '.pj-menu', '.pj-strip', '.pj-tile']) {
+            expect(css).toContain(cls);
+        }
+        expect(css).toMatch(/@media \(max-width: 800px\)[^}]*\.pj-board/s);
     });
 });
 

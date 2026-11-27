@@ -15,7 +15,7 @@ const add = (o) => projects.create(c, o, 'seed', ADMIN);
 add({
     title: 'Orbit Tracker', slug: 'orbit-tracker', status: 'active', kind: 'product', summary: 'Tracks invented satellites for the demo.', next_step: 'Ship the pass predictor',
     started_on: '2026-03-02', collaborators: ['Sam Example'], card_path: 'memory/projects/orbit.md', vault_ref: 'Orbit server login', discord_thread_id: '123456789012',
-    repos: [{ url: 'https://github.com/example/orbit-tracker', role: 'main' }],
+    repos: [{ url: 'https://github.com/example/orbit-tracker', role: 'main' }, { url: 'http://gitea.invalid/example/orbit-tracker', host: 'gitea', owner: 'example', name: 'orbit-tracker', role: 'mirror' }],
     locations: [{ host: 'dev box', path: '/srv/invented/orbit-tracker', note: 'main checkout' }, { host: 'laptop', path: '/Users/example/orbit' }],
     deployments: [{ host: 'docker host', url: 'https://orbit.example.test', port: 8081, container: 'orbit-web' }],
     commands: [{ label: 'test', command: 'npm test' }, { label: 'run', command: 'npm start' }],
@@ -42,5 +42,18 @@ for (let i = 1; i <= 40; i += 1) {
         page_md: i % 3 ? `# Sample ${i}\n\nText of page ${i}.` : null, published: 1,
     });
 }
+// A legacy project: its location host is free text from before the machine registry (host_id null), so it shows as unlinked.
+const legacy = add({ title: 'Legacy Rig', slug: 'legacy-rig', status: 'active', kind: 'tool', summary: 'Still names an old machine.', next_step: 'Move it to the registry',
+    repos: [{ url: 'https://github.com/example/legacy-rig' }], locations: [{ host: 'laptop', path: '/srv/invented/legacy-rig' }] });
+c.prepare('UPDATE projects SET locations = ? WHERE id = ?').run(JSON.stringify([{ host: 'old laptop', path: '/srv/invented/legacy-rig', note: null }]), legacy.id);
+// Gitea activity as the hub would have cached it (no Gitea is called): Orbit Tracker was touched 3 days ago, Lunar Notes 30 days ago (stale).
+const DAY = 86400000;
+const ago = (d) => new Date(Date.now() - d * DAY).toISOString();
+const orbit = projects.need(c, 'orbit-tracker').id;
+c.prepare(`INSERT INTO project_repo_activity (project_id, repo_full_name, default_branch, last_commit_sha, last_commit_message, last_commit_author, last_commit_at, commit_count_30d,
+    open_issues, open_prs, latest_tag, latest_release_at, branches, recent_commits, fetched_at, ok_at) VALUES (?, 'example/orbit-tracker', 'main', 'abc1234def', 'Wire the dials', 'Pat Example', ?, 12, 4, 2, 'v2.0.1', ?, ?, ?, ?, ?)`)
+    .run(orbit, ago(3), ago(10), JSON.stringify(['main', 'dials']), JSON.stringify([{ sha: 'abc1234', message: 'Wire the dials', author: 'Pat Example', at: ago(3) }, { sha: 'bcd2345', message: 'Fix the flange', author: 'Pat Example', at: ago(5) }]), ago(0.01), ago(0.01));
+c.prepare('UPDATE projects SET last_touched_at = ? WHERE slug = ?').run(ago(3), 'orbit-tracker');
+c.prepare('UPDATE projects SET last_touched_at = ? WHERE slug = ?').run(ago(30), 'lunar-notes');
 console.log('projects seeded', projects.list(c, { limit: 200 }).total);
 db.close();

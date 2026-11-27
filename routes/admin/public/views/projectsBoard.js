@@ -83,13 +83,14 @@ function statsHeader(all, stats, f, query) {
     const commits = t ? t.commits_30d : null;
     const machines = stats ? stats.machines : [];
     const to = (patch) => href('projects', [], query(patch));
+    const only = (patch) => to({ status: '', vis: '', act: '', q: '', ...patch }); // a tile is a view of its own: it drops the other filters
     const tiles = h('ul', { class: 'stat-grid pj-stats', 'data-key': 'stats' },
-        tile({ value: n.projects, label: 'Projects', sub: `${n.active} active`, key: 'stat:total', to: to({ status: '', vis: '', act: '' }) }),
-        tile({ value: n.published, label: 'Published', sub: `${n.projects - n.published} private`, key: 'stat:published', to: to({ vis: 'published' }), current: f.vis === 'published' }),
-        tile({ value: n.stale, label: 'Stale', sub: `active, untouched ${STALE_DAYS}+ days`, key: 'stat:stale', to: to({ act: 'stale' }), current: f.act === 'stale', tone: n.stale ? 'warn' : '' }),
+        tile({ value: n.projects, label: 'Projects', sub: `${n.active} active`, key: 'stat:total', to: only({}) }),
+        tile({ value: n.published, label: 'Published', sub: `${n.projects - n.published} private`, key: 'stat:published', to: only({ vis: 'published' }), current: f.vis === 'published' }),
+        tile({ value: n.stale, label: 'Stale', sub: `active, untouched ${STALE_DAYS}+ days`, key: 'stat:stale', to: only({ act: 'stale' }), current: f.act === 'stale', tone: n.stale ? 'warn' : '' }),
         tile({ value: commits == null ? '-' : commits, label: 'Commits, 30 days', sub: t && t.read_repos ? `${plural(t.read_repos, 'repo')} read from Gitea` : 'Gitea not read yet', key: 'stat:commits' }),
-        tile({ value: n.needs, label: 'Needs details', sub: 'no repo or no location', key: 'stat:needs', to: to({ act: 'needs' }), current: f.act === 'needs', tone: n.needs ? 'warn' : '' }),
-        tile({ value: n.unlinked, label: 'Unlinked machines', sub: machines.length ? `of ${plural(machines.length, 'registered machine')}` : 'legacy host text', key: 'stat:unlinked', to: to({ act: 'unlinked' }), current: f.act === 'unlinked', tone: n.unlinked ? 'warn' : '' }));
+        tile({ value: n.needs, label: 'Needs details', sub: 'no repo or no location', key: 'stat:needs', to: only({ act: 'needs' }), current: f.act === 'needs', tone: n.needs ? 'warn' : '' }),
+        tile({ value: n.unlinked, label: 'Unlinked machines', sub: machines.length ? `of ${plural(machines.length, 'registered machine')}` : 'legacy host text', key: 'stat:unlinked', to: only({ act: 'unlinked' }), current: f.act === 'unlinked', tone: n.unlinked ? 'warn' : '' }));
 
     // The status strip: a bar split by status, and a tile per status that filters the board.
     const counts = Object.fromEntries(STATUSES.map(([k]) => [k, count((p) => p.status === k)]));
