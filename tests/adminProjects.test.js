@@ -87,6 +87,12 @@ test('publishing is linted: findings answer 409 and change nothing unless confir
     expect((await agent.get(A).expect(200)).body.summary).toBe('Runs at 192.168.4.20 for now');
     await agent.patch(A).set(H).send({ summary: 'Clean summary' }).expect(409);
     await agent.patch(A).set(H).send({ summary: 'Clean summary', page_md: 'Clean page', locations: [] }).expect(200);
+    // restoring an older revision that brings the findings back is linted too
+    const dirtyRev = (await agent.get(A).expect(200)).body.history.find((r) => r.source === 'create').rev;
+    expect((await agent.post(`${A}/restore`).set(H).send({ rev: dirtyRev }).expect(409)).body.code).toBe('lint');
+    expect((await agent.get(A).expect(200)).body.summary).toBe('Clean summary');
+    await agent.post(`${A}/restore`).set(H).send({ rev: dirtyRev, confirm: true }).expect(200);
+    await agent.patch(A).set(H).send({ summary: 'Clean summary', page_md: 'Clean page', locations: [] }).expect(200);
     // unpublish is one step, even while the text is dirty
     await agent.patch(A).set(H).send({ summary: 'again 10.0.0.9', confirm: true }).expect(200);
     expect((await agent.patch(A).set(H).send({ published: 0 }).expect(200)).body).toMatchObject({ published: 0 });

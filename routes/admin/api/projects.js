@@ -52,18 +52,20 @@ module.exports = (api) => {
     // Any field, including `published` (a first publish assigns the public id). Publishing, or changing the public fields of a
     // published project, is linted after the change is made: findings roll it back with 409 { code: 'lint', findings } unless
     // the body says confirm: true. Unpublishing and changes that leave the public fields alone never need it.
+    // Runs `change` in a transaction and lints its result; findings roll it back with 409.
+    const linted = (conn, slug, confirm, change) => conn.transaction(() => {
+        const result = change();
+        if (confirm === true || result.status === 'unchanged' || result.published === 0) return result;
+        const touched = result.published === 1 || (result.fields || []).some((k) => projects.PUBLIC_FIELDS.includes(k));
+        const after = touched ? projects.get(conn, slug) : null;
+        const findings = after && after.published ? projectsLint.lint(after) : [];
+        if (findings.length) throw new projects.ProjectError(409, 'lint', 'The public text of this project gives away private details. Check them, then confirm to go ahead.', { findings });
+        return result;
+    })();
+
     api.patch('/projects/:slug', projectHandler((req, res, conn) => {
         const { confirm, ...body } = req.body || {};
-        const run = conn.transaction(() => {
-            const result = projects.update(conn, req.params.slug, body, 'admin', ADMIN);
-            if (confirm === true || result.status === 'unchanged' || result.published === 0) return result;
-            const touched = result.published === 1 || (result.fields || []).some((k) => projects.PUBLIC_FIELDS.includes(k));
-            const after = touched ? projects.get(conn, req.params.slug, { noPage: false }) : null;
-            const findings = after && after.published ? projectsLint.lint(after) : [];
-            if (findings.length) throw new projects.ProjectError(409, 'lint', 'The public text of this project gives away private details. Check them, then confirm to publish anyway.', { findings });
-            return result;
-        });
-        projectChanged(req, res, conn, 'project_updated', run());
+        projectChanged(req, res, conn, 'project_updated', linted(conn, req.params.slug, confirm, () => projects.update(conn, req.params.slug, body, 'admin', ADMIN)));
     }));
 
     api.post('/projects/:slug/note', projectHandler((req, res, conn) => {
@@ -71,7 +73,8 @@ module.exports = (api) => {
     }));
 
     api.post('/projects/:slug/restore', projectHandler((req, res, conn) => {
-        projectChanged(req, res, conn, 'project_restored', projects.restore(conn, req.params.slug, (req.body || {}).rev, 'admin', ADMIN));
+        const { rev, confirm } = req.body || {};
+        projectChanged(req, res, conn, 'project_restored', linted(conn, req.params.slug, confirm, () => projects.restore(conn, req.params.slug, rev, 'admin', ADMIN)));
     }));
 
     // Permanent delete (admin only). Body { confirm: true, backup?: true }. The project's links and revisions go with it.

@@ -4,8 +4,10 @@
 //   #/projects/data-echo             that project's drawer: Overview, Where it lives, Public page, Notes, History
 //   #/projects?new=1                 the New project drawer (the palette uses it)
 // The list never loads page text or notes (the API's list rows are short). Server text goes in as text, never as HTML.
-// The publish switch is shown and disabled: publishing, with the check for private details, arrives in stage 3, so
-// "Published" here is only a flag and the public site still reads the portfolio file.
+// The Public page tab holds the publish switch. Before it, the check of the saved public text for private details
+// (GET /projects/:slug/lint): a clean result, or the findings. Publishing with findings, or saving a public field of a published
+// project that would add some, asks for a confirm (the API answers 409 { code: 'lint', findings } until confirm: true is sent).
+// Unpublishing is one click.
 import {
     h, icon, button, plural, when, ago, emptyState, errorState, toast, confirmDialog, deleteDialog, openDrawer, chipNav, fact, hidden, actorName, pageHeader,
     formActions, segmented, toggleSwitch } from '../ui.js';
@@ -30,6 +32,7 @@ const TAB_OF = {
 };
 const CODE_FIELD = { bad_title: 'title', bad_status: 'status', bad_kind: 'kind', bad_date: 'started_on', bad_slug: 'slug', bad_discord: 'discord_thread_id', bad_path: 'card_path',
     secret_like: 'vault_ref', bad_repo: 'repos', bad_location: 'locations', bad_deployment: 'deployments', bad_command: 'commands' };
+const FIELD_LABEL = { title: 'Title', summary: 'Summary', page_md: 'Page text', tech: 'Tech', categories: 'Categories', date_text: 'Date', image: 'Image', video: 'Video', links: 'Links', doi: 'DOI', extras: 'Extras' };
 const SECRET_HELP = 'The name of the vault item only, like "DataEcho server". Never a password, a number or a key: text that looks like one is refused.';
 
 const projectHref = (slug) => href('projects', [slug]);
@@ -51,6 +54,18 @@ const statusChip = (status) => h('span', { class: `chip status-chip pj-status is
 const publishedChip = (p) => (p.published
     ? h('span', { class: 'chip pj-pub is-published' }, icon('check'), h('span', { text: 'Published' }))
     : h('span', { class: 'chip pj-pub' }, icon('lock'), h('span', { text: 'Private' })));
+
+function findingsList(findings) {
+    return h('ul', { class: 'pj-findings', 'data-key': 'lint-findings' }, findings.map((x) => h('li', { 'data-key': 'lint-finding' },
+        h('strong', { text: x.label || x.kind }), h('span', { text: ` in ${FIELD_LABEL[x.field] || x.field}: ` }), h('code', { text: x.excerpt }))));
+}
+
+// Resolves true when the admin goes ahead despite the findings.
+const askLint = (findings, confirm) => confirmDialog({
+    title: 'The public text gives away private details',
+    body: ['These would be visible on the public site:', findingsList(findings), 'Go ahead only if each of them is meant to be public.'],
+    confirm, danger: true,
+});
 
 function field(label, input, help) {
     const id = input.id || `pf-${++fieldId}`;
@@ -206,7 +221,7 @@ function diffLines(older, newer) {
 
 /* ---------- the edit form: one form for the four editing tabs ---------- */
 
-function projectForm(ctx, { item, onSave, onDirty }) {
+function projectForm(ctx, { item, lint, onSave, onDirty, onPublish }) {
     const f = {};
     const err = h('p', { class: 'error', role: 'alert' });
     const dirtyHook = () => { if (onDirty) onDirty(); };
@@ -265,12 +280,24 @@ function projectForm(ctx, { item, onSave, onDirty }) {
     f.tech = area('tech', toLines(item.tech), 3);
     f.categories = area('categories', toLines(item.categories), 2);
     f.links = area('links', toLines(item.links), 3);
-    const pubSwitch = toggleSwitch({ checked: Boolean(item.published), label: 'Publish to the public site', disabled: true, key: 'publish-switch', onChange: () => {} });
+    const pubSwitch = toggleSwitch({
+        checked: Boolean(item.published), label: item.published ? 'Published: switch off to unpublish' : 'Publish to the public site', key: 'publish-switch',
+        onChange: async (to) => {
+            pubSwitch.disabled = true;
+            try { await onPublish(to ? 1 : 0, lint); } finally { pubSwitch.disabled = false; }
+        },
+    });
+    const lintText = lint == null ? 'The check for private details could not run. Publishing asks you to confirm.'
+        : lint.length ? `The check found ${plural(lint.length, 'private detail')} in the saved public text.` : 'Clean: no private addresses, hosts, paths or keys in the saved public text.';
+    const lintBox = h('div', { class: `pj-lint ${lint && !lint.length ? 'is-clean' : 'is-found'}`, 'data-key': 'lint', 'aria-live': 'polite' },
+        h('p', { class: 'pj-lint-state', 'data-key': 'lint-state', text: lintText }),
+        lint && lint.length ? findingsList(lint) : null);
     const pubState = h('div', { class: 'pj-publish', 'data-key': 'publish' },
         h('div', { class: 'pj-publish-main' },
             h('p', { class: 'pj-publish-state', 'data-key': 'published-state' }, publishedChip(item), item.public_id != null ? h('span', { class: 'muted', text: ` Public id ${item.public_id}` }) : null),
-            h('div', { class: 'pj-switch-row' }, pubSwitch, h('span', { class: 'pj-switch-text', text: 'Publishing arrives in stage 3' }))),
-        h('p', { class: 'note', text: `Published is only a flag for now: the public site still reads the portfolio file. ${item.published ? 'Agents cannot change the public fields of a published project; you can.' : 'Agents may draft the public fields while the project is unpublished.'}` }));
+            lintBox,
+            h('div', { class: 'pj-switch-row' }, pubSwitch, h('span', { class: 'pj-switch-text', 'data-key': 'switch-text', text: item.published ? 'Published on the public site. Switch off to unpublish.' : lint && !lint.length ? 'Switch on to publish.' : 'Switch on to publish; you will be asked to confirm.' }))),
+        h('p', { class: 'note', text: `Publishing reads the saved text, so save your changes first. ${item.published ? 'Agents cannot change the public fields of a published project; you can, and changes to them are checked again.' : 'Agents may draft the public fields while the project is unpublished.'}` }));
     const pub = h('div', { class: 'pj-panel', id: 'pj-panel-public', role: 'tabpanel', 'aria-labelledby': 'pj-tab-public', 'data-panel': 'public', hidden: true },
         pubState,
         grp('The page',
@@ -344,6 +371,7 @@ function closeDrawerTo(fromList) {
 
 function projectDrawer(ctx, slug, fromList, mark) {
     let item = null;
+    let lint = null;
     let form = null;
 
     const handle = openDrawer({
@@ -368,6 +396,7 @@ function projectDrawer(ctx, slug, fromList, mark) {
         const top = handle.body.scrollTop;
         try {
             item = await ctx.api(`/projects/${encodeURIComponent(slug)}`);
+            lint = await ctx.api(`/projects/${encodeURIComponent(slug)}/lint`).then((r) => r.findings, () => null);
         } catch (e) {
             if (e.status === 401) return;
             if (e.status === 404) {
@@ -387,6 +416,32 @@ function projectDrawer(ctx, slug, fromList, mark) {
         if (key) { const el = handle.body.querySelector(`[data-key="${key}"]`); if (el) el.focus(); }
     }
 
+    // The switch. Unpublish: one call. Publish: the findings (if any) are confirmed first; the API checks again and may
+    // answer 409 when the text changed since, which is confirmed the same way.
+    async function setPublished(to) {
+        if (form && form.dirty()) { toast('Save or discard your changes first: publishing reads the saved text.', { kind: 'info' }); return; }
+        const send = (confirm) => ctx.api(`/projects/${encodeURIComponent(item.slug)}`, { method: 'PATCH', body: { published: to, ...(confirm ? { confirm: true } : {}) } });
+        try {
+            if (to === 1 && lint && lint.length) {
+                if (!(await askLint(lint, 'Publish anyway'))) return;
+                await send(true);
+            } else {
+                try { await send(false); } catch (e) {
+                    if (to !== 1 || e.status !== 409 || e.code !== 'lint') throw e;
+                    if (!(await askLint(e.data.findings, 'Publish anyway'))) { form = null; await changed('publish-switch'); return; }
+                    await send(true);
+                }
+            }
+        } catch (e) {
+            if (e.status === 401) return;
+            toast(e.message, { kind: 'bad' });
+            return;
+        }
+        toast(to ? 'Published' : 'Unpublished', { kind: 'good' });
+        form = null;
+        await changed('publish-switch');
+    }
+
     async function restore(rev) {
         const ok = await confirmDialog({
             title: `Restore revision ${rev}?`,
@@ -395,7 +450,14 @@ function projectDrawer(ctx, slug, fromList, mark) {
         });
         if (!ok) return;
         try {
-            const res = await ctx.api(`/projects/${encodeURIComponent(item.slug)}/restore`, { method: 'POST', body: { rev } });
+            let res;
+            try {
+                res = await ctx.api(`/projects/${encodeURIComponent(item.slug)}/restore`, { method: 'POST', body: { rev } });
+            } catch (e) {
+                if (e.status !== 409 || e.code !== 'lint') throw e;
+                if (!(await askLint(e.data.findings, 'Restore anyway'))) return;
+                res = await ctx.api(`/projects/${encodeURIComponent(item.slug)}/restore`, { method: 'POST', body: { rev, confirm: true } });
+            }
             toast(res.status === 'unchanged' ? 'That revision is the same as the current one' : `Revision ${rev} restored`, { kind: res.status === 'unchanged' ? 'info' : 'good' });
             form = null;
             drawerTab = 'history';
@@ -463,10 +525,19 @@ function projectDrawer(ctx, slug, fromList, mark) {
     function content() {
         form = projectForm(ctx, {
             item,
+            lint,
             onDirty: () => paintDirty(),
+            onPublish: setPublished,
             onSave: async (body) => {
                 if (!Object.keys(body).length) { toast('Nothing changed', { kind: 'info' }); form.save.disabled = false; return; }
-                const res = await ctx.api(`/projects/${encodeURIComponent(item.slug)}`, { method: 'PATCH', body });
+                let res;
+                try {
+                    res = await ctx.api(`/projects/${encodeURIComponent(item.slug)}`, { method: 'PATCH', body });
+                } catch (e) {
+                    if (e.status !== 409 || e.code !== 'lint') throw e;
+                    if (!(await askLint(e.data.findings, 'Save anyway'))) { form.save.disabled = false; return; }
+                    res = await ctx.api(`/projects/${encodeURIComponent(item.slug)}`, { method: 'PATCH', body: { ...body, confirm: true } });
+                }
                 toast(res.status === 'unchanged' ? 'Nothing changed' : 'Changes saved', { kind: res.status === 'unchanged' ? 'info' : 'good' });
                 form = null;
                 await changed('pj-save');

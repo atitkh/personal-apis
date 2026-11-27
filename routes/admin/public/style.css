@@ -2107,6 +2107,13 @@ textarea.pj-md { width: 100%; min-height: 280px; padding: 12px 14px; font-family
 .pj-publish-state { margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .pj-switch-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .pj-switch-text { color: var(--muted); font-weight: 600; }
+/* the publish check: a clean line, or the findings */
+.pj-lint { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface); }
+.pj-lint.is-clean { border-color: var(--good, var(--line)); }
+.pj-lint.is-found { border-color: var(--warn, var(--line)); }
+.pj-lint-state { margin: 0; font-weight: 600; }
+.pj-findings { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: var(--fs-sm); }
+.pj-findings code { overflow-wrap: anywhere; font-family: var(--font-mono); }
 .pj-dirty { font-size: var(--fs-sm); margin-right: auto; }
 .pj-form .form-actions .btn.quiet-danger { margin-left: auto; }
 @media (max-width: 640px) {

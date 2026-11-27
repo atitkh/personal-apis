@@ -61,7 +61,7 @@ describe('Projects page: calls and content', () => {
             .map((m) => `${m[3] || 'GET'} ${m[2].replace(/\?.*$/, '').replace(/\$\{[^}]*\}/g, ':x')}`);
         expect(calls.length).toBeGreaterThanOrEqual(8);
         for (const call of new Set(calls)) expect({ call, known: routes.has(call) }).toEqual({ call, known: true });
-        for (const must of ['GET /projects', 'GET /projects/:x', 'POST /projects', 'PATCH /projects/:x', 'POST /projects/:x/restore', 'GET /projects/:x/delete-preview', 'DELETE /projects/:x']) {
+        for (const must of ['GET /projects', 'GET /projects/:x', 'POST /projects', 'PATCH /projects/:x', 'POST /projects/:x/restore', 'GET /projects/:x/delete-preview', 'DELETE /projects/:x', 'GET /projects/:x/lint']) {
             expect(calls).toContain(must);
         }
     });
@@ -71,17 +71,42 @@ describe('Projects page: calls and content', () => {
             "['published', 'Published']", "['private', 'Private']", "['overview', 'Overview']", "['where', 'Where it lives']", "['public', 'Public page']",
             "['notes', 'Notes']", "['history', 'History']", 'Add a repo', 'Add a location', 'Add a deployment', 'Add a command', 'Stack notes', 'Gotchas',
             'Page text (markdown)', 'Working notes (markdown)', 'Preview', 'Vault item name', 'Discord thread id', 'Card path', 'Collaborators',
-            'Publishing arrives in stage 3', 'toggleSwitch(', 'disabled: true', 'Delete permanently', 'deleteDialog(', 'Compare', 'Restore',
+            'toggleSwitch(', 'Delete permanently', 'deleteDialog(', 'Compare', 'Restore',
             'New project', 'Discard your changes?']) {
             expect(view).toContain(text);
         }
     });
 
-    test('the publish switch is shown but cannot send published', () => {
-        expect(view).not.toMatch(/published\s*:\s*(true|false|1|0)\b[^,)]*\}/);
-        expect(view).not.toMatch(/body\.published|'published' in body/);
+    test('the publish switch is live: lint shown before it, a confirm when there are findings, unpublish is one call', () => {
+        expect(view).not.toContain('Publishing arrives in stage 3');
+        expect(view).not.toMatch(/disabled: true, key: 'publish-switch'/);
+        // the lint result states: clean, findings (a list), could not run
+        for (const text of ["'Clean: no private addresses, hosts, paths or keys in the saved public text.'", 'The check found ', 'could not run', "'data-key': 'lint-state'", "'data-key': 'lint-findings'", "'data-key': 'lint-finding'"]) {
+            expect(view).toContain(text);
+        }
+        const fn = view.slice(view.indexOf('async function setPublished(to)'), view.indexOf('async function restore(rev)'));
+        // publish with known findings asks first, then sends confirm; a 409 from the server is confirmed the same way
+        expect(fn).toMatch(/to === 1 && lint && lint\.length/);
+        expect(fn).toMatch(/askLint\(lint, 'Publish anyway'\)/);
+        expect(fn).toMatch(/e\.status !== 409 \|\| e\.code !== 'lint'/);
+        expect(fn).toMatch(/published: to, \.\.\.\(confirm \? \{ confirm: true \} : \{\}\)/);
+        // unpublishing never asks and never sends confirm: only the publish branch (to === 1) calls askLint
+        expect(fn.split('askLint(').length - 1).toBe(2);
+        expect(fn).not.toMatch(/to === 0/);
+        // the switch reads the saved text, so unsaved edits stop it
+        expect(fn).toContain('form.dirty()');
+        // the lint is fetched with the project
+        expect(view).toMatch(/ctx\.api\(`\/projects\/\$\{encodeURIComponent\(slug\)\}\/lint`\)/);
+        expect(view).toContain("'Save anyway'");
+        expect(view).toContain("'Restore anyway'");
+    });
+
+    test('Save changes never sends published: the PATCH body is built from the form fields only', () => {
         const patchBody = view.slice(view.indexOf('const changes = () =>'), view.indexOf('const form = h(\'form\''));
         expect(patchBody).not.toContain('published');
+        expect(patchBody).not.toContain('confirm');
+        const publishCalls = [...view.matchAll(/published\s*:\s*to\b/g)];
+        expect(publishCalls).toHaveLength(1);
     });
 
     test('a list row never loads page text or notes, and the list asks for at most the API maximum', () => {
