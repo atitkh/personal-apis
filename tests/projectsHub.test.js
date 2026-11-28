@@ -49,8 +49,8 @@ test('locate answers where it is and how to run it', async () => {
 test('patch, note, history and restore work; there is no DELETE; the audit rows have no content', async () => {
     await request(app).patch('/hub/projects/zorblax-console').set(auth(writer)).send({ next_step: 'canary-next-step-sandstone' }).expect(200);
     await request(app).post('/hub/projects/zorblax-console/note').set(auth(writer)).send({ text: 'canary-note-granite' }).expect(200);
-    expect((await request(app).get('/hub/projects/zorblax-console/history').set(auth(reader)).expect(200)).body.revisions).toHaveLength(3);
-    expect((await request(app).post('/hub/projects/zorblax-console/restore').set(auth(writer)).send({ rev: 1 }).expect(200)).body.rev).toBe(4);
+    expect((await request(app).get('/hub/projects/zorblax-console/history').set(auth(reader)).expect(200)).body.revisions).toHaveLength(2);
+    expect((await request(app).post('/hub/projects/zorblax-console/restore').set(auth(writer)).send({ rev: 1 }).expect(200)).body.rev).toBe(3);
     expect((await request(app).get('/hub/projects/zorblax-console').set(auth(reader)).expect(200)).body).toMatchObject({ next_step: null, notes_md: null });
     expect([404, 405]).toContain((await request(app).delete('/hub/projects/zorblax-console').set(auth(writer))).status);
     expect((await request(app).get('/hub/projects/zorblax-console').set(auth(reader)).expect(200)).body.title).toBe(TITLE);

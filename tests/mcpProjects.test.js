@@ -42,13 +42,13 @@ const jsonOf = (r) => JSON.parse(r.content[0].text.replace(`${DATA_NOTE}\n`, '')
 const errOf = (r) => { expect(r.isError).toBe(true); return JSON.parse(r.content[0].text).error; };
 
 test('read mode: list, get and locate for a read key; write adds add, edit and note only with agent-write', async () => {
-    expect(await actionsOf('reader')).toEqual(['categories', 'get', 'list', 'locate']);
+    expect(await actionsOf('reader')).toEqual(['categories', 'get', 'list', 'locate', 'log']);
     expect(await actionsOf('edit-only')).toBeNull();
     expect(await actionsOf('other')).toBeNull();
-    expect(await actionsOf('editor')).toEqual(['categories', 'get', 'list', 'locate']);
+    expect(await actionsOf('editor')).toEqual(['categories', 'get', 'list', 'locate', 'log']);
     domains.setMcpMode(db.get(), 'projects', 'write', 'test');
-    expect(await actionsOf('editor')).toEqual(['add', 'categories', 'edit', 'get', 'list', 'locate', 'note']);
-    expect(await actionsOf('reader')).toEqual(['categories', 'get', 'list', 'locate']);
+    expect(await actionsOf('editor')).toEqual(['add', 'categories', 'edit', 'get', 'list', 'locate', 'log', 'note']);
+    expect(await actionsOf('reader')).toEqual(['categories', 'get', 'list', 'locate', 'log']);
     domains.setMcpMode(db.get(), 'projects', 'off', 'test');
     expect(await actionsOf('reader')).toBeNull();
 });
@@ -88,13 +88,14 @@ test('add, edit and note in write mode; agent rules hold', async () => {
     expect(added).toMatchObject({ status: 'created', slug: 'cold-chain' });
     expect(jsonOf(await call('editor', { action: 'edit', slug: 'cold-chain', summary: 'second draft', next_step: 'write it', note: 'why' }))).toMatchObject({ status: 'updated', fields: ['summary', 'next_step'] });
     expect(jsonOf(await call('editor', { action: 'edit', slug: 'cold-chain', categories: null, tech: ['Python'] }))).toMatchObject({ status: 'updated', fields: ['tech', 'categories'] });
-    expect(jsonOf(await call('editor', { action: 'note', slug: 'cold-chain', text: 'learned a thing' }))).toMatchObject({ status: 'updated', fields: ['notes_md'] });
-    expect(projects.get(db.get(), 'cold-chain')).toMatchObject({ summary: 'second draft', notes_md: 'learned a thing', published: 0, repos: [{ host: 'github', owner: 'atitkh', name: 'cold' }] });
+    expect(jsonOf(await call('editor', { action: 'note', slug: 'cold-chain', text: 'learned a thing' }))).toMatchObject({ status: 'logged', type: 'note' });
+    expect(projects.getCard(db.get(), 'cold-chain', { includeNotes: true }).log[0]).toMatchObject({ text: 'learned a thing', type: 'note', actor: 'editor' });
+    expect(projects.get(db.get(), 'cold-chain')).toMatchObject({ summary: 'second draft', notes_md: null, published: 0, repos: [{ host: 'github', owner: 'atitkh', name: 'cold' }] });
     // published: private fields and notes yes, public fields no
     expect(jsonOf(await call('editor', { action: 'edit', slug: 'published-one', next_step: 'maintain', status: 'active' })).status).toBe('updated');
     expect(errOf(await call('editor', { action: 'edit', slug: 'published-one', summary: 'rewrite' }))).toBe('published_locked');
     expect(errOf(await call('editor', { action: 'edit', slug: 'published-one', title: 'rewrite' }))).toBe('published_locked');
-    expect(jsonOf(await call('editor', { action: 'note', slug: 'published-one', text: 'still fine' })).status).toBe('updated');
+    expect(jsonOf(await call('editor', { action: 'note', slug: 'published-one', text: 'still fine' })).status).toBe('logged');
     // a secret-looking vault_ref is refused
     expect(errOf(await call('editor', { action: 'edit', slug: 'cold-chain', vault_ref: 'sk-live-abcdefghijklmnop' }))).toBe('secret_like');
     expect(errOf(await call('editor', { action: 'add' }))).toBe('bad_request');

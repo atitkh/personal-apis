@@ -274,7 +274,7 @@ describe('delete, links, search, audit', () => {
         expect(conn.prepare('SELECT COUNT(*) AS n FROM links').get().n).toBe(0);
         expect(conn.prepare('SELECT COUNT(*) AS n FROM project_revisions').get().n).toBe(1);
         expect(code(() => projects.get(conn, a))).toBe('not_found');
-        expect(projects.removedAuditDetail(projects.removalPreview(conn, b))).toEqual({ id: 2, published: 0, links: 0, revisions: 1 });
+        expect(projects.removedAuditDetail(projects.removalPreview(conn, b))).toEqual({ id: 2, published: 0, links: 0, revisions: 1, log: 0 });
     });
 
     test('links describe a project by slug', () => {
