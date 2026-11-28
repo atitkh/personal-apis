@@ -241,8 +241,10 @@ const HOST_LIST_MAX = 50;
 
 // The registry as the db has it now: [{ id, kind, name, aliases }] and a lookup by id. Read per call, never cached.
 function registry(db) {
+    // Devices the Tailscale sync matched also carry `ts` ({ online (null while Tailscale is unavailable), last_seen }); no IPs.
+    const ts = require('./tailscaleSync').statusMap(db);
     const list = db.prepare("SELECT id, kind, name, aliases FROM entities WHERE kind IN ('device', 'network') ORDER BY kind, name COLLATE NOCASE").all()
-        .map((r) => ({ id: r.id, kind: r.kind, name: r.name, aliases: parse(r.aliases, []).filter((a) => typeof a === 'string') }));
+        .map((r) => ({ id: r.id, kind: r.kind, name: r.name, aliases: parse(r.aliases, []).filter((a) => typeof a === 'string'), ...(ts.has(r.id) ? { ts: ts.get(r.id) } : {}) }));
     return { list, byId: new Map(list.map((m) => [m.id, m])) };
 }
 
@@ -291,7 +293,7 @@ function linkHost(ctx, text, rawId, field) {
 
 function cleanLocations(v, ctx) {
     return listOf(v, 'locations', 20).map((l) => {
-        item(l, 'locations', ['host', 'host_id', 'path', 'note', 'unlinked', 'host_aliases', 'host_kind']);
+        item(l, 'locations', ['host', 'host_id', 'path', 'note', 'unlinked', 'host_aliases', 'host_kind', 'host_online', 'host_last_seen']);
         const host = line(l.host, 'location host', 60);
         const p = line(l.path, 'location path', 300);
         if ((!host && (l.host_id == null || l.host_id === '')) || !p) throw fieldErr('bad_location', 'Each location needs a host and a path.', 'locations');
@@ -301,7 +303,7 @@ function cleanLocations(v, ctx) {
 
 function cleanDeployments(v, ctx) {
     return listOf(v, 'deployments', 20).map((d) => {
-        item(d, 'deployments', ['host', 'host_id', 'url', 'port', 'container', 'note', 'unlinked', 'host_aliases', 'host_kind']);
+        item(d, 'deployments', ['host', 'host_id', 'url', 'port', 'container', 'note', 'unlinked', 'host_aliases', 'host_kind', 'host_online', 'host_last_seen']);
         let port = d.port == null || d.port === '' ? null : Number(d.port);
         if (port != null && !(Number.isInteger(port) && port >= 1 && port <= 65535)) throw fieldErr('bad_deployment', 'port is a number from 1 to 65535.', 'deployments');
         const text = line(d.host, 'deployment host', 60);
@@ -475,7 +477,7 @@ function resolveItem(reg, it) {
     if (!it || typeof it !== 'object') return it;
     const { host_id: id, ...rest } = it;
     const m = id != null ? reg.byId.get(Number(id)) : null;
-    if (m) return { ...rest, host_id: m.id, host: m.name, host_kind: m.kind, host_aliases: m.aliases.slice() };
+    if (m) return { ...rest, host_id: m.id, host: m.name, host_kind: m.kind, host_aliases: m.aliases.slice(), ...(m.ts ? { host_online: m.ts.online, host_last_seen: m.ts.last_seen } : {}) };
     return { ...rest, host_id: null, ...(rest.host ? { unlinked: true } : {}) };
 }
 function resolveHosts(db, f, known) {
@@ -667,7 +669,7 @@ function boardStats(db) {
                 if (!x || !x.host) continue;
                 const m = x.host_id != null ? reg.byId.get(Number(x.host_id)) : null;
                 const key = m ? `m${m.id}` : `t${String(x.host).toLowerCase()}`;
-                const have = hosts.get(key) || (m ? { host: m.name, host_id: m.id, kind: m.kind, unlinked: false, uses: [] } : { host: x.host, host_id: null, kind: null, unlinked: true, uses: [] });
+                const have = hosts.get(key) || (m ? { host: m.name, host_id: m.id, kind: m.kind, unlinked: false, uses: [], ...(m.ts ? { online: m.ts.online, last_seen: m.ts.last_seen } : {}) } : { host: x.host, host_id: null, kind: null, unlinked: true, uses: [] });
                 if (!have.uses.includes(uses)) have.uses.push(uses);
                 hosts.set(key, have);
                 if (m) use.set(m.id, (use.get(m.id) || new Set()).add(row.id));
@@ -675,7 +677,7 @@ function boardStats(db) {
         }
         per[row.slug] = { hosts: [...hosts.values()], needs_details: needsDetails(f), na: naOf(f) };
     }
-    return { totals, projects: per, machines: reg.list.map((m) => ({ id: m.id, kind: m.kind, name: m.name, projects: use.has(m.id) ? use.get(m.id).size : 0 })) };
+    return { totals, projects: per, machines: reg.list.map((m) => ({ id: m.id, kind: m.kind, name: m.name, projects: use.has(m.id) ? use.get(m.id).size : 0, ...(m.ts ? { online: m.ts.online, last_seen: m.ts.last_seen } : {}) })) };
 }
 
 /* ---------- writes ---------- */

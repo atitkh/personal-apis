@@ -1,6 +1,7 @@
 const entities = require('../../../services/entities');
 const suggestions = require('../../../services/entitySuggestions');
 const bridge = require('../../../services/entityBridge');
+const tailscale = require('../../../services/tailscaleSync');
 const audit = require('../../../services/audit');
 const { adminHandler } = require('../../lib/handle');
 const { adminChanged } = require('../../lib/changed');
@@ -41,6 +42,29 @@ module.exports = (api) => {
         detail: suggestions.auditDetail,
     })));
 
+    // Tailscale sync (admin only). Unavailable is a normal answer, never an error. Audit rows: counts and ids only (a prune is audited by the service).
+    const tsHandler = adminHandler(tailscale.TailscaleError, 'admin tailscale error:', { extra: true, async: true });
+    const tsPayload = (conn) => ({
+        ...tailscale.state(conn), settings: tailscale.config(conn),
+        devices: [...tailscale.statusMap(conn)].map(([id, v]) => ({ id, ...v })),
+        suggestions: tailscale.suggestions(conn),
+    });
+    api.get('/entities/tailscale', tsHandler((req, res, conn) => res.json(tsPayload(conn))));
+    api.post('/entities/tailscale/sync', tsHandler(async (req, res, conn) => {
+        const out = await tailscale.sync(conn);
+        res.json({ result: out, ...tsPayload(conn) });
+    }));
+    api.post('/entities/tailscale/suggestions/:id/accept', tsHandler((req, res, conn) => {
+        const r = tailscale.accept(conn, req.params.id, 'admin');
+        audit.record(conn, 'admin', 'machine_suggestion_accepted', tailscale.auditDetail(r), req.ip);
+        res.json({ ...r, ...tsPayload(conn) });
+    }));
+    api.post('/entities/tailscale/suggestions/:id/dismiss', tsHandler((req, res, conn) => {
+        const r = tailscale.dismiss(conn, req.params.id);
+        if (r.status !== 'unchanged') audit.record(conn, 'admin', 'machine_suggestion_dismissed', tailscale.auditDetail(r), req.ip);
+        res.json({ ...r, ...tsPayload(conn) });
+    }));
+
     api.get('/entities', entityHandler((req, res, conn) => {
         const { kind, q, limit, offset } = req.query;
         res.json(entities.list(conn, { kind, q, limit: limit || 200, offset }));
@@ -51,7 +75,7 @@ module.exports = (api) => {
     }));
 
     api.get('/entities/:id', entityHandler((req, res, conn) => {
-        res.json({ ...entities.get(conn, req.params.id, { rev: req.query.rev }), history: entities.history(conn, req.params.id), project_record: bridge.recordOf(conn, Number(req.params.id)) });
+        res.json({ ...entities.get(conn, req.params.id, { rev: req.query.rev }), history: entities.history(conn, req.params.id), project_record: bridge.recordOf(conn, Number(req.params.id)), tailscale: tailscale.detail(conn, Number(req.params.id)) });
     }));
 
     api.get('/entities/:id/history', entityHandler((req, res, conn) => {

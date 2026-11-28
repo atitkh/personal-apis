@@ -58,7 +58,8 @@ module.exports = {
         }
         case 'get': {
             const e = entities.get(db, need(args.id, 'an id'));
-            return { ...clean(e), ...links.listFor(db, 'entities', String(e.id), { visible: briefing.visibleDomainsFor(db, key) }) };
+            const ts = require('../../tailscaleSync').publicDetail(db, e.id);
+            return { ...clean(e), ...(ts ? { online: ts.online, last_seen: ts.last_seen } : {}), ...links.listFor(db, 'entities', String(e.id), { visible: briefing.visibleDomainsFor(db, key) }) };
         }
         case 'find': {
             const r = entities.find(db, need(args.name, 'a name'), { kind: args.kind });

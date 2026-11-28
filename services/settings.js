@@ -12,6 +12,13 @@
 //                       The API token is NOT a setting: it is read from the GITEA_ACCESS_TOKEN environment variable.
 //   gitea_public_url    http(s) URL people open Gitea links at, no credentials (default https://git.atitkharel.com.np); every link the hub shows or stores uses it.
 //   gitea_refresh_hours integer 0..168, default 6: how often the hub refreshes linked repos' activity (0 = off)
+//   tailscale_sync      bool, default true: the hub reads Tailscale's local status socket (no Tailscale on the host = idle, never an error)
+//   tailscale_refresh_minutes integer 0..1440, default 15 (0 = off: only Sync now)
+//   tailscale_ignore_mobile   bool, default false: true stops iOS/Android peers being suggested as devices (registered ones still sync)
+//   tailscale_stale_days      integer 1..3650, default 180: peers offline longer are not suggested; unlinked devices offline longer are pruned
+//   tailscale_offline_alert_hours integer 0..8760, default 24 (0 = off): a linked device offline this long raises a briefing item
+//   tailscale_auto_prune      bool, default true: delete unlinked, unreferenced devices that left the tailnet or went stale
+//   tailscale_socket          absolute path of tailscaled's socket (default /var/run/tailscale/tailscaled.sock)
 const path = require('path');
 
 class SettingError extends Error {
@@ -93,6 +100,22 @@ DEFS.gitea_public_url = {
     def: () => GITEA_PUBLIC_DEFAULT,
 };
 DEFS.gitea_refresh_hours = { parse: int('gitea_refresh_hours', 0, 168), def: () => 6 };
+DEFS.tailscale_sync = { parse: bool('tailscale_sync'), def: () => true };
+DEFS.tailscale_refresh_minutes = { parse: int('tailscale_refresh_minutes', 0, 1440), def: () => 15 };
+DEFS.tailscale_ignore_mobile = { parse: bool('tailscale_ignore_mobile'), def: () => false };
+DEFS.tailscale_stale_days = { parse: int('tailscale_stale_days', 1, 3650), def: () => 180 };
+DEFS.tailscale_offline_alert_hours = { parse: int('tailscale_offline_alert_hours', 0, 8760), def: () => 24 };
+DEFS.tailscale_auto_prune = { parse: bool('tailscale_auto_prune'), def: () => true };
+const TS_SOCKET = '/var/run/tailscale/tailscaled.sock';
+DEFS.tailscale_socket = {
+    parse: (v) => {
+        if (typeof v !== 'string' || !v.trim() || v.length > 300 || v.includes('\0') || !path.isAbsolute(v.trim())) {
+            throw new SettingError('tailscale_socket must be an absolute path such as /var/run/tailscale/tailscaled.sock.', 'tailscale_socket');
+        }
+        return path.resolve(v.trim());
+    },
+    def: () => TS_SOCKET,
+};
 const KEYS = Object.keys(DEFS);
 const INTERNAL = ['last_backup_error'];
 

@@ -159,14 +159,15 @@ function trips(db, { now, days }) {
     return { attention, upcoming };
 }
 
-// Names waiting in the entities review queue: a count only, never a name.
-function entities(db) {
+// Names waiting in the entities review queue: a count only, never a name. Also (stage 8): a linked device the Tailscale sync has
+// seen offline longer than the alert hours, one attention item per outage (machines:<id>:offline-<since>); nothing while Tailscale
+// is unavailable, so the webhooks (which read the briefing) pick it up like any other item.
+function entities(db, { now } = {}) {
     const waiting = require('./entitySuggestions').counts(db).pending;
-    if (!waiting) return { attention: [], upcoming: [] };
-    return {
-        attention: [{ id: 'entities:suggestions:pending', severity: 'attention', text: `${plural(waiting, 'name')} ${waiting === 1 ? 'waits' : 'wait'} for review in Entities` }],
-        upcoming: [],
-    };
+    const attention = [];
+    if (waiting) attention.push({ id: 'entities:suggestions:pending', severity: 'attention', text: `${plural(waiting, 'name')} ${waiting === 1 ? 'waits' : 'wait'} for review in Entities` });
+    try { attention.push(...require('./tailscaleSync').offlineItems(db, now || new Date())); } catch (err) { /* a machine problem must not hide the review count */ }
+    return { attention, upcoming: [] };
 }
 
 // Active projects untouched for 21+ days by their Gitea repos (last_touched_at; a project with no known date gives nothing).

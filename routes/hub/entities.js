@@ -54,7 +54,9 @@ module.exports = (handle) => {
     }));
 
     router.get('/:id', read, handle((req, res, conn) => {
-        res.json(entities.get(conn, req.params.id, { rev: req.query.rev }));
+        const e = entities.get(conn, req.params.id, { rev: req.query.rev });
+        const ts = require('../../services/tailscaleSync').publicDetail(conn, e.id);
+        res.json(ts ? { ...e, online: ts.online, last_seen: ts.last_seen } : e);
     }));
 
     router.get('/:id/history', read, handle((req, res, conn) => {
