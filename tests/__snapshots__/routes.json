@@ -119,6 +119,8 @@
     "PATCH /admin/api/entities/:id",
     "POST /admin/api/entities/:id/restore",
     "GET /admin/api/entities/:id/delete-preview",
+    "GET /admin/api/entities/:id/merge-preview",
+    "POST /admin/api/entities/:id/merge",
     "DELETE /admin/api/entities/:id",
     "GET /admin/api/notes",
     "GET /admin/api/notes/facets",
