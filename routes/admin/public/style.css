@@ -2231,8 +2231,9 @@ a.pj-tile-link[aria-current="true"] { border-bottom-color: var(--accent); }
 .pj-rail .pj-fact { grid-template-columns: 120px minmax(0, 1fr); gap: var(--sp1) var(--sp4); align-items: baseline; }
 .pj-rail .pj-fact > * { grid-row: 1; grid-column: 2; }
 .pj-rail .pj-fact > .pj-fact-title { grid-column: 1; }
-.pj-rail .pj-plain { display: flex; flex-wrap: wrap; gap: var(--sp1) var(--sp3); }
-.pj-rail .pj-plain li:not(:last-child)::after { content: ','; margin-left: -8px; color: var(--muted); }
+.pj-rail .pj-plain { display: flex; flex-wrap: wrap; gap: var(--sp1) var(--sp2); overflow-wrap: normal; }
+.pj-rail .pj-plain li { overflow-wrap: break-word; }
+.pj-rail .pj-plain li:not(:last-child)::after { content: ','; color: var(--muted); }
 .pj-rail .pj-dl { grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); gap: var(--sp1) var(--sp4); }
 .pj-inline { margin: 0; font-size: var(--fs-sm); }
 .pj-fact { display: grid; gap: var(--sp2); align-content: start; }
@@ -2247,7 +2248,6 @@ a.pj-tile-link[aria-current="true"] { border-bottom-color: var(--accent); }
 .pj-health-sum { display: inline-flex; align-items: center; gap: var(--sp2); font-size: var(--fs-sm); font-weight: 600; }
 .pj-fact.is-ok .pj-health-sum::before { content: ''; width: 8px; height: 8px; border-radius: 999px; background: var(--good); }
 .pj-health-sum.is-bad { color: var(--warn); }
-.pj-health-by { font-size: var(--fs-xs); }
 .pj-act-note { margin: 0; font-size: var(--fs-sm); }
 .pj-activity-line, .pj-commit-line { margin: 0; font-size: var(--fs-sm); }
 .pj-detailswrap .pj-dl { grid-template-columns: 120px minmax(0, 1fr); gap: var(--sp2) var(--sp4); }
@@ -2383,6 +2383,10 @@ textarea.pj-md { width: 100%; min-height: 360px; padding: var(--sp3) var(--sp4);
 @media (max-width: 800px) {
     .pj-board { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
     .pj-stats { gap: var(--sp1) var(--sp4); }
+    .pj-strip ul { gap: 0 var(--sp4); }
+    .pj-toolbar .search-form { flex: 1 1 100%; }
+    .pj-filters { flex: 1 1 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .pj-filters select { width: 100%; }
     .pj-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .pj-fields { grid-template-columns: minmax(0, 1fr); }
     .pj-panels { padding: var(--sp4); }

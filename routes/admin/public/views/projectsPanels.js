@@ -185,14 +185,12 @@ export function healthSection(page) {
         const it = page.item;
         const counted = [...(naHas(it, 'no_location') ? [] : it.locations), ...(naHas(it, 'not_deployed') ? [] : it.deployments)];
         const items = healthOf({ repos: it.repos.length, locations: it.locations.length, unlinked: counted.filter((x) => x.unlinked).length, next_step: it.next_step, status: it.status, published: it.published, has_page: Boolean(it.page_md), na: it.na });
-        // Nothing missing: one line. Otherwise only what is missing, and what the project marked N/A on purpose; the rest is not shown.
+        // Nothing missing: one line (what is N/A by design is under Key facts). Otherwise only what is missing and what the project marked N/A on purpose.
         const missing = items.filter((i) => !i.ok && !i.na);
         const byDesign = items.filter((i) => i.na && i.why && i.why !== 'not needed');
-        const by = (list) => list.map((i) => h('span', { class: 'muted', 'data-key': `na:${i.id}`, text: i.why }));
         if (!missing.length) {
             el.replaceChildren(h('section', { class: 'pj-fact is-ok', 'data-key': 'health' },
-                h('div', { class: 'pj-health-line' }, h('h3', { class: 'pj-fact-title', text: 'Health' }), h('span', { class: 'pj-health-sum', 'data-key': 'health-sum', text: 'All set' }),
-                    byDesign.length ? h('span', { class: 'muted pj-health-by' }, by(byDesign).flatMap((el, i) => (i ? [', ', el] : [el]))) : null)));
+                h('div', { class: 'pj-health-line' }, h('h3', { class: 'pj-fact-title', text: 'Health' }), h('span', { class: 'pj-health-sum', 'data-key': 'health-sum', text: 'All set' }))));
             return;
         }
         el.replaceChildren(h('section', { class: 'pj-fact', 'data-key': 'health' },
