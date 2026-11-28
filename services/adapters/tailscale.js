@@ -6,7 +6,7 @@
 //   readStatus({ socketPath, timeoutMs, now })  async -> { ok: true, backend_state, self: Node|null, peers: [Node], magic_dns_suffix }
 //                                                    or { ok: false, error, reason }
 //   Node: { node_id (Tailscale's stable id string), hostname, dns_name (no trailing dot), os, online, last_seen (ISO or null),
-//           ips: [string], exit_node, tagged, mobile, self }
+//           ips: [string], exit_node, tagged, mobile, shared (a machine another tailnet user shared with this one), self }
 // Errors: not_found, denied, refused, timeout, bad_response, too_big, stopped (the daemon answers but is not running).
 const http = require('http');
 
@@ -61,6 +61,7 @@ function mapNode(n, self) {
         exit_node: n.ExitNode === true,
         tagged: Array.isArray(n.Tags) && n.Tags.length > 0,
         mobile: os ? MOBILE_OS.includes(os.toLowerCase()) : false,
+        shared: n.ShareeNode === true,
         self: Boolean(self),
     };
 }

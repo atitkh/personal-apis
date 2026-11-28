@@ -109,7 +109,9 @@ function matchNodes(nodes, devices, byNode, byEntity) {
     return { matches, ambiguous, unmatched };
 }
 
+// Machines other people shared into the tailnet (named alike, not yours) are never suggested; a device that already names one still syncs.
 function eligible(n, cfg, nowMs) {
+    if (n.shared) return false;
     if (cfg.ignoreMobile && n.mobile) return false;
     if (!n.online && n.last_seen && nowMs - Date.parse(n.last_seen) > cfg.staleDays * DAY_MS) return false;
     return true;

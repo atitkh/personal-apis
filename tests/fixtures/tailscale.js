@@ -14,7 +14,7 @@ function peer(id, host, o = {}) {
     return {
         ID: id, NodeID: 1000 + n, HostName: host, DNSName: `${String(o.dns || host).toLowerCase().replace(/[^a-z0-9-]+/g, '-')}.tail-test.ts.net.`, OS: o.os == null ? 'linux' : o.os,
         TailscaleIPs: [o.ip || `192.0.2.${10 + n}`], Online: o.online === true, LastSeen: o.online ? NEVER : (o.lastSeen || NEVER), ExitNode: o.exit === true,
-        ...(o.tags ? { Tags: ['tag:server'] } : {}),
+        ...(o.tags ? { Tags: ['tag:server'] } : {}), ...(o.shared ? { ShareeNode: true } : {}),
     };
 }
 

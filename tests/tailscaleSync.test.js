@@ -224,6 +224,12 @@ describe('suggestions', () => {
         expect(ts.suggestions(conn).map((s) => s.hostname).sort()).toEqual(['hub-host', 'iphone-a', 'laptop-b', 'pad-e', 'server-d']);
     });
 
+    test('machines other people shared into the tailnet are not suggested', async () => {
+        serve([peer('n1', 'device-of-shared-to-user', { online: true, shared: true }), peer('n2', 'mine-f', { online: true })]);
+        await run();
+        expect(ts.suggestions(conn).map((s) => s.hostname).sort()).toEqual(['hub-host', 'mine-f']);
+    });
+
     test('tailscale_ignore_mobile hides iOS/Android peers, but a registered device still syncs', async () => {
         settings.set(conn, 'tailscale_ignore_mobile', true);
         const q = device('iphone-a');
