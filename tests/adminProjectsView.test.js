@@ -243,7 +243,7 @@ describe('Projects pages: board home and a project as its own page (stage 5b)', 
     });
 
     test('CSS: dynamic widths go through the CSSOM, never an inline style attribute; the new classes exist in the stylesheet', () => {
-        expect(src.projectsBoard).toContain("seg.style.setProperty('flex-grow'");
+        for (const [name, text] of Object.entries(src)) expect([name, /['"]style['"]\s*:/.test(text)]).toEqual([name, false]);
         const css = read('style.css');
         for (const cls of ['.pj-board', '.pj-col', '.pj-card', '.pj-hero', '.pj-tabs', '.pj-overview', '.pj-savebar', '.pj-md-split', '.pj-spark', '.pj-machine.is-unlinked', '.pj-legacy', '.pj-menu', '.pj-strip', '.pj-tile']) {
             expect(css).toContain(cls);
@@ -275,7 +275,7 @@ describe('Projects pages: shared categories and not-applicable facets (stage 6a)
         expect(src.projectsPanels).toContain("choiceGroup({ name: 'categories'");
         expect(src.projectsPanels).toContain("lists: ['categories', 'na']");
         expect(src.projectsBoard).toContain("choiceGroup({ name: 'categories'");
-        expect(src.projectsBoard).toContain("label: 'Filter by category'");
+        expect(src.projectsBoard).toContain("'Filter by category'");
         expect(src.projectsBoard).toContain("q.get('cat')");
         expect(src.projectsBoard).toContain("'category-chip'");
         expect(src.projectsPage).toContain("api('/projects/categories')");
@@ -305,7 +305,8 @@ describe('Projects pages: shared categories and not-applicable facets (stage 6a)
 
     test('Needs details, the card foot, the Activity tab and the summary respect N/A', () => {
         expect(src.projectsBoard).toMatch(/needsDetails = \(p\) => \(!p\.repo_count && !naHas\(p, 'no_repo'\)\) \|\| \(!p\.location_count && !naHas\(p, 'no_location'\)\)/);
-        expect(src.projectsBoard).toContain('No repo by design');
+        expect(src.projectsBoard).toContain('missingOf');
+        expect(src.projectsBoard).toMatch(/healthOf\(\{[^}]*na: p\.na/);
         expect(src.projectsPanels).toContain("'activity-no-repo-by-design'");
         expect(src.projectsPanels).toContain('No repo by design');
     });

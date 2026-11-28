@@ -90,22 +90,22 @@ await check('the stats header shows the totals and matches the stats endpoint', 
     ok((await text('[data-key="stat:total"]')).includes('4 active'), 'active sub');
 });
 await check('the status strip counts each status and the board has one column per status in order', async () => {
-    eq((await page.locator('.pj-strip .pj-strip-link').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ')).join(' | '), '50 All | 4 Active | 1 Paused | 2 Idea | 42 Shipped | 1 Archived');
+    eq((await page.locator('.pj-strip .pj-strip-link').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ')).join(' | '), 'All 50 | Active 4 | Paused 1 | Idea 2 | Shipped 42 | Archived 1');
     eq(await colCounts(), 'active:4 paused:1 idea:2 shipped:42 archived:1');
     eq((await text('[data-key="p-count"]')).trim(), '50 projects.');
 });
-await check('a card: title, categories, published mark, next step, last touched, open PRs, machine chips (linked and unlinked), health, repo count', async () => {
+await check('a card: title, categories, next step, last touched, open PRs, machine names (linked and unlinked), a mark only on private ones', async () => {
     const c = page.locator('.pj-card[data-slug="orbit-tracker"]');
     const t = await c.innerText();
-    for (const s of ['Orbit Tracker', 'Webapp', 'ML', 'Ship the pass predictor', 'Touched 3 days ago', '2 open PRs', 'dev box', 'laptop', 'docker host', '2 repos', '12 commits in 30 days']) ok(t.includes(s), `missing ${s} in ${t.replace(/\s+/g, ' ')}`);
-    eq(await c.locator('[data-key="machine"]').count(), 3, 'three machine chips');
-    eq(await c.locator('[data-key="published-mark"]').count(), 1);
-    ok((await c.locator('[data-key="health"]').getAttribute('title')).includes('Nothing missing') || true, 'health');
+    for (const s of ['Orbit Tracker', 'Webapp', 'ML', 'Ship the pass predictor', 'Touched 3 days ago', '2 open PRs', 'dev box', 'laptop', '+1']) ok(t.includes(s), `missing ${s} in ${t.replace(/\s+/g, ' ')}`);
+    eq(await c.locator('[data-key="machine"]').count(), 2, 'two machine names and a +1');
+    eq(await c.locator('[data-key="private-mark"]').count(), 0, 'published: no mark');
+    eq(await c.locator('[data-key="needs"]').count(), 0, 'no gap line unless the board is filtered to Needs details');
     const legacy = page.locator('.pj-card[data-slug="legacy-rig"]');
-    eq(await legacy.locator('[data-key="machine-unlinked"]').count(), 1, 'unlinked chip');
-    ok((await legacy.locator('[data-key="machine-unlinked"]').getAttribute('class')).includes('is-unlinked'), 'warning style');
+    eq(await legacy.locator('[data-key="machine-unlinked"]').count(), 1, 'unlinked machine');
+    ok((await legacy.locator('[data-key="machine-unlinked"]').getAttribute('class')).includes('is-unlinked'), 'warning text');
     ok((await page.locator('.pj-card[data-slug="lunar-notes"] [data-key="touched"]').getAttribute('class')).includes('is-stale'), 'stale touched');
-    eq(await page.locator('.pj-card[data-slug="lunar-notes"] [data-key="published-mark"]').count(), 0, 'private has no published mark');
+    eq(await page.locator('.pj-card[data-slug="lunar-notes"] [data-key="private-mark"]').count(), 1, 'a private project says Private');
 });
 await check('the board holds no paths, commands, notes, page text, vault names or ports', async () => {
     const html = await page.locator('.content').innerHTML();
@@ -121,7 +121,7 @@ await check('the status strip filters, the URL keeps it, the active tile is mark
 });
 await check('visibility chips combine with a status; the Stale, Needs details and Unlinked tiles and chips filter', async () => {
     await go('projects');
-    await page.locator('nav[aria-label="Filter by visibility"] .chip-link', { hasText: 'Private' }).click(); await quiet();
+    await page.selectOption('[data-key="f-vis"]', 'private'); await quiet();
     const priv = await page.locator('.pj-card').count();
     eq(priv, 6, 'private');
     await page.locator('.pj-strip .pj-strip-link', { hasText: 'Active' }).click(); await quiet();
@@ -207,10 +207,12 @@ await check('clicking a card opens the project as a full page (no drawer) with h
     eq(await page.locator(`${P} [data-key="tab:overview"]`).getAttribute('aria-selected'), 'true');
     eq(await page.inputValue(`${P} select[name="status"]`), 'active');
     const header = await text(`${P} .pj-hero`);
-    for (const s of ['Published', 'Webapp', 'Touched 3 days ago', 'example/orbit-tracker', 'dev box', 'docker host', 'All projects']) ok(header.includes(s), `header misses ${s}`);
+    for (const s of ['Published', 'Touched 3 days ago', 'Tracks invented satellites', 'All projects']) ok(header.includes(s), `header misses ${s}`);
+    const rail = await text(`${P} .pj-rail`);
+    for (const s of ['Webapp', 'example/orbit-tracker', 'dev box', 'docker host', 'Revision']) ok(rail.includes(s), `rail misses ${s}`);
     eq(await page.locator(`${P} [data-key="publish-switch"]`).getAttribute('aria-checked'), 'true');
     ok((await text(`${P} [data-key="lint-chip"]`)).includes('clean'), 'lint chip');
-    eq(await page.locator(`${P} .pj-hero [data-key="machine"]`).count(), 3);
+    eq(await page.locator(`${P} .pj-rail [data-key="machine"]`).count(), 3);
 });
 await check('Overview: next step, key facts, health checklist, activity summary, notes preview', async () => {
     eq((await text(`${P} [data-key="next-text"]`)).trim(), 'Ship the pass predictor');
@@ -296,7 +298,7 @@ await check('edit where it lives: change a path, add a location (pick nas), remo
     eq(p.deployments.length, 2); eq(p.deployments[1].port, 9090); eq(p.deployments[1].host, 'edge');
     eq(p.repos[0].owner, 'example');
     eq(p.page_md, '# Orbit Tracker\n\nThe **public** page text.\n\n- one\n- two', 'page text untouched');
-    ok((await text(`${P} .pj-hero`)).includes('nas'), 'header machine chips follow');
+    ok((await page.locator(`${P} .pj-rail`).textContent()).includes('nas'), 'rail machines follow');
 });
 await check('a bad port is refused with a message and the Where tab stays on screen', async () => {
     await page.locator(`${P} [data-key="rows:deployments"] .pj-row`).first().locator('input[name="deployments-port"]').fill('99999');
@@ -319,8 +321,8 @@ await check('a machine the registry does not know is refused: the legacy host sh
     ok(await page.locator(`${P} [data-key="legacy-host"]:visible`).isVisible(), 'legacy notice');
     ok((await text(`${P} [data-key="legacy-host"]:visible`)).includes('"old laptop" is not a registered machine'), 'notice text');
     ok((await text(`${P} [data-key="where-intro"]`)).includes('not in the registry'), 'intro warns');
-    ok((await text(`${P} .pj-hero`)).includes('old laptop'), 'header chip');
-    eq(await page.locator(`${P} .pj-hero [data-key="machine-unlinked"]`).count(), 1);
+    ok((await page.locator(`${P} .pj-rail`).textContent()).includes('old laptop'), 'rail machine');
+    eq(await page.locator(`${P} .pj-rail [data-key="machine-unlinked"]`).count(), 1);
     const rev = (await one('legacy-rig')).rev;
     await page.fill(`${P} input[name="locations-path"]`, '/srv/invented/legacy-rig-2');
     await page.locator(`${P} [data-key="save:where"]`).click();
@@ -336,7 +338,7 @@ await check('Link to <machine> picks the registry machine; saving links it (host
     await saveTab('where');
     const p = await one('legacy-rig');
     eq(p.locations[0].host, 'laptop'); ok(Number.isInteger(p.locations[0].host_id), 'host_id'); eq(p.locations[0].unlinked, undefined, 'not unlinked'); eq(p.locations[0].path, '/srv/invented/legacy-rig-2');
-    eq(await page.locator(`${P} .pj-hero [data-key="machine-unlinked"]`).count(), 0, 'header chip is normal now');
+    eq(await page.locator(`${P} .pj-rail [data-key="machine-unlinked"]`).count(), 0, 'rail machine is normal now');
     eq(await page.locator(`${P} [data-key="legacy-host"]:visible`).count(), 0);
     ok((await text(`${P} [data-key="where-intro"]`)).includes('Machines are kept in the registry'), 'intro back to normal');
     eq((await api('/projects/stats')).body.totals.unlinked_hosts, 0);
@@ -589,12 +591,12 @@ await check('cards show category chips; the category filter narrows the board, k
     await go('projects');
     const chips = await page.locator('.pj-card[data-slug="orbit-tracker"] [data-key="category-chip"]').allInnerTexts();
     eq(chips.join(), 'Webapp,ML', 'orbit chips');
-    await page.locator('[data-key="chip:Design"]').click(); await quiet();
+    await page.selectOption('[data-key="f-cat"]', 'Design'); await quiet();
     ok((await hashNow()).includes('cat=Design'), `hash ${await hashNow()}`);
     const slugs = await page.locator('.pj-card').evaluateAll((els) => els.map((e) => e.dataset.slug).sort());
     eq(slugs.join(), 'nebula-sketches,pixel-poster', 'only Design projects');
     eq((await text('[data-key="p-count"]')).trim(), '2 of 50 projects.');
-    await page.locator('[data-key="chip:"]').first().click(); await quiet();
+    await page.locator('[data-key="clear-filters"]').click(); await quiet();
 });
 await check('Manage categories: the shared list with counts, file-owned ones locked, add, rename (projects follow), reorder, delete refused while used and allowed when free', async () => {
     await go('projects');
@@ -683,9 +685,10 @@ await check('a project whose facets are all N/A is not in Needs details, and its
     eq(await page.locator('.pj-card[data-slug="pixel-poster"]').count(), 0, 'pixel poster is complete');
     ok(await page.locator('.pj-card[data-slug="nebula-sketches"]').count(), 'nebula still lacks a location');
     await go('projects');
-    ok((await page.locator('.pj-card[data-slug="pixel-poster"]').innerText()).includes('No repo by design'), 'card foot');
-    const pips = await page.locator('.pj-card[data-slug="pixel-poster"] .pj-pip.is-bad').count();
-    eq(pips, 0, 'no failing pip');
+    eq(await page.locator('.pj-card[data-slug="pixel-poster"] [data-key="needs"]').count(), 0, 'no gap named');
+    await go('projects?act=needs');
+    await page.waitForSelector('.pj-card');
+    ok(await page.locator('.pj-card[data-slug="nebula-sketches"] [data-key="needs"]').innerText().then((t) => t.includes('location')), 'in the Needs details view a card names what is missing');
     await shot('projects-na-card');
 });
 
