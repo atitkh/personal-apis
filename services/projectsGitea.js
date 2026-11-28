@@ -176,6 +176,38 @@ function activity(conn, row, { env = process.env } = {}) {
     };
 }
 
+// The compact form for the conversational `get` (REST and MCP): per repo only the default branch, the last commit's date and first
+// line (cut to 100 characters), open PRs and issues and the 30-day commit count; no commit or branch lists, no links. The full
+// activity() comes with include_activity=true. A repo never read, or whose last read failed, says so (fetched_at null / error).
+const COMPACT_MSG = 100;
+const firstLine = (m) => {
+    const t = String(m == null ? '' : m).split('\n')[0].trim();
+    return t.length > COMPACT_MSG ? `${t.slice(0, COMPACT_MSG - 1)}…` : t;
+};
+function activitySummary(conn, row, { env = process.env } = {}) {
+    const have = new Map(conn.prepare('SELECT * FROM project_repo_activity WHERE project_id = ?').all(row.id).map((a) => [a.repo_full_name, a]));
+    return {
+        configured: gitea.configured(env),
+        last_touched_at: row.last_touched_at || null,
+        repos: reposOf(row).map((r) => {
+            const a = have.get(r.full_name);
+            if (!a || !a.ok_at) return { full_name: r.full_name, fetched_at: a ? a.fetched_at : null, ...(a && a.error ? { error: a.error } : {}) };
+            return {
+                full_name: r.full_name, default_branch: a.default_branch,
+                last_commit: a.last_commit_at || a.last_commit_message ? { at: a.last_commit_at, message: firstLine(a.last_commit_message) } : null,
+                open_prs: a.open_prs, open_issues: a.open_issues, commit_count_30d: a.commit_count_30d,
+            };
+        }),
+    };
+}
+
+// The tiered card for `get` over REST and MCP: projects.getCard plus the compact activity (the full one with includeActivity).
+function card(conn, ref, { includeNotes = false, includePage = false, includeActivity = false, env = process.env } = {}) {
+    const row = projects.needKey(conn, ref);
+    const c = projects.getCard(conn, row.slug, { includeNotes, includePage });
+    return { ...c, activity: includeActivity ? activity(conn, row, { env }) : activitySummary(conn, row, { env }) };
+}
+
 // For the admin list: slug -> { open_prs, open_issues } over the project's repos (only projects with a successful fetch).
 function badges(conn) {
     const out = {};
@@ -287,5 +319,5 @@ async function suggestRepos(conn, opts = {}) {
 }
 
 module.exports = {
-    STALE_DAYS, config, giteaRepos, refreshProject, refreshAll, activity, badges, commitStats, stale, tick, start, suggestRepos, matchRepos, similarity,
+    STALE_DAYS, config, giteaRepos, refreshProject, refreshAll, activity, activitySummary, card, badges, commitStats, stale, tick, start, suggestRepos, matchRepos, similarity,
 };

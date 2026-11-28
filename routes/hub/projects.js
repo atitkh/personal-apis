@@ -40,7 +40,11 @@ module.exports = (handle) => {
     }));
 
     router.get('/:slug', read, handle((req, res, conn) => {
-        res.json({ ...projects.get(conn, req.params.slug, { rev: req.query.rev }), activity: projectsGitea.activity(conn, projects.needKey(conn, req.params.slug)) });
+        const q = req.query;
+        const on = (v) => v === 'true' || v === '1';
+        // A named revision is the full old snapshot; otherwise the tiered card (brief, facts, last log entries, compact activity).
+        if (q.rev != null && q.rev !== '') res.json({ ...projects.get(conn, req.params.slug, { rev: q.rev }), activity: projectsGitea.activity(conn, projects.needKey(conn, req.params.slug)) });
+        else res.json(projectsGitea.card(conn, req.params.slug, { includeNotes: on(q.include_notes), includePage: on(q.include_page), includeActivity: on(q.include_activity) }));
     }));
 
     router.get('/:slug/log', read, handle((req, res, conn) => {

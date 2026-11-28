@@ -168,6 +168,23 @@ describe('admin API', () => {
     });
 });
 
+describe('tiered get: log entries cut to 300 characters', () => {
+    test('long entries are cut with a pointer to the log action; the log action and the REST log keep the full text', async () => {
+        projects.create(conn, { title: 'Cut Probe' }, 'seed');
+        projects.logAdd(conn, 'cut-probe', { text: 'x'.repeat(1000), type: 'decision' }, 'agent');
+        projects.logAdd(conn, 'cut-probe', { text: 'short one' }, 'agent');
+        const card = jsonOf(await rpc(keys.reader, { action: 'get', slug: 'cut-probe' }));
+        expect(card.log.map((e) => e.text.length)).toEqual([9, 300 + '…(+700 more chars; use the log action)'.length]);
+        expect(card.log[1].text.endsWith('…(+700 more chars; use the log action)')).toBe(true);
+        expect(card.log_total).toBe(2);
+        const rest = (await request(app).get('/hub/projects/cut-probe').set(auth(keys.reader)).expect(200)).body;
+        expect(rest.log[1].text).toBe(card.log[1].text);
+        expect(rest.activity).toEqual({ configured: expect.any(Boolean), last_touched_at: null, repos: [] });
+        expect(jsonOf(await rpc(keys.reader, { action: 'log', slug: 'cut-probe' })).entries[1].text).toHaveLength(1000);
+        expect((await request(app).get('/hub/projects/cut-probe/log').set(auth(keys.reader)).expect(200)).body.entries[1].text).toHaveLength(1000);
+    });
+});
+
 describe('log order (migration 032)', () => {
     test('a note added now follows untimed card entries of the same day; card order is kept; timed entries stay by time', () => {
         projects.create(conn, { title: 'Order Probe' }, 'seed');

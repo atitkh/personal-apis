@@ -26,7 +26,7 @@
 // LOG + BRIEF (migration 031): project_log is an append-only timeline (type decision | shipped | blocker | note, `at`, actor, text); an
 // entry is never edited or removed over /hub or MCP (it goes with its project, at the dashboard). `brief` (a private field, at most
 // 1500 characters, edit with agent-write) is what an agent reads first. getCard() is the tiered read: brief, facts, next step,
-// gotchas and the last 6 log entries, the long notes_md only on request. A project is addressed by slug or, for get/log/note, by
+// gotchas and the last 6 log entries (each cut to 300 characters; the log action has the full text), the long notes_md only on request. A project is addressed by slug or, for get/log/note, by
 // its discord_thread_id (needKey).
 //
 // IDENTITY: slug (kebab, unique, never changes, at most 40 characters: it is the id used by REST, MCP and links) and
@@ -68,6 +68,7 @@ const LOG_TEXT_MAX = 20000; // an import may carry a long dated bullet; a person
 const LOG_PAGE = 20;
 const LOG_PAGE_MAX = 100;
 const CARD_LOG = 6;
+const CARD_LOG_CHARS = 300;
 const SLUG_MAX = 40;
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const VAULT_SENTENCE = 'Keep passwords, numbers and keys in the vault, not here: this field is only the name of the vault item.';
@@ -885,16 +886,17 @@ function logImport(db, ref, entries, actor) {
     })();
 }
 
-// The tiered read an agent starts from: brief first, then the facts, next step and gotchas, the last 6 log entries and how much
+// The tiered read an agent starts from: brief first, then the facts, next step and gotchas, the last 6 log entries (cut to 300 characters) and how much
 // there is behind them. notes_md only with includeNotes, page_md only with includePage.
 function getCard(db, ref, { includeNotes = false, includePage = false } = {}) {
     const row = needKey(db, ref);
     const { brief: b, notes_md: notes, slug, title, status, next_step: nextStep, gotchas, ...rest } = get(db, row.slug, { noPage: !includePage });
     const log = logList(db, row.slug, { limit: CARD_LOG });
+    const cut = (e) => (e.text.length > CARD_LOG_CHARS ? { ...e, text: `${e.text.slice(0, CARD_LOG_CHARS)}…(+${e.text.length - CARD_LOG_CHARS} more chars; use the log action)` } : e);
     return {
         brief: b, slug, title, status, next_step: nextStep, gotchas, ...rest,
         notes_chars: notes ? notes.length : 0, ...(includeNotes ? { notes_md: notes } : {}),
-        log_total: log.total, log: log.entries, log_more: log.next_before != null,
+        log_total: log.total, log: log.entries.map(cut), log_more: log.next_before != null,
     };
 }
 
@@ -947,6 +949,6 @@ module.exports = {
     ProjectError, STATUSES, HOSTS, FIELDS, PUBLIC_FIELDS, PRIVATE_FIELDS, JSON_FIELDS, LIST_MAX, SLUG_MAX, NOTE_APPEND_MAX, ATIT_JSON,
     build, editable, snapshotOf, naOf, needsDetails, NA_VALUES, insert, commit, need, slugify, freeSlug, deriveDateSort, nextPublicId, repoParts,
     shape, brief, list, get, locate, history, stats, boardStats, hostCheck, registry, matchMachine, MACHINE_KINDS, create, update, addNote, restore, auditDetail,
-    needKey, logList, logAdd, logImport, getCard, LOG_TYPES, BRIEF_MAX, CARD_LOG,
+    needKey, logList, logAdd, logImport, getCard, LOG_TYPES, BRIEF_MAX, CARD_LOG, CARD_LOG_CHARS,
     removalPreview, remove, removedAuditDetail,
 };

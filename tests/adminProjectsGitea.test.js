@@ -77,13 +77,20 @@ test('POST /admin/api/projects/:slug/refresh: reads Gitea, stores a failed repo 
     expect(JSON.parse(audit[0].detail)).toEqual({ id: 1, repos: 2, failed: 1 });
 });
 
-test('get now carries the activity over the admin API, REST and MCP (commit messages and authors included: private domain)', async () => {
+test('get carries a compact activity per repo over REST and MCP; include_activity=true brings the full lists (private domain)', async () => {
     const rest = (await request(app).get('/hub/projects/quartz-console').set(auth('reader')).expect(200)).body;
     expect(rest.last_touched_at).toBe('2026-11-20T10:00:00.000Z');
-    expect(rest.activity.repos[0].recent_commits[0]).toEqual({ sha: 'aaaaaaa', message: 'Wire the quartz dials', author: 'Quill Marrow', at: '2026-11-20T10:00:00.000Z', url: 'https://git.atitkharel.com.np/atit/quartz/commit/aaaaaaa' });
+    expect(rest.activity.repos[0]).toEqual({ full_name: 'atit/quartz', default_branch: 'main', last_commit: { at: '2026-11-20T10:00:00.000Z', message: 'Wire the quartz dials' }, open_prs: 2, open_issues: 3, commit_count_30d: expect.any(Number) });
+    expect(rest.activity.repos[1]).toMatchObject({ full_name: 'atit/broken', error: 'http_500' });
+    expect(JSON.stringify(rest.activity)).not.toContain('recent_commits');
+    const full = (await request(app).get('/hub/projects/quartz-console?include_activity=true').set(auth('reader')).expect(200)).body;
+    expect(full.activity.repos[0].recent_commits[0]).toEqual({ sha: 'aaaaaaa', message: 'Wire the quartz dials', author: 'Quill Marrow', at: '2026-11-20T10:00:00.000Z', url: 'https://git.atitkharel.com.np/atit/quartz/commit/aaaaaaa' });
     const mcp = (await rpc('agent', 'tools/call', { name: 'projects', arguments: { action: 'get', slug: 'quartz-console' } }).expect(200)).body.result;
     const body = JSON.parse(mcp.content[0].text.replace(`${DATA_NOTE}\n`, ''));
     expect(body.activity.repos[0]).toMatchObject({ full_name: 'atit/quartz', open_issues: 3, default_branch: 'main' });
+    expect(body.activity.repos[0].recent_commits).toBeUndefined();
+    const mcpFull = (await rpc('agent', 'tools/call', { name: 'projects', arguments: { action: 'get', slug: 'quartz-console', include_activity: true } }).expect(200)).body.result;
+    expect(JSON.parse(mcpFull.content[0].text.replace(`${DATA_NOTE}\n`, '')).activity.repos[0].recent_commits.length).toBeGreaterThan(1);
     const list = (await request(app).get('/hub/projects').set(auth('reader')).expect(200)).body;
     expect(JSON.stringify(list)).not.toContain('Quill Marrow'); // lists stay light: no activity
     expect(list.projects.find((p) => p.slug === 'quartz-console')).toMatchObject({ last_touched_at: '2026-11-20T10:00:00.000Z' });
