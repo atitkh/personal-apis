@@ -325,7 +325,7 @@ export async function renderBoard(ctx) {
 
     const node = h('div', { class: 'view projects pj-home' },
         pageHeader({
-            lede: 'Where each project lives, how to run it, where it runs and what is next. Agents can read all of it; publishing is only here.',
+            lede: 'Where each project lives, how to run it, where it runs and what is next.',
             actions: [manage, find, refresh, addButton],
         }),
         rows.length ? statsHeader(rows, stats, f, query) : null,

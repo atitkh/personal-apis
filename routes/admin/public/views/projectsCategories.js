@@ -37,7 +37,7 @@ export function manageCategories(ctx, { onChange } = {}) {
         const name = renaming === c.id ? renameForm(c) : h('strong', { class: 'pj-cat-name', text: c.name });
         const lock = c.file_owned ? h('span', { class: 'muted pj-cat-file', title: 'Entries kept in the portfolio file use this name, so it cannot be renamed or deleted here', 'data-key': 'file-owned', text: 'In the portfolio file' }) : null;
         return h('li', { class: 'pj-cat-row', 'data-key': `cat:${c.name}`, 'data-id': String(c.id) },
-            h('div', { class: 'pj-cat-main' }, name, lock, h('span', { class: 'muted pj-cat-use', text: used || 'Not used yet' })),
+            h('div', { class: 'pj-cat-main' }, name, h('span', { class: 'muted pj-cat-use' }, lock, lock ? ' · ' : null, used || 'Not used yet')),
             h('div', { class: 'pj-cat-actions' },
                 button({ iconName: 'up', variant: 'ghost', size: 'small', label: `Move ${c.name} up`, 'data-key': `cat-up:${c.name}`, disabled: i === 0, onClick: () => move(all, i, -1) }),
                 button({ iconName: 'down', variant: 'ghost', size: 'small', label: `Move ${c.name} down`, 'data-key': `cat-down:${c.name}`, disabled: i === all.length - 1, onClick: () => move(all, i, 1) }),
