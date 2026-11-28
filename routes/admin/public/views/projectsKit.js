@@ -1,7 +1,7 @@
 // Shared pieces of the Projects pages (the board in projectsBoard.js, one project's page in projectsPage.js): the vocabulary,
 // chips, the health checklist, the editors (lists of small records with the machine picker, markdown with a live preview),
 // the save bar (unsaved / saved state), the commit sparkline and the revision compare. Server text only ever goes in as text.
-import { h, svg, icon, button, plural, ago, confirmDialog } from '../ui.js';
+import { h, svg, button, plural, ago, confirmDialog } from '../ui.js';
 import { href } from '../router.js';
 import { render as renderMarkdown } from '../markdown.js';
 
@@ -59,17 +59,19 @@ export const crlf = (s) => String(s == null ? '' : s).replace(/\r\n?/g, '\n');
 
 /* ---------- chips ---------- */
 
-export const statusChip = (status) => h('span', { class: `chip status-chip pj-status is-${status}` }, h('span', { text: STATUS[status] || status }));
-export const publishedChip = (p) => (p.published
-    ? h('span', { class: 'chip pj-pub is-published' }, icon('check'), h('span', { text: 'Published' }))
-    : h('span', { class: 'chip pj-pub' }, icon('lock'), h('span', { text: 'Private' })));
+// Status is a small dot and the word (never a pill); published state and machines are plain text. Colour only where it means something:
+// the dot of a status, and the warning text of a machine the registry does not know.
+export const statusDot = (status) => h('span', { class: `pj-dot is-${status}`, 'aria-hidden': 'true' });
+export const statusChip = (status) => h('span', { class: `pj-status is-${status}` }, statusDot(status), h('span', { text: STATUS[status] || status }));
+export const publishedChip = (p) => h('span', { class: `pj-pub${p.published ? ' is-published' : ''}`, text: p.published ? 'Published' : 'Private' });
 
-// A machine a project uses: device or network icon; one the registry does not know (legacy free text) is drawn as a warning.
+// A machine a project uses, as text; one the registry does not know (legacy free text) is drawn as a warning.
 export function machineChip(m, { link = false } = {}) {
     const el = h('span', {
-        class: `chip pj-machine${m.unlinked ? ' is-unlinked' : ''}`, 'data-key': m.unlinked ? 'machine-unlinked' : 'machine',
+        class: `pj-machine${m.unlinked ? ' is-unlinked' : ''}`, 'data-key': m.unlinked ? 'machine-unlinked' : 'machine',
         title: m.unlinked ? `"${m.host}" is not a registered machine. Link it on the Where it lives tab.` : `${cap(m.kind || m.host_kind || 'device')}: ${m.host}`,
-    }, m.unlinked ? icon('warn') : icon(m.kind === 'network' || m.host_kind === 'network' ? 'network' : 'device'), h('span', { text: m.host }));
+        text: m.host,
+    });
     return link ? h('a', { class: 'pj-machine-link', href: link }, el) : el;
 }
 
@@ -243,16 +245,16 @@ export function listEditor({ name, label, hint, cols, items, addText, max, keep,
         });
         const rec = { inputs, item };
         const remove = button({
-            text: 'Remove', variant: 'quiet-danger', size: 'small', iconName: 'trash', label: `Remove this ${label.toLowerCase()} entry`,
+            text: 'Remove', variant: 'quiet-danger', size: 'small', label: `Remove this ${label.toLowerCase()} entry`,
             onClick: () => { rows.splice(rows.indexOf(rec), 1); rec.el.remove(); paint(); onChange(); add.focus(); },
         });
         const notice = h('div', { class: 'pj-legacy', 'data-key': 'legacy-host', hidden: !legacy, role: 'status' });
         if (legacy) {
             const sel = inputs.host;
             const near = matchLegacy(reg, legacy);
-            notice.append(icon('warn'), h('p', {}, h('strong', { text: `"${legacy}" is not a registered machine. ` }),
+            notice.append(h('p', {}, h('strong', { text: `"${legacy}" is not a registered machine. ` }),
                 reg.length ? 'Pick the machine it means, or add it in Entities (kind device or network) first.' : 'There are no devices or networks yet: add the machine in Entities (kind device or network) first.'),
-            near ? button({ text: `Link to ${near.name}`, variant: 'quiet', size: 'small', iconName: 'link', 'data-key': `link-machine:${near.name}`, onClick: () => { sel.value = near.name; notice.hidden = true; onChange(); } }) : null,
+            near ? button({ text: `Link to ${near.name}`, variant: 'quiet', size: 'small', 'data-key': `link-machine:${near.name}`, onClick: () => { sel.value = near.name; notice.hidden = true; onChange(); } }) : null,
             h('a', { class: 'btn quiet small', href: href('entities'), text: 'Open Entities' }));
             sel.addEventListener('change', () => { notice.hidden = sel.value !== legacy; });
         }
@@ -265,7 +267,7 @@ export function listEditor({ name, label, hint, cols, items, addText, max, keep,
     }
 
     const add = button({
-        text: addText, variant: 'quiet', size: 'small', iconName: 'plus', 'data-key': `add:${name}`,
+        text: addText, variant: 'quiet', size: 'small', 'data-key': `add:${name}`,
         onClick: () => { const rec = addRow({}); onChange(); const first = rec.el.querySelector('input, select'); if (first) first.focus(); },
     });
     for (const it of items) addRow(it);

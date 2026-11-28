@@ -2,10 +2,10 @@
 // (a PATCH with only its own fields), shows Unsaved changes / Saved at, and is rebuilt after a reload unless it holds edits.
 // The page (projectsPage.js) owns the item, the lint result, the registry and the save/reload plumbing; these only draw and ask.
 import {
-    h, icon, button, plural, when, ago, errorState, toast, confirmDialog, actorName, fact, hidden } from '../ui.js';
+    h, button, plural, when, ago, errorState, toast, confirmDialog, actorName, fact, hidden } from '../ui.js';
 import {
     HOSTS, STATUS, NA_FACETS, naHas, cap, clip, fieldError, CODE_FIELD, TAB_OF, SECRET_HELP, field, textInput, area, toLines, formState, saveBar, listEditor, mdEditor,
-    choiceGroup, healthOf, healthScore, findingsList, askLint, repoError, NO_TOKEN, dayCounts, sparkline, diffLines, machineChip } from './projectsKit.js';
+    choiceGroup, healthOf, healthScore, findingsList, projectHref, askLint, repoError, NO_TOKEN, dayCounts, sparkline, diffLines, machineChip } from './projectsKit.js';
 
 const tabPanel = (id) => h('div', { class: 'pj-panel', id: `pj-panel-${id}`, role: 'tabpanel', 'aria-labelledby': `pj-tab-${id}`, 'data-panel': id, hidden: true });
 const card = (title, ...kids) => h('section', { class: 'pj-card-panel' }, title ? h('h3', { class: 'pj-card-title', text: title }) : null, ...kids);
@@ -83,7 +83,7 @@ export function nextSection(page) {
         if (!editing) {
             el.replaceChildren(card('Next step',
                 text ? h('p', { class: 'pj-next-big', 'data-key': 'next-text', text }) : h('p', { class: 'pj-next-big is-missing', 'data-key': 'next-text', text: 'No next step yet. Write the one thing to do next: agents read it.' }),
-                button({ text: text ? 'Edit' : 'Add a next step', variant: 'quiet', size: 'small', iconName: 'edit', 'data-key': 'next-edit', onClick: () => { editing = true; draw(); input.focus(); } })));
+                button({ text: text ? 'Edit' : 'Add a next step', variant: 'quiet', size: 'small', 'data-key': 'next-edit', onClick: () => { editing = true; draw(); input.focus(); } })));
             return;
         }
         const err = h('p', { class: 'error', role: 'alert' });
@@ -153,10 +153,10 @@ export function healthSection(page) {
         const counted = [...(naHas(it, 'no_location') ? [] : it.locations), ...(naHas(it, 'not_deployed') ? [] : it.deployments)];
         const items = healthOf({ repos: it.repos.length, locations: it.locations.length, unlinked: counted.filter((x) => x.unlinked).length, next_step: it.next_step, status: it.status, published: it.published, has_page: Boolean(it.page_md), na: it.na });
         const score = healthScore(items);
-        el.replaceChildren(card('Health',
+        el.replaceChildren(h('section', { class: 'pj-fact' }, h('h3', { class: 'pj-fact-title', text: 'Health' }),
             h('p', { class: 'pj-health-sum', 'data-key': 'health-sum', text: score.ok === score.of ? (items.some((i) => i.na && i.why !== 'not needed') ? 'Complete: everything that applies is in place.' : 'Everything a project needs is in place.') : `${score.ok} of ${score.of} in place.` }),
             h('ul', { class: 'pj-checks', 'data-key': 'health-list' }, items.map((i) => h('li', { class: `pj-check ${i.na ? 'is-na' : i.ok ? 'is-ok' : 'is-bad'}`, 'data-check': i.id },
-                icon(i.na ? 'info' : i.ok ? 'good' : 'warn'),
+                h('span', { class: 'pj-dot', 'aria-hidden': 'true' }),
                 h('span', { class: 'pj-check-text' }, h('strong', { text: i.label }), i.na ? h('span', { class: 'muted', 'data-key': `na:${i.id}`, text: ` (${i.why === 'not needed' || !i.why ? 'not needed' : `N/A: ${i.why}`})` }) : null,
                     !i.ok && !i.na ? h('span', { class: 'muted', text: ` ${i.fix}` }) : null),
                 !i.ok && !i.na ? h('a', { class: 'pj-check-go', href: '#', onclick: (event) => { event.preventDefault(); page.show(i.tab); }, text: 'Fix' }) : null)))));
@@ -187,6 +187,46 @@ export function summarySection(page) {
         if (page.item.last_touched_at) body.push(h('p', { class: 'muted pj-touched-line', text: `Last touched ${ago(page.item.last_touched_at)}` }));
         body.push(h('a', { class: 'btn quiet small', href: '#', onclick: (event) => { event.preventDefault(); page.show('activity'); }, text: 'Open Activity' }));
         el.replaceChildren(card('Recent activity', ...body));
+    });
+}
+
+// The narrow rail beside the Overview: where it lives and when, as plain lists. Everything here is also editable elsewhere; this only reads.
+const isWeb = (u) => /^https?:\/\//i.test(String(u || ''));
+const repoLabel = (r) => (r.owner && r.name ? `${r.owner}/${r.name}` : String(r.url || '').replace(/^https?:\/\//, '').slice(0, 40));
+const hostOnly = (u) => String(u || '').replace(/^https?:\/\//i, '').replace(/\/$/, '').slice(0, 48);
+
+export function factsSection(page) {
+    const el = h('div', { class: 'pj-facts' });
+    const block = (title, key, ...kids) => h('section', { class: 'pj-fact', 'data-key': key }, h('h3', { class: 'pj-fact-title', text: title }), ...kids);
+    const external = (href, text, attrs = {}) => (isWeb(href) ? h('a', { href, target: '_blank', rel: 'noopener noreferrer', text, ...attrs }) : h('span', { text }));
+    return readSection(el, () => {
+        const it = page.item;
+        const seen = new Map();
+        for (const x of [...it.locations, ...it.deployments]) if (x.host && !seen.has(x.host.toLowerCase())) seen.set(x.host.toLowerCase(), x);
+        const machines = [...seen.values()];
+        const where = projectHref(it.slug, 'where');
+        const none = (text) => h('p', { class: 'muted pj-none', text });
+        const links = [...(it.links || []).filter(isWeb).map((u) => ({ href: u, text: hostOnly(u) })), ...it.deployments.filter((d) => isWeb(d.url)).map((d) => ({ href: d.url, text: hostOnly(d.url), note: 'deployed' }))];
+        const dates = [
+            it.last_touched_at ? ['Touched', ago(it.last_touched_at), when(it.last_touched_at)] : null,
+            it.started_on ? ['Started', it.started_on] : null,
+            ['Added', ago(it.created_at), when(it.created_at)],
+            ['Edited', ago(it.updated_at), when(it.updated_at)],
+            ['Revision', String(it.rev)],
+            it.public_id != null ? ['Public id', String(it.public_id)] : null,
+        ].filter(Boolean);
+        el.replaceChildren(
+            block('Categories', 'rail-categories', (it.categories || []).length
+                ? h('p', { class: 'pj-plain' }, (it.categories || []).flatMap((c, i) => (i ? [', ', h('span', { 'data-key': 'category-chip', text: c })] : [h('span', { 'data-key': 'category-chip', text: c })])))
+                : none('None picked')),
+            block('Machines', 'rail-machines', machines.length
+                ? h('ul', { class: 'pj-plain' }, machines.map((m) => h('li', {}, machineChip(m, { link: where }), m.unlinked ? h('span', { class: 'muted', text: ' not in the registry' }) : null)))
+                : none(naHas(it, 'no_location') && naHas(it, 'not_deployed') ? 'Not on any machine, by design' : 'None listed')),
+            block('Repos', 'rail-repos', it.repos.length
+                ? h('ul', { class: 'pj-plain' }, it.repos.map((r) => h('li', {}, external(r.url, repoLabel(r), { title: `Open the repo${r.role ? ` (${r.role})` : ''}` }), r.role ? h('span', { class: 'muted', text: ` ${r.role}` }) : null)))
+                : none(naHas(it, 'no_repo') ? 'No repo, by design' : 'None listed')),
+            links.length ? block('Links', 'rail-links', h('ul', { class: 'pj-plain' }, links.slice(0, 8).map((l) => h('li', {}, external(l.href, l.text), l.note ? h('span', { class: 'muted', text: ` ${l.note}` }) : null)))) : null,
+            block('Dates', 'rail-dates', h('dl', { class: 'pj-dl' }, dates.flatMap(([k, v, tip]) => [h('dt', { text: k }), h('dd', { title: tip || null, text: v })]))));
     });
 }
 
@@ -234,8 +274,8 @@ export function whereSection(page) {
             const unlinked = [...item.locations, ...item.deployments].filter((x) => x.unlinked);
             const intro = h('div', { class: `pj-where-intro${unlinked.length ? ' has-warning' : ''}`, 'data-key': 'where-intro' },
                 unlinked.length
-                    ? [icon('warn'), h('p', {}, h('strong', { text: `${plural(unlinked.length, 'machine')} not in the registry. ` }), 'These rows still hold free text from before the registry. Pick the machine each one means (or use Link to) and save.')]
-                    : [icon('good'), h('p', { text: reg.length ? `Machines are kept in the registry: ${plural(reg.length, 'device or network', 'devices and networks')}. Add a new one under Entities first.` : 'The registry has no devices or networks yet. Add them under Entities (kind device or network).' })]);
+                    ? [h('p', {}, h('strong', { text: `${plural(unlinked.length, 'machine')} not in the registry. ` }), 'These rows still hold free text from before the registry. Pick the machine each one means (or use Link to) and save.')]
+                      : [h('p', { text: reg.length ? `Machines are kept in the registry: ${plural(reg.length, 'device or network', 'devices and networks')}. Add a new one under Entities first.` : 'The registry has no devices or networks yet. Add them under Entities (kind device or network).' })]);
             return [intro, f.repos.el, f.locations.el, f.deployments.el, f.commands.el];
         },
     });
@@ -257,8 +297,8 @@ export function activitySection(page) {
         const days = dayCounts(r.recent_commits || []);
         return h('section', { class: 'pj-repo pj-card-panel', 'data-repo': r.full_name, 'aria-label': r.full_name },
             h('div', { class: 'pj-repo-head' },
-                h('h4', {}, icon('branch'), repoLink ? h('a', { href: repoLink, target: '_blank', rel: 'noopener noreferrer', text: r.full_name }) : r.full_name),
-                r.default_branch ? h('span', { class: 'chip', text: r.default_branch }) : null),
+                h('h4', {}, repoLink ? h('a', { href: repoLink, target: '_blank', rel: 'noopener noreferrer', text: r.full_name }) : r.full_name),
+                r.default_branch ? h('span', { class: 'muted', text: `Default branch ${r.default_branch}` }) : null),
             r.error ? h('p', { class: 'error pj-repo-error', role: 'status', 'data-key': 'repo-error' }, repoError(r.error), r.ok_at ? ` Showing what was read ${ago(r.ok_at)}.` : null) : null,
             !r.fetched_at ? h('p', { class: 'note', text: 'Not read yet. Use Refresh.' }) : null,
             r.ok_at ? h('div', { class: 'pj-repo-body' },
@@ -267,7 +307,7 @@ export function activitySection(page) {
                 h('div', { class: 'pj-sparkbox' }, sparkline(days, { label: `${r.full_name}: latest commits by day over the last 30 days` }),
                     h('p', { class: 'muted pj-spark-cap' }, `Last 30 days, from the latest ${plural((r.recent_commits || []).length, 'commit')} the hub stored.`, c && c.at ? ` Last commit ${ago(c.at)}${c.author ? ` by ${c.author}` : ''}.` : ' No commits.')),
                 r.latest_release_at ? h('p', { class: 'muted', text: `Latest release ${ago(r.latest_release_at)}.` }) : null,
-                r.branches && r.branches.length ? h('p', { class: 'pj-branches', 'aria-label': 'Branches' }, r.branches.slice(0, 10).map((b, i) => h('span', { class: 'chip pj-branch' }, icon('branch'), ext((r.branch_urls || [])[i], b))), r.branches.length > 10 ? h('span', { class: 'muted', text: `+${r.branches.length - 10}` }) : null) : null,
+                r.branches && r.branches.length ? h('p', { class: 'pj-branches', 'aria-label': 'Branches' }, r.branches.slice(0, 10).map((b, i) => h('span', { class: 'pj-branch' }, ext((r.branch_urls || [])[i], b))), r.branches.length > 10 ? h('span', { class: 'muted', text: `+${r.branches.length - 10}` }) : null) : null,
                 r.recent_commits && r.recent_commits.length ? h('ol', { class: 'pj-commits', 'aria-label': `Recent commits in ${r.full_name}` }, r.recent_commits.map((k) => h('li', { 'data-key': 'commit' },
                     k.url ? h('a', { class: 'pj-sha', href: k.url, target: '_blank', rel: 'noopener noreferrer' }, h('code', { text: k.sha })) : h('code', { text: k.sha }), ' ', h('span', { text: k.message || '(no message)' }),
                     h('span', { class: 'muted', text: ` ${k.author ? `${k.author}, ` : ''}${k.at ? ago(k.at) : ''}` })))) : null,
@@ -330,11 +370,11 @@ export function publishSection(page) {
         const lintText = lint == null ? 'The check for private details could not run. Publishing asks you to confirm.'
             : lint.length ? `The check found ${plural(lint.length, 'private detail')} in the saved public text.` : 'Clean: no private addresses, hosts, paths or keys in the saved public text.';
         const lintBox = h('div', { class: `pj-lint ${lint && !lint.length ? 'is-clean' : 'is-found'}`, 'data-key': 'lint', 'aria-live': 'polite' },
-            h('p', { class: 'pj-lint-state', 'data-key': 'lint-state' }, icon(lint && !lint.length ? 'good' : 'warn'), h('span', { text: lintText })),
+            h('p', { class: 'pj-lint-state', 'data-key': 'lint-state' }, h('span', { text: lintText })),
             lint && lint.length ? findingsList(lint) : null);
         el.replaceChildren(h('div', { class: 'pj-publish', 'data-key': 'publish' },
             h('div', { class: 'pj-publish-main' },
-                h('p', { class: 'pj-publish-state', 'data-key': 'published-state' }, it.published ? h('span', { class: 'chip pj-pub is-published' }, icon('check'), h('span', { text: 'Published' })) : h('span', { class: 'chip pj-pub' }, icon('lock'), h('span', { text: 'Private' })),
+                h('p', { class: 'pj-publish-state', 'data-key': 'published-state' }, h('strong', { text: it.published ? 'Published' : 'Private' }),
                     it.public_id != null ? h('span', { class: 'muted', text: ` Public id ${it.public_id}` }) : null),
                 lintBox,
                 h('div', { class: 'pj-switch-row' }, page.publishSwitch('publish-switch-panel'),

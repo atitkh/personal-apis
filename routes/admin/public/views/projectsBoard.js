@@ -5,11 +5,11 @@
 //   #/projects?new=1   opens the quick add form (the palette uses it)
 // The list rows carry no notes or page text; the stats endpoint adds the machine names and commits per project (admin only, no private text).
 import {
-    h, icon, button, plural, ago, when, emptyState, toast, chipNav, hidden, pageHeader, openDrawer } from '../ui.js';
+    h, icon, button, plural, ago, when, emptyState, toast, pageHeader, openDrawer } from '../ui.js';
 import { href, navigate } from '../router.js';
 import { manageCategories } from './projectsCategories.js';
 import {
-    STATUSES, STATUS, VIS, STALE_DAYS, isStale, statusChip, publishedChip, machineChip, healthOf, healthScore, projectHref, slugify, fieldError, CODE_FIELD,
+    STATUSES, STATUS, VIS, STALE_DAYS, isStale, machineChip, healthOf, projectHref, slugify, fieldError, CODE_FIELD,
     field, textInput, choiceGroup, naHas, repoError, NO_TOKEN } from './projectsKit.js';
 
 const ACT = [['recent', 'Recently touched'], ['stale', `Stale ${STALE_DAYS}+ days`], ['needs', 'Needs details'], ['unlinked', 'Unlinked machines']];
@@ -33,42 +33,49 @@ function sorter(sort) {
 
 /* ---------- the pieces of a card ---------- */
 
-function pips(p) {
+// What is missing, in a few words, for the card's one quiet meta row. Gaps the project marked N/A are not gaps (healthOf knows).
+// The next step has its own line and an unregistered machine shows in warning text, so neither is repeated here.
+const SHORT = { repo: 'repo', location: 'location', page: 'public page' };
+function missingOf(p) {
     const items = healthOf({ repos: p.repo_count, locations: p.location_count, unlinked: p.unlinked_hosts || 0, next_step: p.next_step, status: p.status, published: p.published, has_page: p.has_page, na: p.na });
-    const score = healthScore(items);
-    const missing = items.filter((i) => !i.ok && !i.na).map((i) => i.label);
-    return h('span', { class: `pj-health${score.ok === score.of ? ' is-full' : ''}`, 'data-key': 'health', title: missing.length ? `Missing: ${missing.join(', ')}` : 'Nothing missing' },
-        h('span', { class: 'pj-pips', 'aria-hidden': 'true' }, items.map((i) => h('span', { class: `pj-pip ${i.na ? 'is-na' : i.ok ? 'is-ok' : 'is-bad'}` }))),
-        hidden(`Details: ${score.ok} of ${score.of}${missing.length ? `, missing ${missing.join(', ')}` : ''}`),
-        h('span', { class: 'pj-health-n', 'aria-hidden': 'true', text: `${score.ok}/${score.of}` }));
+    return items.filter((i) => !i.ok && !i.na && SHORT[i.id]).map((i) => SHORT[i.id]);
 }
 
+// A card: the title, one line of what matters (the next step, else the summary), one quiet meta row. The link to the Where it lives tab
+// only shows on hover or focus; the whole card opens the project.
 function card(p, hosts) {
     const link = h('a', { class: 'row-link pj-title', href: projectHref(p.slug), 'data-key': `project:${p.slug}` }, p.title);
     const stale = isStale(p);
-    const shown = hosts.slice(0, 3);
+    const shown = hosts.slice(0, 2);
+    const missing = missingOf(p);
+    const cats = (p.categories || []).slice(0, 2);
+    const context = p.next_step ? h('p', { class: 'pj-context', 'data-key': 'next-step' }, h('span', { class: 'pj-context-label', text: 'Next: ' }), p.next_step)
+        : p.summary ? h('p', { class: 'pj-context', 'data-key': 'summary', text: p.summary })
+            : (p.status === 'active' || p.status === 'paused' ? h('p', { class: 'pj-context is-missing', text: 'No next step yet' }) : null);
+    const meta = [
+        ...cats.map((c) => h('span', { class: 'pj-cat', 'data-key': 'category-chip', text: c })),
+        (p.categories || []).length > 2 ? h('span', { title: p.categories.slice(2).join(', '), text: `+${p.categories.length - 2}` }) : null,
+        p.last_touched_at ? h('span', { class: `pj-touched${stale ? ' is-stale' : ''}`, 'data-key': 'touched', title: when(p.last_touched_at), text: `Touched ${ago(p.last_touched_at)}` })
+            : h('span', { class: 'pj-touched', text: `Edited ${ago(p.updated_at)}`, title: when(p.updated_at) }),
+        p.open_prs ? h('span', { 'data-key': 'open-prs', title: 'Open pull requests in its Gitea repos', text: plural(p.open_prs, 'open PR') }) : null,
+        hosts.length ? h('span', { class: 'pj-machines', 'data-key': 'machines' },
+            shown.map((m) => machineChip(m)).flatMap((el, i) => (i ? [', ', el] : [el])), hosts.length > shown.length ? ` +${hosts.length - shown.length}` : null) : null,
+        missing.length ? h('span', { class: 'pj-needs', 'data-key': 'needs', text: `Needs ${missing.join(', ')}` }) : null,
+        !p.published ? h('span', { class: 'pj-private', 'data-key': 'private-mark', title: 'Not on the public site', text: 'Private' }) : null,
+    ].filter(Boolean);
     return h('li', { class: `pj-card is-${p.status}${stale ? ' is-stale' : ''}`, 'data-slug': p.slug, onclick: (event) => { if (!event.target.closest('a, button')) link.click(); } },
         h('div', { class: 'pj-card-head' }, link,
-            p.published ? h('span', { class: 'pj-pubmark', title: 'Published on the public site', 'data-key': 'published-mark' }, icon('check'), hidden('Published')) : h('span', { class: 'pj-pubmark is-private', title: 'Private' }, icon('lock'), hidden('Private'))),
-        h('p', { class: 'pj-chips' },
-            ...(p.categories || []).slice(0, 3).map((c) => h('span', { class: 'chip kind-chip', 'data-key': 'category-chip' }, h('span', { text: c }))),
-            (p.categories || []).length > 3 ? h('span', { class: 'muted pj-more', title: p.categories.slice(3).join(', '), text: `+${p.categories.length - 3}` }) : null,
-            p.last_touched_at ? h('span', { class: `pj-touched${stale ? ' is-stale' : ''}`, 'data-key': 'touched', title: when(p.last_touched_at), text: `Touched ${ago(p.last_touched_at)}` })
-                : h('span', { class: 'pj-touched muted', text: `Edited ${ago(p.updated_at)}`, title: when(p.updated_at) }),
-            p.open_prs ? h('span', { class: 'chip pj-prs', 'data-key': 'open-prs', title: 'Open pull requests in its Gitea repos' }, h('span', { text: plural(p.open_prs, 'open PR') })) : null),
-        p.next_step ? h('p', { class: 'pj-next' }, h('span', { class: 'pj-next-label', text: 'Next' }), p.next_step)
-            : (p.status === 'active' || p.status === 'paused' ? h('p', { class: 'pj-next is-missing', text: 'No next step yet' }) : null),
-        hosts.length ? h('p', { class: 'pj-machines', 'data-key': 'machines' }, shown.map((m) => machineChip(m)), hosts.length > shown.length ? h('span', { class: 'muted pj-more', text: `+${hosts.length - shown.length}` }) : null) : null,
-        h('div', { class: 'pj-card-foot' }, pips(p),
-            h('span', { class: 'muted pj-foot-text' }, p.repo_count ? plural(p.repo_count, 'repo') : naHas(p, 'no_repo') ? 'No repo by design' : 'No repo',
-                p.commits_30d ? ` · ${plural(p.commits_30d, 'commit')} in 30 days` : null)));
+            h('a', { class: 'pj-quick-link', href: projectHref(p.slug, 'where'), 'data-key': 'card-where', 'aria-label': `Where ${p.title} lives`, text: 'Where it lives' })),
+        context,
+        h('p', { class: 'pj-meta' }, meta.flatMap((el, i) => (i ? [' · ', el] : [el]))));
 }
 
 /* ---------- stats ---------- */
 
-function tile({ value, label, sub, to, current, key, tone }) {
+// A figure: a large number with a small caption under it. No box; a figure that filters the board is a link.
+function figure({ value, label, sub, to, current, key, tone, minor }) {
     const body = [h('span', { class: 'stat-value', text: String(value) }), h('span', { class: 'stat-label', text: label }), sub ? h('span', { class: 'stat-sub', text: sub }) : null];
-    return h('li', { class: `stat-tile pj-tile${tone ? ` is-${tone}` : ''}`, 'data-key': key },
+    return h('li', { class: `stat-tile pj-tile${tone ? ` is-${tone}` : ''}${minor ? ' is-minor' : ''}`, 'data-key': key },
         to ? h('a', { class: 'pj-tile-link', href: to, 'aria-current': current ? 'true' : null }, body) : h('div', { class: 'pj-tile-link' }, body));
 }
 
@@ -86,48 +93,51 @@ function statsHeader(all, stats, f, query) {
     const commits = t ? t.commits_30d : null;
     const machines = stats ? stats.machines : [];
     const to = (patch) => href('projects', [], query(patch));
-    const only = (patch) => to({ status: '', vis: '', act: '', q: '', ...patch }); // a tile is a view of its own: it drops the other filters
-    const tiles = h('ul', { class: 'stat-grid pj-stats', 'data-key': 'stats' },
-        tile({ value: n.projects, label: 'Projects', sub: `${n.active} active`, key: 'stat:total', to: only({}) }),
-        tile({ value: n.published, label: 'Published', sub: `${n.projects - n.published} private`, key: 'stat:published', to: only({ vis: 'published' }), current: f.vis === 'published' }),
-        tile({ value: n.stale, label: 'Stale', sub: `active, untouched ${STALE_DAYS}+ days`, key: 'stat:stale', to: only({ act: 'stale' }), current: f.act === 'stale', tone: n.stale ? 'warn' : '' }),
-        tile({ value: commits == null ? '-' : commits, label: 'Commits, 30 days', sub: t && t.read_repos ? `${plural(t.read_repos, 'repo')} read from Gitea` : 'Gitea not read yet', key: 'stat:commits' }),
-        tile({ value: n.needs, label: 'Needs details', sub: 'a repo or location still missing', key: 'stat:needs', to: only({ act: 'needs' }), current: f.act === 'needs', tone: n.needs ? 'warn' : '' }),
-        tile({ value: n.unlinked, label: 'Unlinked machines', sub: machines.length ? `of ${plural(machines.length, 'registered machine')}` : 'legacy host text', key: 'stat:unlinked', to: only({ act: 'unlinked' }), current: f.act === 'unlinked', tone: n.unlinked ? 'warn' : '' }));
+    const only = (patch) => to({ status: '', vis: '', act: '', q: '', ...patch }); // a figure is a view of its own: it drops the other filters
+    // Four figures carry the summary; the two quieter ones (commits, machines) trail them in smaller type.
+    const figures = h('ul', { class: 'stat-grid pj-stats', 'data-key': 'stats' },
+        figure({ value: n.projects, label: 'Projects', sub: `${n.active} active`, key: 'stat:total', to: only({}) }),
+        figure({ value: n.published, label: 'Published', sub: `${n.projects - n.published} private`, key: 'stat:published', to: only({ vis: 'published' }), current: f.vis === 'published' }),
+        figure({ value: n.needs, label: 'Needs details', sub: 'a repo or location missing', key: 'stat:needs', to: only({ act: 'needs' }), current: f.act === 'needs', tone: n.needs ? 'warn' : '' }),
+        figure({ value: n.stale, label: 'Stale', sub: `active, untouched ${STALE_DAYS}+ days`, key: 'stat:stale', to: only({ act: 'stale' }), current: f.act === 'stale', tone: n.stale ? 'warn' : '' }),
+        figure({ value: commits == null ? '-' : commits, label: 'Commits, 30 days', sub: t && t.read_repos ? `${plural(t.read_repos, 'repo')} read from Gitea` : 'Gitea not read yet', key: 'stat:commits', minor: true }),
+        figure({ value: n.unlinked, label: 'Unlinked machines', sub: machines.length ? `of ${plural(machines.length, 'registered machine')}` : 'legacy host text', key: 'stat:unlinked', to: only({ act: 'unlinked' }), current: f.act === 'unlinked', tone: n.unlinked ? 'warn' : '', minor: true }));
 
-    // The status strip: a bar split by status, and a tile per status that filters the board.
+    // The status filter: plain text links with a dot, the current one underlined. Same hooks as before (strip, chip:<status>).
     const counts = Object.fromEntries(STATUSES.map(([k]) => [k, count((p) => p.status === k)]));
-    const dist = h('div', { class: 'pj-dist', role: 'img', 'aria-label': STATUSES.map(([k, l]) => `${l} ${counts[k]}`).join(', ') },
-        STATUSES.filter(([k]) => counts[k]).map(([k, l]) => { const seg = h('span', { class: `pj-seg is-${k}`, title: `${l}: ${counts[k]}` }); seg.style.setProperty('flex-grow', String(counts[k])); return seg; }));
     const strip = h('nav', { class: 'pj-strip', 'aria-label': 'Filter by status' }, h('ul', {},
         h('li', {}, h('a', { class: 'pj-strip-link', href: to({ status: '' }), 'data-key': 'chip:', 'aria-current': f.status === '' ? 'true' : null },
-            h('span', { class: 'pj-strip-n', text: String(all.length) }), h('span', { text: 'All' }))),
+            h('span', { text: 'All' }), h('span', { class: 'pj-strip-n', text: String(all.length) }))),
         STATUSES.map(([k, label]) => h('li', {}, h('a', { class: `pj-strip-link is-${k}`, href: to({ status: k }), 'data-key': `chip:${k}`, 'aria-current': f.status === k ? 'true' : null },
-            h('span', { class: 'pj-strip-n', text: String(counts[k]) }), h('span', { text: label }))))));
-    return h('section', { class: 'pj-top', 'aria-label': 'Project statistics' }, tiles, dist, strip);
+            h('span', { class: `pj-dot is-${k}`, 'aria-hidden': 'true' }), h('span', { text: label }), h('span', { class: 'pj-strip-n', text: String(counts[k]) }))))));
+    return h('section', { class: 'pj-top', 'aria-label': 'Project statistics' }, figures, strip);
 }
 
 /* ---------- the toolbar ---------- */
 
+// One quiet row: search, three filters and the sort as plain selects (each keeps its place in the URL), a Clear link when a filter is on.
 function toolbar(f, all, query, cats) {
     const n = (pred) => all.filter(pred).length;
-    const visItems = [{ id: '', label: 'Any visibility', href: href('projects', [], query({ vis: '' })) },
-        ...VIS.map(([k, label]) => ({ id: k, label: `${label}, ${n((p) => (k === 'published') === Boolean(p.published))}`, href: href('projects', [], query({ vis: k })) }))];
+    const pick = (key, label, options, current, param) => {
+        const el = h('select', { name: key, 'aria-label': label, 'data-key': `f-${key}`, onchange: (event) => navigate(href('projects', [], query({ [param]: event.target.value }))) },
+            options.map(([k, text]) => h('option', { value: k, text })));
+        el.value = current;
+        return el;
+    };
     const counts = { recent: n((p) => p.last_touched_at), stale: n(isStale), needs: n(needsDetails), unlinked: n((p) => p.unlinked_hosts > 0) };
-    const actItems = [{ id: '', label: 'Any state', href: href('projects', [], query({ act: '' })) },
-        ...ACT.map(([k, label]) => ({ id: k, label: `${label}, ${counts[k]}`, href: href('projects', [], query({ act: k })) }))];
-    const catItems = [{ id: '', label: 'Any category', href: href('projects', [], query({ cat: '' })) },
-        ...cats.map((c) => ({ id: c.name, label: `${c.name}, ${n((p) => (p.categories || []).includes(c.name))}`, href: href('projects', [], query({ cat: c.name })) }))];
-    const search = h('input', { type: 'search', name: 'q', value: f.q, placeholder: 'Search projects', 'aria-label': 'Search projects by title, summary, category, next step or notes', 'data-key': 'p-search', enterkeyhint: 'search' });
+    const vis = pick('vis', 'Filter by visibility', [['', 'Any visibility'], ...VIS.map(([k, label]) => [k, `${label}, ${n((p) => (k === 'published') === Boolean(p.published))}`])], f.vis, 'vis');
+    const act = pick('act', 'Filter by state', [['', 'Any state'], ...ACT.map(([k, label]) => [k, `${label}, ${counts[k]}`])], f.act, 'act');
+    const cat = cats.length ? pick('cat', 'Filter by category', [['', 'Any category'], ...cats.map((c) => [c.name, `${c.name}, ${n((p) => (p.categories || []).includes(c.name))}`])], f.cat, 'cat') : null;
+    const sort = pick('sort', 'Sort projects', SORTS.map(([k, label]) => [k, `Sort: ${label}`]), f.sort, 'sort');
+    sort.dataset.key = 'p-sort';
+    sort.onchange = (event) => navigate(href('projects', [], query({ sort: event.target.value === 'touched' ? '' : event.target.value })));
+    const search = h('input', { type: 'search', name: 'q', value: f.q, placeholder: 'Search projects', 'aria-label': 'Search projects by title, summary, category, next step or notes', 'data-key': 'p-search', enterkeyhint: 'search', autocomplete: 'off' });
     const searchForm = h('form', { class: 'search-form', role: 'search', onsubmit: (event) => { event.preventDefault(); navigate(href('projects', [], query({ q: search.value.trim() }))); } },
-        icon('search', 'search-icon'), search,
-        f.q ? h('a', { class: 'btn ghost small', href: href('projects', [], query({ q: '' })), text: 'Clear' }) : null);
-    const sort = h('select', { name: 'sort', 'aria-label': 'Sort projects', 'data-key': 'p-sort', onchange: (event) => navigate(href('projects', [], query({ sort: event.target.value === 'touched' ? '' : event.target.value }))) },
-        SORTS.map(([k, label]) => h('option', { value: k, text: `Sort: ${label}` })));
-    sort.value = f.sort;
-    return h('div', { class: 'toolbar filter-bar pj-toolbar' },
-        h('div', { class: 'filters' }, chipNav({ label: 'Filter by visibility', items: visItems, current: f.vis }), chipNav({ label: 'Filter by state', items: actItems, current: f.act }), cats.length ? chipNav({ label: 'Filter by category', items: catItems, current: f.cat }) : null),
-        h('div', { class: 'pj-toolbar-end' }, sort, searchForm));
+        icon('search', 'search-icon'), search);
+    const any = Boolean(f.vis || f.act || f.cat || f.q);
+    return h('div', { class: 'pj-toolbar' },
+        searchForm, h('div', { class: 'pj-filters' }, vis, act, cat, sort),
+        any ? h('a', { class: 'pj-clear', href: href('projects', [], query({ vis: '', act: '', cat: '', q: '' })), 'data-key': 'clear-filters', text: 'Clear filters' }) : null);
 }
 
 /* ---------- quick add ---------- */
@@ -249,7 +259,7 @@ async function refreshAll(ctx, btn) {
 
 function column(key, label, rows, hostsOf) {
     return h('section', { class: `pj-col is-${key}`, 'data-status': key, 'aria-labelledby': `pj-g-${key}` },
-        h('h2', { id: `pj-g-${key}`, class: 'pj-col-head' }, h('span', { class: `pj-col-dot is-${key}`, 'aria-hidden': 'true' }), h('span', { text: label }), h('span', { class: 'pj-col-n', text: String(rows.length) })),
+        h('h2', { id: `pj-g-${key}`, class: 'pj-col-head' }, h('span', { class: `pj-dot is-${key}`, 'aria-hidden': 'true' }), h('span', { text: label }), h('span', { class: 'pj-col-n', text: String(rows.length) })),
         h('ul', { class: 'pj-col-body' }, rows.map((p) => card(p, hostsOf(p)))));
 }
 
@@ -287,9 +297,9 @@ export async function renderBoard(ctx) {
     const filtered = Boolean(f.status || f.vis || f.act || f.cat || f.q);
 
     const addButton = button({ text: 'New project', iconName: 'plus', 'data-key': 'new-project', onClick: () => openQuick() });
-    const manage = button({ text: 'Manage categories', variant: 'quiet', iconName: 'edit', 'data-key': 'manage-categories', onClick: () => manageCategories(ctx, { onChange: () => ctx.rerender() }) });
-    const find = button({ text: 'Find Gitea repos', variant: 'quiet', iconName: 'search', 'data-key': 'find-repos', onClick: () => findRepos(ctx) });
-    const refresh = button({ text: 'Refresh Gitea', variant: 'quiet', iconName: 'retry', 'data-key': 'refresh-all', onClick: (event) => refreshAll(ctx, event.currentTarget) });
+    const manage = button({ text: 'Manage categories', variant: 'ghost', 'data-key': 'manage-categories', onClick: () => manageCategories(ctx, { onChange: () => ctx.rerender() }) });
+    const find = button({ text: 'Find Gitea repos', variant: 'ghost', 'data-key': 'find-repos', onClick: () => findRepos(ctx) });
+    const refresh = button({ text: 'Refresh Gitea', variant: 'ghost', 'data-key': 'refresh-all', onClick: (event) => refreshAll(ctx, event.currentTarget) });
 
     const quickSlot = h('div', { class: 'pj-quick-slot' });
     function openQuick() {
@@ -313,10 +323,9 @@ export async function renderBoard(ctx) {
         body = h('div', { class: 'pj-board', 'data-key': 'board' }, cols.map(([k, label]) => column(k, label, shown.filter((p) => p.status === k), hostsOf)));
     }
 
-    const published = rows.filter((p) => p.published).length;
     const node = h('div', { class: 'view projects pj-home' },
         pageHeader({
-            lede: `Every project in one place: where the code lives, how to run it, where it runs, what is next. ${plural(data.total, 'project')}, ${published} marked published. Agents can read all of it and edit the private parts; publishing is only here.`,
+            lede: 'Where each project lives, how to run it, where it runs and what is next. Agents can read all of it; publishing is only here.',
             actions: [manage, find, refresh, addButton],
         }),
         rows.length ? statsHeader(rows, stats, f, query) : null,

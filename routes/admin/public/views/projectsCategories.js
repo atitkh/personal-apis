@@ -1,7 +1,7 @@
 // Manage categories: the ONE category list the projects and the public portfolio share (migration 029). A drawer on the Projects home:
 // add, rename (every project that holds it follows), reorder (the public filter bar follows), delete (only a category no project and
 // no entry kept in the portfolio file uses). The list comes from /admin/api/projects/categories; nothing here is cached.
-import { h, icon, button, plural, toast, confirmDialog, openDrawer } from '../ui.js';
+import { h, button, plural, toast, confirmDialog, openDrawer } from '../ui.js';
 import { field, textInput } from './projectsKit.js';
 
 // onChange is called once, when the drawer closes after something changed (the board behind it refreshes then).
@@ -35,14 +35,14 @@ export function manageCategories(ctx, { onChange } = {}) {
     function row(c, i, all) {
         const used = [plural(c.projects, 'project'), c.published ? `${c.published} published` : null, c.highlights ? plural(c.highlights, 'portfolio entry', 'portfolio entries') : null].filter(Boolean).join(', ');
         const name = renaming === c.id ? renameForm(c) : h('strong', { class: 'pj-cat-name', text: c.name });
-        const lock = c.file_owned ? h('span', { class: 'chip pj-cat-file', title: 'Entries kept in the portfolio file use this name, so it cannot be renamed or deleted here', 'data-key': 'file-owned' }, icon('lock'), h('span', { text: 'In the portfolio file' })) : null;
+        const lock = c.file_owned ? h('span', { class: 'muted pj-cat-file', title: 'Entries kept in the portfolio file use this name, so it cannot be renamed or deleted here', 'data-key': 'file-owned', text: 'In the portfolio file' }) : null;
         return h('li', { class: 'pj-cat-row', 'data-key': `cat:${c.name}`, 'data-id': String(c.id) },
             h('div', { class: 'pj-cat-main' }, name, lock, h('span', { class: 'muted pj-cat-use', text: used || 'Not used yet' })),
             h('div', { class: 'pj-cat-actions' },
                 button({ iconName: 'up', variant: 'ghost', size: 'small', label: `Move ${c.name} up`, 'data-key': `cat-up:${c.name}`, disabled: i === 0, onClick: () => move(all, i, -1) }),
                 button({ iconName: 'down', variant: 'ghost', size: 'small', label: `Move ${c.name} down`, 'data-key': `cat-down:${c.name}`, disabled: i === all.length - 1, onClick: () => move(all, i, 1) }),
-                button({ text: 'Rename', variant: 'quiet', size: 'small', iconName: 'edit', 'data-key': `cat-rename:${c.name}`, disabled: Boolean(c.file_owned), title: c.file_owned ? 'The portfolio file keeps this name' : undefined, onClick: () => { renaming = c.id; paint(); } }),
-                button({ text: 'Delete', variant: 'quiet', size: 'small', iconName: 'trash', 'data-key': `cat-delete:${c.name}`, disabled: Boolean(c.file_owned), title: c.file_owned ? 'The portfolio file uses this name' : undefined, onClick: () => remove(c) })));
+                button({ text: 'Rename', variant: 'ghost', size: 'small', 'data-key': `cat-rename:${c.name}`, disabled: Boolean(c.file_owned), title: c.file_owned ? 'The portfolio file keeps this name' : undefined, onClick: () => { renaming = c.id; paint(); } }),
+                button({ text: 'Delete', variant: 'ghost', size: 'small', 'data-key': `cat-delete:${c.name}`, disabled: Boolean(c.file_owned), title: c.file_owned ? 'The portfolio file uses this name' : undefined, onClick: () => remove(c) })));
     }
 
     function renameForm(c) {
@@ -87,7 +87,7 @@ export function manageCategories(ctx, { onChange } = {}) {
                 if (!v) { input.focus(); return; }
                 run(() => ctx.api('/projects/categories', { method: 'POST', body: { name: v } }), (r) => `${r.name} added`);
             },
-        }, field('Add a category', input, 'It joins the end of the list. It shows on the public site once a published project uses it.'), button({ text: 'Add', iconName: 'plus', type: 'submit', 'data-key': 'cat-add' }));
+        }, field('Add a category', input, 'It joins the end of the list. It shows on the public site once a published project uses it.'), button({ text: 'Add', type: 'submit', 'data-key': 'cat-add' }));
     }
 
     function paint() {

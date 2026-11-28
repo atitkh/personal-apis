@@ -5,16 +5,14 @@
 import {
     h, icon, button, plural, ago, when, emptyState, toast, confirmDialog, deleteDialog, toggleSwitch } from '../ui.js';
 import { href, navigate, setGuard, clearGuard, setQuery } from '../router.js';
-import { STATUSES, STATUS, statusChip, machineChip, askLint, projectHref } from './projectsKit.js';
+import { STATUSES, STATUS, statusDot, askLint, projectHref, clip } from './projectsKit.js';
 import { boardHref, closeQuick } from './projectsBoard.js';
 import {
-    tabPanel, nextSection, detailsSection, healthSection, summarySection, previewSection, whereSection, activitySection, publicSection, publishSection, notesSection, historySection } from './projectsPanels.js';
+    tabPanel, nextSection, detailsSection, healthSection, factsSection, summarySection, previewSection, whereSection, activitySection, publicSection, publishSection, notesSection, historySection } from './projectsPanels.js';
 
 const TABS = [['overview', 'Overview'], ['where', 'Where it lives'], ['activity', 'Activity'], ['public', 'Public page'], ['notes', 'Notes'], ['history', 'History']];
 const SECTION_LABEL = { next: 'the next step', details: 'Overview', where: 'Where it lives', public: 'the Public page', notes: 'Notes' };
 const enc = encodeURIComponent;
-
-const repoLabel = (r) => (r.owner && r.name ? `${r.owner}/${r.name}` : String(r.url || '').replace(/^https?:\/\//, '').slice(0, 40));
 
 export async function renderPage(ctx, slug) {
     closeQuick();
@@ -182,9 +180,6 @@ export async function renderPage(ctx, slug) {
         el: head, dirty: () => false,
         repaint() {
             const it = page.item;
-            const seen = new Map();
-            for (const x of [...it.locations, ...it.deployments]) if (x.host && !seen.has(x.host.toLowerCase())) seen.set(x.host.toLowerCase(), x);
-            const machines = [...seen.values()];
             const status = h('select', {
                 class: `pj-status-select is-${it.status}`, name: 'status', 'aria-label': 'Status', 'data-key': 'status-select',
                 onchange: async (event) => {
@@ -195,26 +190,23 @@ export async function renderPage(ctx, slug) {
             }, STATUSES.map(([k, label]) => h('option', { value: k, text: label })));
             status.value = it.status;
             const lint = page.lint;
-            const lintChip = lint == null ? h('span', { class: 'chip pj-lintchip is-found', 'data-key': 'lint-chip', title: 'The check for private details could not run' }, icon('warn'), h('span', { text: 'Check unavailable' }))
-                : lint.length ? h('span', { class: 'chip pj-lintchip is-found', 'data-key': 'lint-chip' }, icon('warn'), h('span', { text: plural(lint.length, 'private detail') }))
-                    : h('span', { class: 'chip pj-lintchip is-clean', 'data-key': 'lint-chip', title: 'No private addresses, hosts, paths or keys in the saved public text' }, icon('good'), h('span', { text: 'Public text clean' }));
+            // The lint result is a quiet line: only a finding (or a check that could not run) is coloured.
+            const lintChip = lint == null ? h('span', { class: 'pj-lintchip is-found', 'data-key': 'lint-chip', title: 'The check for private details could not run', text: 'Check unavailable' })
+                : lint.length ? h('span', { class: 'pj-lintchip is-found', 'data-key': 'lint-chip', text: plural(lint.length, 'private detail') })
+                    : h('span', { class: 'pj-lintchip is-clean', 'data-key': 'lint-chip', title: 'No private addresses, hosts, paths or keys in the saved public text', text: 'Public text clean' });
             head.replaceChildren(
-                h('nav', { class: 'pj-crumbs', 'aria-label': 'Breadcrumb' }, h('a', { class: 'pj-back', href: boardHref(), 'data-key': 'back-to-board' }, icon('prev'), h('span', { text: 'All projects' })),
-                    h('span', { class: 'muted', text: `${it.slug} · revision ${it.rev}` })),
+                h('nav', { class: 'pj-crumbs', 'aria-label': 'Breadcrumb' }, h('a', { class: 'pj-back', href: boardHref(), 'data-key': 'back-to-board' }, icon('prev'), h('span', { text: 'All projects' }))),
                 h('div', { class: 'pj-hero-row' },
                     h('div', { class: 'pj-hero-main' },
                         h('h2', { class: 'pj-h1', 'data-key': 'project-title', text: it.title }),
-                        h('p', { class: 'pj-hero-chips' }, status, (it.categories || []).map((c) => h('span', { class: 'chip kind-chip', 'data-key': 'category-chip' }, h('span', { text: c }))),
-                            it.published ? h('span', { class: 'chip pj-pub is-published' }, icon('check'), h('span', { text: 'Published' })) : h('span', { class: 'chip pj-pub' }, icon('lock'), h('span', { text: 'Private' })),
-                            h('span', { class: 'muted pj-hero-touched', 'data-key': 'touched', title: it.last_touched_at ? when(it.last_touched_at) : '', text: it.last_touched_at ? `Touched ${ago(it.last_touched_at)}` : `Edited ${ago(it.updated_at)}` })),
-                        it.repos.length || machines.length ? h('p', { class: 'pj-hero-links', 'data-key': 'hero-links' },
-                            it.repos.map((r) => (r.url ? h('a', { class: 'chip pj-repochip', href: r.url, target: '_blank', rel: 'noopener noreferrer', title: `Open the repo${r.role ? ` (${r.role})` : ''}` }, icon('branch'), h('span', { text: repoLabel(r) }), icon('external'))
-                                : h('span', { class: 'chip pj-repochip' }, icon('branch'), h('span', { text: repoLabel(r) })))),
-                            machines.map((m) => machineChip(m, { link: projectHref(it.slug, 'where') }))) : null),
+                        h('p', { class: 'pj-hero-line' },
+                            h('span', { class: 'pj-statuswrap' }, statusDot(it.status), status),
+                            h('span', { class: 'pj-pubbox', 'data-key': 'publish-head' }, page.publishSwitch('publish-switch'), h('span', { class: 'pj-switch-text', text: it.published ? 'Published' : 'Private' })),
+                            h('span', { class: 'muted pj-hero-touched', 'data-key': 'touched', title: it.last_touched_at ? when(it.last_touched_at) : '', text: it.last_touched_at ? `Touched ${ago(it.last_touched_at)}` : `Edited ${ago(it.updated_at)}` }),
+                            lintChip),
+                        it.summary ? h('p', { class: 'pj-hero-summary', 'data-key': 'hero-summary', text: clip(it.summary, 220) }) : null),
                     h('div', { class: 'pj-hero-actions' },
-                        h('div', { class: 'pj-pubbox', 'data-key': 'publish-head' },
-                            h('div', { class: 'pj-switch-row' }, page.publishSwitch('publish-switch'), h('span', { class: 'pj-switch-text', text: it.published ? 'Published' : 'Private' })), lintChip),
-                        h('div', { class: 'pj-hero-btns' }, button({ text: 'Refresh Gitea', variant: 'quiet', size: 'small', iconName: 'retry', 'data-key': 'refresh-project', onClick: (event) => page.refresh(event.currentTarget) }), menu))),
+                        button({ text: 'Refresh Gitea', variant: 'ghost', size: 'small', 'data-key': 'refresh-project', onClick: (event) => page.refresh(event.currentTarget) }), menu)),
                 unsaved);
         },
     };
@@ -228,6 +220,7 @@ export async function renderPage(ctx, slug) {
     const next = add(Object.assign(nextSection(page), { id: 'next' }));
     const details = add(Object.assign(detailsSection(page), { id: 'details' }));
     const health = add(healthSection(page));
+    const facts = add(factsSection(page));
     const summary = add(summarySection(page));
     const preview = add(previewSection(page));
     const where = add(Object.assign(whereSection(page), { id: 'where' }));
@@ -236,7 +229,7 @@ export async function renderPage(ctx, slug) {
     const pub = add(Object.assign(publicSection(page), { id: 'public' }));
     const notes = add(Object.assign(notesSection(page), { id: 'notes' }));
     const history = add(historySection(page));
-    panels.overview.append(h('div', { class: 'pj-overview' }, h('div', { class: 'pj-col-main' }, next.el, details.el), h('div', { class: 'pj-col-side' }, health.el, summary.el, preview.el)));
+    panels.overview.append(h('div', { class: 'pj-overview' }, h('div', { class: 'pj-col-main' }, next.el, summary.el, preview.el, details.el), h('aside', { class: 'pj-rail', 'aria-label': 'Facts', 'data-key': 'rail' }, health.el, facts.el)));
     panels.where.append(where.el);
     panels.activity.append(activity.el);
     panels.public.append(publish.el, pub.el);
@@ -259,9 +252,9 @@ export async function renderPage(ctx, slug) {
         target.focus();
         target.click();
     });
-    void [next, details, health, summary, preview, where, activity, publish, pub, notes, history];
+    void [next, details, health, facts, summary, preview, where, activity, publish, pub, notes, history];
 
-    const root = h('div', { class: 'view projects pj-page', 'data-slug': page.item.slug }, head, tabs, h('div', { class: 'pj-panels' }, Object.values(panels)));
+    const root = h('div', { class: 'view projects pj-page', 'data-slug': page.item.slug }, head, h('div', { class: 'pj-body' }, tabs, h('div', { class: 'pj-panels' }, Object.values(panels))));
     paintTabs();
     paintUnsaved();
     page.show(tab);
