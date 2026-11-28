@@ -43,11 +43,11 @@ function missingOf(p) {
 
 // A card: the title, one line of what matters (the next step, else the summary), one quiet meta row. The link to the Where it lives tab
 // only shows on hover or focus; the whole card opens the project.
-function card(p, hosts) {
+function card(p, hosts, showNeeds) {
     const link = h('a', { class: 'row-link pj-title', href: projectHref(p.slug), 'data-key': `project:${p.slug}` }, p.title);
     const stale = isStale(p);
     const shown = hosts.slice(0, 2);
-    const missing = missingOf(p);
+    const missing = showNeeds ? missingOf(p) : [];
     const cats = (p.categories || []).slice(0, 2);
     const context = p.next_step ? h('p', { class: 'pj-context', 'data-key': 'next-step' }, h('span', { class: 'pj-context-label', text: 'Next: ' }), p.next_step)
         : p.summary ? h('p', { class: 'pj-context', 'data-key': 'summary', text: p.summary })
@@ -98,7 +98,7 @@ function statsHeader(all, stats, f, query) {
     const figures = h('ul', { class: 'stat-grid pj-stats', 'data-key': 'stats' },
         figure({ value: n.projects, label: 'Projects', sub: `${n.active} active`, key: 'stat:total', to: only({}) }),
         figure({ value: n.published, label: 'Published', sub: `${n.projects - n.published} private`, key: 'stat:published', to: only({ vis: 'published' }), current: f.vis === 'published' }),
-        figure({ value: n.needs, label: 'Needs details', sub: 'a repo or location missing', key: 'stat:needs', to: only({ act: 'needs' }), current: f.act === 'needs', tone: n.needs ? 'warn' : '' }),
+        figure({ value: n.needs, label: 'Needs details', sub: 'a repo or location missing', key: 'stat:needs', to: only({ act: 'needs' }), current: f.act === 'needs', tone: '' }),
         figure({ value: n.stale, label: 'Stale', sub: `active, untouched ${STALE_DAYS}+ days`, key: 'stat:stale', to: only({ act: 'stale' }), current: f.act === 'stale', tone: n.stale ? 'warn' : '' }),
         figure({ value: commits == null ? '-' : commits, label: 'Commits, 30 days', sub: t && t.read_repos ? `${plural(t.read_repos, 'repo')} read from Gitea` : 'Gitea not read yet', key: 'stat:commits', minor: true }),
         figure({ value: n.unlinked, label: 'Unlinked machines', sub: machines.length ? `of ${plural(machines.length, 'registered machine')}` : 'legacy host text', key: 'stat:unlinked', to: only({ act: 'unlinked' }), current: f.act === 'unlinked', tone: n.unlinked ? 'warn' : '', minor: true }));
@@ -257,10 +257,10 @@ async function refreshAll(ctx, btn) {
 
 /* ---------- the board ---------- */
 
-function column(key, label, rows, hostsOf) {
+function column(key, label, rows, hostsOf, showNeeds) {
     return h('section', { class: `pj-col is-${key}`, 'data-status': key, 'aria-labelledby': `pj-g-${key}` },
         h('h2', { id: `pj-g-${key}`, class: 'pj-col-head' }, h('span', { class: `pj-dot is-${key}`, 'aria-hidden': 'true' }), h('span', { text: label }), h('span', { class: 'pj-col-n', text: String(rows.length) })),
-        h('ul', { class: 'pj-col-body' }, rows.map((p) => card(p, hostsOf(p)))));
+        h('ul', { class: 'pj-col-body' }, rows.map((p) => card(p, hostsOf(p), showNeeds))));
 }
 
 export async function renderBoard(ctx) {
@@ -317,10 +317,10 @@ export async function renderBoard(ctx) {
         body = emptyState({ title: 'No project matches.', text: 'Try other words or clear a filter.', iconName: 'search', action: h('a', { class: 'btn quiet small', href: href('projects'), text: 'Show every project' }) });
     } else if (f.status) {
         body = h('section', { class: `pj-flat is-${f.status}`, 'data-status': f.status, 'aria-label': STATUS[f.status] },
-            h('ul', { class: 'pj-grid' }, shown.map((p) => card(p, hostsOf(p)))));
+            h('ul', { class: 'pj-grid' }, shown.map((p) => card(p, hostsOf(p), f.act === 'needs'))));
     } else {
         const cols = STATUSES.filter(([k]) => shown.some((p) => p.status === k));
-        body = h('div', { class: 'pj-board', 'data-key': 'board' }, cols.map(([k, label]) => column(k, label, shown.filter((p) => p.status === k), hostsOf)));
+        body = h('div', { class: 'pj-board', 'data-key': 'board' }, cols.map(([k, label]) => column(k, label, shown.filter((p) => p.status === k), hostsOf, f.act === 'needs')));
     }
 
     const node = h('div', { class: 'view projects pj-home' },

@@ -82,8 +82,8 @@ export function nextSection(page) {
         const text = page.item.next_step;
         if (!editing) {
             el.replaceChildren(card('Next step',
-                text ? h('p', { class: 'pj-next-big', 'data-key': 'next-text', text }) : h('p', { class: 'pj-next-big is-missing', 'data-key': 'next-text', text: 'No next step yet. Write the one thing to do next: agents read it.' }),
-                button({ text: text ? 'Edit' : 'Add a next step', variant: 'quiet', size: 'small', 'data-key': 'next-edit', onClick: () => { editing = true; draw(); input.focus(); } })));
+                text ? h('p', { class: 'pj-next-big', 'data-key': 'next-text', text }) : h('p', { class: 'pj-next-big is-missing', 'data-key': 'next-text', text: page.item.status === 'shipped' || page.item.status === 'archived' ? 'No next step, and none is needed while it is shipped or archived.' : 'No next step yet. Write the one thing to do next: agents read it.' }),
+                button({ text: text ? 'Edit' : 'Add a next step', variant: 'ghost', size: 'small', 'data-key': 'next-edit', onClick: () => { editing = true; draw(); input.focus(); } })));
             return;
         }
         const err = h('p', { class: 'error', role: 'alert' });
@@ -185,7 +185,7 @@ export function summarySection(page) {
             sparkline(dayCounts(t.ok.flatMap((r) => r.recent_commits || [])), { label: 'Latest commits by day over the last 30 days' }));
         }
         if (page.item.last_touched_at) body.push(h('p', { class: 'muted pj-touched-line', text: `Last touched ${ago(page.item.last_touched_at)}` }));
-        body.push(h('a', { class: 'btn quiet small', href: '#', onclick: (event) => { event.preventDefault(); page.show('activity'); }, text: 'Open Activity' }));
+        if (a.repos.length) body.push(h('a', { class: 'btn ghost small', href: '#', onclick: (event) => { event.preventDefault(); page.show('activity'); }, text: 'Open Activity' }));
         el.replaceChildren(card('Recent activity', ...body));
     });
 }
@@ -215,9 +215,9 @@ export function factsSection(page) {
             ['Revision', String(it.rev)],
             it.public_id != null ? ['Public id', String(it.public_id)] : null,
         ].filter(Boolean);
-        el.replaceChildren(
+        el.replaceChildren(...[
             block('Categories', 'rail-categories', (it.categories || []).length
-                ? h('p', { class: 'pj-plain' }, (it.categories || []).flatMap((c, i) => (i ? [', ', h('span', { 'data-key': 'category-chip', text: c })] : [h('span', { 'data-key': 'category-chip', text: c })])))
+                ? h('p', { class: 'pj-inline' }, (it.categories || []).flatMap((c, i) => (i ? [', ', h('span', { 'data-key': 'category-chip', text: c })] : [h('span', { 'data-key': 'category-chip', text: c })])))
                 : none('None picked')),
             block('Machines', 'rail-machines', machines.length
                 ? h('ul', { class: 'pj-plain' }, machines.map((m) => h('li', {}, machineChip(m, { link: where }), m.unlinked ? h('span', { class: 'muted', text: ' not in the registry' }) : null)))
@@ -226,7 +226,7 @@ export function factsSection(page) {
                 ? h('ul', { class: 'pj-plain' }, it.repos.map((r) => h('li', {}, external(r.url, repoLabel(r), { title: `Open the repo${r.role ? ` (${r.role})` : ''}` }), r.role ? h('span', { class: 'muted', text: ` ${r.role}` }) : null)))
                 : none(naHas(it, 'no_repo') ? 'No repo, by design' : 'None listed')),
             links.length ? block('Links', 'rail-links', h('ul', { class: 'pj-plain' }, links.slice(0, 8).map((l) => h('li', {}, external(l.href, l.text), l.note ? h('span', { class: 'muted', text: ` ${l.note}` }) : null)))) : null,
-            block('Dates', 'rail-dates', h('dl', { class: 'pj-dl' }, dates.flatMap(([k, v, tip]) => [h('dt', { text: k }), h('dd', { title: tip || null, text: v })]))));
+            block('Dates', 'rail-dates', h('dl', { class: 'pj-dl' }, dates.flatMap(([k, v, tip]) => [h('dt', { text: k }), h('dd', { title: tip || null, text: v })])))].filter(Boolean));
     });
 }
 
@@ -240,7 +240,7 @@ export function previewSection(page) {
                 it.notes_md ? h('p', { 'data-key': 'notes-preview', text: clip(it.notes_md.replace(/[#*_`>]/g, ''), 360) }) : null,
                 it.gotchas ? h('p', {}, h('strong', { text: 'Gotchas: ' }), clip(it.gotchas, 160)) : null,
                 it.stack_notes ? h('p', {}, h('strong', { text: 'Stack: ' }), clip(it.stack_notes, 160)) : null) : h('p', { class: 'muted', text: 'No notes yet.' }),
-            h('a', { class: 'btn quiet small', href: '#', onclick: (event) => { event.preventDefault(); page.show('notes'); }, text: has ? 'Open notes' : 'Write notes' })));
+            h('a', { class: 'btn ghost small', href: '#', onclick: (event) => { event.preventDefault(); page.show('notes'); }, text: has ? 'Open notes' : 'Write notes' })));
     });
 }
 
