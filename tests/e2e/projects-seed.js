@@ -29,6 +29,7 @@ add({
 add({
     title: 'Comet Bot', slug: 'comet-bot', status: 'active', categories: ['Agents & Bots'], summary: 'Posts comet news.', next_step: 'Add the weekly digest',
     page_md: 'Line one\r\n\r\nLine two with CRLF\r\n', tech: ['Python'], published: 1, date_text: '2025',
+    repos: [{ url: 'http://gitea.invalid/example/comet-bot', host: 'gitea', owner: 'example', name: 'comet-bot' }],
 });
 add({ title: 'Nebula Sketches', slug: 'nebula-sketches', status: 'paused', categories: ['Design'], summary: 'Digital paintings, paused for the winter.', next_step: 'Pick the palette' });
 add({ title: 'Quasar Game', slug: 'quasar-game', status: 'idea', categories: ['Game'], summary: 'A game idea.', notes_md: 'Maybe a roguelike with gravity.' });
@@ -55,6 +56,11 @@ const orbit = projects.need(c, 'orbit-tracker').id;
 c.prepare(`INSERT INTO project_repo_activity (project_id, repo_full_name, default_branch, last_commit_sha, last_commit_message, last_commit_author, last_commit_at, commit_count_30d,
     open_issues, open_prs, latest_tag, latest_release_at, branches, recent_commits, fetched_at, ok_at) VALUES (?, 'example/orbit-tracker', 'main', 'abc1234def', 'Wire the dials', 'Pat Example', ?, 12, 4, 2, 'v2.0.1', ?, ?, ?, ?, ?)`)
     .run(orbit, ago(3), ago(10), JSON.stringify(['main', 'dials']), JSON.stringify([{ sha: 'abc1234', message: 'Wire the dials', author: 'Pat Example', at: ago(3) }, { sha: 'bcd2345', message: 'Fix the flange', author: 'Pat Example', at: ago(5) }]), ago(0.01), ago(0.01));
+// Comet Bot has a busy repo: 12 commits on 12 different days, enough for the commit strip to be drawn (Orbit's three commits are only said in words).
+const comet = projects.need(c, 'comet-bot').id;
+c.prepare(`INSERT INTO project_repo_activity (project_id, repo_full_name, default_branch, last_commit_sha, last_commit_message, last_commit_author, last_commit_at, commit_count_30d,
+    open_issues, open_prs, latest_tag, latest_release_at, branches, recent_commits, fetched_at, ok_at) VALUES (?, 'example/comet-bot', 'main', 'fed9876cba', 'Post the digest', 'Pat Example', ?, 12, 0, 0, NULL, NULL, ?, ?, ?, ?)`)
+    .run(comet, ago(1), JSON.stringify(['main']), JSON.stringify(Array.from({ length: 12 }, (_, i) => ({ sha: `c${i}0000${i}`.slice(0, 7), message: `Commit number ${i + 1}`, author: 'Pat Example', at: ago(i + 1) }))), ago(0.01), ago(0.01));
 c.prepare('UPDATE projects SET last_touched_at = ? WHERE slug = ?').run(ago(3), 'orbit-tracker');
 c.prepare('UPDATE projects SET last_touched_at = ? WHERE slug = ?').run(ago(30), 'lunar-notes');
 console.log('projects seeded', projects.list(c, { limit: 200 }).total);

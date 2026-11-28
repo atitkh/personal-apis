@@ -329,6 +329,26 @@ export function dayCounts(commits, n = 30, now = new Date()) {
     return days;
 }
 
+// A bar chart only earns its place with enough data: 10 or more commits on 5 or more different days. Less is said in words (commitLine).
+export function chartWorthy(commits, now = new Date()) {
+    const days = dayCounts(commits, 30, now);
+    return days.reduce((s, d) => s + d.n, 0) >= 10 && days.filter((d) => d.n).length >= 5;
+}
+
+// 'Nov 24', with the year when it is not this one.
+export function shortDate(iso, now = new Date()) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleDateString([], d.getFullYear() === now.getFullYear() ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+// The plain sentence that stands in for a chart: '12 commits in 30 days, last on Nov 24'.
+export function commitLine(count, lastAt) {
+    const last = lastAt ? shortDate(lastAt) : '';
+    if (!count) return last ? `No commits in 30 days, last on ${last}` : 'No commits in 30 days';
+    return `${count === 1 ? '1 commit' : `${count} commits`} in 30 days${last ? `, last on ${last}` : ''}`;
+}
+
 // A small bar chart as SVG (classes only, no inline style). days: [{ date, n }]. The label says it in words for a screen reader.
 export function sparkline(days, { label, w = 300, hgt = 44 } = {}) {
     const max = Math.max(1, ...days.map((d) => d.n));

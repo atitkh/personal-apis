@@ -62,6 +62,8 @@ async function signIn() {
 const P = '.pj-page';
 const tab = async (id) => { await page.locator(`${P} [data-key="tab:${id}"]`).click(); await page.waitForSelector(`${P} #pj-panel-${id}:not([hidden])`); };
 const one = async (slug) => (await api(`/projects/${slug}`)).body;
+// Key facts read as a list; Edit swaps in the form (a save puts the list back).
+const editFacts = async () => { if (!(await page.locator(`${P} [data-key="form:details"]`).count())) await page.locator(`${P} [data-key="details-edit"]`).click(); await page.waitForSelector(`${P} [data-key="form:details"]`); };
 const openProject = async (slug, t) => { await go(`projects/${slug}${t ? `?tab=${t}` : ''}`); await page.waitForSelector(`${P} .pj-tabs`); };
 const saveTab = async (id) => { await page.locator(`${P} [data-key="save:${id}"]`).click(); await waitToast(/Changes saved|Nothing changed/); await quiet(); };
 const colCounts = () => page.evaluate(() => [...document.querySelectorAll('.pj-col')].map((c) => `${c.dataset.status}:${c.querySelectorAll('.pj-card').length}`).join(' '));
@@ -85,10 +87,10 @@ await check('the stats header shows the totals and matches the stats endpoint', 
     eq(await val('stat:total'), String(s.projects), 'total'); eq(s.projects, 50, 'seeded 50');
     eq(await val('stat:published'), String(s.published));
     eq(await val('stat:stale'), '1', 'stale (Lunar Notes, 30 days)');
-    eq(await val('stat:commits'), '12', 'commits in 30 days');
+    eq(await val('stat:commits'), '24', 'commits in 30 days (orbit 12, comet 12)');
     eq(await val('stat:needs'), String(s.needs_details));
     eq(await val('stat:unlinked'), '1', 'one unlinked machine (Legacy Rig)');
-    eq(await page.locator('[data-key="stat:commits"] .pj-tile-link').getAttribute('title'), '1 repo read from Gitea', 'commits caption');
+    eq(await page.locator('[data-key="stat:commits"] .pj-tile-link').getAttribute('title'), '2 repos read from Gitea', 'commits caption');
     eq(await page.locator('[data-key="stat:total"] .pj-tile-link').getAttribute('title'), '4 active', 'active caption');
 });
 await check('the status strip counts each status and the board has one column per status in order', async () => {
@@ -218,6 +220,10 @@ await check('clicking a card opens the project as a full page (no drawer) with h
 });
 await check('Overview: next step, key facts, health checklist, activity summary, notes preview', async () => {
     eq((await text(`${P} [data-key="next-text"]`)).trim(), 'Ship the pass predictor');
+    const kf = await text(`${P} [data-key="details-read"]`);
+    for (const s of ['2026-03-02', 'Sam Example', '123456789012', 'memory/projects/orbit.md', 'Orbit server login']) ok(kf.includes(s), `key facts miss ${s}`);
+    eq(await page.locator(`${P} [data-key="form:details"]`).count(), 0, 'the form waits behind Edit');
+    await editFacts();
     eq(await page.locator(`${P} input[name="kind"]`).count(), 0, 'no kind field');
     eq(await page.locator(`${P} [data-key="categories:Webapp"]`).isChecked(), true, 'Webapp ticked');
     eq(await page.locator(`${P} [data-key="categories:ML"]`).isChecked(), true, 'ML ticked');
@@ -227,12 +233,11 @@ await check('Overview: next step, key facts, health checklist, activity summary,
     eq(await page.inputValue(`${P} input[name="discord_thread_id"]`), '123456789012');
     eq(await page.inputValue(`${P} input[name="card_path"]`), 'memory/projects/orbit.md');
     eq(await page.inputValue(`${P} input[name="vault_ref"]`), 'Orbit server login');
-    eq(await page.locator(`${P} [data-key="health-list"] li`).count(), 5);
-    eq(await page.locator(`${P} [data-key="health-list"] li.is-bad`).count(), 0, 'orbit has everything');
-    ok((await text(`${P} [data-key="health-sum"]`)).includes('Everything'), 'health sum');
+    eq(await page.locator(`${P} [data-key="health-list"]`).count(), 0, 'nothing missing: no list');
+    eq((await text(`${P} [data-key="health-sum"]`)).trim(), 'All set');
     const sum = await text(`${P} .pj-sumwrap`);
-    for (const s of ['Commits, 30 days', '12', 'Open PRs', '2']) ok(sum.includes(s), `summary misses ${s}`);
-    eq(await page.locator(`${P} .pj-sumwrap svg.pj-spark rect`).count(), 30, 'sparkline has 30 bars');
+    for (const s of ['12 commits in 30 days, last on', '2 open PRs', '4 open issues', 'Open Activity']) ok(sum.includes(s), `summary misses ${s}`);
+    eq(await page.locator(`${P} .pj-sumwrap svg.pj-spark`).count(), 0, 'a few commits are said in words, not drawn');
     ok((await text(`${P} [data-key="notes-preview"]`)).includes('zebra-cache'), 'notes preview');
 });
 await shot('projects-page');
@@ -358,6 +363,7 @@ await check('Overview: the next step edits in place and saves with Enter; Escape
     await waitToast(/Next step saved/); await quiet();
     eq((await one('orbit-tracker')).next_step, 'Ship the pass predictor and docs');
     eq((await text(`${P} [data-key="next-text"]`)).trim(), 'Ship the pass predictor and docs');
+    await editFacts();
     await page.fill(`${P} input[name="vault_ref"]`, 'sk-abcdefghijklmnopqrstuvwx1234');
     await page.locator(`${P} [data-key="save:details"]`).click();
     await page.waitForFunction(() => /vault/i.test(document.querySelector('.pj-page [data-key="save:details-error"]').textContent));
@@ -366,6 +372,7 @@ await check('Overview: the next step edits in place and saves with Enter; Escape
     await page.locator(`${P} [data-key="categories:Design"]`).check();
     await saveTab('details');
     eq(JSON.stringify((await one('orbit-tracker')).categories), JSON.stringify(['ML', 'Webapp', 'Design']), 'categories saved, in catalog order');
+    await editFacts();
     await page.locator(`${P} [data-key="categories:Design"]`).uncheck();
     await saveTab('details');
 });
@@ -385,7 +392,8 @@ await check('Activity: per repo numbers, sparkline, branches, latest tag, commit
     eq((await r.locator('[data-key="num:prs"] .pj-num').innerText()).trim(), '2');
     eq((await r.locator('[data-key="num:issues"] .pj-num').innerText()).trim(), '4');
     eq((await r.locator('[data-key="num:tag"] .pj-num').innerText()).trim(), 'v2.0.1');
-    eq(await r.locator('svg.pj-spark rect').count(), 30, 'sparkline');
+    eq(await r.locator('svg.pj-spark').count(), 0, 'three commits are not drawn');
+    ok((await r.locator('[data-key="commit-line"]').innerText()).includes('Last commit on'), 'the plain line');
     eq(await r.locator('.pj-branch').count(), 2, 'branches');
     ok((await text(`${P} [data-key="activity-not-configured"]`)).includes('GITEA_ACCESS_TOKEN'), 'token note names the variable');
     await page.locator(`${P} [data-key="refresh-project"]`).click();
@@ -440,6 +448,15 @@ await check('Notes: edit the working notes, stack notes and gotchas, with a live
     await saveTab('notes');
     const p = await one('orbit-tracker');
     eq(p.notes_md, '# Orbit notes\n\nSwitched to the new cache.'); eq(p.gotchas, 'Rate limit is 20 per hour now.'); eq(p.stack_notes, 'Node 20, SQLite');
+});
+await check('a busy repo (12 commits on 12 days) gets the 30-day strip, on the Overview summary and on its Activity tab', async () => {
+    await openProject('comet-bot');
+    eq(await page.locator(`${P} .pj-sumwrap svg.pj-spark rect`).count(), 30, 'summary strip');
+    await tab('activity');
+    const r = page.locator(`${P} [data-repo="example/comet-bot"]`);
+    eq(await r.locator('svg.pj-spark rect').count(), 30, 'repo strip');
+    eq(await r.locator('[data-key="commit-line"]').count(), 0, 'no plain line next to a chart');
+    eq(await r.locator('[data-key="commit"]').count(), 12, 'commit list');
 });
 await check('History lists the revisions, Compare shows the lines that differ, Restore brings an old version back as a new revision', async () => {
     await openProject('orbit-tracker', 'history');
@@ -654,6 +671,7 @@ await check('N/A toggles: tick what does not apply on the Overview; Needs detail
     const needs = async () => (await api('/projects/stats')).body.totals.needs_details;
     const before = await needs();
     await openProject('pulsar-clock');
+    await editFacts();
     eq(await page.locator(`${P} [data-key="choices:na"] input`).count(), 3, 'three toggles');
     eq(await page.locator(`${P} input[data-key="na:no_repo"]`).isChecked(), false, 'nothing is assumed');
     ok((await text(`${P} [data-key="health-list"] li[data-check="repo"]`)).includes('Has a repo'), 'repo check shown');
@@ -664,18 +682,21 @@ await check('N/A toggles: tick what does not apply on the Overview; Needs detail
     ok((await text(`${P} [data-key="health-list"] li[data-check="repo"]`)).includes('N/A'), 'repo is N/A');
     eq(await page.locator(`${P} [data-key="health-list"] li[data-check="repo"].is-na`).count(), 1, 'neutral, not failing');
     eq(await needs(), before, 'still needs a location');
+    await editFacts();
     await page.locator(`${P} input[data-key="na:no_location"]`).check();
     await saveTab('details');
     eq(await needs(), before - 1, 'no longer needs details');
-    ok((await text(`${P} [data-key="health-sum"]`)).includes('Complete') || (await page.locator(`${P} [data-key="health-list"] li.is-bad`).count()) <= 1, 'health follows');
+    ok((await text(`${P} [data-key="health-sum"]`)).includes('All set') || (await page.locator(`${P} [data-key="health-list"] li.is-bad`).count()) <= 1, 'health follows');
     await tab('activity');
     ok((await text(`${P} [data-key="activity-no-repo-by-design"]`)).includes('No repo by design'), 'activity wording');
     // a facet that holds data cannot be ticked
     await openProject('orbit-tracker');
+    await editFacts();
     ok(await page.locator(`${P} input[data-key="na:no_repo"]`).isDisabled(), 'orbit lists repos');
     ok((await text(`${P} [data-key="choices:na"]`)).includes('remove them first'), 'says why');
     // back to unset
     await openProject('pulsar-clock');
+    await editFacts();
     await page.locator(`${P} input[data-key="na:no_repo"]`).uncheck(); await page.locator(`${P} input[data-key="na:no_location"]`).uncheck();
     await saveTab('details');
     eq(JSON.stringify((await one('pulsar-clock')).na), '[]');

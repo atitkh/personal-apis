@@ -345,7 +345,7 @@ export async function renderBoard(ctx) {
     const top = rows.length ? statsHeader(rows, stats, f, query) : null;
     const countEl = h('p', { class: 'note pj-count', 'aria-live': 'polite', 'data-key': 'p-count', text: `${filtered ? `${shown.length} of ` : ''}${plural(rows.length, 'project')}${data.total > rows.length ? `, the first ${rows.length} of ${data.total}` : ''}.` });
     const node = h('div', { class: 'view projects pj-home' },
-        h('header', { class: 'page-header pj-bar' },
+        h('header', { class: 'page-header pj-topbar' },
             h('div', { class: 'page-header-main' }, top ? top.strip : null),
             h('div', { class: 'page-header-actions' }, addButton, menu)),
         top ? h('div', { class: 'pj-figrow' }, top.figures, countEl) : null,

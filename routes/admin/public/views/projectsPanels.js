@@ -5,10 +5,15 @@ import {
     h, button, plural, when, ago, errorState, toast, confirmDialog, actorName, fact, hidden } from '../ui.js';
 import {
     HOSTS, STATUS, NA_FACETS, naHas, cap, clip, fieldError, CODE_FIELD, TAB_OF, SECRET_HELP, field, textInput, area, toLines, formState, saveBar, listEditor, mdEditor,
-    choiceGroup, healthOf, healthScore, findingsList, projectHref, askLint, repoError, NO_TOKEN, dayCounts, sparkline, diffLines, machineChip } from './projectsKit.js';
+    choiceGroup, healthOf, findingsList, projectHref, askLint, repoError, NO_TOKEN, dayCounts, sparkline, chartWorthy, commitLine, shortDate, diffLines, machineChip } from './projectsKit.js';
 
 const tabPanel = (id) => h('div', { class: 'pj-panel', id: `pj-panel-${id}`, role: 'tabpanel', 'aria-labelledby': `pj-tab-${id}`, 'data-panel': id, hidden: true });
-const card = (title, ...kids) => h('section', { class: 'pj-card-panel' }, title ? h('h3', { class: 'pj-card-title', text: title }) : null, ...kids);
+// A block under a quiet title; `title` may also be a ready heading row (see head).
+const card = (title, ...kids) => h('section', { class: 'pj-card-panel' }, title ? (typeof title === 'string' ? h('h3', { class: 'pj-card-title', text: title }) : title) : null, ...kids);
+// The heading row of a block with its action beside it (Edit, Open Activity, Open notes): a quiet text link, never a button.
+const head = (title, action) => h('div', { class: 'pj-block-head' }, h('h3', { class: 'pj-card-title', text: title }), action || null);
+const textLink = (text, onClick, attrs = {}) => h('button', { type: 'button', class: 'pj-textlink', onclick: onClick, text, ...attrs });
+const goLink = (text, to, page) => h('a', { class: 'pj-textlink', href: '#', onclick: (event) => { event.preventDefault(); page.show(to); }, text });
 const group = (title, ...kids) => h('fieldset', { class: 'pj-group' }, h('legend', { text: title }), h('div', { class: 'group-grid' }, kids));
 
 // A section that is only read (it is rebuilt on every reload).
@@ -81,9 +86,8 @@ export function nextSection(page) {
     function draw() {
         const text = page.item.next_step;
         if (!editing) {
-            el.replaceChildren(card('Next step',
-                text ? h('p', { class: 'pj-next-big', 'data-key': 'next-text', text }) : h('p', { class: 'pj-next-big is-missing', 'data-key': 'next-text', text: page.item.status === 'shipped' || page.item.status === 'archived' ? 'No next step, and none is needed while it is shipped or archived.' : 'No next step yet. Write the one thing to do next: agents read it.' }),
-                button({ text: text ? 'Edit' : 'Add a next step', variant: 'ghost', size: 'small', 'data-key': 'next-edit', onClick: () => { editing = true; draw(); input.focus(); } })));
+            el.replaceChildren(card(head('Next step', textLink(text ? 'Edit' : 'Add a next step', () => { editing = true; draw(); input.focus(); }, { 'data-key': 'next-edit' })),
+                text ? h('p', { class: 'pj-next-big', 'data-key': 'next-text', text }) : h('p', { class: 'pj-next-big is-missing', 'data-key': 'next-text', text: page.item.status === 'shipped' || page.item.status === 'archived' ? 'No next step, and none is needed while it is shipped or archived.' : 'No next step yet. Write the one thing to do next: agents read it.' }),));
             return;
         }
         const err = h('p', { class: 'error', role: 'alert' });
@@ -115,9 +119,13 @@ export function nextSection(page) {
     return sec;
 }
 
+// Key facts read as a short list; Edit swaps it for the form in place (Cancel or a save puts the list back).
 export function detailsSection(page) {
-    return formSection(page, {
-        id: 'details', owned: { texts: ['started_on', 'discord_thread_id', 'card_path', 'vault_ref'], lines: ['collaborators'], lists: ['categories', 'na'] },
+    const el = h('div', { class: 'pj-detailswrap' });
+    let editing = false;
+    const cancel = button({ text: 'Cancel', variant: 'quiet', 'data-key': 'details-cancel', onClick: () => { editing = false; form.repaint(true); draw(); } });
+    const form = formSection(page, {
+        id: 'details', extraBar: [cancel], owned: { texts: ['started_on', 'discord_thread_id', 'card_path', 'vault_ref'], lines: ['collaborators'], lists: ['categories', 'na'] },
         content(state) {
             const f = state.f;
             const item = page.item;
@@ -144,6 +152,31 @@ export function detailsSection(page) {
                     h('div', { class: 'wide-field' }, field('Vault item name', f.vault_ref, SECRET_HELP))))];
         },
     });
+    const sec = {
+        el, id: 'details', dirty: () => editing && form.dirty(),
+        repaint(force) {
+            if (editing && form.justSaved) { editing = false; form.justSaved = false; form.repaint(true); }
+            if (editing) form.repaint(force); else draw();
+        },
+    };
+
+    function draw() {
+        if (editing) { el.replaceChildren(form.el); return; }
+        const it = page.item;
+        const rows = [
+            it.started_on ? ['Started', it.started_on, 'started'] : null,
+            (it.collaborators || []).length ? ['Collaborators', it.collaborators.join(', '), 'collaborators'] : null,
+            it.discord_thread_id ? ['Discord thread', String(it.discord_thread_id), 'thread'] : null,
+            it.card_path ? ['Card path', it.card_path, 'card'] : null,
+            it.vault_ref ? ['Vault item', it.vault_ref, 'vault'] : null,
+            (it.na || []).length ? ['Does not apply', NA_FACETS.filter(([v]) => naHas(it, v)).map(([, label]) => label.toLowerCase()).join(', '), 'na'] : null,
+        ].filter(Boolean);
+        el.replaceChildren(card(head('Key facts', textLink('Edit', () => { editing = true; form.repaint(true); draw(); const first = form.el.querySelector('input, textarea, select'); if (first) first.focus(); }, { 'data-key': 'details-edit' })),
+            rows.length ? h('dl', { class: 'pj-dl', 'data-key': 'details-read' }, rows.flatMap(([k, v, key]) => [h('dt', { text: k }), h('dd', { 'data-key': `fact:${key}`, text: v })]))
+                : h('p', { class: 'muted pj-none', text: 'Nothing set yet: a start date, collaborators, the Discord thread, the card path.' })));
+    }
+    draw();
+    return sec;
 }
 
 export function healthSection(page) {
@@ -152,14 +185,22 @@ export function healthSection(page) {
         const it = page.item;
         const counted = [...(naHas(it, 'no_location') ? [] : it.locations), ...(naHas(it, 'not_deployed') ? [] : it.deployments)];
         const items = healthOf({ repos: it.repos.length, locations: it.locations.length, unlinked: counted.filter((x) => x.unlinked).length, next_step: it.next_step, status: it.status, published: it.published, has_page: Boolean(it.page_md), na: it.na });
-        const score = healthScore(items);
-        el.replaceChildren(h('section', { class: 'pj-fact' }, h('h3', { class: 'pj-fact-title', text: 'Health' }),
-            h('p', { class: 'pj-health-sum', 'data-key': 'health-sum', text: score.ok === score.of ? (items.some((i) => i.na && i.why !== 'not needed') ? 'Complete: everything that applies is in place.' : 'Everything a project needs is in place.') : `${score.ok} of ${score.of} in place.` }),
-            h('ul', { class: 'pj-checks', 'data-key': 'health-list' }, items.map((i) => h('li', { class: `pj-check ${i.na ? 'is-na' : i.ok ? 'is-ok' : 'is-bad'}`, 'data-check': i.id },
+        // Nothing missing: one line. Otherwise only what is missing, and what the project marked N/A on purpose; the rest is not shown.
+        const missing = items.filter((i) => !i.ok && !i.na);
+        const byDesign = items.filter((i) => i.na && i.why && i.why !== 'not needed');
+        const by = (list) => list.map((i) => h('span', { class: 'muted', 'data-key': `na:${i.id}`, text: i.why }));
+        if (!missing.length) {
+            el.replaceChildren(h('section', { class: 'pj-fact is-ok', 'data-key': 'health' },
+                h('div', { class: 'pj-health-line' }, h('h3', { class: 'pj-fact-title', text: 'Health' }), h('span', { class: 'pj-health-sum', 'data-key': 'health-sum', text: 'All set' }),
+                    byDesign.length ? h('span', { class: 'muted pj-health-by' }, by(byDesign).flatMap((el, i) => (i ? [', ', el] : [el]))) : null)));
+            return;
+        }
+        el.replaceChildren(h('section', { class: 'pj-fact', 'data-key': 'health' },
+            h('div', { class: 'pj-health-line' }, h('h3', { class: 'pj-fact-title', text: 'Health' }), h('span', { class: 'pj-health-sum is-bad', 'data-key': 'health-sum', text: missing.length === 1 ? 'One thing missing' : `${missing.length} things missing` })),
+            h('ul', { class: 'pj-checks', 'data-key': 'health-list' }, [...missing, ...byDesign].map((i) => h('li', { class: `pj-check ${i.na ? 'is-na' : 'is-bad'}`, 'data-check': i.id },
                 h('span', { class: 'pj-dot', 'aria-hidden': 'true' }),
-                h('span', { class: 'pj-check-text' }, h('strong', { text: i.label }), i.na ? h('span', { class: 'muted', 'data-key': `na:${i.id}`, text: ` (${i.why === 'not needed' || !i.why ? 'not needed' : `N/A: ${i.why}`})` }) : null,
-                    !i.ok && !i.na ? h('span', { class: 'muted', text: ` ${i.fix}` }) : null),
-                !i.ok && !i.na ? h('a', { class: 'pj-check-go', href: '#', onclick: (event) => { event.preventDefault(); page.show(i.tab); }, text: 'Fix' }) : null)))));
+                h('span', { class: 'pj-check-text' }, h('strong', { text: i.label }), i.na ? h('span', { class: 'muted', 'data-key': `na:${i.id}`, text: ` (N/A: ${i.why})` }) : h('span', { class: 'muted', text: ` ${i.fix}` })),
+                !i.na ? h('a', { class: 'pj-check-go', href: '#', onclick: (event) => { event.preventDefault(); page.show(i.tab); }, text: 'Fix' }) : null)))));
     });
 }
 
@@ -178,15 +219,14 @@ export function summarySection(page) {
         if (!a.repos.length) body.push(h('p', { class: 'muted', 'data-key': 'summary-no-repos', text: naHas(page.item, 'no_repo') ? 'No repo by design, so there is no activity to show.' : 'No Gitea repo is listed for this project, so there is no activity to show.' }));
         else if (!t.ok.length) body.push(h('p', { class: 'muted', text: a.configured ? 'Nothing read from Gitea yet. Use Refresh Gitea.' : 'The hub has no Gitea access token, so nothing is read.' }));
         else {
-            body.push(h('dl', { class: 'pj-mini' },
-                h('div', {}, h('dt', { text: 'Commits, 30 days' }), h('dd', { text: String(t.commits) })),
-                h('div', {}, h('dt', { text: 'Open PRs' }), h('dd', { text: String(t.prs) })),
-                h('div', {}, h('dt', { text: 'Open issues' }), h('dd', { text: String(t.issues) }))),
-            sparkline(dayCounts(t.ok.flatMap((r) => r.recent_commits || [])), { label: 'Latest commits by day over the last 30 days' }));
+            const commits = t.ok.flatMap((r) => r.recent_commits || []);
+            const last = t.ok.map((r) => r.last_commit && r.last_commit.at).filter(Boolean).sort().pop();
+            body.push(h('p', { class: 'pj-activity-line', 'data-key': 'activity-line' }, commitLine(t.commits, last),
+                h('span', { class: 'muted', text: ` · ${plural(t.prs, 'open PR')} · ${plural(t.issues, 'open issue')}` })));
+            if (chartWorthy(commits)) body.push(sparkline(dayCounts(commits), { label: 'Latest commits by day over the last 30 days' }));
         }
         if (page.item.last_touched_at) body.push(h('p', { class: 'muted pj-touched-line', text: `Last touched ${ago(page.item.last_touched_at)}` }));
-        if (a.repos.length) body.push(h('a', { class: 'btn ghost small', href: '#', onclick: (event) => { event.preventDefault(); page.show('activity'); }, text: 'Open Activity' }));
-        el.replaceChildren(card('Recent activity', ...body));
+        el.replaceChildren(card(head('Recent activity', a.repos.length ? goLink('Open Activity', 'activity', page) : null), ...body));
     });
 }
 
@@ -235,12 +275,11 @@ export function previewSection(page) {
     return readSection(el, () => {
         const it = page.item;
         const has = it.notes_md || it.gotchas || it.stack_notes;
-        el.replaceChildren(card('Notes',
+        el.replaceChildren(card(head('Notes', goLink(has ? 'Open notes' : 'Write notes', 'notes', page)),
             has ? h('div', { class: 'pj-notes-prev' },
                 it.notes_md ? h('p', { 'data-key': 'notes-preview', text: clip(it.notes_md.replace(/[#*_`>]/g, ''), 360) }) : null,
                 it.gotchas ? h('p', {}, h('strong', { text: 'Gotchas: ' }), clip(it.gotchas, 160)) : null,
-                it.stack_notes ? h('p', {}, h('strong', { text: 'Stack: ' }), clip(it.stack_notes, 160)) : null) : h('p', { class: 'muted', text: 'No notes yet.' }),
-            h('a', { class: 'btn ghost small', href: '#', onclick: (event) => { event.preventDefault(); page.show('notes'); }, text: has ? 'Open notes' : 'Write notes' })));
+                it.stack_notes ? h('p', {}, h('strong', { text: 'Stack: ' }), clip(it.stack_notes, 160)) : null) : h('p', { class: 'muted', text: 'No notes yet.' })));
     });
 }
 
@@ -298,20 +337,23 @@ export function activitySection(page) {
         return h('section', { class: 'pj-repo pj-card-panel', 'data-repo': r.full_name, 'aria-label': r.full_name },
             h('div', { class: 'pj-repo-head' },
                 h('h4', {}, repoLink ? h('a', { href: repoLink, target: '_blank', rel: 'noopener noreferrer', text: r.full_name }) : r.full_name),
-                r.default_branch ? h('span', { class: 'muted', text: `Default branch ${r.default_branch}` }) : null),
+                h('span', { class: 'muted pj-repo-meta' }, r.default_branch ? `Default branch ${r.default_branch}` : null, r.default_branch && r.ok_at ? ' · ' : null, r.ok_at ? `Read ${ago(r.ok_at)}` : null)),
             r.error ? h('p', { class: 'error pj-repo-error', role: 'status', 'data-key': 'repo-error' }, repoError(r.error), r.ok_at ? ` Showing what was read ${ago(r.ok_at)}.` : null) : null,
             !r.fetched_at ? h('p', { class: 'note', text: 'Not read yet. Use Refresh.' }) : null,
             r.ok_at ? h('div', { class: 'pj-repo-body' },
                 h('ul', { class: 'pj-numbers' }, [['Commits, 30 days', r.commit_count_30d, 'commits'], ['Open pull requests', r.open_prs, 'prs'], ['Open issues', r.open_issues, 'issues'], ['Latest tag', r.latest_tag || 'None', 'tag']]
                     .map(([label, v, k]) => h('li', { 'data-key': `num:${k}` }, h('span', { class: 'pj-num', text: v == null ? '?' : String(v) }), k === 'prs' || k === 'issues' || (k === 'tag' && r.latest_tag) ? ext(k === 'prs' ? r.pulls_url : k === 'issues' ? r.issues_url : r.tag_url, label, { class: 'muted', 'data-key': `link:${k}` }) : h('span', { class: 'muted', text: label })))),
-                h('div', { class: 'pj-sparkbox' }, sparkline(days, { label: `${r.full_name}: latest commits by day over the last 30 days` }),
-                    h('p', { class: 'muted pj-spark-cap' }, `Last 30 days, from the latest ${plural((r.recent_commits || []).length, 'commit')} the hub stored.`, c && c.at ? ` Last commit ${ago(c.at)}${c.author ? ` by ${c.author}` : ''}.` : ' No commits.')),
+                // A few commits are better said than drawn: the strip only appears with enough of them.
+                chartWorthy(r.recent_commits || [])
+                    ? h('div', { class: 'pj-sparkbox' }, sparkline(days, { label: `${r.full_name}: latest commits by day over the last 30 days` }),
+                        h('p', { class: 'muted pj-spark-cap' }, `Last 30 days, from the latest ${plural((r.recent_commits || []).length, 'commit')} the hub stored.`, c && c.at ? ` Last commit ${ago(c.at)}${c.author ? ` by ${c.author}` : ''}.` : ' No commits.'))
+                    : h('p', { class: 'pj-commit-line', 'data-key': 'commit-line' }, c && c.at ? `Last commit on ${shortDate(c.at)}${c.author ? ` by ${c.author}` : ''}, ${ago(c.at)}.` : 'No commits read.'),
                 r.latest_release_at ? h('p', { class: 'muted', text: `Latest release ${ago(r.latest_release_at)}.` }) : null,
                 r.branches && r.branches.length ? h('p', { class: 'pj-branches', 'aria-label': 'Branches' }, r.branches.slice(0, 10).map((b, i) => h('span', { class: 'pj-branch' }, ext((r.branch_urls || [])[i], b))), r.branches.length > 10 ? h('span', { class: 'muted', text: `+${r.branches.length - 10}` }) : null) : null,
                 r.recent_commits && r.recent_commits.length ? h('ol', { class: 'pj-commits', 'aria-label': `Recent commits in ${r.full_name}` }, r.recent_commits.map((k) => h('li', { 'data-key': 'commit' },
                     k.url ? h('a', { class: 'pj-sha', href: k.url, target: '_blank', rel: 'noopener noreferrer' }, h('code', { text: k.sha })) : h('code', { text: k.sha }), ' ', h('span', { text: k.message || '(no message)' }),
                     h('span', { class: 'muted', text: ` ${k.author ? `${k.author}, ` : ''}${k.at ? ago(k.at) : ''}` })))) : null,
-                h('p', { class: 'muted pj-read', text: `Read ${ago(r.ok_at)}` })) : null);
+                null) : null);
     }
 
     const sec = readSection(el, () => {
@@ -319,8 +361,8 @@ export function activitySection(page) {
         const t = activityTotals(a);
         el.replaceChildren(...[
             h('div', { class: 'section-head' }, h('h3', { text: 'Gitea activity' }), a.configured && a.repos.length ? refresh : null),
-            h('p', { class: 'note', text: 'Read from Gitea by the hub (read only). Private: it is not part of the public page.' }),
-            !a.configured ? h('p', { class: 'note', 'data-key': 'activity-not-configured', text: NO_TOKEN }) : null,
+            h('p', { class: 'muted pj-act-note', text: 'Read from Gitea by the hub (read only). Private: not part of the public page.' }),
+            !a.configured ? h('p', { class: 'muted pj-act-note', 'data-key': 'activity-not-configured', text: NO_TOKEN }) : null,
             !a.repos.length && naHas(page.item, 'no_repo') ? h('p', { class: 'note', 'data-key': 'activity-no-repo-by-design', text: 'No repo by design: this project is marked as having no repo, so there is no activity to read and it is never counted as stale. Untick it on the Overview if that changes.' })
                 : !a.repos.length ? h('p', { class: 'note', 'data-key': 'activity-no-repos', text: 'No Gitea repo is listed for this project. Add one under Where it lives (host Gitea, with its owner and name), or use Find Gitea repos on the Projects page.' }) : null,
             page.item.last_touched_at ? h('dl', { class: 'facts' }, fact('Last touched', `${when(page.item.last_touched_at)} (${ago(page.item.last_touched_at)})`),
@@ -404,29 +446,29 @@ export function notesSection(page) {
 
 /* ---------- History ---------- */
 
+const WHAT = { create: 'Created', edit: 'Edited', restore: 'Restored', publish: 'Publish changed', import: 'Imported' };
+
 export function historySection(page) {
     const el = h('div', { class: 'pj-histwrap' });
     let comparing = null;
     const sec = readSection(el, () => (comparing ? null : list()));
     sec.repaint = () => { if (!comparing) list(); };
 
+    // A timeline: one line per revision on a thin rail, newest first. Compare and Restore show on hover or focus.
     function list() {
         const it = page.item;
         el.replaceChildren(h('section', { class: 'pj-card-panel', 'aria-labelledby': 'pj-history-title' },
-            h('h3', { id: 'pj-history-title', text: `History, ${plural(it.history.length, 'revision')}` }),
-            h('p', { class: 'note', text: 'Every change is kept. Restoring adds a new revision, so nothing is lost.' }),
-            h('ol', { class: 'rev-list', reversed: true }, it.history.map((r) => h('li', { class: `rev${r.current ? ' current' : ''}`, 'data-rev': String(r.rev) },
+            h('div', { class: 'pj-block-head' }, h('h3', { id: 'pj-history-title', class: 'pj-card-title', text: `History, ${plural(it.history.length, 'revision')}` })),
+            h('p', { class: 'muted pj-hist-note', text: `Every change is kept; restoring adds a new revision, so nothing is lost. Added ${when(it.created_at)}, last changed ${ago(it.updated_at)} by ${actorName(it.updated_by)}.` }),
+            h('ol', { class: 'rev-list pj-timeline', reversed: true }, it.history.map((r) => h('li', { class: `rev${r.current ? ' current' : ''}`, 'data-rev': String(r.rev) },
+                h('span', { class: 'pj-tl-dot', 'aria-hidden': 'true' }),
                 h('div', { class: 'rev-main' },
-                    h('p', { class: 'rev-title' }, `Revision ${r.rev}`, r.current ? h('span', { class: 'chip', text: 'Current' }) : null),
-                    h('p', { class: 'rev-what', text: `${{ create: 'Created', edit: 'Edited', restore: 'Restored', publish: 'Publish changed', import: 'Imported' }[r.source] || cap(r.source)} by ${actorName(r.actor)}${r.note ? `: ${r.note}` : ''}` }),
-                    h('p', { class: 'rev-when' }, h('time', { datetime: r.at, text: when(r.at) }), ` (${ago(r.at)})`)),
+                    h('p', { class: 'rev-title' }, h('span', { text: `Revision ${r.rev}` }), r.current ? h('span', { class: 'pj-tl-current', text: 'Current' }) : null,
+                        h('span', { class: 'rev-when' }, h('time', { datetime: r.at, title: when(r.at), text: ago(r.at) }))),
+                    h('p', { class: 'rev-what', text: `${WHAT[r.source] || cap(r.source)} by ${actorName(r.actor)}${r.note ? `: ${r.note}` : ''}` })),
                 r.current ? null : h('div', { class: 'rev-actions' },
-                    button({ text: 'Compare', variant: 'quiet', size: 'small', label: `Compare revision ${r.rev} with the current one`, onClick: () => compare(r.rev) }),
-                    button({ text: 'Restore', variant: 'quiet', size: 'small', label: `Restore revision ${r.rev}`, onClick: () => restore(r.rev) }))))),
-            h('dl', { class: 'facts' },
-                fact('Added', when(it.created_at)),
-                fact('Last changed', `${ago(it.updated_at)} by ${actorName(it.updated_by)}`),
-                it.last_touched_at ? fact('Last touched', when(it.last_touched_at)) : null)));
+                    button({ text: 'Compare', variant: 'ghost', size: 'small', label: `Compare revision ${r.rev} with the current one`, onClick: () => compare(r.rev) }),
+                    button({ text: 'Restore', variant: 'ghost', size: 'small', label: `Restore revision ${r.rev}`, onClick: () => restore(r.rev) })))))));
     }
 
     async function restore(rev) {

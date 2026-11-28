@@ -299,7 +299,7 @@ describe('Projects pages: shared categories and not-applicable facets (stage 6a)
         expect(src.projectsKit).toContain('NA_FACETS');
         expect(src.projectsKit).toMatch(/na: noRepo/);
         expect(src.projectsKit).toMatch(/na: noLoc/);
-        expect(src.projectsPanels).toContain('Complete: everything that applies is in place.');
+        expect(src.projectsPanels).toContain("'All set'");
         expect(src.projectsPanels).toContain("`na:${i.id}`");
     });
 
@@ -321,5 +321,64 @@ describe('Projects pages: shared categories and not-applicable facets (stage 6a)
         const css = read('style.css');
         for (const cls of ['.pj-choices', '.pj-choice', '.pj-cat-list', '.pj-cat-row', '.pj-cat-add']) expect(css).toContain(cls);
         expect(view).not.toMatch(/style:\s*['"`{]|setAttribute\('style'/);
+    });
+});
+
+describe('Projects pages: second design round (stage 6c)', () => {
+    // the pure helpers of the commit strip, taken out of the browser module so they can run here
+    const kit = src.projectsKit;
+    const { chartWorthy, commitLine, shortDate } = new Function(`${kit.slice(kit.indexOf('const dayKey'), kit.indexOf('// A small bar chart as SVG')).replace(/export /g, '')}; return { chartWorthy, commitLine, shortDate };`)();
+    const NOW = new Date(2026, 10, 27, 12);
+    const at = (daysAgo) => new Date(2026, 10, 27 - daysAgo, 9).toISOString();
+
+    test('a commit chart needs 10 commits on 5 different days; otherwise a plain sentence says it', () => {
+        expect(chartWorthy([], NOW)).toBe(false);
+        expect(chartWorthy([{ at: at(1) }, { at: at(3) }], NOW)).toBe(false);
+        expect(chartWorthy(Array.from({ length: 12 }, () => ({ at: at(2) })), NOW)).toBe(false); // many commits, one day
+        expect(chartWorthy(Array.from({ length: 9 }, (_, i) => ({ at: at(i) })), NOW)).toBe(false); // many days, too few
+        expect(chartWorthy(Array.from({ length: 12 }, (_, i) => ({ at: at(i) })), NOW)).toBe(true);
+        expect(chartWorthy(Array.from({ length: 12 }, (_, i) => ({ at: at(40 + i) })), NOW)).toBe(false); // outside the 30 days
+        expect(commitLine(12, at(3))).toMatch(/^12 commits in 30 days, last on \w{3} \d{1,2}$/);
+        expect(commitLine(1, null)).toBe('1 commit in 30 days');
+        expect(commitLine(0, null)).toBe('No commits in 30 days');
+        expect(shortDate(new Date(2025, 0, 5, 12).toISOString(), NOW)).toMatch(/2025/);
+    });
+
+    test('board: one header row, the less used actions in a More menu, Archived behind a toggle, hooks kept', () => {
+        const b = src.projectsBoard;
+        for (const text of ["'board-menu-button'", "'board-menu'", "'manage-categories'", "'find-repos'", "'refresh-all'", "'archived-toggle'", "'new-project'", 'pj-topbar', 'pj-figrow', "'p-count'"]) expect(b).toContain(text);
+        expect(b).not.toContain('pageHeader(');
+        expect(b).not.toContain('Where each project lives, how to run it');
+        expect(b).toMatch(/k !== 'archived'/);
+        expect(b).toContain("document.addEventListener('click', menuClose)");
+        expect(b).toContain("document.removeEventListener('click', menuClose)");
+    });
+
+    test('Overview: one column, Key facts read with an Edit link, quiet text links beside the headings', () => {
+        const p = src.projectsPanels;
+        for (const text of ["'details-edit'", "'details-cancel'", "'details-read'", "'next-edit'", "goLink('Open Activity'", "goLink(has ? 'Open notes' : 'Write notes'", "textLink('Edit'", 'class: \'pj-textlink\'']) expect(p).toContain(text);
+        expect(p).not.toMatch(/variant: 'ghost', size: 'small', 'data-key': 'next-edit'/);
+        expect(p).not.toContain("class: 'btn ghost small', href: '#'");
+        const page = src.projectsPage;
+        expect(page).toMatch(/pj-overview'\s*\},\s*next\.el, health\.el, summary\.el,/);
+        expect(page).not.toContain('pj-col-main');
+    });
+
+    test('Health: All set on one line; otherwise only what is missing or N/A by design', () => {
+        const p = src.projectsPanels;
+        expect(p).toContain("'All set'");
+        expect(p).toMatch(/things missing/);
+        expect(p).toMatch(/i\.why !== 'not needed'/);
+    });
+
+    test('Activity lists repos with a commit list; History is a timeline with Compare and Restore on hover', () => {
+        const p = src.projectsPanels;
+        for (const text of ['chartWorthy(r.recent_commits', "'commit-line'", 'pj-timeline', 'pj-tl-dot', "'Compare'", "'Restore'"]) expect(p).toContain(text);
+        const css = read('style.css');
+        for (const text of ['.pj-timeline', '.pj-tl-dot', '.pj-commits li', '.pj-textlink', '.pj-health-line', '.pj-archived', '.pj-figrow', '.pj-topbar']) expect(css).toContain(text);
+        expect(css).toMatch(/@media \(hover: hover\)[^@]*\.pj-timeline \.rev-actions \{ opacity: 0/);
+        expect(css).toMatch(/\.pj-topbar \.page-header-actions > \.domain-off-btn \{ border-color: transparent/);
+        // the sparkline's bar class and the header class must not share a name
+        expect(css).not.toMatch(/\.pj-bar \.page-header/);
     });
 });

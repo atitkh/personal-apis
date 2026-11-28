@@ -229,7 +229,8 @@ export async function renderPage(ctx, slug) {
     const pub = add(Object.assign(publicSection(page), { id: 'public' }));
     const notes = add(Object.assign(notesSection(page), { id: 'notes' }));
     const history = add(historySection(page));
-    panels.overview.append(h('div', { class: 'pj-overview' }, h('div', { class: 'pj-col-main' }, next.el, summary.el, preview.el, details.el), h('aside', { class: 'pj-rail', 'aria-label': 'Facts', 'data-key': 'rail' }, health.el, facts.el)));
+    // One calm column: the next step, health, activity, where and when, notes, and the key facts (read, with Edit).
+    panels.overview.append(h('div', { class: 'pj-overview' }, next.el, health.el, summary.el, h('aside', { class: 'pj-rail', 'aria-label': 'Facts', 'data-key': 'rail' }, facts.el), preview.el, details.el));
     panels.where.append(where.el);
     panels.activity.append(activity.el);
     panels.public.append(publish.el, pub.el);

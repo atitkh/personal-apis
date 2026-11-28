@@ -126,6 +126,8 @@ await check('the scratch hub has no token: the tab says so in words (naming the 
 await check('the Activity tab has no Save bar; Overview has its own', async () => {
     eq(await page.locator(`${P} [data-key="save:details"]`).isVisible(), false, 'hidden on activity');
     await tab('overview');
+    eq(await page.locator(`${P} [data-key="save:details"]`).count(), 0, 'Key facts are read-only until Edit');
+    await page.locator(`${P} [data-key="details-edit"]`).click();
     ok(await page.locator(`${P} [data-key="save:details"]`).isVisible(), 'visible on overview');
 });
 await check('a project without a Gitea repo says how to add one', async () => {
