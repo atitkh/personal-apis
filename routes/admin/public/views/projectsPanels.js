@@ -500,7 +500,7 @@ const LOG_MAX = 5000;
 export const logText = (t) => String(t || '').replace(/^-\s+\d{4}-\d{2}-\d{2}(?:[ T]\d{1,2}:\d{2})?\s*[:\u2013\u2014-]?\s*/, '');
 
 export function logSection(page) {
-    const base = `/projects/${encodeURIComponent(page.item.slug)}/log`;
+    const logUrl = `/projects/${encodeURIComponent(page.item.slug)}/log`;
     const el = h('div', { class: 'pj-logwrap' });
     const st = { type: '', entries: [], total: 0, next: null, loading: false, failed: '' };
     const input = h('textarea', { name: 'text', rows: '3', maxlength: String(LOG_MAX), 'aria-label': 'New log entry', 'data-key': 'log-input', placeholder: 'A decision, what shipped, what is blocked, or a note' });
@@ -516,7 +516,7 @@ export function logSection(page) {
             err.textContent = '';
             add.disabled = true;
             try {
-                await page.api(base, { method: 'POST', body: { text: input.value, type: kind.value } });
+                await page.api(logUrl, { method: 'POST', body: { text: input.value, type: kind.value } });
                 input.value = '';
                 toast('Entry added', { kind: 'good' });
                 await load(true);
@@ -534,7 +534,7 @@ export function logSection(page) {
         st.loading = true;
         try {
             const q = new URLSearchParams({ limit: String(LOG_PAGE), ...(st.type ? { type: st.type } : {}), ...(!fresh && st.next ? { before: String(st.next) } : {}) });
-            const r = await page.api(`${base}?${q}`);
+            const r = await page.api(`${logUrl}?${q}`);
             st.entries = fresh ? r.entries : st.entries.concat(r.entries);
             st.total = r.total;
             st.next = r.next_before;

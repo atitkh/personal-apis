@@ -360,7 +360,7 @@ describe('Projects pages: second design round (stage 6c)', () => {
         expect(p).not.toMatch(/variant: 'ghost', size: 'small', 'data-key': 'next-edit'/);
         expect(p).not.toContain("class: 'btn ghost small', href: '#'");
         const page = src.projectsPage;
-        expect(page).toMatch(/pj-overview'\s*\},\s*next\.el, health\.el, summary\.el,/);
+        expect(page).toMatch(/pj-overview'\s*\},\s*brief\.el,\s*next\.el, health\.el, summary\.el,/);
         expect(page).not.toContain('pj-col-main');
     });
 
@@ -380,5 +380,61 @@ describe('Projects pages: second design round (stage 6c)', () => {
         expect(css).toMatch(/\.pj-topbar \.page-header-actions > \.domain-off-btn \{ border-color: transparent/);
         // the sparkline's bar class and the header class must not share a name
         expect(css).not.toMatch(/\.pj-bar \.page-header/);
+    });
+});
+
+describe('Projects page: the log and the brief (stage 7b)', () => {
+    const css = read('style.css');
+
+    test('Log tab sits between Public page and Notes; Notes keeps notes_md; the Brief editor is on the Overview', () => {
+        expect(src.projectsPage).toContain("['public', 'Public page'], ['log', 'Log'], ['notes', 'Notes']");
+        expect(src.projectsPage).toMatch(/pj-overview' \}, brief\.el, next\.el/);
+        expect(src.projectsPage).toContain('panels.log.append(log.el)');
+        expect(src.projectsPanels).toContain("texts: ['notes_md', 'stack_notes', 'gotchas']");
+        expect(src.projectsPanels).toContain("export function briefSection");
+        for (const key of ['brief-edit', 'brief-input', 'brief-save', 'brief-count']) expect(src.projectsPanels).toContain(`'${key}'`);
+        expect(src.projectsPanels).toContain('const BRIEF_MAX = 1500');
+        expect(src.projectsPanels).toContain("maxlength: String(BRIEF_MAX)");
+        expect(src.projectsPanels).toContain('page.patch({ brief: v === \'\' ? null : v })');
+        expect(src.projectsKit).toContain("brief: 'overview'");
+    });
+
+    test('Log: add entry, type filter, timeline, load older; every call names a real admin route', () => {
+        const p = src.projectsPanels;
+        for (const key of ['log-input', 'log-type', 'log-add', 'log-filter', 'log-list', 'log-more', 'log-empty']) expect(p).toContain(`'${key}'`);
+        expect(p).toContain('`/projects/${encodeURIComponent(page.item.slug)}/log`');
+        expect(p).toContain('page.api(logUrl, { method: \'POST\'');
+        expect(p).toContain("body: { text: input.value, type: kind.value }");
+        expect(p).toContain('before: String(st.next)');
+        const routes = require('./__snapshots__/routes.json');
+        const all = Array.isArray(routes) ? routes : Object.values(routes).flat();
+        expect(all).toEqual(expect.arrayContaining(['GET /admin/api/projects/:slug/log', 'POST /admin/api/projects/:slug/log']));
+        // an entry can be added, never edited or removed from the dashboard log
+        expect(p.slice(p.indexOf('export function logSection'), p.indexOf('/* ---------- History'))).not.toMatch(/DELETE|PATCH|PUT/);
+    });
+
+    test('no inline styles or innerHTML in the new sections; the classes exist in the stylesheet', () => {
+        const p = src.projectsPanels.slice(src.projectsPanels.indexOf('export function briefSection'));
+        expect(p).not.toMatch(/innerHTML|style=|\.style\./);
+        for (const cls of ['pj-brief-text', 'pj-logwrap', 'pj-log-text', 'pj-log-type', 'pj-loglist', 'pj-logtl']) {
+            expect(css).toContain(`.${cls}`);
+            expect(src.projectsPanels).toContain(cls);
+        }
+    });
+
+    test('an imported entry\'s dated lead is not shown twice, other text is untouched', () => {
+        const line = src.projectsPanels.split('\n').find((l) => l.startsWith('export const logText'));
+        // eslint-disable-next-line no-new-func
+        const logText = new Function(`${line.replace('export ', '')}; return logText;`)();
+        expect(logText('- 2026-11-02 14:30 deployed v1')).toBe('deployed v1');
+        expect(logText('- 2026-11-02: decided')).toBe('decided');
+        expect(logText('- 2026-11-02 first\n  second line')).toBe('first\n  second line');
+        expect(logText('decided to wait')).toBe('decided to wait');
+        expect(logText('- an undated bullet')).toBe('- an undated bullet');
+    });
+
+    test('the activity page words project_logged', () => {
+        expect(read('views/activity.js')).toContain("case 'project_logged'");
+        expect(fs.readFileSync(path.join(__dirname, '../routes/admin/api/activity.js'), 'utf8')).toContain("'project_logged'");
     });
 });
