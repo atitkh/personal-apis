@@ -92,7 +92,7 @@ await check('Recently touched: only projects with a date, newest first within ea
     await go('projects?act=recent');
     await page.waitForSelector('.pj-card');
     eq((await cards()).join(','), 'orbit-probe,dusty-tool,old-idea');
-    eq(await page.locator('[aria-label="Filter by state"] [aria-current]').innerText().then((t) => t.replace(/,.*/, '')), 'Recently touched');
+    eq(await page.locator('[data-key="f-act"]').inputValue(), 'recent');
 });
 await check('Stale 21+ days: only active projects untouched for 21 days', async () => {
     await go('projects?act=stale');
