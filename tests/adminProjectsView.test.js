@@ -303,6 +303,31 @@ describe('Projects pages: shared categories and not-applicable facets (stage 6a)
         expect(src.projectsPanels).toContain("`na:${i.id}`");
     });
 
+    test('Health: a quiet Mark N/A next to Fix on the repo and location rows only; it sends the Key facts PATCH with the existing na values added', async () => {
+        const p = src.projectsPanels;
+        expect(p).toContain("textLink('Mark N/A'");
+        expect(p).toContain('`na-mark:${i.id}`');
+        expect(p).toContain('page.patch(naPatch(page.item, facet))');
+        const health = p.slice(p.indexOf('export function healthSection'), p.indexOf('function activityTotals'));
+        expect(health).not.toMatch(/style:|\.style\./); // no inline styles: the existing quiet link class
+        expect(health).toContain("textLink('Mark N/A', (event) => markNa(");
+        expect(read('style.css')).toContain('.pj-check-acts');
+        const kit = src.projectsKit;
+        const { markableFacet, naPatch } = new Function(`const naHas = (item, key) => Array.isArray(item && item.na) && item.na.includes(key);
+            ${kit.slice(kit.indexOf('const NA_MARKABLE'), kit.indexOf('export const healthScore')).replace(/export /g, '')}; return { markableFacet, naPatch };`)();
+        const bare = { repos: [], locations: [], na: ['not_deployed'] };
+        expect(markableFacet(bare, 'repo')).toBe('no_repo');
+        expect(markableFacet(bare, 'location')).toBe('no_location');
+        expect(markableFacet(bare, 'hosts')).toBeNull(); // only the repo and location rows
+        expect(markableFacet(bare, 'next')).toBeNull();
+        expect(markableFacet({ ...bare, repos: [{ url: 'x' }] }, 'repo')).toBeNull(); // it holds data: the server would answer na_conflict
+        expect(markableFacet({ ...bare, locations: [{ host: 'x' }] }, 'location')).toBeNull();
+        expect(markableFacet({ ...bare, na: ['no_repo'] }, 'repo')).toBeNull();
+        expect(naPatch(bare, 'no_repo')).toEqual({ na: ['not_deployed', 'no_repo'] });
+        expect(naPatch({ repos: [] }, 'no_location')).toEqual({ na: ['no_location'] });
+        expect(naPatch({ na: ['no_repo'] }, 'no_repo')).toEqual({ na: ['no_repo'] });
+    });
+
     test('Needs details, the card foot, the Activity tab and the summary respect N/A', () => {
         expect(src.projectsBoard).toMatch(/needsDetails = \(p\) => \(!p\.repo_count && !naHas\(p, 'no_repo'\)\) \|\| \(!p\.location_count && !naHas\(p, 'no_location'\)\)/);
         expect(src.projectsBoard).toContain('missingOf');

@@ -6,7 +6,7 @@ import {
 import { href as routeHref } from '../router.js';
 import {
     HOSTS, STATUS, NA_FACETS, naHas, cap, clip, fieldError, CODE_FIELD, TAB_OF, SECRET_HELP, field, textInput, area, toLines, formState, saveBar, listEditor, mdEditor,
-    choiceGroup, healthOf, findingsList, projectHref, askLint, repoError, NO_TOKEN, dayCounts, sparkline, chartWorthy, commitLine, shortDate, diffLines, machineChip } from './projectsKit.js';
+    choiceGroup, healthOf, markableFacet, naPatch, findingsList, projectHref, askLint, repoError, NO_TOKEN, dayCounts, sparkline, chartWorthy, commitLine, shortDate, diffLines, machineChip } from './projectsKit.js';
 
 const tabPanel = (id) => h('div', { class: 'pj-panel', id: `pj-panel-${id}`, role: 'tabpanel', 'aria-labelledby': `pj-tab-${id}`, 'data-panel': id, hidden: true });
 // A block under a quiet title; `title` may also be a ready heading row (see head).
@@ -229,6 +229,18 @@ export function detailsSection(page) {
 
 export function healthSection(page) {
     const el = h('div', { class: 'pj-healthwrap' });
+    // The same PATCH the Key facts form sends (the existing na values plus this one), then the page reloads: the row shows as N/A.
+    async function markNa(button, facet) {
+        button.disabled = true;
+        try {
+            const res = await page.patch(naPatch(page.item, facet));
+            if (res) toast(res.status === 'unchanged' ? 'Nothing changed' : 'Marked as not applicable', { kind: res.status === 'unchanged' ? 'info' : 'good' });
+            await page.reload();
+        } catch (e) {
+            if (e.status !== 401) toast(e.message, { kind: 'bad' });
+            button.disabled = false;
+        }
+    }
     return readSection(el, () => {
         const it = page.item;
         const counted = [...(naHas(it, 'no_location') ? [] : it.locations), ...(naHas(it, 'not_deployed') ? [] : it.deployments)];
@@ -246,7 +258,9 @@ export function healthSection(page) {
             h('ul', { class: 'pj-checks', 'data-key': 'health-list' }, [...missing, ...byDesign].map((i) => h('li', { class: `pj-check ${i.na ? 'is-na' : 'is-bad'}`, 'data-check': i.id },
                 h('span', { class: 'pj-dot', 'aria-hidden': 'true' }),
                 h('span', { class: 'pj-check-text' }, h('strong', { text: i.label }), i.na ? h('span', { class: 'muted', 'data-key': `na:${i.id}`, text: ` (N/A: ${i.why})` }) : h('span', { class: 'muted', text: ` ${i.fix}` })),
-                !i.na ? h('a', { class: 'pj-check-go', href: '#', onclick: (event) => { event.preventDefault(); page.show(i.tab); }, text: 'Fix' }) : null)))));
+                !i.na ? h('span', { class: 'pj-check-acts' },
+                    h('a', { class: 'pj-check-go', href: '#', onclick: (event) => { event.preventDefault(); page.show(i.tab); }, text: 'Fix' }),
+                    markableFacet(it, i.id) ? textLink('Mark N/A', (event) => markNa(event.currentTarget, markableFacet(it, i.id)), { 'data-key': `na-mark:${i.id}`, title: 'This project does not have one: leave it out of the checks' }) : null) : null)))));
     });
 }
 

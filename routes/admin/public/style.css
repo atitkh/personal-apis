@@ -2275,6 +2275,7 @@ a.pj-tile-link[aria-current="true"] { border-bottom-color: var(--accent); }
 .pj-check-text strong { font-weight: 400; }
 .pj-check.is-bad .pj-check-text strong { font-weight: 600; }
 .pj-check-go { font-weight: 600; }
+.pj-check-acts { display: inline-flex; gap: var(--sp3); align-items: baseline; }
 
 /* recent activity: three figures and a strip */
 .pj-spark { display: block; width: 100%; max-width: 420px; height: 44px; }

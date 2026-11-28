@@ -93,6 +93,14 @@ export function healthOf(f) {
         { id: 'page', label: 'Public page present', ok: Boolean(f.has_page), na: !f.published, why: 'not needed', tab: 'public', fix: 'A published project with no page text shows only its summary.' },
     ];
 }
+// "Mark N/A" on the Health rows of the repo and the location: only these two facets, only while the facet holds no data (the server
+// refuses with na_conflict otherwise). naPatch is the PATCH body the Key facts form would send: the existing na values plus the facet.
+const NA_MARKABLE = { repo: ['no_repo', 'repos'], location: ['no_location', 'locations'] };
+export const markableFacet = (item, checkId) => {
+    const m = NA_MARKABLE[checkId];
+    return m && !(Array.isArray(item[m[1]]) && item[m[1]].length) && !naHas(item, m[0]) ? m[0] : null;
+};
+export const naPatch = (item, facet) => ({ na: [...new Set([...(Array.isArray(item.na) ? item.na : []), facet])] });
 export const healthScore = (items) => { const live = items.filter((i) => !i.na); return { ok: live.filter((i) => i.ok).length, of: live.length }; };
 
 /* ---------- lint ---------- */
