@@ -9,6 +9,7 @@ import { THEMES, preference, setPreference, onThemeChange } from '../theme.js';
 import { timezoneSection, giteaSection, backupSection, everyWords } from './settingsForms.js';
 import { webhooksSection } from './webhooksSection.js';
 import { searchSection } from './searchSection.js';
+import { tailscaleSection, suggestionsPanel } from './tailscaleUi.js';
 
 function timeLeft(iso) {
     const ms = Date.parse(iso) - Date.now();
@@ -17,7 +18,7 @@ function timeLeft(iso) {
 }
 
 export async function render(ctx) {
-    const [o, session, conf, hooks, sem] = await Promise.all([ctx.api('/overview'), ctx.api('/session'), ctx.api('/settings'), ctx.api('/webhooks'), ctx.api('/search/settings')]);
+    const [o, session, conf, hooks, sem, ts] = await Promise.all([ctx.api('/overview'), ctx.api('/session'), ctx.api('/settings'), ctx.api('/webhooks'), ctx.api('/search/settings'), ctx.api('/entities/tailscale')]);
 
     const theme = segmented({
         label: 'Theme',
@@ -33,7 +34,7 @@ export async function render(ctx) {
     ctx.onCleanup(() => clearInterval(tick));
 
     const sections = {
-        general: () => [timezoneSection(ctx, conf), giteaSection(ctx, conf)],
+        general: () => [timezoneSection(ctx, conf), giteaSection(ctx, conf), tailscaleSection(ctx, ts), suggestionsPanel(ctx, ts, () => ctx.rerender())].filter(Boolean),
         appearance: () => [
         h('section', { class: 'panel setting', 'aria-labelledby': 's-theme' },
             h('div', {}, h('h2', { id: 's-theme', text: 'Theme' }),

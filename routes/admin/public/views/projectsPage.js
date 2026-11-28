@@ -28,15 +28,17 @@ export async function renderPage(ctx, slug) {
             action: h('a', { class: 'btn quiet small', href: boardHref(), text: 'Back to the projects' }),
         }));
     }
-    const [lint, ents, catalog] = await Promise.all([
+    const [lint, ents, catalog, ts] = await Promise.all([
         api(`${base}/lint`).then((r) => r.findings, () => null),
         api('/entities?limit=200').then((r) => r.entities, () => null),
         api('/projects/categories').then((r) => r.categories, () => []),
+        api('/entities/tailscale').then((r) => r.devices, () => []),
     ]);
+    const tsOf = new Map((ts || []).map((d) => [d.id, { online: d.online, last_seen: d.last_seen }]));
 
     const page = {
         item, lint, api, categories: catalog,
-        reg: (ents || []).filter((e) => e.kind === 'device' || e.kind === 'network').map((e) => ({ id: e.id, kind: e.kind, name: e.name, aliases: e.aliases || [] })),
+        reg: (ents || []).filter((e) => e.kind === 'device' || e.kind === 'network').map((e) => ({ id: e.id, kind: e.kind, name: e.name, aliases: e.aliases || [], ...(tsOf.has(e.id) ? tsOf.get(e.id) : {}) })),
         sections: [],
         anyDirty: () => page.sections.some((s) => s.dirty()),
     };

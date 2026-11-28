@@ -4,6 +4,7 @@
 //   #/entities?new=1          the New entity dialog (the palette uses it)
 // Names, aliases and notes are your own text and go in as text. Deleting is permanent and takes the entity's links with it;
 // the records themselves stay.
+import { tsDot, suggestionsPanel } from './tailscaleUi.js';
 import { linkedSection } from './linked.js';
 import { tabBar, suggestionsTab, takeFocus } from './entitySuggestions.js';
 import {
@@ -238,6 +239,8 @@ function entityDrawer(ctx, id, fromList, mark) {
                 h('dl', { class: 'facts' },
                     h('dt', { text: 'Added' }), h('dd', { text: when(item.created_at) }),
                     h('dt', { text: 'Last changed' }), h('dd', { text: `${ago(item.updated_at)} by ${actorName(item.updated_by)}` }),
+                    item.tailscale ? [h('dt', { text: 'Tailscale' }), h('dd', { 'data-key': 'ts-detail' }, tsDot(item.tailscale.online, item.tailscale.last_seen),
+                        ` ${item.tailscale.online === true ? 'Online' : item.tailscale.online === false ? 'Offline' : 'Unknown'}${item.tailscale.last_seen && item.tailscale.online !== true ? `, last seen ${ago(item.tailscale.last_seen)}` : ''}, synced ${ago(item.tailscale.synced_at)}${item.tailscale.in_peer_list ? '' : ' (no longer in the tailnet list)'}`)] : null,
                     item.project_record ? [h('dt', { text: 'Project record' }), h('dd', {}, h('a', { href: href('projects', [item.project_record.slug]), 'data-key': 'project-record-link', title: 'The project record this entity stands for', text: item.project_record.title }))] : null)),
             linkedSection(ctx, 'entities', item.id),
             h('section', { class: 'drawer-section', 'aria-labelledby': 'ed-history' },
@@ -358,6 +361,8 @@ export async function render(ctx) {
 
     const tab = q.get('tab') === 'suggested' ? 'suggested' : 'entities';
     const showRaw = q.get('show');
+    // The Devices filter shows the Tailscale peers no device claims yet (Add / Dismiss); with no Tailscale there is nothing to show.
+    const tsData = kind === 'device' && tab === 'entities' ? await ctx.api('/entities/tailscale').catch(() => null) : null;
     const [data, sug] = await Promise.all([
         ctx.api('/entities?limit=200'),
         ctx.api(`/entities/suggestions?status=${tab === 'suggested' && ['accepted', 'dismissed', 'all'].includes(showRaw) ? showRaw : 'pending'}&limit=${tab === 'suggested' ? 200 : 1}`),
@@ -423,6 +428,7 @@ export async function render(ctx) {
         pageHeader({ lede: 'The people, projects, organizations and topics your records can be linked to. Search finds them by name or any other name.', actions: add }),
         tabBar('entities', pending),
         all.length ? h('div', { class: 'toolbar filter-bar' }, h('div', { class: 'filters' }, chips), searchForm) : null,
+        tsData ? suggestionsPanel(ctx, tsData, () => ctx.rerender()) : null,
         h('div', { class: 'entity-panel' },
             all.length ? h('p', { class: 'note entity-total', 'aria-live': 'polite', text: kind || text ? `${shown.length} of ${plural(all.length, 'entity', 'entities')}` : plural(all.length, 'entity', 'entities') }) : null,
             body));

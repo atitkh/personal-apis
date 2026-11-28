@@ -1,6 +1,7 @@
 // Shared pieces of the Projects pages (the board in projectsBoard.js, one project's page in projectsPage.js): the vocabulary,
 // chips, the health checklist, the editors (lists of small records with the machine picker, markdown with a live preview),
 // the save bar (unsaved / saved state), the commit sparkline and the revision compare. Server text only ever goes in as text.
+import { tsDot, tsWords } from './tailscaleUi.js';
 import { h, svg, button, plural, ago, confirmDialog } from '../ui.js';
 import { href } from '../router.js';
 import { render as renderMarkdown } from '../markdown.js';
@@ -67,11 +68,14 @@ export const publishedChip = (p) => h('span', { class: `pj-pub${p.published ? ' 
 
 // A machine a project uses, as text; one the registry does not know (legacy free text) is drawn as a warning.
 export function machineChip(m, { link = false } = {}) {
+    // A device the Tailscale sync knows carries a small dot (green online, grey offline, hollow unknown) and its last seen in the tooltip.
+    const online = m.online !== undefined ? m.online : m.host_online;
+    const seen = m.last_seen !== undefined ? m.last_seen : m.host_last_seen;
+    const known = !m.unlinked && online !== undefined;
     const el = h('span', {
         class: `pj-machine${m.unlinked ? ' is-unlinked' : ''}`, 'data-key': m.unlinked ? 'machine-unlinked' : 'machine',
-        title: m.unlinked ? `"${m.host}" is not a registered machine. Link it on the Where it lives tab.` : `${cap(m.kind || m.host_kind || 'device')}: ${m.host}`,
-        text: m.host,
-    });
+        title: m.unlinked ? `"${m.host}" is not a registered machine. Link it on the Where it lives tab.` : `${cap(m.kind || m.host_kind || 'device')}: ${m.host}${known ? ` (${tsWords(online, seen)})` : ''}`,
+    }, known ? tsDot(online, seen) : null, m.host);
     return link ? h('a', { class: 'pj-machine-link', href: link }, el) : el;
 }
 
@@ -224,7 +228,7 @@ export function listEditor({ name, label, hint, cols, items, addText, max, keep,
         const groups = [['device', 'Devices'], ['network', 'Networks']];
         for (const [kind, text] of groups) {
             const ms = reg.filter((m) => m.kind === kind);
-            if (ms.length) el.append(h('optgroup', { label: text }, ms.map((m) => h('option', { value: m.name, text: m.name, title: (m.aliases || []).length ? `Also: ${m.aliases.join(', ')}` : null }))));
+            if (ms.length) el.append(h('optgroup', { label: text }, ms.map((m) => h('option', { value: m.name, text: m.online === undefined ? m.name : `${m.name} ${m.online === true ? '(online)' : m.online === false ? '(offline)' : ''}`.trim(), title: [(m.aliases || []).length ? `Also: ${m.aliases.join(', ')}` : '', m.online === undefined ? '' : tsWords(m.online, m.last_seen)].filter(Boolean).join('. ') || null }))));
         }
         const cur = item.host == null ? '' : String(item.host);
         const known = cur && reg.some((m) => m.name.toLowerCase() === cur.toLowerCase());

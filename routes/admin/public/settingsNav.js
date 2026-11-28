@@ -1,7 +1,7 @@
 // The sections of the Settings page: one list for the sub-nav, the hash routes (#/settings/<id>) and the
 // command palette. General is the default.
 export const SETTINGS_SECTIONS = [
-    { id: 'general', title: 'General', keywords: 'time zone timezone' },
+    { id: 'general', title: 'General', keywords: 'time zone timezone gitea tailscale' },
     { id: 'appearance', title: 'Appearance', keywords: 'theme dark light' },
     { id: 'account', title: 'Account', keywords: 'session sign out' },
     { id: 'backups', title: 'Backups', keywords: 'backup folder schedule' },

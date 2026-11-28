@@ -57,7 +57,7 @@ const ICON = {
     webhook_created: 'agents', webhook_updated: 'agents', webhook_deleted: 'agents', webhook_tested: 'agents', webhook_run: 'agents',
     preference_set: 'preferences', preference_updated: 'preferences', preference_unset: 'preferences', preference_restored: 'preferences', preference_deleted: 'preferences',
     note_created: 'notes', note_updated: 'notes', note_restored: 'notes', note_trashed: 'notes', note_untrashed: 'notes', note_deleted: 'notes',
-    entity_created: 'entities', entity_updated: 'entities', entity_restored: 'entities', entity_deleted: 'entities', entity_suggestion_filed: 'entities', entity_suggestion_accepted: 'entities', entity_suggestion_dismissed: 'entities', entity_suggestion_deleted: 'entities', entity_suggestions_dismissed: 'entities',
+    entity_created: 'entities', entity_updated: 'entities', entity_restored: 'entities', entity_deleted: 'entities', entity_suggestion_filed: 'entities', entity_suggestion_accepted: 'entities', entity_suggestion_dismissed: 'entities', entity_suggestion_deleted: 'entities', entity_suggestions_dismissed: 'entities', machine_pruned: 'entities', machine_suggestion_accepted: 'entities', machine_suggestion_dismissed: 'entities',
     lifelog_pushed: 'agents', lifelog_observation_added: 'agents', lifelog_episode_created: 'agents', lifelog_episode_updated: 'agents',
     lifelog_episode_restored: 'agents', lifelog_episode_linked: 'agents', lifelog_episode_unlinked: 'agents', lifelog_forgotten: 'warn', lifelog_episode_deleted: 'warn', lifelog_cancelled_deleted: 'warn',
     deadline_created: 'calendar', deadline_updated: 'calendar', deadline_done: 'calendar', deadline_ended: 'calendar', deadline_restored: 'calendar',
@@ -195,6 +195,9 @@ function sentence(e) {
     case 'entity_suggestion_filed': return [who, ` filed ${entityWhat(d)} for review`];
     case 'entity_suggestion_accepted': return [who, ` accepted a suggested ${d.kind || 'entity'}`];
     case 'entity_suggestion_dismissed': return [who, ' dismissed a suggested entity'];
+    case 'machine_pruned': return [who, ` removed an unused device that left the tailnet (${d.reason === 'stale' ? 'offline too long' : 'no longer listed'}; kept in the prune ledger)`];
+    case 'machine_suggestion_accepted': return [who, ' added a tailnet machine as a device'];
+    case 'machine_suggestion_dismissed': return [who, ' dismissed a tailnet machine'];
     case 'entity_suggestions_dismissed': return [who, ` dismissed ${plural(d.count || 0, 'waiting name')} in the entities queue`];
     case 'entity_suggestion_deleted': return d.count != null ? [who, ` deleted ${plural(d.count, 'suggested name')} from the entities queue`] : [who, ' deleted a suggested name from the entities queue'];
     case 'entity_deleted': return [who, ` deleted ${entityWhat(d)}${d.links ? ` and ${d.links} link${d.links === 1 ? '' : 's'}` : ''}`];

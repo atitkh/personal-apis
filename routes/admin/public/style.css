@@ -2427,3 +2427,12 @@ textarea.pj-md { width: 100%; min-height: 360px; padding: var(--sp3) var(--sp4);
 @media (prefers-reduced-motion: reduce) {
     .projects * { transition: none !important; }
 }
+
+/* Tailscale (stage 8): the online dot and the suggestions list. No inline styles; colour is a class. */
+.ts-dot { display: inline-block; flex: none; width: 8px; height: 8px; margin-right: 5px; border-radius: 999px; vertical-align: middle; background: transparent; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+.ts-dot.is-on { background: var(--good); box-shadow: none; }
+.ts-dot.is-off { background: var(--neutral); box-shadow: none; }
+.ts-suggest .ts-sug-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ts-sug { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.ts-sug-name { font-weight: 600; }
+.ts-sug-actions { margin-left: auto; display: inline-flex; gap: 6px; }

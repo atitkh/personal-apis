@@ -2,6 +2,7 @@ const entities = require('../../../services/entities');
 const suggestions = require('../../../services/entitySuggestions');
 const bridge = require('../../../services/entityBridge');
 const tailscale = require('../../../services/tailscaleSync');
+const settings = require('../../../services/settings');
 const audit = require('../../../services/audit');
 const { adminHandler } = require('../../lib/handle');
 const { adminChanged } = require('../../lib/changed');
@@ -45,7 +46,8 @@ module.exports = (api) => {
     // Tailscale sync (admin only). Unavailable is a normal answer, never an error. Audit rows: counts and ids only (a prune is audited by the service).
     const tsHandler = adminHandler(tailscale.TailscaleError, 'admin tailscale error:', { extra: true, async: true });
     const tsPayload = (conn) => ({
-        ...tailscale.state(conn), settings: tailscale.config(conn),
+        ...tailscale.state(conn),
+        settings: Object.fromEntries(['sync', 'refresh_minutes', 'ignore_mobile', 'stale_days', 'offline_alert_hours', 'auto_prune', 'socket'].map((k) => [k, settings.get(conn, `tailscale_${k}`)])),
         devices: [...tailscale.statusMap(conn)].map(([id, v]) => ({ id, ...v })),
         suggestions: tailscale.suggestions(conn),
     });
