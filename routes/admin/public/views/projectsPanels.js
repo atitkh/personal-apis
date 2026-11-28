@@ -317,7 +317,7 @@ export function activitySection(page) {
     const sec = readSection(el, () => {
         const a = page.item.activity || { configured: false, repos: [] };
         const t = activityTotals(a);
-        el.replaceChildren(
+        el.replaceChildren(...[
             h('div', { class: 'section-head' }, h('h3', { text: 'Gitea activity' }), a.configured && a.repos.length ? refresh : null),
             h('p', { class: 'note', text: 'Read from Gitea by the hub (read only). Private: it is not part of the public page.' }),
             !a.configured ? h('p', { class: 'note', 'data-key': 'activity-not-configured', text: NO_TOKEN }) : null,
@@ -325,7 +325,7 @@ export function activitySection(page) {
                 : !a.repos.length ? h('p', { class: 'note', 'data-key': 'activity-no-repos', text: 'No Gitea repo is listed for this project. Add one under Where it lives (host Gitea, with its owner and name), or use Find Gitea repos on the Projects page.' }) : null,
             page.item.last_touched_at ? h('dl', { class: 'facts' }, fact('Last touched', `${when(page.item.last_touched_at)} (${ago(page.item.last_touched_at)})`),
                 t.ok.length ? fact('Over all repos', `${plural(t.commits, 'commit')} in 30 days, ${plural(t.prs, 'open pull request')}, ${plural(t.issues, 'open issue')}`) : null) : null,
-            ...a.repos.map(repoBlock));
+            ...a.repos.map(repoBlock)].filter(Boolean));
     });
     return sec;
 }
