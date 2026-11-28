@@ -44,6 +44,8 @@ const settleDrawer = async () => {
     await page.waitForTimeout(400);
 };
 const go = async (hash) => { await settleDrawer(); await page.goto(`${BASE}#/${hash}`); await page.waitForLoadState('networkidle'); await page.waitForSelector('.content .view', { timeout: 8000 }); };
+// the board's less used actions live in the More menu
+const menuItem = async (key) => { await page.locator('[data-key="board-menu-button"]').click(); await page.locator(`[data-key="${key}"]`).click(); };
 const hashNow = () => page.evaluate(() => location.hash);
 const text = (sel) => page.locator(sel).first().innerText();
 const waitToast = (re) => page.waitForFunction((src) => new RegExp(src, 'i').test(document.querySelector('.toast-stack') ? document.querySelector('.toast-stack').innerText : ''), re.source, { timeout: 6000 });
@@ -141,12 +143,12 @@ await check('the activity is in the project API (admin) and absent from the publ
 await check('Refresh Gitea in the header says there is no token; nothing breaks', async () => {
     await go('projects');
     await page.waitForSelector('.pj-card');
-    await page.locator('[data-key="refresh-all"]').click();
+    await menuItem('refresh-all');
     await waitToast(/no Gitea token/);
     eq(await page.locator('.pj-card').count(), 4);
 });
 await check('Find Gitea repos opens a drawer that says there is no token', async () => {
-    await page.locator('[data-key="find-repos"]').click();
+    await menuItem('find-repos');
     await page.waitForSelector(`${D}`);
     await page.waitForSelector(`${D} [data-key="finder-not-configured"]`);
     ok(/GITEA_ACCESS_TOKEN/.test(await text(`${D} [data-key="finder-not-configured"]`)), 'notice');

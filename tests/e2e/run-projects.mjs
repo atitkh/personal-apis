@@ -37,6 +37,8 @@ page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`); });
 
 const go = async (hash) => { await page.goto(`${BASE}#/${hash}`); await page.waitForLoadState('networkidle'); await page.waitForSelector('.content .view', { timeout: 8000 }); await page.waitForTimeout(150); };
+// the board's less used actions live in the More menu
+const menuItem = async (key) => { await page.locator('[data-key="board-menu-button"]').click(); await page.locator(`[data-key="${key}"]`).click(); };
 const hashNow = () => page.evaluate(() => location.hash);
 const text = (sel) => page.locator(sel).first().innerText();
 const waitToast = (re) => page.waitForFunction((src) => new RegExp(src, 'i').test(document.querySelector('.toast-stack') ? document.querySelector('.toast-stack').innerText : ''), re.source, { timeout: 6000 });
@@ -86,8 +88,8 @@ await check('the stats header shows the totals and matches the stats endpoint', 
     eq(await val('stat:commits'), '12', 'commits in 30 days');
     eq(await val('stat:needs'), String(s.needs_details));
     eq(await val('stat:unlinked'), '1', 'one unlinked machine (Legacy Rig)');
-    ok((await text('[data-key="stat:commits"]')).includes('1 repo read from Gitea'), 'commits sub');
-    ok((await text('[data-key="stat:total"]')).includes('4 active'), 'active sub');
+    eq(await page.locator('[data-key="stat:commits"] .pj-tile-link').getAttribute('title'), '1 repo read from Gitea', 'commits caption');
+    eq(await page.locator('[data-key="stat:total"] .pj-tile-link').getAttribute('title'), '4 active', 'active caption');
 });
 await check('the status strip counts each status and the board has one column per status in order', async () => {
     eq((await page.locator('.pj-strip .pj-strip-link').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ')).join(' | '), 'All 50 | Active 4 | Paused 1 | Idea 2 | Shipped 42 | Archived 1');
@@ -600,7 +602,7 @@ await check('cards show category chips; the category filter narrows the board, k
 });
 await check('Manage categories: the shared list with counts, file-owned ones locked, add, rename (projects follow), reorder, delete refused while used and allowed when free', async () => {
     await go('projects');
-    await page.locator('[data-key="manage-categories"]').click();
+    await menuItem('manage-categories');
     await page.waitForSelector('[data-key="cat-list"] [data-key^="cat:"]');
     eq(await page.locator('[data-key="cat-list"] > li').count(), 9);
     eq(await page.locator('[data-key="cat-list"] [data-key="file-owned"]').count(), 3, 'three file-owned');
@@ -627,7 +629,7 @@ await check('Manage categories: the shared list with counts, file-owned ones loc
     ok((await api('/projects/categories')).body.categories.some((c) => c.name === 'Audio'), 'still there');
     await patchApi('pulsar-clock', { categories: ['Webapp'] });
     await page.keyboard.press('Escape'); await page.waitForTimeout(300);
-    await page.locator('[data-key="manage-categories"]').click();
+    await menuItem('manage-categories');
     await page.waitForSelector('[data-key="cat:Audio"]');
     await page.locator('[data-key="cat-delete:Audio"]').click();
     await page.waitForSelector(`${dlg}`);
@@ -638,7 +640,7 @@ await check('Manage categories: the shared list with counts, file-owned ones loc
 });
 await check('renaming a category from the panel changes the chip on the board once the drawer closes', async () => {
     await go('projects');
-    await page.locator('[data-key="manage-categories"]').click();
+    await menuItem('manage-categories');
     await page.waitForSelector('[data-key="cat:Game"]');
     await page.locator('[data-key="cat-rename:Game"]').click();
     await page.fill('[data-key="cat-rename-input"]', 'Games'); await page.locator('[data-key="cat-rename-save"]').click();

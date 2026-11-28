@@ -5,7 +5,7 @@
 //   #/projects?new=1   opens the quick add form (the palette uses it)
 // The list rows carry no notes or page text; the stats endpoint adds the machine names and commits per project (admin only, no private text).
 import {
-    h, icon, button, plural, ago, when, emptyState, toast, pageHeader, openDrawer } from '../ui.js';
+    h, icon, button, plural, ago, when, emptyState, toast, openDrawer } from '../ui.js';
 import { href, navigate } from '../router.js';
 import { manageCategories } from './projectsCategories.js';
 import {
@@ -23,6 +23,7 @@ export const boardHref = () => href('projects', [], lastQuery);
 let quickOpen = false;
 export const closeQuick = () => { quickOpen = false; };
 let side = null; // the Find Gitea repos drawer
+let archivedOpen = false; // the Archived section under the board stays open across re-renders
 
 const stamp = (p) => Date.parse(p.last_touched_at || p.updated_at) || 0;
 function sorter(sort) {
@@ -73,10 +74,11 @@ function card(p, hosts, showNeeds) {
 /* ---------- stats ---------- */
 
 // A figure: a large number with a small caption under it. No box; a figure that filters the board is a link.
+// The longer caption is the tooltip, so a figure is one short line: a number and its name.
 function figure({ value, label, sub, to, current, key, tone, minor }) {
-    const body = [h('span', { class: 'stat-value', text: String(value) }), h('span', { class: 'stat-label', text: label }), sub ? h('span', { class: 'stat-sub', text: sub }) : null];
+    const body = [h('span', { class: 'stat-value', text: String(value) }), h('span', { class: 'stat-label', text: label })];
     return h('li', { class: `stat-tile pj-tile${tone ? ` is-${tone}` : ''}${minor ? ' is-minor' : ''}`, 'data-key': key },
-        to ? h('a', { class: 'pj-tile-link', href: to, 'aria-current': current ? 'true' : null }, body) : h('div', { class: 'pj-tile-link' }, body));
+        to ? h('a', { class: 'pj-tile-link', href: to, title: sub || null, 'aria-current': current ? 'true' : null }, body) : h('div', { class: 'pj-tile-link', title: sub || null }, body));
 }
 
 function statsHeader(all, stats, f, query) {
@@ -94,7 +96,7 @@ function statsHeader(all, stats, f, query) {
     const machines = stats ? stats.machines : [];
     const to = (patch) => href('projects', [], query(patch));
     const only = (patch) => to({ status: '', vis: '', act: '', q: '', ...patch }); // a figure is a view of its own: it drops the other filters
-    // Four figures carry the summary; the two quieter ones (commits, machines) trail them in smaller type.
+    // The figures are one line: a number and its name each; the two quieter ones (commits, machines) trail them in muted type.
     const figures = h('ul', { class: 'stat-grid pj-stats', 'data-key': 'stats' },
         figure({ value: n.projects, label: 'Projects', sub: `${n.active} active`, key: 'stat:total', to: only({}) }),
         figure({ value: n.published, label: 'Published', sub: `${n.projects - n.published} private`, key: 'stat:published', to: only({ vis: 'published' }), current: f.vis === 'published' }),
@@ -110,7 +112,7 @@ function statsHeader(all, stats, f, query) {
             h('span', { text: 'All' }), h('span', { class: 'pj-strip-n', text: String(all.length) }))),
         STATUSES.map(([k, label]) => h('li', {}, h('a', { class: `pj-strip-link is-${k}`, href: to({ status: k }), 'data-key': `chip:${k}`, 'aria-current': f.status === k ? 'true' : null },
             h('span', { class: `pj-dot is-${k}`, 'aria-hidden': 'true' }), h('span', { text: label }), h('span', { class: 'pj-strip-n', text: String(counts[k]) }))))));
-    return h('section', { class: 'pj-top', 'aria-label': 'Project statistics' }, figures, strip);
+    return { figures, strip };
 }
 
 /* ---------- the toolbar ---------- */
@@ -200,7 +202,7 @@ function findRepos(ctx) {
     const handle = openDrawer({
         title: 'Find Gitea repos', subtitle: 'Repos that no project lists yet', content: body, wide: true,
         onClose: () => { if (side === handle) side = null; if (linkedAny) ctx.rerender(); },
-        returnFocus: () => document.querySelector('[data-key="find-repos"]'),
+        returnFocus: () => document.querySelector('[data-key="board-menu-button"]'),
     });
     side = handle;
 
@@ -257,8 +259,8 @@ async function refreshAll(ctx, btn) {
 
 /* ---------- the board ---------- */
 
-function column(key, label, rows, hostsOf, showNeeds) {
-    return h('section', { class: `pj-col is-${key}`, 'data-status': key, 'aria-labelledby': `pj-g-${key}` },
+function column(key, label, rows, hostsOf, showNeeds, bare) {
+    return h('section', { class: `pj-col is-${key}${bare ? ' is-bare' : ''}`, 'data-status': key, 'aria-labelledby': `pj-g-${key}` },
         h('h2', { id: `pj-g-${key}`, class: 'pj-col-head' }, h('span', { class: `pj-dot is-${key}`, 'aria-hidden': 'true' }), h('span', { text: label }), h('span', { class: 'pj-col-n', text: String(rows.length) })),
         h('ul', { class: 'pj-col-body' }, rows.map((p) => card(p, hostsOf(p), showNeeds))));
 }
@@ -297,9 +299,18 @@ export async function renderBoard(ctx) {
     const filtered = Boolean(f.status || f.vis || f.act || f.cat || f.q);
 
     const addButton = button({ text: 'New project', iconName: 'plus', 'data-key': 'new-project', onClick: () => openQuick() });
-    const manage = button({ text: 'Manage categories', variant: 'ghost', 'data-key': 'manage-categories', onClick: () => manageCategories(ctx, { onChange: () => ctx.rerender() }) });
-    const find = button({ text: 'Find Gitea repos', variant: 'ghost', 'data-key': 'find-repos', onClick: () => findRepos(ctx) });
-    const refresh = button({ text: 'Refresh Gitea', variant: 'ghost', 'data-key': 'refresh-all', onClick: (event) => refreshAll(ctx, event.currentTarget) });
+    // The less used actions sit in one overflow menu next to the primary button.
+    const menu = h('details', { class: 'pj-menu', 'data-key': 'board-menu' });
+    const item = (text, key, onClick) => button({ text, variant: 'ghost', 'data-key': key, onClick: (event) => { menu.open = false; onClick(event); } });
+    menu.append(h('summary', { class: 'btn quiet', 'aria-label': 'More actions', 'data-key': 'board-menu-button' }, h('span', { text: 'More' }), icon('more')),
+        h('div', { class: 'pj-menu-list', role: 'group', 'aria-label': 'Projects actions' },
+            item('Manage categories', 'manage-categories', () => manageCategories(ctx, { onChange: () => ctx.rerender() })),
+            item('Find Gitea repos', 'find-repos', () => findRepos(ctx)),
+            item('Refresh Gitea', 'refresh-all', (event) => refreshAll(ctx, event.currentTarget))));
+    menu.addEventListener('keydown', (event) => { if (event.key === 'Escape' && menu.open) { menu.open = false; menu.querySelector('summary').focus(); } });
+    const menuClose = (event) => { if (!menu.contains(event.target)) menu.open = false; };
+    document.addEventListener('click', menuClose);
+    ctx.onCleanup(() => document.removeEventListener('click', menuClose));
 
     const quickSlot = h('div', { class: 'pj-quick-slot' });
     function openQuick() {
@@ -319,19 +330,27 @@ export async function renderBoard(ctx) {
         body = h('section', { class: `pj-flat is-${f.status}`, 'data-status': f.status, 'aria-label': STATUS[f.status] },
             h('ul', { class: 'pj-grid' }, shown.map((p) => card(p, hostsOf(p), f.act === 'needs'))));
     } else {
-        const cols = STATUSES.filter(([k]) => shown.some((p) => p.status === k));
-        body = h('div', { class: 'pj-board', 'data-key': 'board' }, cols.map(([k, label]) => column(k, label, shown.filter((p) => p.status === k), hostsOf, f.act === 'needs')));
+        // The first four statuses are the board; Archived is a collapsed section under it, so the columns always fit the page.
+        const cols = STATUSES.filter(([k]) => k !== 'archived' && shown.some((p) => p.status === k));
+        const old = shown.filter((p) => p.status === 'archived');
+        const archived = old.length ? h('details', { class: 'pj-archived', 'data-key': 'archived-toggle', open: archivedOpen || null, ontoggle: (event) => { archivedOpen = event.currentTarget.open; } },
+            h('summary', {}, h('span', { text: 'Archived' }), h('span', { class: 'pj-strip-n', text: String(old.length) })),
+            h('div', { class: 'pj-archived-body' }, column('archived', 'Archived', old, hostsOf, f.act === 'needs', true))) : null;
+        body = h('div', { class: 'pj-board-wrap' },
+            cols.length ? h('div', { class: 'pj-board', 'data-key': 'board' }, cols.map(([k, label]) => column(k, label, shown.filter((p) => p.status === k), hostsOf, f.act === 'needs'))) : null,
+            archived);
     }
 
+    // The header row: the status filter on the left, the primary action, the overflow menu and (from the shell) Switch off on the right.
+    const top = rows.length ? statsHeader(rows, stats, f, query) : null;
+    const countEl = h('p', { class: 'note pj-count', 'aria-live': 'polite', 'data-key': 'p-count', text: `${filtered ? `${shown.length} of ` : ''}${plural(rows.length, 'project')}${data.total > rows.length ? `, the first ${rows.length} of ${data.total}` : ''}.` });
     const node = h('div', { class: 'view projects pj-home' },
-        pageHeader({
-            lede: 'Where each project lives, how to run it, where it runs and what is next.',
-            actions: [manage, find, refresh, addButton],
-        }),
-        rows.length ? statsHeader(rows, stats, f, query) : null,
+        h('header', { class: 'page-header pj-bar' },
+            h('div', { class: 'page-header-main' }, top ? top.strip : null),
+            h('div', { class: 'page-header-actions' }, addButton, menu)),
+        top ? h('div', { class: 'pj-figrow' }, top.figures, countEl) : null,
         quickSlot,
         rows.length ? toolbar(f, rows, query, catalog) : null,
-        rows.length ? h('p', { class: 'note', 'aria-live': 'polite', 'data-key': 'p-count', text: `${filtered ? `${shown.length} of ` : ''}${plural(rows.length, 'project')}${data.total > rows.length ? `, the first ${rows.length} of ${data.total}` : ''}.` }) : null,
         body);
 
     ctx.onCleanup(() => { if (side) { const s = side; side = null; s.close(true); } });
