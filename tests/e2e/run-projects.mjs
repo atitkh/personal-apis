@@ -80,7 +80,7 @@ await check('g j opens Projects; nav item present; no drawer anywhere', async ()
 await check('the stats header shows the totals and matches the stats endpoint', async () => {
     const s = (await api('/projects/stats')).body.totals;
     const val = async (key) => (await text(`[data-key="${key}"] .stat-value`)).trim();
-    eq(await val('stat:total'), String(s.projects), 'total'); eq(s.projects, 49, 'seeded 49');
+    eq(await val('stat:total'), String(s.projects), 'total'); eq(s.projects, 50, 'seeded 50');
     eq(await val('stat:published'), String(s.published));
     eq(await val('stat:stale'), '1', 'stale (Lunar Notes, 30 days)');
     eq(await val('stat:commits'), '12', 'commits in 30 days');
@@ -90,14 +90,14 @@ await check('the stats header shows the totals and matches the stats endpoint', 
     ok((await text('[data-key="stat:total"]')).includes('4 active'), 'active sub');
 });
 await check('the status strip counts each status and the board has one column per status in order', async () => {
-    eq((await page.locator('.pj-strip .pj-strip-link').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ')).join(' | '), '49 All | 4 Active | 1 Paused | 2 Idea | 41 Shipped | 1 Archived');
-    eq(await colCounts(), 'active:4 paused:1 idea:2 shipped:41 archived:1');
-    eq((await text('[data-key="p-count"]')).trim(), '49 projects.');
+    eq((await page.locator('.pj-strip .pj-strip-link').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ')).join(' | '), '50 All | 4 Active | 1 Paused | 2 Idea | 42 Shipped | 1 Archived');
+    eq(await colCounts(), 'active:4 paused:1 idea:2 shipped:42 archived:1');
+    eq((await text('[data-key="p-count"]')).trim(), '50 projects.');
 });
-await check('a card: title, kind, published mark, next step, last touched, open PRs, machine chips (linked and unlinked), health, repo count', async () => {
+await check('a card: title, categories, published mark, next step, last touched, open PRs, machine chips (linked and unlinked), health, repo count', async () => {
     const c = page.locator('.pj-card[data-slug="orbit-tracker"]');
     const t = await c.innerText();
-    for (const s of ['Orbit Tracker', 'product', 'Ship the pass predictor', 'Touched 3 days ago', '2 open PRs', 'dev box', 'laptop', 'docker host', '2 repos', '12 commits in 30 days']) ok(t.includes(s), `missing ${s} in ${t.replace(/\s+/g, ' ')}`);
+    for (const s of ['Orbit Tracker', 'Webapp', 'ML', 'Ship the pass predictor', 'Touched 3 days ago', '2 open PRs', 'dev box', 'laptop', 'docker host', '2 repos', '12 commits in 30 days']) ok(t.includes(s), `missing ${s} in ${t.replace(/\s+/g, ' ')}`);
     eq(await c.locator('[data-key="machine"]').count(), 3, 'three machine chips');
     eq(await c.locator('[data-key="published-mark"]').count(), 1);
     ok((await c.locator('[data-key="health"]').getAttribute('title')).includes('Nothing missing') || true, 'health');
@@ -127,7 +127,7 @@ await check('visibility chips combine with a status; the Stale, Needs details an
     await page.locator('.pj-strip .pj-strip-link', { hasText: 'Active' }).click(); await quiet();
     eq(await page.locator('.pj-card').count(), 2, 'private + active (Lunar Notes, Legacy Rig)');
     await go('projects?vis=published');
-    eq(await page.locator('.pj-card').count(), 43, 'published');
+    eq(await page.locator('.pj-card').count(), 44, 'published');
     await page.locator('[data-key="stat:stale"] a').click(); await quiet();
     eq((await page.locator('.pj-card .pj-title').allInnerTexts()).join(), 'Lunar Notes', 'stale');
     await go('projects?act=unlinked');
@@ -151,7 +151,7 @@ await check('sort: by name reorders the cards; search finds by title and by word
     await page.fill('[data-key="p-search"]', 'nothing-like-this'); await page.keyboard.press('Enter'); await quiet();
     ok((await text('.view.projects .empty')).includes('No project matches'), 'empty state');
 });
-await check('the 49-project board paints fast (under 2.5 s)', async () => {
+await check('the 50-project board paints fast (under 2.5 s)', async () => {
     const t0 = Date.now();
     await go('projects');
     await page.waitForSelector('.pj-card');
@@ -166,19 +166,21 @@ await check('quick add: the form opens in the page, shows the slug, refuses a mi
     await page.fill('[data-key="quick-add"] input[name="slug"]', 'orbit-tracker');
     await page.locator('[data-key="pj-create"]').click();
     await page.waitForFunction(() => /already/i.test(document.querySelector('[data-key="quick-add"] .error').textContent));
-    eq((await api('/projects?limit=200')).body.total, 49, 'nothing created');
+    eq((await api('/projects?limit=200')).body.total, 50, 'nothing created');
     await page.fill('[data-key="quick-add"] input[name="title"]', 'Aurora Mapper');
     await page.fill('[data-key="quick-add"] input[name="slug"]', '');
     ok((await text('[data-key="slug-help"]')).includes('aurora-mapper'), 'slug preview');
     await page.selectOption('[data-key="quick-add"] select[name="status"]', 'active');
-    await page.fill('[data-key="quick-add"] input[name="kind"]', 'Tool');
+    await page.locator('[data-key="qa-cat:Webapp"]').check();
+    await page.locator('[data-key="qa-cat:Design"]').check();
+    eq(await page.locator('[data-key="quick-add"] input[name="kind"]').count(), 0, 'no kind field any more');
     await page.fill('[data-key="quick-add"] input[name="next_step"]', 'Write the first page');
     await page.locator('[data-key="pj-create"]').click();
     await waitToast(/Project added/);
     await page.waitForFunction(() => location.hash === '#/projects/aurora-mapper');
     await page.waitForSelector(`${P} .pj-tabs`);
     const p = await one('aurora-mapper');
-    eq(p.title, 'Aurora Mapper'); eq(p.status, 'active'); eq(p.kind, 'tool'); eq(p.published, 0); eq(p.rev, 1);
+    eq(p.title, 'Aurora Mapper'); eq(p.status, 'active'); eq(JSON.stringify(p.categories), JSON.stringify(['Webapp', 'Design'])); ok(!('kind' in p), 'no kind in the API'); eq(p.published, 0); eq(p.rev, 1);
     eq((await text(`${P} [data-key="project-title"]`)).trim(), 'Aurora Mapper');
     eq((await text(`${P} [data-key="next-text"]`)).trim(), 'Write the first page');
 });
@@ -205,14 +207,17 @@ await check('clicking a card opens the project as a full page (no drawer) with h
     eq(await page.locator(`${P} [data-key="tab:overview"]`).getAttribute('aria-selected'), 'true');
     eq(await page.inputValue(`${P} select[name="status"]`), 'active');
     const header = await text(`${P} .pj-hero`);
-    for (const s of ['Published', 'product', 'Touched 3 days ago', 'example/orbit-tracker', 'dev box', 'docker host', 'All projects']) ok(header.includes(s), `header misses ${s}`);
+    for (const s of ['Published', 'Webapp', 'Touched 3 days ago', 'example/orbit-tracker', 'dev box', 'docker host', 'All projects']) ok(header.includes(s), `header misses ${s}`);
     eq(await page.locator(`${P} [data-key="publish-switch"]`).getAttribute('aria-checked'), 'true');
     ok((await text(`${P} [data-key="lint-chip"]`)).includes('clean'), 'lint chip');
     eq(await page.locator(`${P} .pj-hero [data-key="machine"]`).count(), 3);
 });
 await check('Overview: next step, key facts, health checklist, activity summary, notes preview', async () => {
     eq((await text(`${P} [data-key="next-text"]`)).trim(), 'Ship the pass predictor');
-    eq(await page.inputValue(`${P} input[name="kind"]`), 'product');
+    eq(await page.locator(`${P} input[name="kind"]`).count(), 0, 'no kind field');
+    eq(await page.locator(`${P} [data-key="categories:Webapp"]`).isChecked(), true, 'Webapp ticked');
+    eq(await page.locator(`${P} [data-key="categories:ML"]`).isChecked(), true, 'ML ticked');
+    eq(await page.locator(`${P} [data-key="categories:Game"]`).isChecked(), false, 'Game not ticked');
     eq(await page.inputValue(`${P} input[name="started_on"]`), '2026-03-02');
     eq(await page.inputValue(`${P} textarea[name="collaborators"]`), 'Sam Example');
     eq(await page.inputValue(`${P} input[name="discord_thread_id"]`), '123456789012');
@@ -354,9 +359,11 @@ await check('Overview: the next step edits in place and saves with Enter; Escape
     await page.waitForFunction(() => /vault/i.test(document.querySelector('.pj-page [data-key="save:details-error"]').textContent));
     eq((await one('orbit-tracker')).vault_ref, 'Orbit server login');
     await page.fill(`${P} input[name="vault_ref"]`, 'Orbit server login');
-    await page.fill(`${P} input[name="kind"]`, 'product-line');
+    await page.locator(`${P} [data-key="categories:Design"]`).check();
     await saveTab('details');
-    eq((await one('orbit-tracker')).kind, 'product-line');
+    eq(JSON.stringify((await one('orbit-tracker')).categories), JSON.stringify(['ML', 'Webapp', 'Design']), 'categories saved, in catalog order');
+    await page.locator(`${P} [data-key="categories:Design"]`).uncheck();
+    await saveTab('details');
 });
 await check('the status selector in the header saves at once', async () => {
     await page.selectOption(`${P} select[name="status"]`, 'paused');
@@ -564,7 +571,7 @@ await check('Delete is in the overflow menu: the confirm names the counts, what 
     await page.locator('dialog.delete-dialog[open]').getByRole('button', { name: 'Delete permanently' }).click();
     await waitToast(/Deleted Aurora Mapper/); await quiet();
     eq((await api('/projects/aurora-mapper')).status, 404);
-    eq((await api('/projects?limit=200')).body.total, 49);
+    eq((await api('/projects?limit=200')).body.total, 50);
     await page.waitForSelector('.pj-card');
     ok((await hashNow()).startsWith('#/projects') && !(await hashNow()).includes('aurora'), `hash ${await hashNow()}`);
     eq(await page.locator('.pj-card[data-slug="aurora-mapper"]').count(), 0);
@@ -575,6 +582,111 @@ await check('a missing project in the URL says so with a way back to the board',
     ok((await text('.view.projects .empty')).includes('gone or never existed'), 'says so');
     await page.locator('.view.projects .empty a').click();
     await page.waitForSelector('.pj-card');
+});
+
+// ================= stage 6a: shared categories and not-applicable facets =================
+await check('cards show category chips; the category filter narrows the board, keeps its URL and clears', async () => {
+    await go('projects');
+    const chips = await page.locator('.pj-card[data-slug="orbit-tracker"] [data-key="category-chip"]').allInnerTexts();
+    eq(chips.join(), 'Webapp,ML', 'orbit chips');
+    await page.locator('[data-key="chip:Design"]').click(); await quiet();
+    ok((await hashNow()).includes('cat=Design'), `hash ${await hashNow()}`);
+    const slugs = await page.locator('.pj-card').evaluateAll((els) => els.map((e) => e.dataset.slug).sort());
+    eq(slugs.join(), 'nebula-sketches,pixel-poster', 'only Design projects');
+    eq((await text('[data-key="p-count"]')).trim(), '2 of 50 projects.');
+    await page.locator('[data-key="chip:"]').first().click(); await quiet();
+});
+await check('Manage categories: the shared list with counts, file-owned ones locked, add, rename (projects follow), reorder, delete refused while used and allowed when free', async () => {
+    await go('projects');
+    await page.locator('[data-key="manage-categories"]').click();
+    await page.waitForSelector('[data-key="cat-list"] [data-key^="cat:"]');
+    eq(await page.locator('[data-key="cat-list"] > li').count(), 9);
+    eq(await page.locator('[data-key="cat-list"] [data-key="file-owned"]').count(), 3, 'three file-owned');
+    ok(await page.locator('[data-key="cat-rename:In the Media"]').isDisabled(), 'In the Media cannot be renamed');
+    ok(await page.locator('[data-key="cat-delete:Research"]').isDisabled(), 'Research cannot be deleted');
+    ok((await page.locator('[data-key="cat:Design"]').innerText()).includes('2 projects'), 'Design counts its projects');
+    // add
+    await page.fill('[data-key="cat-new"]', 'Sound'); await page.locator('[data-key="cat-add"]').click();
+    await waitToast(/Sound added/); await quiet();
+    eq(await page.locator('[data-key="cat-list"] > li').count(), 10);
+    // rename, with a project that uses it following
+    await patchApi('pulsar-clock', { categories: ['Webapp', 'Sound'] });
+    await page.locator('[data-key="cat-rename:Sound"]').click();
+    await page.fill('[data-key="cat-rename-input"]', 'Audio'); await page.locator('[data-key="cat-rename-save"]').click();
+    await waitToast(/Renamed\. 1 project follow/); await quiet();
+    eq(JSON.stringify((await one('pulsar-clock')).categories), JSON.stringify(['Webapp', 'Audio']), 'cascade');
+    // reorder
+    await page.locator('[data-key="cat-up:Audio"]').click(); await quiet();
+    const names = (await api('/projects/categories')).body.categories.map((c) => c.name);
+    eq(names.slice(-3).join(), 'In the Media,Audio,Community Engagements', 'moved up');
+    // delete: refused while used (the server names the projects), then allowed
+    await page.locator('[data-key="cat-delete:Audio"]').click();
+    await waitToast(/used by 1 project/); await quiet();
+    ok((await api('/projects/categories')).body.categories.some((c) => c.name === 'Audio'), 'still there');
+    await patchApi('pulsar-clock', { categories: ['Webapp'] });
+    await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+    await page.locator('[data-key="manage-categories"]').click();
+    await page.waitForSelector('[data-key="cat:Audio"]');
+    await page.locator('[data-key="cat-delete:Audio"]').click();
+    await page.waitForSelector(`${dlg}`);
+    await confirmYes(); await waitToast(/Audio deleted/); await quiet();
+    eq(await page.locator('[data-key="cat-list"] > li').count(), 9);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+    eq(await page.locator('dialog[open]').count(), 0, 'drawer closed');
+});
+await check('renaming a category from the panel changes the chip on the board once the drawer closes', async () => {
+    await go('projects');
+    await page.locator('[data-key="manage-categories"]').click();
+    await page.waitForSelector('[data-key="cat:Game"]');
+    await page.locator('[data-key="cat-rename:Game"]').click();
+    await page.fill('[data-key="cat-rename-input"]', 'Games'); await page.locator('[data-key="cat-rename-save"]').click();
+    await waitToast(/Renamed/); await quiet();
+    await page.keyboard.press('Escape'); await page.waitForTimeout(500); await quiet();
+    eq((await page.locator('.pj-card[data-slug="quasar-game"] [data-key="category-chip"]').allInnerTexts()).join(), 'Games');
+    const id = (await api('/projects/categories')).body.categories.find((c) => c.name === 'Games').id;
+    await page.evaluate(async (i) => fetch(`/admin/api/projects/categories/${i}`, { method: 'PATCH', headers: { 'X-Requested-With': 'hub-admin', 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Game' }) }), id);
+});
+await check('N/A toggles: tick what does not apply on the Overview; Needs details, the health checklist and the Activity tab follow; a facet with data cannot be ticked', async () => {
+    const needs = async () => (await api('/projects/stats')).body.totals.needs_details;
+    const before = await needs();
+    await openProject('pulsar-clock');
+    eq(await page.locator(`${P} [data-key="choices:na"] input`).count(), 3, 'three toggles');
+    eq(await page.locator(`${P} input[data-key="na:no_repo"]`).isChecked(), false, 'nothing is assumed');
+    ok((await text(`${P} [data-key="health-list"] li[data-check="repo"]`)).includes('Has a repo'), 'repo check shown');
+    ok(await page.locator(`${P} [data-key="health-list"] li.is-bad`).count() >= 2, 'repo and location missing');
+    await page.locator(`${P} input[data-key="na:no_repo"]`).check();
+    await saveTab('details');
+    eq(JSON.stringify((await one('pulsar-clock')).na), JSON.stringify(['no_repo']));
+    ok((await text(`${P} [data-key="health-list"] li[data-check="repo"]`)).includes('N/A'), 'repo is N/A');
+    eq(await page.locator(`${P} [data-key="health-list"] li[data-check="repo"].is-na`).count(), 1, 'neutral, not failing');
+    eq(await needs(), before, 'still needs a location');
+    await page.locator(`${P} input[data-key="na:no_location"]`).check();
+    await saveTab('details');
+    eq(await needs(), before - 1, 'no longer needs details');
+    ok((await text(`${P} [data-key="health-sum"]`)).includes('Complete') || (await page.locator(`${P} [data-key="health-list"] li.is-bad`).count()) <= 1, 'health follows');
+    await tab('activity');
+    ok((await text(`${P} [data-key="activity-no-repo-by-design"]`)).includes('No repo by design'), 'activity wording');
+    // a facet that holds data cannot be ticked
+    await openProject('orbit-tracker');
+    ok(await page.locator(`${P} input[data-key="na:no_repo"]`).isDisabled(), 'orbit lists repos');
+    ok((await text(`${P} [data-key="choices:na"]`)).includes('remove them first'), 'says why');
+    // back to unset
+    await openProject('pulsar-clock');
+    await page.locator(`${P} input[data-key="na:no_repo"]`).uncheck(); await page.locator(`${P} input[data-key="na:no_location"]`).uncheck();
+    await saveTab('details');
+    eq(JSON.stringify((await one('pulsar-clock')).na), '[]');
+    eq(await needs(), before, 'back');
+});
+await check('a project whose facets are all N/A is not in Needs details, and its card says No repo by design', async () => {
+    await go('projects?act=needs');
+    await page.waitForSelector('.pj-card');
+    eq(await page.locator('.pj-card[data-slug="pixel-poster"]').count(), 0, 'pixel poster is complete');
+    ok(await page.locator('.pj-card[data-slug="nebula-sketches"]').count(), 'nebula still lacks a location');
+    await go('projects');
+    ok((await page.locator('.pj-card[data-slug="pixel-poster"]').innerText()).includes('No repo by design'), 'card foot');
+    const pips = await page.locator('.pj-card[data-slug="pixel-poster"] .pj-pip.is-bad').count();
+    eq(pips, 0, 'no failing pip');
+    await shot('projects-na-card');
 });
 
 // ---- narrow windows ----

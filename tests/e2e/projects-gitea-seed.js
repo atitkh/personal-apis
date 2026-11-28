@@ -19,10 +19,10 @@ const activity = (slug, repo, f) => {
             f.tag || null, f.tagAt || null, JSON.stringify(f.branches || []), JSON.stringify(f.commits || []), ago(0.01), f.ok === false ? null : ago(0.01), f.error || null);
 };
 
-add({ title: 'Orbit Probe', slug: 'orbit-probe', status: 'active', kind: 'tool', summary: 'Probes invented orbits.', repos: [gitea('example', 'orbit-probe'), gitea('example', 'orbit-docs')] });
-add({ title: 'Dusty Tool', slug: 'dusty-tool', status: 'active', kind: 'tool', summary: 'Nobody has touched it.', repos: [gitea('example', 'dusty-tool')] });
-add({ title: 'Old Idea', slug: 'old-idea', status: 'idea', kind: 'tool', summary: 'An old idea.' });
-add({ title: 'No Repo Project', slug: 'no-repo-project', status: 'active', kind: 'tool', summary: 'Lists no repo.' });
+add({ title: 'Orbit Probe', slug: 'orbit-probe', status: 'active', categories: ['Webapp'], summary: 'Probes invented orbits.', repos: [gitea('example', 'orbit-probe'), gitea('example', 'orbit-docs')] });
+add({ title: 'Dusty Tool', slug: 'dusty-tool', status: 'active', categories: ['Webapp'], summary: 'Nobody has touched it.', repos: [gitea('example', 'dusty-tool')] });
+add({ title: 'Old Idea', slug: 'old-idea', status: 'idea', categories: ['Webapp'], summary: 'An old idea.' });
+add({ title: 'No Repo Project', slug: 'no-repo-project', status: 'active', categories: ['Webapp'], summary: 'Lists no repo.' });
 touch('orbit-probe', 3);
 touch('dusty-tool', 45);
 touch('old-idea', 100);

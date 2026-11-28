@@ -13,37 +13,39 @@ for (const name of ['dev box', 'laptop', 'docker host', 'nas', 'edge']) {
 const add = (o) => projects.create(c, o, 'seed', ADMIN);
 
 add({
-    title: 'Orbit Tracker', slug: 'orbit-tracker', status: 'active', kind: 'product', summary: 'Tracks invented satellites for the demo.', next_step: 'Ship the pass predictor',
+    title: 'Orbit Tracker', slug: 'orbit-tracker', status: 'active', summary: 'Tracks invented satellites for the demo.', next_step: 'Ship the pass predictor',
     started_on: '2026-03-02', collaborators: ['Sam Example'], card_path: 'memory/projects/orbit.md', vault_ref: 'Orbit server login', discord_thread_id: '123456789012',
     repos: [{ url: 'https://github.com/example/orbit-tracker', role: 'main' }, { url: 'http://gitea.invalid/example/orbit-tracker', host: 'gitea', owner: 'example', name: 'orbit-tracker', role: 'mirror' }],
     locations: [{ host: 'dev box', path: '/srv/invented/orbit-tracker', note: 'main checkout' }, { host: 'laptop', path: '/Users/example/orbit' }],
     deployments: [{ host: 'docker host', url: 'https://orbit.example.test', port: 8081, container: 'orbit-web' }],
     commands: [{ label: 'test', command: 'npm test' }, { label: 'run', command: 'npm start' }],
     stack_notes: 'Node 20, SQLite', gotchas: 'The TLE feed rate limits at 10 per hour.', notes_md: '# Orbit notes\n\nRemember the zebra-cache invalidation bug.',
-    tech: ['Node.js', 'SQLite'], categories: ['Web'], date_text: 'March 2026', page_md: '# Orbit Tracker\n\nThe **public** page text.\n\n- one\n- two\n', published: 1,
+    tech: ['Node.js', 'SQLite'], categories: ['Webapp', 'ML'], date_text: 'March 2026', page_md: '# Orbit Tracker\n\nThe **public** page text.\n\n- one\n- two\n', published: 1,
 });
 add({
-    title: 'Lunar Notes', slug: 'lunar-notes', status: 'active', kind: 'tool', summary: 'A private note taker.', next_step: 'Fix the search index',
-    locations: [{ host: 'dev box', path: '/srv/invented/lunar-notes' }], commands: [{ label: 'build', command: 'make build' }],
+    title: 'Lunar Notes', slug: 'lunar-notes', status: 'active', categories: ['Webapp'], summary: 'A private note taker.', next_step: 'Fix the search index',
+    repos: [{ url: 'https://github.com/example/lunar-notes' }], locations: [{ host: 'dev box', path: '/srv/invented/lunar-notes' }], commands: [{ label: 'build', command: 'make build' }],
 });
 add({
-    title: 'Comet Bot', slug: 'comet-bot', status: 'active', kind: 'bot', summary: 'Posts comet news.', next_step: 'Add the weekly digest',
+    title: 'Comet Bot', slug: 'comet-bot', status: 'active', categories: ['Agents & Bots'], summary: 'Posts comet news.', next_step: 'Add the weekly digest',
     page_md: 'Line one\r\n\r\nLine two with CRLF\r\n', tech: ['Python'], published: 1, date_text: '2025',
 });
-add({ title: 'Nebula Sketches', slug: 'nebula-sketches', status: 'paused', kind: 'art', summary: 'Digital paintings, paused for the winter.', next_step: 'Pick the palette' });
-add({ title: 'Quasar Game', slug: 'quasar-game', status: 'idea', kind: 'game', summary: 'A game idea.', notes_md: 'Maybe a roguelike with gravity.' });
-add({ title: 'Pulsar Clock', slug: 'pulsar-clock', status: 'idea', kind: 'tool' });
-add({ title: 'Meteor Archive', slug: 'meteor-archive', status: 'shipped', kind: 'research', summary: 'Finished study of meteor logs.', date_text: 'October 2024', page_md: '# Meteor Archive\n\nDone.', published: 1 });
-add({ title: 'Old Probe', slug: 'old-probe', status: 'archived', kind: 'tool', summary: 'Retired.' });
+add({ title: 'Nebula Sketches', slug: 'nebula-sketches', status: 'paused', categories: ['Design'], summary: 'Digital paintings, paused for the winter.', next_step: 'Pick the palette' });
+add({ title: 'Quasar Game', slug: 'quasar-game', status: 'idea', categories: ['Game'], summary: 'A game idea.', notes_md: 'Maybe a roguelike with gravity.' });
+add({ title: 'Pulsar Clock', slug: 'pulsar-clock', status: 'idea', categories: ['Webapp'] });
+add({ title: 'Meteor Archive', slug: 'meteor-archive', status: 'shipped', categories: ['Research'], summary: 'Finished study of meteor logs.', date_text: 'October 2024', page_md: '# Meteor Archive\n\nDone.', published: 1 });
+add({ title: 'Old Probe', slug: 'old-probe', status: 'archived', categories: ['Webapp'], summary: 'Retired.' });
 for (let i = 1; i <= 40; i += 1) {
     add({
-        title: `Imported sample ${String(i).padStart(2, '0')}`, slug: `imported-sample-${String(i).padStart(2, '0')}`, status: 'shipped', kind: i % 2 ? 'research' : 'ar-vr',
-        summary: `Sample project number ${i} filed like the portfolio import does.`, date_text: String(2018 + (i % 8)), tech: ['Unity', 'C#'], categories: ['AR/VR'],
+        title: `Imported sample ${String(i).padStart(2, '0')}`, slug: `imported-sample-${String(i).padStart(2, '0')}`, status: 'shipped', categories: i % 2 ? ['Research', 'AR/VR'] : ['AR/VR'],
+        summary: `Sample project number ${i} filed like the portfolio import does.`, date_text: String(2018 + (i % 8)), tech: ['Unity', 'C#'],
         page_md: i % 3 ? `# Sample ${i}\n\nText of page ${i}.` : null, published: 1,
     });
 }
+// A project that is art: nothing of it is code, so every facet is marked N/A (it must not count as needing details).
+add({ title: 'Pixel Poster', slug: 'pixel-poster', status: 'shipped', categories: ['Design'], na: ['no_repo', 'no_location', 'not_deployed'], summary: 'A printed poster.', published: 1, date_text: '2024', page_md: '# Pixel Poster\n\nPrinted, framed, done.' });
 // A legacy project: its location host is free text from before the machine registry (host_id null), so it shows as unlinked.
-const legacy = add({ title: 'Legacy Rig', slug: 'legacy-rig', status: 'active', kind: 'tool', summary: 'Still names an old machine.', next_step: 'Move it to the registry',
+const legacy = add({ title: 'Legacy Rig', slug: 'legacy-rig', status: 'active', categories: ['Webapp'], summary: 'Still names an old machine.', next_step: 'Move it to the registry',
     repos: [{ url: 'https://github.com/example/legacy-rig' }], locations: [{ host: 'laptop', path: '/srv/invented/legacy-rig' }] });
 c.prepare('UPDATE projects SET locations = ? WHERE id = ?').run(JSON.stringify([{ host: 'old laptop', path: '/srv/invented/legacy-rig', note: null }]), legacy.id);
 // Gitea activity as the hub would have cached it (no Gitea is called): Orbit Tracker was touched 3 days ago, Lunar Notes 30 days ago (stale).
