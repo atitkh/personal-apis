@@ -4,8 +4,8 @@
 import {
     h, icon, button, plural, when, ago, errorState, toast, confirmDialog, actorName, fact, hidden } from '../ui.js';
 import {
-    HOSTS, STATUS, cap, clip, fieldError, CODE_FIELD, TAB_OF, SECRET_HELP, field, textInput, area, toLines, formState, saveBar, listEditor, mdEditor,
-    healthOf, healthScore, findingsList, askLint, repoError, NO_TOKEN, dayCounts, sparkline, diffLines, machineChip } from './projectsKit.js';
+    HOSTS, STATUS, NA_FACETS, naHas, cap, clip, fieldError, CODE_FIELD, TAB_OF, SECRET_HELP, field, textInput, area, toLines, formState, saveBar, listEditor, mdEditor,
+    choiceGroup, healthOf, healthScore, findingsList, askLint, repoError, NO_TOKEN, dayCounts, sparkline, diffLines, machineChip } from './projectsKit.js';
 
 const tabPanel = (id) => h('div', { class: 'pj-panel', id: `pj-panel-${id}`, role: 'tabpanel', 'aria-labelledby': `pj-tab-${id}`, 'data-panel': id, hidden: true });
 const card = (title, ...kids) => h('section', { class: 'pj-card-panel' }, title ? h('h3', { class: 'pj-card-title', text: title }) : null, ...kids);
@@ -117,11 +117,17 @@ export function nextSection(page) {
 
 export function detailsSection(page) {
     return formSection(page, {
-        id: 'details', owned: { texts: ['kind', 'started_on', 'discord_thread_id', 'card_path', 'vault_ref'], lines: ['collaborators'] },
+        id: 'details', owned: { texts: ['started_on', 'discord_thread_id', 'card_path', 'vault_ref'], lines: ['collaborators'], lists: ['categories', 'na'] },
         content(state) {
             const f = state.f;
             const item = page.item;
-            f.kind = textInput('kind', item.kind, { maxlength: '30', placeholder: 'research, product, tool, art, bot, game' });
+            f.categories = choiceGroup({ name: 'categories', legend: 'Categories', selected: item.categories, options: (page.categories || []).map((c) => ({ value: c.name, label: c.name })),
+                hint: 'Pick every one that fits. The list is shared with the public portfolio and is edited with Manage categories on the Projects page.' });
+            const have = { no_repo: item.repos.length, no_location: item.locations.length, not_deployed: item.deployments.length };
+            const noun = { no_repo: 'repo', no_location: 'location', not_deployed: 'deployment' };
+            f.na = choiceGroup({ name: 'na', legend: 'What does not apply', selected: item.na || [], key: 'na',
+                hint: 'Tick what this project does not have or does not need. Nothing is assumed: an unticked box means the project is expected to have it. Ticked facets are left out of Needs details, health, stale and the briefing.',
+                options: NA_FACETS.map(([value, , sentence]) => ({ value, label: sentence, disabled: Boolean(have[value]), help: have[value] && !naHas(item, value) ? `It lists ${plural(have[value], noun[value])}: remove them first.` : null })) });
             f.started_on = textInput('started_on', item.started_on, { type: 'date' });
             f.collaborators = area('collaborators', toLines(item.collaborators), 2);
             f.discord_thread_id = textInput('discord_thread_id', item.discord_thread_id, { inputmode: 'numeric', maxlength: '30' });
@@ -129,7 +135,8 @@ export function detailsSection(page) {
             f.vault_ref = textInput('vault_ref', item.vault_ref, { maxlength: '120' });
             return [card('Key facts',
                 h('div', { class: 'pj-fields' },
-                    field('Kind', f.kind, 'A short word that groups projects.'),
+                    h('div', { class: 'wide-field' }, f.categories),
+                    h('div', { class: 'wide-field' }, f.na),
                     field('Started', f.started_on, 'Optional.'),
                     h('div', { class: 'wide-field' }, field('Collaborators', f.collaborators, 'One name per line.')),
                     field('Discord thread id', f.discord_thread_id, 'Digits only: the thread where this project is discussed.'),
@@ -143,13 +150,14 @@ export function healthSection(page) {
     const el = h('div', { class: 'pj-healthwrap' });
     return readSection(el, () => {
         const it = page.item;
-        const items = healthOf({ repos: it.repos.length, locations: it.locations.length, unlinked: [...it.locations, ...it.deployments].filter((x) => x.unlinked).length, next_step: it.next_step, status: it.status, published: it.published, has_page: Boolean(it.page_md) });
+        const counted = [...(naHas(it, 'no_location') ? [] : it.locations), ...(naHas(it, 'not_deployed') ? [] : it.deployments)];
+        const items = healthOf({ repos: it.repos.length, locations: it.locations.length, unlinked: counted.filter((x) => x.unlinked).length, next_step: it.next_step, status: it.status, published: it.published, has_page: Boolean(it.page_md), na: it.na });
         const score = healthScore(items);
         el.replaceChildren(card('Health',
-            h('p', { class: 'pj-health-sum', 'data-key': 'health-sum', text: score.ok === score.of ? 'Everything a project needs is in place.' : `${score.ok} of ${score.of} in place.` }),
+            h('p', { class: 'pj-health-sum', 'data-key': 'health-sum', text: score.ok === score.of ? (items.some((i) => i.na && i.why !== 'not needed') ? 'Complete: everything that applies is in place.' : 'Everything a project needs is in place.') : `${score.ok} of ${score.of} in place.` }),
             h('ul', { class: 'pj-checks', 'data-key': 'health-list' }, items.map((i) => h('li', { class: `pj-check ${i.na ? 'is-na' : i.ok ? 'is-ok' : 'is-bad'}`, 'data-check': i.id },
                 icon(i.na ? 'info' : i.ok ? 'good' : 'warn'),
-                h('span', { class: 'pj-check-text' }, h('strong', { text: i.label }), i.na ? h('span', { class: 'muted', text: ' (not needed)' }) : null,
+                h('span', { class: 'pj-check-text' }, h('strong', { text: i.label }), i.na ? h('span', { class: 'muted', 'data-key': `na:${i.id}`, text: ` (${i.why === 'not needed' || !i.why ? 'not needed' : `N/A: ${i.why}`})` }) : null,
                     !i.ok && !i.na ? h('span', { class: 'muted', text: ` ${i.fix}` }) : null),
                 !i.ok && !i.na ? h('a', { class: 'pj-check-go', href: '#', onclick: (event) => { event.preventDefault(); page.show(i.tab); }, text: 'Fix' }) : null)))));
     });
@@ -167,7 +175,7 @@ export function summarySection(page) {
         const a = page.item.activity || { configured: false, repos: [] };
         const t = activityTotals(a);
         const body = [];
-        if (!a.repos.length) body.push(h('p', { class: 'muted', 'data-key': 'summary-no-repos', text: 'No Gitea repo is listed for this project, so there is no activity to show.' }));
+        if (!a.repos.length) body.push(h('p', { class: 'muted', 'data-key': 'summary-no-repos', text: naHas(page.item, 'no_repo') ? 'No repo by design, so there is no activity to show.' : 'No Gitea repo is listed for this project, so there is no activity to show.' }));
         else if (!t.ok.length) body.push(h('p', { class: 'muted', text: a.configured ? 'Nothing read from Gitea yet. Use Refresh Gitea.' : 'The hub has no Gitea access token, so nothing is read.' }));
         else {
             body.push(h('dl', { class: 'pj-mini' },
@@ -273,7 +281,8 @@ export function activitySection(page) {
             h('div', { class: 'section-head' }, h('h3', { text: 'Gitea activity' }), a.configured && a.repos.length ? refresh : null),
             h('p', { class: 'note', text: 'Read from Gitea by the hub (read only). Private: it is not part of the public page.' }),
             !a.configured ? h('p', { class: 'note', 'data-key': 'activity-not-configured', text: NO_TOKEN }) : null,
-            !a.repos.length ? h('p', { class: 'note', 'data-key': 'activity-no-repos', text: 'No Gitea repo is listed for this project. Add one under Where it lives (host Gitea, with its owner and name), or use Find Gitea repos on the Projects page.' }) : null,
+            !a.repos.length && naHas(page.item, 'no_repo') ? h('p', { class: 'note', 'data-key': 'activity-no-repo-by-design', text: 'No repo by design: this project is marked as having no repo, so there is no activity to read and it is never counted as stale. Untick it on the Overview if that changes.' })
+                : !a.repos.length ? h('p', { class: 'note', 'data-key': 'activity-no-repos', text: 'No Gitea repo is listed for this project. Add one under Where it lives (host Gitea, with its owner and name), or use Find Gitea repos on the Projects page.' }) : null,
             page.item.last_touched_at ? h('dl', { class: 'facts' }, fact('Last touched', `${when(page.item.last_touched_at)} (${ago(page.item.last_touched_at)})`),
                 t.ok.length ? fact('Over all repos', `${plural(t.commits, 'commit')} in 30 days, ${plural(t.prs, 'open pull request')}, ${plural(t.issues, 'open issue')}`) : null) : null,
             ...a.repos.map(repoBlock));
@@ -285,7 +294,7 @@ export function activitySection(page) {
 
 export function publicSection(page) {
     return formSection(page, {
-        id: 'public', owned: { texts: ['title', 'summary', 'date_text', 'doi', 'image', 'video', 'page_md'], lines: ['tech', 'categories', 'links'] },
+        id: 'public', owned: { texts: ['title', 'summary', 'date_text', 'doi', 'image', 'video', 'page_md'], lines: ['tech', 'links'] },
         content(state, touch) {
             const f = state.f;
             const item = page.item;
@@ -293,18 +302,17 @@ export function publicSection(page) {
             f.title = textInput('title', item.title, { maxlength: '120' });
             f.summary = area('summary', item.summary, 4, { maxlength: '2000' });
             f.tech = area('tech', toLines(item.tech), 3);
-            f.categories = area('categories', toLines(item.categories), 2);
             f.links = area('links', toLines(item.links), 3);
             const md = mdEditor({ name: 'page_md', label: 'Page text (markdown)', value: item.page_md, rows: 18, help: 'The long text of the project page. Empty means the project has no page.', onChange: touch });
             f.page_md = md.ta;
             return [
+                h('p', { class: 'help', 'data-key': 'public-categories', text: `Categories: ${(item.categories || []).join(', ') || 'none'}. Change them on the Overview tab.` }),
                 group('The page',
                     h('div', { class: 'wide-field' }, field('Title', f.title)),
                     h('div', { class: 'wide-field' }, field('Summary', f.summary, 'The short description shown on the portfolio.')),
                     tx('date_text', 'Date as shown', { maxlength: '40', placeholder: 'October 2024' }, 'Shown as written. The sort order is worked out from it.'),
                     tx('doi', 'DOI', { maxlength: '120' }),
                     h('div', { class: 'wide-field' }, field('Tech', f.tech, 'One per line.')),
-                    h('div', { class: 'wide-field' }, field('Categories', f.categories, 'One per line.')),
                     tx('image', 'Image', { maxlength: '500' }, 'A file name or address.'),
                     tx('video', 'Video', { maxlength: '500' }),
                     h('div', { class: 'wide-field' }, field('Links', f.links, 'One address per line.'))),

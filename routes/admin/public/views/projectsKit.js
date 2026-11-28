@@ -9,20 +9,23 @@ export const STATUSES = [['active', 'Active'], ['paused', 'Paused'], ['idea', 'I
 export const STATUS = Object.fromEntries(STATUSES);
 export const VIS = [['published', 'Published'], ['private', 'Private']];
 export const HOSTS = [['gitea', 'Gitea'], ['github', 'GitHub'], ['other', 'Other']];
-export const TEXTS = ['title', 'summary', 'page_md', 'date_text', 'image', 'video', 'doi', 'kind', 'next_step', 'started_on', 'discord_thread_id', 'card_path',
+export const TEXTS = ['title', 'summary', 'page_md', 'date_text', 'image', 'video', 'doi', 'next_step', 'started_on', 'discord_thread_id', 'card_path',
     'vault_ref', 'stack_notes', 'gotchas', 'notes_md'];
-export const LINES = ['tech', 'categories', 'links', 'collaborators'];
+export const LINES = ['tech', 'links', 'collaborators'];
+// The facets a project can mark as not applying (migration 029): value, short label, the sentence on the toggle.
+export const NA_FACETS = [['no_repo', 'No repo', 'This project has no repo (no git)'], ['no_location', 'No local copy', 'This project has no local copy or code folder'], ['not_deployed', 'Not deployed', 'This project is not deployed: nothing runs anywhere']];
+export const naHas = (item, key) => Array.isArray(item && item.na) && item.na.includes(key);
 export const LISTS = ['repos', 'locations', 'deployments', 'commands'];
 const LONG = new Set(['page_md', 'notes_md']); // sent as typed, never trimmed
 
 // The API names a problem by field (or by code): this is the tab that holds the input.
 export const TAB_OF = {
-    status: 'overview', kind: 'overview', next_step: 'overview', started_on: 'overview', collaborators: 'overview', discord_thread_id: 'overview', card_path: 'overview', vault_ref: 'overview',
+    status: 'overview', na: 'overview', categories: 'overview', next_step: 'overview', started_on: 'overview', collaborators: 'overview', discord_thread_id: 'overview', card_path: 'overview', vault_ref: 'overview',
     repos: 'where', locations: 'where', deployments: 'where', commands: 'where',
     stack_notes: 'notes', gotchas: 'notes', notes_md: 'notes',
-    title: 'public', summary: 'public', page_md: 'public', tech: 'public', categories: 'public', date_text: 'public', date_sort: 'public', image: 'public', video: 'public', links: 'public', doi: 'public', extras: 'public',
+    title: 'public', summary: 'public', page_md: 'public', tech: 'public', date_text: 'public', date_sort: 'public', image: 'public', video: 'public', links: 'public', doi: 'public', extras: 'public',
 };
-export const CODE_FIELD = { bad_title: 'title', bad_status: 'status', bad_kind: 'kind', bad_date: 'started_on', bad_slug: 'slug', bad_discord: 'discord_thread_id', bad_path: 'card_path',
+export const CODE_FIELD = { bad_title: 'title', bad_status: 'status', unknown_category: 'categories', na_conflict: 'na', bad_na: 'na', bad_date: 'started_on', bad_slug: 'slug', bad_discord: 'discord_thread_id', bad_path: 'card_path',
     secret_like: 'vault_ref', bad_repo: 'repos', bad_location: 'locations', bad_deployment: 'deployments', bad_command: 'commands', unknown_host: 'locations' };
 export const FIELD_LABEL = { title: 'Title', summary: 'Summary', page_md: 'Page text', tech: 'Tech', categories: 'Categories', date_text: 'Date', image: 'Image', video: 'Video', links: 'Links', doi: 'DOI', extras: 'Extras' };
 export const SECRET_HELP = 'The name of the vault item only, like "DataEcho server". Never a password, a number or a key: text that looks like one is refused.';
@@ -72,16 +75,20 @@ export function machineChip(m, { link = false } = {}) {
 
 /* ---------- health ---------- */
 
-// What is missing from a project, as a checklist. `na` items do not count (a next step on a shipped project, a public page on a private one).
-// f: { repos, locations, unlinked, next_step, status, published, has_page }
+// What is missing from a project, as a checklist. `na` items do not count: a next step on a shipped project, a public page on a private one,
+// and the facets the project says do not apply (f.na: no_repo, no_location). `why` says which kind of not-applicable it is.
+// f: { repos, locations, unlinked, next_step, status, published, has_page, na }
 export function healthOf(f) {
     const active = f.status === 'active' || f.status === 'paused' || f.status === 'idea';
+    const na = Array.isArray(f.na) ? f.na : [];
+    const noRepo = na.includes('no_repo');
+    const noLoc = na.includes('no_location');
     return [
-        { id: 'repo', label: 'Has a repo', ok: f.repos > 0, tab: 'where', fix: 'Add the repo under Where it lives.' },
-        { id: 'location', label: 'Has a location', ok: f.locations > 0, tab: 'where', fix: 'Say where the code sits on a machine.' },
-        { id: 'hosts', label: 'Machines are in the registry', ok: f.locations > 0 && f.unlinked === 0, tab: 'where', fix: f.unlinked ? `${plural(f.unlinked, 'machine')} to link to the registry.` : 'Pick the machine for a location.' },
-        { id: 'next', label: 'Has a next step', ok: Boolean(f.next_step), na: !active, tab: 'overview', fix: 'Write the one thing to do next.' },
-        { id: 'page', label: 'Public page present', ok: Boolean(f.has_page), na: !f.published, tab: 'public', fix: 'A published project with no page text shows only its summary.' },
+        { id: 'repo', label: 'Has a repo', ok: f.repos > 0 || noRepo, na: noRepo, why: noRepo ? 'no repo by design' : '', tab: 'where', fix: 'Add the repo under Where it lives, or mark the project as having no repo on the Overview.' },
+        { id: 'location', label: 'Has a location', ok: f.locations > 0 || noLoc, na: noLoc, why: noLoc ? 'no local copy by design' : '', tab: 'where', fix: 'Say where the code sits on a machine, or mark the project as having no local copy on the Overview.' },
+        { id: 'hosts', label: 'Machines are in the registry', ok: (f.locations > 0 || noLoc) && f.unlinked === 0, na: noLoc && f.unlinked === 0, why: noLoc ? 'no local copy by design' : '', tab: 'where', fix: f.unlinked ? `${plural(f.unlinked, 'machine')} to link to the registry.` : 'Pick the machine for a location.' },
+        { id: 'next', label: 'Has a next step', ok: Boolean(f.next_step), na: !active, why: 'not needed', tab: 'overview', fix: 'Write the one thing to do next.' },
+        { id: 'page', label: 'Public page present', ok: Boolean(f.has_page), na: !f.published, why: 'not needed', tab: 'public', fix: 'A published project with no page text shows only its summary.' },
     ];
 }
 export const healthScore = (items) => { const live = items.filter((i) => !i.na); return { ok: live.filter((i) => i.ok).length, of: live.length }; };
@@ -111,6 +118,25 @@ export function field(label, input, help) {
     const helpId = help ? `${id}-help` : null;
     if (helpId) input.setAttribute('aria-describedby', helpId);
     return h('div', { class: 'field' }, h('label', { for: id, text: label }), input, help ? h('p', { class: 'help', id: helpId, text: help }) : null);
+}
+// A group of checkboxes (categories, the N/A facets). options: [{ value, label, help? }]; selected: values. get() answers the picked values in
+// option order and canon() their JSON, so formState compares it with baseCanon like a list editor.
+export function choiceGroup({ name, legend, options, selected = [], hint, key }) {
+    const set = new Set(selected);
+    const known = new Set(options.map((o) => o.value));
+    const all = [...options, ...selected.filter((v) => !known.has(v)).map((v) => ({ value: v, label: v, stale: true }))];
+    const boxes = all.map((o) => {
+        const box = h('input', { type: 'checkbox', name, value: o.value, 'data-key': `${key || name}:${o.value}` });
+        box.checked = set.has(o.value);
+        if (o.disabled && !box.checked) box.disabled = true;
+        return { o, box, label: h('label', { class: `pj-choice${o.stale ? ' is-stale' : ''}` }, box, h('span', { class: 'pj-choice-text' }, h('span', { text: o.label }), o.help ? h('span', { class: 'muted pj-choice-help', text: o.help }) : null)) };
+    });
+    const el = h('fieldset', { class: 'pj-choices', 'data-key': `choices:${key || name}` }, h('legend', { text: legend }), hint ? h('p', { class: 'help', text: hint }) : null, h('div', { class: 'pj-choice-list' }, boxes.map((b) => b.label)));
+    const get = () => boxes.filter((b) => b.box.checked).map((b) => b.o.value);
+    el.get = get;
+    el.canon = () => JSON.stringify(get());
+    el.baseCanon = JSON.stringify(all.map((o) => o.value).filter((v) => set.has(v)));
+    return el;
 }
 export const textInput = (name, value, attrs = {}) => h('input', { type: 'text', name, autocomplete: 'off', spellcheck: 'false', value: value == null ? '' : String(value), 'data-key': `f-${name}`, ...attrs });
 export function area(name, value, rows, attrs = {}) {
@@ -333,7 +359,7 @@ function snapshotLines(p) {
         `Links: ${list(p.links)}`,
         `DOI: ${p.doi || 'none'}`,
         `Status: ${STATUS[p.status] || p.status}`,
-        `Kind: ${p.kind || 'none'}`,
+        `Does not apply: ${list(p.na)}`,
         `Next step: ${p.next_step || 'none'}`,
         `Started: ${p.started_on || 'none'}`,
         `Collaborators: ${list(p.collaborators)}`,

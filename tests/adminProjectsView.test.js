@@ -7,7 +7,7 @@ const path = require('path');
 const root = path.join(__dirname, '../routes/admin/public');
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 // The page is several modules: projects.js (route), projectsBoard.js (home), projectsPage.js + projectsPanels.js (one project), projectsKit.js (shared).
-const MODULES = ['projects', 'projectsKit', 'projectsBoard', 'projectsPage', 'projectsPanels'];
+const MODULES = ['projects', 'projectsKit', 'projectsBoard', 'projectsPage', 'projectsPanels', 'projectsCategories'];
 const src = Object.fromEntries(MODULES.map((m) => [m, read(`views/${m}.js`)]));
 const view = MODULES.map((m) => src[m]).join('\n');
 
@@ -30,7 +30,7 @@ describe('Projects page: wiring', () => {
         expect(read('domainState.js')).toMatch(/^\s+projects: 'projects',$/m);
     });
 
-    test('the palette lists a project by title, slug, kind and status only', () => {
+    test('the palette lists a project by title, slug, categories and status only', () => {
         const src = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
         const block = src.slice(src.indexOf('...projectList.projects.map'), src.indexOf('...entityList.entities.map'));
         expect(block).toContain('p.title');
@@ -259,5 +259,66 @@ describe('Portfolio page: wording after projects moved to the database', () => {
         expect(portfolio).toContain('Projects publish from the Projects page');
         const stats = fs.readFileSync(path.join(__dirname, '../services/adminStats.js'), 'utf8');
         expect(stats).toMatch(/file-only numbers, by design/);
+    });
+});
+
+describe('Projects pages: shared categories and not-applicable facets (stage 6a)', () => {
+    test('kind is gone from the screens: no kind field, no kind in the quick add, the card or the filters', () => {
+        expect(src.projectsPanels).not.toMatch(/textInput\('kind'/);
+        expect(src.projectsBoard).not.toMatch(/textInput\('kind'|body\.kind|p\.kind|Kind \(optional\)/);
+        expect(src.projectsKit).not.toContain("'kind',");
+        expect(src.projectsPage).not.toMatch(/it\.kind/);
+        expect(read('app.js')).not.toMatch(/p\.kind \|\|/);
+    });
+
+    test('categories are a multi-select from the catalog on the Overview, in the quick add, as board chips and a filter (cat=)', () => {
+        expect(src.projectsPanels).toContain("choiceGroup({ name: 'categories'");
+        expect(src.projectsPanels).toContain("lists: ['categories', 'na']");
+        expect(src.projectsBoard).toContain("choiceGroup({ name: 'categories'");
+        expect(src.projectsBoard).toContain("label: 'Filter by category'");
+        expect(src.projectsBoard).toContain("q.get('cat')");
+        expect(src.projectsBoard).toContain("'category-chip'");
+        expect(src.projectsPage).toContain("api('/projects/categories')");
+        expect(src.projectsKit).toContain('export function choiceGroup');
+        expect(src.projectsKit).toContain("unknown_category: 'categories'");
+    });
+
+    test('Manage categories: add, rename, reorder, delete against the five catalog routes; file-owned ones are locked; the board refreshes on close', () => {
+        const m = src.projectsCategories;
+        for (const call of ["'/projects/categories'", '`/projects/categories/${c.id}`', "'/projects/categories/reorder'"]) expect(m).toContain(call);
+        for (const method of ["method: 'PATCH'", "method: 'DELETE'", "method: 'POST'"]) expect(m).toContain(method);
+        expect(m).toContain('c.file_owned');
+        expect(m).toContain('In the portfolio file');
+        expect(m).toContain('onChange');
+        expect(src.projectsBoard).toContain("'manage-categories'");
+        expect(m).not.toMatch(/innerHTML|style=/);
+    });
+
+    test('the N/A toggles sit on the Overview, are plain checkboxes with sentences, and the health checklist shows N/A as neutral', () => {
+        for (const text of ['This project has no repo (no git)', 'This project has no local copy or code folder', 'This project is not deployed: nothing runs anywhere', 'Nothing is assumed']) expect(view).toContain(text);
+        expect(src.projectsKit).toContain('NA_FACETS');
+        expect(src.projectsKit).toMatch(/na: noRepo/);
+        expect(src.projectsKit).toMatch(/na: noLoc/);
+        expect(src.projectsPanels).toContain('Complete: everything that applies is in place.');
+        expect(src.projectsPanels).toContain("`na:${i.id}`");
+    });
+
+    test('Needs details, the card foot, the Activity tab and the summary respect N/A', () => {
+        expect(src.projectsBoard).toMatch(/needsDetails = \(p\) => \(!p\.repo_count && !naHas\(p, 'no_repo'\)\) \|\| \(!p\.location_count && !naHas\(p, 'no_location'\)\)/);
+        expect(src.projectsBoard).toContain('No repo by design');
+        expect(src.projectsPanels).toContain("'activity-no-repo-by-design'");
+        expect(src.projectsPanels).toContain('No repo by design');
+    });
+
+    test('the portfolio page lists the same catalog, and the activity page words the category actions', () => {
+        expect(read('views/portfolio.js')).toContain('p.catalog');
+        const activity = read('views/activity.js');
+        for (const a of ['project_category_created', 'project_category_renamed', 'project_category_reordered', 'project_category_deleted']) expect(activity).toContain(`case '${a}':`);
+    });
+
+    test('CSS: the new classes exist and nothing sets an inline style attribute', () => {
+        const css = read('style.css');
+        for (const cls of ['.pj-choices', '.pj-choice', '.pj-cat-list', '.pj-cat-row', '.pj-cat-add']) expect(css).toContain(cls);
+        expect(view).not.toMatch(/style:\s*['"`{]|setAttribute\('style'/);
     });
 });

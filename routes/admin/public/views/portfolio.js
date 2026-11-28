@@ -70,6 +70,16 @@ export async function render(ctx) {
                     icon('warn'),
                     h('div', {}, h('p', { class: 'todo-title', text: t.title }), h('p', { class: 'todo-text', text: t.text })))))
                 : emptyState({ title: 'Nothing to fix.', text: 'Every entry that links to a detail page has one, and every page belongs to an entry.', iconName: 'good' })),
+        h('section', { class: 'panel', 'aria-labelledby': 'p-cats', 'data-key': 'catalog' },
+            h('h2', { id: 'p-cats', text: 'Categories' }),
+            h('p', { class: 'note', text: 'The filter bar of the public site follows this list, the same one the projects use: All first, then these in this order, only the ones with a published project or an entry in the file. It is edited on the Projects page (Manage categories).' }),
+            (p.catalog || []).length
+                ? h('ol', { class: 'pj-cat-list' }, p.catalog.map((c) => h('li', { class: 'pj-cat-row', 'data-key': `catalog:${c.name}` },
+                    h('div', { class: 'pj-cat-main' }, h('strong', { class: 'pj-cat-name', text: c.name }),
+                        h('span', { class: 'muted pj-cat-use', text: `${plural(c.published, 'published project')}, ${plural(c.highlights, 'entry in the file', 'entries in the file')}${c.projects - c.published ? `, ${c.projects - c.published} private` : ''}` })),
+                    c.published || c.highlights ? h('span', { class: 'chip', text: 'On the public bar' }) : h('span', { class: 'muted', text: 'Not on the public bar' }))))
+                : h('p', { class: 'muted', text: 'No categories yet.' }),
+            h('p', {}, h('a', { class: 'btn quiet small', href: '#/projects', text: 'Manage categories' }))),
         h('section', { 'aria-labelledby': 'p-entries' },
             h('div', { class: 'section-head' },
                 h('h2', { id: 'p-entries', class: 'section-title', text: 'Entries' }),

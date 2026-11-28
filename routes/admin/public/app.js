@@ -350,7 +350,7 @@ addSource(async () => {
         // Title, slug, kind and status only: never paths, commands or notes.
         ...projectList.projects.map((p, i) => ({
             id: `project:${p.slug}`, group: 'Projects', icon: 'projects', label: p.title, hint: p.status,
-            keywords: `project ${p.slug} ${p.kind || ''} ${p.status}`, order: 1900 + i,
+            keywords: `project ${p.slug} ${(p.categories || []).join(' ')} ${p.status}`, order: 1900 + i,
             run: () => router.navigate(router.href('projects', [p.slug])),
         })),
         // Name, kind and aliases only (what a person types to find them): never notes.

@@ -33,7 +33,12 @@ const ACTIVITY_TYPES = {
 module.exports = (api, ctx) => {
     const { db, audit } = ctx;
 
-    api.get('/portfolio', (req, res) => res.json(stats.portfolio()));
+    // The inventory of the portfolio FILE, plus the shared category catalog (Projects > Manage categories) with its counts.
+    api.get('/portfolio', (req, res) => {
+        let catalog = [];
+        try { catalog = require('../../../services/projectCategories').list(db.get()).categories; } catch (err) { catalog = []; }
+        res.json({ ...stats.portfolio(), catalog });
+    });
     // ?type= one of ACTIVITY_TYPES, ?before=<id> for older events. `more` says whether older ones exist.
     api.get('/activity', (req, res) => {
         const type = req.query.type || 'all';

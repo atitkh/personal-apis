@@ -1,5 +1,5 @@
 // One project as its own page: #/projects/<slug> (deep-linkable; ?tab=where|activity|public|notes|history opens a tab). Header (title, status,
-// kind, publish switch with the lint result, last touched, repo and machine chips, Refresh Gitea, an overflow menu with Delete) over
+// categories, publish switch with the lint result, last touched, repo and machine chips, Refresh Gitea, an overflow menu with Delete) over
 // real panels: Overview, Where it lives, Activity, Public page, Notes, History. Each form panel saves on its own and says so; leaving the
 // page with unsaved edits asks first (router guard + beforeunload). Browser back returns to the board with its filters.
 import {
@@ -30,13 +30,14 @@ export async function renderPage(ctx, slug) {
             action: h('a', { class: 'btn quiet small', href: boardHref(), text: 'Back to the projects' }),
         }));
     }
-    const [lint, ents] = await Promise.all([
+    const [lint, ents, catalog] = await Promise.all([
         api(`${base}/lint`).then((r) => r.findings, () => null),
         api('/entities?limit=200').then((r) => r.entities, () => null),
+        api('/projects/categories').then((r) => r.categories, () => []),
     ]);
 
     const page = {
-        item, lint, api,
+        item, lint, api, categories: catalog,
         reg: (ents || []).filter((e) => e.kind === 'device' || e.kind === 'network').map((e) => ({ id: e.id, kind: e.kind, name: e.name, aliases: e.aliases || [] })),
         sections: [],
         anyDirty: () => page.sections.some((s) => s.dirty()),
@@ -203,7 +204,7 @@ export async function renderPage(ctx, slug) {
                 h('div', { class: 'pj-hero-row' },
                     h('div', { class: 'pj-hero-main' },
                         h('h2', { class: 'pj-h1', 'data-key': 'project-title', text: it.title }),
-                        h('p', { class: 'pj-hero-chips' }, status, it.kind ? h('span', { class: 'chip kind-chip' }, h('span', { text: it.kind })) : null,
+                        h('p', { class: 'pj-hero-chips' }, status, (it.categories || []).map((c) => h('span', { class: 'chip kind-chip', 'data-key': 'category-chip' }, h('span', { text: c }))),
                             it.published ? h('span', { class: 'chip pj-pub is-published' }, icon('check'), h('span', { text: 'Published' })) : h('span', { class: 'chip pj-pub' }, icon('lock'), h('span', { text: 'Private' })),
                             h('span', { class: 'muted pj-hero-touched', 'data-key': 'touched', title: it.last_touched_at ? when(it.last_touched_at) : '', text: it.last_touched_at ? `Touched ${ago(it.last_touched_at)}` : `Edited ${ago(it.updated_at)}` })),
                         it.repos.length || machines.length ? h('p', { class: 'pj-hero-links', 'data-key': 'hero-links' },

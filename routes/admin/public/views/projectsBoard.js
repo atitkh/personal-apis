@@ -1,19 +1,21 @@
 // The Projects home: stats on top (counts, published vs private, stale, commits over 30 days, what needs details, machines not in the
 // registry), the status strip that doubles as the status filter, filter chips, search, sort, quick add, and the board: one column per
 // status with a rich card per project. A card opens the project's own page (#/projects/<slug>).
-//   #/projects?status=active|paused|idea|shipped|archived & vis=published|private & act=recent|stale|needs|unlinked & sort=touched|name|edited & q=words
+//   #/projects?status=active|paused|idea|shipped|archived & vis=published|private & act=recent|stale|needs|unlinked & cat=<category name> & sort=touched|name|edited & q=words
 //   #/projects?new=1   opens the quick add form (the palette uses it)
 // The list rows carry no notes or page text; the stats endpoint adds the machine names and commits per project (admin only, no private text).
 import {
     h, icon, button, plural, ago, when, emptyState, toast, chipNav, hidden, pageHeader, openDrawer } from '../ui.js';
 import { href, navigate } from '../router.js';
+import { manageCategories } from './projectsCategories.js';
 import {
     STATUSES, STATUS, VIS, STALE_DAYS, isStale, statusChip, publishedChip, machineChip, healthOf, healthScore, projectHref, slugify, fieldError, CODE_FIELD,
-    field, textInput, repoError, NO_TOKEN } from './projectsKit.js';
+    field, textInput, choiceGroup, naHas, repoError, NO_TOKEN } from './projectsKit.js';
 
 const ACT = [['recent', 'Recently touched'], ['stale', `Stale ${STALE_DAYS}+ days`], ['needs', 'Needs details'], ['unlinked', 'Unlinked machines']];
 const SORTS = [['touched', 'Recently touched'], ['edited', 'Recently edited'], ['name', 'Name']];
-const needsDetails = (p) => !p.repo_count || !p.location_count;
+// A missing repo or location is a gap only when it applies (the project's `na` list says what does not).
+const needsDetails = (p) => (!p.repo_count && !naHas(p, 'no_repo')) || (!p.location_count && !naHas(p, 'no_location'));
 
 // What the project page's "All projects" link and back button return to: the board as it was left (filters kept).
 let lastQuery = {};
@@ -32,7 +34,7 @@ function sorter(sort) {
 /* ---------- the pieces of a card ---------- */
 
 function pips(p) {
-    const items = healthOf({ repos: p.repo_count, locations: p.location_count, unlinked: p.unlinked_hosts || 0, next_step: p.next_step, status: p.status, published: p.published, has_page: p.has_page });
+    const items = healthOf({ repos: p.repo_count, locations: p.location_count, unlinked: p.unlinked_hosts || 0, next_step: p.next_step, status: p.status, published: p.published, has_page: p.has_page, na: p.na });
     const score = healthScore(items);
     const missing = items.filter((i) => !i.ok && !i.na).map((i) => i.label);
     return h('span', { class: `pj-health${score.ok === score.of ? ' is-full' : ''}`, 'data-key': 'health', title: missing.length ? `Missing: ${missing.join(', ')}` : 'Nothing missing' },
@@ -49,7 +51,8 @@ function card(p, hosts) {
         h('div', { class: 'pj-card-head' }, link,
             p.published ? h('span', { class: 'pj-pubmark', title: 'Published on the public site', 'data-key': 'published-mark' }, icon('check'), hidden('Published')) : h('span', { class: 'pj-pubmark is-private', title: 'Private' }, icon('lock'), hidden('Private'))),
         h('p', { class: 'pj-chips' },
-            p.kind ? h('span', { class: 'chip kind-chip' }, h('span', { text: p.kind })) : null,
+            ...(p.categories || []).slice(0, 3).map((c) => h('span', { class: 'chip kind-chip', 'data-key': 'category-chip' }, h('span', { text: c }))),
+            (p.categories || []).length > 3 ? h('span', { class: 'muted pj-more', title: p.categories.slice(3).join(', '), text: `+${p.categories.length - 3}` }) : null,
             p.last_touched_at ? h('span', { class: `pj-touched${stale ? ' is-stale' : ''}`, 'data-key': 'touched', title: when(p.last_touched_at), text: `Touched ${ago(p.last_touched_at)}` })
                 : h('span', { class: 'pj-touched muted', text: `Edited ${ago(p.updated_at)}`, title: when(p.updated_at) }),
             p.open_prs ? h('span', { class: 'chip pj-prs', 'data-key': 'open-prs', title: 'Open pull requests in its Gitea repos' }, h('span', { text: plural(p.open_prs, 'open PR') })) : null),
@@ -57,7 +60,7 @@ function card(p, hosts) {
             : (p.status === 'active' || p.status === 'paused' ? h('p', { class: 'pj-next is-missing', text: 'No next step yet' }) : null),
         hosts.length ? h('p', { class: 'pj-machines', 'data-key': 'machines' }, shown.map((m) => machineChip(m)), hosts.length > shown.length ? h('span', { class: 'muted pj-more', text: `+${hosts.length - shown.length}` }) : null) : null,
         h('div', { class: 'pj-card-foot' }, pips(p),
-            h('span', { class: 'muted pj-foot-text' }, p.repo_count ? plural(p.repo_count, 'repo') : 'No repo',
+            h('span', { class: 'muted pj-foot-text' }, p.repo_count ? plural(p.repo_count, 'repo') : naHas(p, 'no_repo') ? 'No repo by design' : 'No repo',
                 p.commits_30d ? ` · ${plural(p.commits_30d, 'commit')} in 30 days` : null)));
 }
 
@@ -89,7 +92,7 @@ function statsHeader(all, stats, f, query) {
         tile({ value: n.published, label: 'Published', sub: `${n.projects - n.published} private`, key: 'stat:published', to: only({ vis: 'published' }), current: f.vis === 'published' }),
         tile({ value: n.stale, label: 'Stale', sub: `active, untouched ${STALE_DAYS}+ days`, key: 'stat:stale', to: only({ act: 'stale' }), current: f.act === 'stale', tone: n.stale ? 'warn' : '' }),
         tile({ value: commits == null ? '-' : commits, label: 'Commits, 30 days', sub: t && t.read_repos ? `${plural(t.read_repos, 'repo')} read from Gitea` : 'Gitea not read yet', key: 'stat:commits' }),
-        tile({ value: n.needs, label: 'Needs details', sub: 'no repo or no location', key: 'stat:needs', to: only({ act: 'needs' }), current: f.act === 'needs', tone: n.needs ? 'warn' : '' }),
+        tile({ value: n.needs, label: 'Needs details', sub: 'a repo or location still missing', key: 'stat:needs', to: only({ act: 'needs' }), current: f.act === 'needs', tone: n.needs ? 'warn' : '' }),
         tile({ value: n.unlinked, label: 'Unlinked machines', sub: machines.length ? `of ${plural(machines.length, 'registered machine')}` : 'legacy host text', key: 'stat:unlinked', to: only({ act: 'unlinked' }), current: f.act === 'unlinked', tone: n.unlinked ? 'warn' : '' }));
 
     // The status strip: a bar split by status, and a tile per status that filters the board.
@@ -106,14 +109,16 @@ function statsHeader(all, stats, f, query) {
 
 /* ---------- the toolbar ---------- */
 
-function toolbar(f, all, query) {
+function toolbar(f, all, query, cats) {
     const n = (pred) => all.filter(pred).length;
     const visItems = [{ id: '', label: 'Any visibility', href: href('projects', [], query({ vis: '' })) },
         ...VIS.map(([k, label]) => ({ id: k, label: `${label}, ${n((p) => (k === 'published') === Boolean(p.published))}`, href: href('projects', [], query({ vis: k })) }))];
     const counts = { recent: n((p) => p.last_touched_at), stale: n(isStale), needs: n(needsDetails), unlinked: n((p) => p.unlinked_hosts > 0) };
     const actItems = [{ id: '', label: 'Any state', href: href('projects', [], query({ act: '' })) },
         ...ACT.map(([k, label]) => ({ id: k, label: `${label}, ${counts[k]}`, href: href('projects', [], query({ act: k })) }))];
-    const search = h('input', { type: 'search', name: 'q', value: f.q, placeholder: 'Search projects', 'aria-label': 'Search projects by title, summary, kind, next step or notes', 'data-key': 'p-search', enterkeyhint: 'search' });
+    const catItems = [{ id: '', label: 'Any category', href: href('projects', [], query({ cat: '' })) },
+        ...cats.map((c) => ({ id: c.name, label: `${c.name}, ${n((p) => (p.categories || []).includes(c.name))}`, href: href('projects', [], query({ cat: c.name })) }))];
+    const search = h('input', { type: 'search', name: 'q', value: f.q, placeholder: 'Search projects', 'aria-label': 'Search projects by title, summary, category, next step or notes', 'data-key': 'p-search', enterkeyhint: 'search' });
     const searchForm = h('form', { class: 'search-form', role: 'search', onsubmit: (event) => { event.preventDefault(); navigate(href('projects', [], query({ q: search.value.trim() }))); } },
         icon('search', 'search-icon'), search,
         f.q ? h('a', { class: 'btn ghost small', href: href('projects', [], query({ q: '' })), text: 'Clear' }) : null);
@@ -121,15 +126,15 @@ function toolbar(f, all, query) {
         SORTS.map(([k, label]) => h('option', { value: k, text: `Sort: ${label}` })));
     sort.value = f.sort;
     return h('div', { class: 'toolbar filter-bar pj-toolbar' },
-        h('div', { class: 'filters' }, chipNav({ label: 'Filter by visibility', items: visItems, current: f.vis }), chipNav({ label: 'Filter by state', items: actItems, current: f.act })),
+        h('div', { class: 'filters' }, chipNav({ label: 'Filter by visibility', items: visItems, current: f.vis }), chipNav({ label: 'Filter by state', items: actItems, current: f.act }), cats.length ? chipNav({ label: 'Filter by category', items: catItems, current: f.cat }) : null),
         h('div', { class: 'pj-toolbar-end' }, sort, searchForm));
 }
 
 /* ---------- quick add ---------- */
 
-function quickAdd(ctx) {
+function quickAdd(ctx, cats) {
     const title = textInput('title', '', { maxlength: '120', placeholder: 'Project title', 'aria-label': 'Title' });
-    const kind = textInput('kind', '', { maxlength: '30', placeholder: 'research, tool, bot…' });
+    const picked = choiceGroup({ name: 'categories', legend: 'Categories (optional)', options: cats.map((c) => ({ value: c.name, label: c.name })), key: 'qa-cat' });
     const status = h('select', { name: 'status', 'data-key': 'f-status' }, STATUSES.map(([k, label]) => h('option', { value: k, text: label })));
     status.value = 'idea';
     const next = textInput('next_step', '', { maxlength: '500', placeholder: 'The one thing to do next' });
@@ -151,7 +156,7 @@ function quickAdd(ctx) {
                 if (!title.value.trim()) throw fieldError('Give it a title.', 'title');
                 const body = { title: title.value.trim(), status: status.value };
                 if (slugIn.value.trim()) body.slug = slugIn.value.trim();
-                if (kind.value.trim()) body.kind = kind.value.trim();
+                if (picked.get().length) body.categories = picked.get();
                 if (next.value.trim()) body.next_step = next.value.trim();
                 const res = await ctx.api('/projects', { method: 'POST', body });
                 toast('Project added');
@@ -166,7 +171,8 @@ function quickAdd(ctx) {
             }
         },
     },
-    h('div', { class: 'pj-quick-grid' }, field('Title', title), field('Status', status), field('Kind (optional)', kind), field('Next step (optional)', next), field('Slug (optional)', slugIn)),
+    h('div', { class: 'pj-quick-grid' }, field('Title', title), field('Status', status), field('Next step (optional)', next), field('Slug (optional)', slugIn)),
+    cats.length ? picked : null,
     slugHelp, err,
     h('div', { class: 'pj-quick-actions' }, save, button({ text: 'Cancel', variant: 'quiet', onClick: () => { quickOpen = false; form.remove(); } })));
     return { form, focus: () => title.focus() };
@@ -253,6 +259,7 @@ export async function renderBoard(ctx) {
         status: STATUS[q.get('status')] ? q.get('status') : '',
         vis: VIS.some(([k]) => k === q.get('vis')) ? q.get('vis') : '',
         act: ACT.some(([k]) => k === q.get('act')) ? q.get('act') : '',
+        cat: (q.get('cat') || '').slice(0, 40),
         sort: SORTS.some(([k]) => k === q.get('sort')) ? q.get('sort') : 'touched',
         q: (q.get('q') || '').trim().slice(0, 80),
     };
@@ -260,10 +267,11 @@ export async function renderBoard(ctx) {
     const query = (patch) => ({ ...lastQuery, ...patch });
 
     // Words typed in the search also look in the notes and the next step on the server, so a project is found by what is written in it.
-    const [data, stats, matched] = await Promise.all([
+    const [data, stats, matched, catalog] = await Promise.all([
         ctx.api('/projects?limit=200'),
         ctx.api('/projects/stats').catch((e) => { if (e.status === 401) throw e; return null; }),
         f.q ? ctx.api(`/projects?limit=200&q=${encodeURIComponent(f.q)}`).then((r) => new Set(r.projects.map((p) => p.slug)), () => null) : null,
+        ctx.api('/projects/categories').then((r) => r.categories, (e) => { if (e.status === 401) throw e; return []; }),
     ]);
     const extra = stats ? stats.projects : {};
     const rows = data.projects.map((p) => ({ ...p, commits_30d: extra[p.slug] ? extra[p.slug].commits_30d : null }));
@@ -273,11 +281,13 @@ export async function renderBoard(ctx) {
     const shown = rows.filter((p) => (!f.status || p.status === f.status)
         && (!f.vis || (f.vis === 'published') === Boolean(p.published))
         && (f.act !== 'recent' || p.last_touched_at) && (f.act !== 'stale' || isStale(p)) && (f.act !== 'needs' || needsDetails(p)) && (f.act !== 'unlinked' || p.unlinked_hosts > 0)
-        && (!needle || (matched ? matched.has(p.slug) : [p.title, p.slug, p.summary, p.kind, p.next_step].some((t) => t && String(t).toLowerCase().includes(needle)))))
+        && (!f.cat || (p.categories || []).includes(f.cat))
+        && (!needle || (matched ? matched.has(p.slug) : [p.title, p.slug, p.summary, (p.categories || []).join(' '), p.next_step].some((t) => t && String(t).toLowerCase().includes(needle)))))
         .sort(sorter(f.sort));
-    const filtered = Boolean(f.status || f.vis || f.act || f.q);
+    const filtered = Boolean(f.status || f.vis || f.act || f.cat || f.q);
 
     const addButton = button({ text: 'New project', iconName: 'plus', 'data-key': 'new-project', onClick: () => openQuick() });
+    const manage = button({ text: 'Manage categories', variant: 'quiet', iconName: 'edit', 'data-key': 'manage-categories', onClick: () => manageCategories(ctx, { onChange: () => ctx.rerender() }) });
     const find = button({ text: 'Find Gitea repos', variant: 'quiet', iconName: 'search', 'data-key': 'find-repos', onClick: () => findRepos(ctx) });
     const refresh = button({ text: 'Refresh Gitea', variant: 'quiet', iconName: 'retry', 'data-key': 'refresh-all', onClick: (event) => refreshAll(ctx, event.currentTarget) });
 
@@ -285,7 +295,7 @@ export async function renderBoard(ctx) {
     function openQuick() {
         if (quickSlot.firstChild) { quickSlot.querySelector('input').focus(); return; }
         quickOpen = true;
-        const qa = quickAdd(ctx);
+        const qa = quickAdd(ctx, catalog);
         quickSlot.append(qa.form);
         qa.focus();
     }
@@ -307,11 +317,11 @@ export async function renderBoard(ctx) {
     const node = h('div', { class: 'view projects pj-home' },
         pageHeader({
             lede: `Every project in one place: where the code lives, how to run it, where it runs, what is next. ${plural(data.total, 'project')}, ${published} marked published. Agents can read all of it and edit the private parts; publishing is only here.`,
-            actions: [find, refresh, addButton],
+            actions: [manage, find, refresh, addButton],
         }),
         rows.length ? statsHeader(rows, stats, f, query) : null,
         quickSlot,
-        rows.length ? toolbar(f, rows, query) : null,
+        rows.length ? toolbar(f, rows, query, catalog) : null,
         rows.length ? h('p', { class: 'note', 'aria-live': 'polite', 'data-key': 'p-count', text: `${filtered ? `${shown.length} of ` : ''}${plural(rows.length, 'project')}${data.total > rows.length ? `, the first ${rows.length} of ${data.total}` : ''}.` }) : null,
         body);
 
