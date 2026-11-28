@@ -3,7 +3,7 @@
 //
 // MODEL (migration 026)
 //   projects          one row per project. PUBLIC fields (the shape the portfolio uses): title, summary, page_md, tech,
-//                     categories, date_text + date_sort, image, video, links, doi, extras. PRIVATE fields: status, kind,
+//                     categories, date_text + date_sort, image, video, links, doi, extras. PRIVATE fields: status, na,
 //                     repos, locations, deployments, commands, stack_notes, gotchas, notes_md, next_step, collaborators,
 //                     discord_thread_id, card_path, vault_ref, started_on. List fields are JSON arrays of small objects.
 //   project_revisions every change stores the editable fields as a new revision (rev 1 = as first filed, never
@@ -14,6 +14,14 @@
 // resolve the current name from host_id (a rename follows) and add host_kind and host_aliases. An unknown host is refused (400
 // unknown_host, with the valid names). Rows saved before 028 keep their text with host_id null and are flagged `unlinked`
 // (get, the unlinked_hosts count on list rows, hostCheck, the briefing); a restore or the import keeps such text as it is.
+//
+// CATEGORIES (migration 029): `categories` holds names from the shared catalog (services/projectCategories.js), the same list the
+// public portfolio uses; an unknown name is refused (400 unknown_category, with the valid list). The old private `kind` is retired:
+// the column stays but is never read or written; a write that sends it is refused (400 kind_retired) with a hint.
+//
+// APPLICABILITY (migration 029): `na` lists the facets that do not apply to a project: no_repo (no git), no_location (no local
+// copy), not_deployed (nothing runs anywhere). Default empty, never guessed. A facet in `na` is not a gap: Needs-details,
+// health, unlinked machines, stale and the briefing skip it. A facet cannot be N/A while it holds data (400 na_conflict).
 //
 // IDENTITY: slug (kebab, unique, never changes, at most 40 characters: it is the id used by REST, MCP and links) and
 // public_id (the portfolio's existing integer id; imported projects keep theirs, a new one is assigned at first publish).
@@ -37,11 +45,13 @@ const { toId } = validate;
 
 const STATUSES = ['idea', 'active', 'paused', 'shipped', 'archived'];
 const HOSTS = ['gitea', 'github', 'other'];
+const NA_VALUES = ['no_repo', 'no_location', 'not_deployed'];
+const cats = () => require('./projectCategories');
 const PUBLIC_FIELDS = ['title', 'summary', 'page_md', 'tech', 'categories', 'date_text', 'date_sort', 'image', 'video', 'links', 'doi', 'extras'];
-const PRIVATE_FIELDS = ['status', 'kind', 'repos', 'locations', 'deployments', 'commands', 'stack_notes', 'gotchas', 'notes_md', 'next_step',
+const PRIVATE_FIELDS = ['status', 'na', 'repos', 'locations', 'deployments', 'commands', 'stack_notes', 'gotchas', 'notes_md', 'next_step',
     'collaborators', 'discord_thread_id', 'card_path', 'vault_ref', 'started_on'];
 const FIELDS = [...PUBLIC_FIELDS, ...PRIVATE_FIELDS];
-const JSON_FIELDS = ['tech', 'categories', 'links', 'extras', 'repos', 'locations', 'deployments', 'commands', 'collaborators'];
+const JSON_FIELDS = ['tech', 'categories', 'links', 'extras', 'na', 'repos', 'locations', 'deployments', 'commands', 'collaborators'];
 const LIST_MAX = 200;
 const PAGE_MAX = 100000;
 const NOTES_MAX = 100000;
@@ -321,12 +331,14 @@ function cleanCardPath(v) {
     return s;
 }
 
-function cleanKind(v) {
-    const s = line(v, 'kind', 30);
-    if (s == null) return null;
-    const k = s.toLowerCase().replace(/[\s/&]+/g, '-');
-    if (!/^[a-z][a-z0-9_-]{0,29}$/.test(k)) throw fieldErr('bad_kind', 'kind is a short slug like research, product, tool, art, bot or game.', 'kind');
-    return k;
+function cleanNa(v) {
+    const arr = listOf(v, 'na', 10);
+    const out = [];
+    for (const x of arr) {
+        if (!NA_VALUES.includes(x)) throw fieldErr('bad_na', `na lists facets that do not apply: ${NA_VALUES.join(', ')}.`, 'na');
+        if (!out.includes(x)) out.push(x);
+    }
+    return NA_VALUES.filter((x) => out.includes(x));
 }
 
 function cleanDiscord(v) {
@@ -342,7 +354,7 @@ const CLEAN = {
     summary: (v, V) => (V ? exact(v, 'summary', 2000) : block(v, 'summary', 2000)),
     page_md: (v, V) => (V ? exact(v, 'page_md', PAGE_MAX) : block(v, 'page_md', PAGE_MAX)),
     tech: (v, V) => strings(v, 'tech', 40, 60, V),
-    categories: (v, V) => strings(v, 'categories', 20, 40, V),
+    categories: (v, V, ctx) => (V || !ctx || !ctx.db ? strings(v, 'categories', 20, 40, V) : cats().checkList(ctx.db, strings(v, 'categories', 20, 40, false), bad)),
     date_text: (v, V) => (V ? exact(v, 'date_text', 40) : line(v, 'date_text', 40)),
     date_sort: (v) => cleanDateSort(v),
     image: (v, V) => (V ? exact(v, 'image', 500) : line(v, 'image', 500, { collapse: false })),
@@ -351,7 +363,7 @@ const CLEAN = {
     doi: (v, V) => (V ? exact(v, 'doi', 120) : line(v, 'doi', 120)),
     extras: (v, V) => cleanExtras(v, V),
     status: (v) => { if (!STATUSES.includes(v)) throw fieldErr('bad_status', `status must be one of: ${STATUSES.join(', ')}.`, 'status'); return v; },
-    kind: (v) => cleanKind(v),
+    na: (v) => cleanNa(v),
     repos: (v, V, ctx) => cleanRepos(v, ctx),
     locations: (v, V, ctx) => cleanLocations(v, ctx),
     deployments: (v, V, ctx) => cleanDeployments(v, ctx),
@@ -370,14 +382,29 @@ const CLEAN = {
 // The fields as the editor sees them: defaults for a new project.
 const DEFAULTS = {
     title: null, summary: null, page_md: null, tech: [], categories: [], date_text: null, date_sort: null, image: null, video: null, links: [], doi: null,
-    extras: {}, status: 'idea', kind: null, repos: [], locations: [], deployments: [], commands: [], stack_notes: null, gotchas: null, notes_md: null,
+    extras: {}, status: 'idea', na: [], repos: [], locations: [], deployments: [], commands: [], stack_notes: null, gotchas: null, notes_md: null,
     next_step: null, collaborators: [], discord_thread_id: null, card_path: null, vault_ref: null, started_on: null,
 };
+
+function refuseKind(given, db) {
+    if (given && 'kind' in given) throw fieldErr('kind_retired', `kind is retired: use categories (a list of names from the shared catalog: ${db ? cats().names(db).join(', ') : 'see the Manage categories panel'}).`, 'kind');
+}
+
+// A facet cannot be N/A while it holds data: say which one, so nobody ends up with a repo on a project that "has no repo".
+const NA_DATA = { no_repo: ['repos', 'a repo'], no_location: ['locations', 'a location'], not_deployed: ['deployments', 'a deployment'] };
+function checkNa(f) {
+    for (const x of f.na) {
+        const [field, what] = NA_DATA[x];
+        if (f[field].length) throw fieldErr('na_conflict', `${x} is set but the project lists ${what}. Remove the ${field} first, or take ${x} off na.`, 'na');
+    }
+}
+const naOf = (f) => (Array.isArray(f.na) ? f.na : []);
 
 // Input -> the full set of editable fields. Only fields that were sent are cleaned; the rest come from `current`.
 // A changed date_text without a date_sort derives the sort key again.
 function build(input, current = DEFAULTS, { verbatim = false, allow = [], db } = {}) {
     const given = input || {};
+    refuseKind(given, db);
     for (const k of Object.keys(given)) {
         if (!FIELDS.includes(k) && k !== 'note' && !allow.includes(k)) throw bad('bad_field', `Unknown field ${k.slice(0, 40)}.`);
     }
@@ -386,6 +413,7 @@ function build(input, current = DEFAULTS, { verbatim = false, allow = [], db } =
     const ctx = { db, verbatim, registry: () => reg || (reg = registry(db)) };
     for (const k of FIELDS) f[k] = given[k] === undefined ? current[k] : CLEAN[k](given[k], verbatim, ctx);
     if (given.date_text !== undefined && given.date_sort === undefined) f.date_sort = deriveDateSort(f.date_text);
+    if (!verbatim && ['na', 'repos', 'locations', 'deployments'].some((k) => given[k] !== undefined)) checkNa(f);
     return f;
 }
 
@@ -400,6 +428,7 @@ function editable(row) {
     return f;
 }
 const snapshot = (row) => ({ ...editable(row), published: row.published ? 1 : 0 });
+const snapshotOf = snapshot;
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -428,7 +457,11 @@ function resolveHosts(db, f, known) {
     const links = require('./giteaLinks');
     return { ...f, repos: links.publicRepos(links.publicOf(db), f.repos), locations: f.locations.map((l) => resolveItem(reg, l)), deployments: f.deployments.map((d) => resolveItem(reg, d)) };
 }
-const countUnlinked = (reg, f) => [...f.locations, ...f.deployments].filter((x) => x && x.host && !(x.host_id != null && reg.byId.has(Number(x.host_id)))).length;
+// The locations and deployments that count: a facet marked N/A is skipped (a project with no_location has no gap there).
+const counted = (f) => [...(naOf(f).includes('no_location') ? [] : f.locations), ...(naOf(f).includes('not_deployed') ? [] : f.deployments)];
+// True when a project still lacks a repo or a location it is supposed to have.
+const needsDetails = (f) => (!naOf(f).includes('no_repo') && !f.repos.length) || (!naOf(f).includes('no_location') && !f.locations.length);
+const countUnlinked = (reg, f) => counted(f).filter((x) => x && x.host && !(x.host_id != null && reg.byId.has(Number(x.host_id)))).length;
 
 function shape(row, o = {}) {
     const f = editable(row);
@@ -447,7 +480,7 @@ function brief(row, reg) {
     const f = editable(row);
     return {
         id: row.id, slug: row.slug, public_id: row.public_id == null ? null : row.public_id, published: row.published ? 1 : 0, title: f.title,
-        summary: f.summary == null ? null : clip(f.summary, 200), status: f.status, kind: f.kind, next_step: f.next_step, tech: f.tech, categories: f.categories,
+        summary: f.summary == null ? null : clip(f.summary, 200), status: f.status, na: naOf(f), next_step: f.next_step, tech: f.tech, categories: f.categories,
         date_text: f.date_text, date_sort: f.date_sort, has_page: row.page_md != null && row.page_md !== '',
         repo_count: f.repos.length, location_count: f.locations.length, ...(reg ? { unlinked_hosts: countUnlinked(reg, f) } : {}), started_on: f.started_on, last_touched_at: row.last_touched_at || null,
         rev: row.current_rev, updated_at: row.updated_at,
@@ -457,9 +490,10 @@ function brief(row, reg) {
 const cleanLimit = (v, def) => limitOrDefault(v, def, LIST_MAX);
 const STATUS_ORDER = `CASE status ${['active', 'paused', 'idea', 'shipped', 'archived'].map((s, i) => `WHEN '${s}' THEN ${i}`).join(' ')} END`;
 
-// Filters: status, published (0/1/true/false), kind, q (a piece of the title, slug, summary, kind, next step or notes).
+// Filters: status, published (0/1/true/false), category (a catalog name), q (a piece of the title, slug, summary, next step or notes).
 // Active first, then paused, idea, shipped, archived; by title within a status.
-function list(db, { status, published, kind, q, limit, offset } = {}) {
+function list(db, { status, published, kind, category, q, limit, offset } = {}) {
+    if (kind != null && kind !== '') throw fieldErr('kind_retired', 'kind is retired: filter with category (a name from the shared catalog).', 'kind');
     const where = [];
     const args = {};
     if (status != null && status !== '') {
@@ -474,10 +508,15 @@ function list(db, { status, published, kind, q, limit, offset } = {}) {
         where.push('published = @published');
         args.published = p;
     }
-    if (kind != null && kind !== '') { where.push('kind = @kind'); args.kind = cleanKind(kind); }
+    if (category != null && category !== '') {
+        const name = cats().canonical(db, String(category));
+        if (!name) throw fieldErr('unknown_category', `"${String(category).slice(0, 40)}" is not a category. Valid categories: ${cats().names(db).join(', ')}.`, 'category');
+        where.push('EXISTS (SELECT 1 FROM json_each(projects.categories) je WHERE je.value = @category)');
+        args.category = name;
+    }
     if (typeof q === 'string' && q.trim()) {
         args.q = `%${q.trim().slice(0, 80).toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-        where.push(`LOWER(COALESCE(title, '') || ' ' || slug || ' ' || COALESCE(summary, '') || ' ' || COALESCE(kind, '') || ' ' || COALESCE(next_step, '') || ' ' || COALESCE(notes_md, '')) LIKE @q ESCAPE '\\'`);
+        where.push(`LOWER(COALESCE(title, '') || ' ' || slug || ' ' || COALESCE(summary, '') || ' ' || COALESCE(categories, '') || ' ' || COALESCE(next_step, '') || ' ' || COALESCE(notes_md, '')) LIKE @q ESCAPE '\\'`);
     }
     const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const total = db.prepare(`SELECT COUNT(*) AS n FROM projects ${clause}`).get(args).n;
@@ -539,7 +578,7 @@ function locate(db, q, { limit = 10 } = {}) {
     return {
         count: Math.min(found.length, max), total: found.length,
         projects: found.slice(0, max).map(({ row, f }) => ({
-            slug: row.slug, title: f.title, status: f.status, published: row.published ? 1 : 0, kind: f.kind, next_step: f.next_step,
+            slug: row.slug, title: f.title, status: f.status, published: row.published ? 1 : 0, categories: f.categories, na: naOf(f), next_step: f.next_step,
             locations: f.locations, repos: f.repos, deployments: f.deployments, commands: f.commands, card_path: f.card_path, discord_thread_id: f.discord_thread_id,
         })),
     };
@@ -559,7 +598,7 @@ function hostCheck(db) {
     const out = [];
     for (const row of db.prepare('SELECT * FROM projects ORDER BY title COLLATE NOCASE').all()) {
         const f = editable(row);
-        for (const [where, list] of [['locations', f.locations], ['deployments', f.deployments]]) {
+        for (const [where, list] of [['locations', naOf(f).includes('no_location') ? [] : f.locations], ['deployments', naOf(f).includes('not_deployed') ? [] : f.deployments]]) {
             for (const x of list) if (x && x.host && !(x.host_id != null && reg.byId.has(Number(x.host_id)))) out.push({ slug: row.slug, title: f.title, where, host: x.host });
         }
     }
@@ -573,12 +612,12 @@ function stats(db) {
 
 // The Projects home page: per project the machines it uses (names only, from locations and deployments), plus the totals the
 // stat tiles show. Read only, admin dashboard only; no notes, paths, commands or addresses.
-// { totals: { projects, by_status, published, private, needs_details, unlinked_hosts }, projects: { slug: { hosts: [{ host, host_id, kind, unlinked, uses }] } },
+// { totals: { projects, by_status, published, private, needs_details, unlinked_hosts, by_category }, projects: { slug: { needs_details, na, hosts: [{ host, host_id, kind, unlinked, uses }] } },
 //   machines: [{ id, kind, name, projects }] }
 function boardStats(db) {
     const reg = registry(db);
     const by_status = Object.fromEntries(STATUSES.map((s) => [s, 0]));
-    const totals = { projects: 0, by_status, published: 0, private: 0, needs_details: 0, unlinked_hosts: 0 };
+    const totals = { projects: 0, by_status, published: 0, private: 0, needs_details: 0, unlinked_hosts: 0, by_category: {} };
     const per = {};
     const use = new Map();
     for (const row of db.prepare('SELECT * FROM projects').all()) {
@@ -586,10 +625,11 @@ function boardStats(db) {
         totals.projects++;
         if (f.status in by_status) by_status[f.status]++;
         if (row.published) totals.published++; else totals.private++;
-        if (!f.repos.length || !f.locations.length) totals.needs_details++;
+        for (const c of f.categories) totals.by_category[c] = (totals.by_category[c] || 0) + 1;
+        if (needsDetails(f)) totals.needs_details++;
         totals.unlinked_hosts += countUnlinked(reg, f);
         const hosts = new Map();
-        for (const [uses, list] of [['location', f.locations], ['deployment', f.deployments]]) {
+        for (const [uses, list] of [['location', naOf(f).includes('no_location') ? [] : f.locations], ['deployment', naOf(f).includes('not_deployed') ? [] : f.deployments]]) {
             for (const x of list) {
                 if (!x || !x.host) continue;
                 const m = x.host_id != null ? reg.byId.get(Number(x.host_id)) : null;
@@ -600,7 +640,7 @@ function boardStats(db) {
                 if (m) use.set(m.id, (use.get(m.id) || new Set()).add(row.id));
             }
         }
-        per[row.slug] = { hosts: [...hosts.values()] };
+        per[row.slug] = { hosts: [...hosts.values()], needs_details: needsDetails(f), na: naOf(f) };
     }
     return { totals, projects: per, machines: reg.list.map((m) => ({ id: m.id, kind: m.kind, name: m.name, projects: use.has(m.id) ? use.get(m.id).size : 0 })) };
 }
@@ -690,6 +730,7 @@ const PUBLIC_LOCKED = 'This project is published: only the dashboard changes its
 function update(db, ref, input, actor, { admin = false, file } = {}) {
     const given = input || {};
     guardAdminOnly(given, admin);
+    refuseKind(given, db);
     if (!Object.keys(given).some((k) => FIELDS.includes(k) || k === 'published')) throw bad('bad_request', `Send at least one of: ${FIELDS.join(', ')}.`);
     return db.transaction(() => {
         const row = need(db, ref);
@@ -732,6 +773,8 @@ function restore(db, ref, rev, actor, { admin = false } = {}) {
         const { published: _p, ...snap } = JSON.parse(old.snapshot);
         const now = editable(row);
         const was = build(Object.fromEntries(FIELDS.filter((k) => k in snap).map((k) => [k, snap[k]])), now, { verbatim: true, db });
+        // A category that was renamed or deleted since is not brought back: only catalog names are held.
+        if ('categories' in snap) was.categories = was.categories.map((c) => cats().canonical(db, c)).filter((c, i, a) => c && a.indexOf(c) === i);
         const changed = FIELDS.filter((k) => !same(was[k], now[k]));
         if (!changed.length) return { status: 'unchanged', id: row.id, slug: row.slug, rev: row.current_rev };
         if (!admin && row.published && changed.some((k) => PUBLIC_FIELDS.includes(k))) throw bad('published_locked', PUBLIC_LOCKED, 403);
@@ -767,7 +810,7 @@ const removedAuditDetail = (r) => ({ id: r.id, published: r.published, ...r.coun
 
 module.exports = {
     ProjectError, STATUSES, HOSTS, FIELDS, PUBLIC_FIELDS, PRIVATE_FIELDS, JSON_FIELDS, LIST_MAX, SLUG_MAX, NOTE_APPEND_MAX, ATIT_JSON,
-    build, editable, insert, commit, need, slugify, freeSlug, deriveDateSort, nextPublicId, repoParts,
+    build, editable, snapshotOf, naOf, needsDetails, NA_VALUES, insert, commit, need, slugify, freeSlug, deriveDateSort, nextPublicId, repoParts,
     shape, brief, list, get, locate, history, stats, boardStats, hostCheck, registry, matchMachine, MACHINE_KINDS, create, update, addNote, restore, auditDetail,
     removalPreview, remove, removedAuditDetail,
 };

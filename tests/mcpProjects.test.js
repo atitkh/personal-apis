@@ -42,13 +42,13 @@ const jsonOf = (r) => JSON.parse(r.content[0].text.replace(`${DATA_NOTE}\n`, '')
 const errOf = (r) => { expect(r.isError).toBe(true); return JSON.parse(r.content[0].text).error; };
 
 test('read mode: list, get and locate for a read key; write adds add, edit and note only with agent-write', async () => {
-    expect(await actionsOf('reader')).toEqual(['get', 'list', 'locate']);
+    expect(await actionsOf('reader')).toEqual(['categories', 'get', 'list', 'locate']);
     expect(await actionsOf('edit-only')).toBeNull();
     expect(await actionsOf('other')).toBeNull();
-    expect(await actionsOf('editor')).toEqual(['get', 'list', 'locate']);
+    expect(await actionsOf('editor')).toEqual(['categories', 'get', 'list', 'locate']);
     domains.setMcpMode(db.get(), 'projects', 'write', 'test');
-    expect(await actionsOf('editor')).toEqual(['add', 'edit', 'get', 'list', 'locate', 'note']);
-    expect(await actionsOf('reader')).toEqual(['get', 'list', 'locate']);
+    expect(await actionsOf('editor')).toEqual(['add', 'categories', 'edit', 'get', 'list', 'locate', 'note']);
+    expect(await actionsOf('reader')).toEqual(['categories', 'get', 'list', 'locate']);
     domains.setMcpMode(db.get(), 'projects', 'off', 'test');
     expect(await actionsOf('reader')).toBeNull();
 });
@@ -84,10 +84,10 @@ test('locate gives the location and the run commands', async () => {
 
 test('add, edit and note in write mode; agent rules hold', async () => {
     domains.setMcpMode(db.get(), 'projects', 'write', 'test');
-    const added = jsonOf(await call('editor', { action: 'add', title: 'Cold Chain', status: 'idea', kind: 'research', summary: 'a draft', new_slug: 'cold-chain', repos: [{ url: 'https://github.com/atitkh/cold' }] }));
+    const added = jsonOf(await call('editor', { action: 'add', title: 'Cold Chain', status: 'idea', categories: ['Research'], summary: 'a draft', new_slug: 'cold-chain', repos: [{ url: 'https://github.com/atitkh/cold' }] }));
     expect(added).toMatchObject({ status: 'created', slug: 'cold-chain' });
     expect(jsonOf(await call('editor', { action: 'edit', slug: 'cold-chain', summary: 'second draft', next_step: 'write it', note: 'why' }))).toMatchObject({ status: 'updated', fields: ['summary', 'next_step'] });
-    expect(jsonOf(await call('editor', { action: 'edit', slug: 'cold-chain', kind: null, tech: ['Python'] }))).toMatchObject({ status: 'updated', fields: ['tech', 'kind'] });
+    expect(jsonOf(await call('editor', { action: 'edit', slug: 'cold-chain', categories: null, tech: ['Python'] }))).toMatchObject({ status: 'updated', fields: ['tech', 'categories'] });
     expect(jsonOf(await call('editor', { action: 'note', slug: 'cold-chain', text: 'learned a thing' }))).toMatchObject({ status: 'updated', fields: ['notes_md'] });
     expect(projects.get(db.get(), 'cold-chain')).toMatchObject({ summary: 'second draft', notes_md: 'learned a thing', published: 0, repos: [{ host: 'github', owner: 'atitkh', name: 'cold' }] });
     // published: private fields and notes yes, public fields no

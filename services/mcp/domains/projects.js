@@ -12,9 +12,9 @@ const LIST_MAX = 100;
 // What an agent does not need from a row: housekeeping.
 const clean = ({ created_at: _c, updated_by: _u, id: _i, ...out }) => out;
 
-const SCALAR = ['title', 'summary', 'page_md', 'date_text', 'date_sort', 'image', 'video', 'doi', 'status', 'kind', 'stack_notes', 'gotchas', 'notes_md',
+const SCALAR = ['title', 'summary', 'page_md', 'date_text', 'date_sort', 'image', 'video', 'doi', 'status', 'stack_notes', 'gotchas', 'notes_md',
     'next_step', 'discord_thread_id', 'card_path', 'vault_ref', 'started_on'];
-const LISTS = ['tech', 'categories', 'links', 'repos', 'locations', 'deployments', 'commands', 'collaborators'];
+const LISTS = ['tech', 'categories', 'na', 'links', 'repos', 'locations', 'deployments', 'commands', 'collaborators'];
 
 module.exports = {
     domain: 'projects',
@@ -25,10 +25,11 @@ module.exports = {
         + `Each has a slug (its id here), a status (${projects.STATUSES.join(', ')}) and a published flag for the public portfolio (only a person changes that). `
         + 'Use locate to find the project for a name, a path or a repo, then get for everything about it.',
     actions: {
-        list: { scope: 'projects:read', describe: `list: projects, active first (optional status, is_published 0 or 1, kind, q = part of the title, slug, summary or notes; limit 1-${LIST_MAX}). Rows are short: no page, no notes` },
+        list: { scope: 'projects:read', describe: `list: projects, active first (optional status, is_published 0 or 1, category = a catalog name, q = part of the title, slug, summary or notes; limit 1-${LIST_MAX}). Rows are short: no page, no notes` },
+        categories: { scope: 'projects:read', describe: 'categories: the shared category list (the same one the public portfolio uses) with how many projects, published projects and portfolio highlights use each. Projects may only hold these names; the list is edited by a person in the dashboard' },
         get: { scope: 'projects:read', describe: 'get: one project by slug with every field except the page (include_page=true adds the page text) plus its cached Gitea activity (read-only; refreshing happens in the dashboard only)' },
         locate: { scope: 'projects:read', describe: 'locate: where is it? A title, slug, path (a file inside the folder works), repo or container fragment, or a machine name or alias (q) -> matching projects with their locations, repos, deployments and run commands' },
-        add: { scope: 'projects:agent-write', write: true, describe: 'add: file a project (title required; the slug is made from it unless given; optional status, kind, repos [{url, host, owner, name, role}], locations [{host, path, note}; host is a device or network from Entities, by name or alias], deployments [{host (a device or network from Entities), url, port, container, note}], commands [{label, command}], stack_notes, gotchas, notes_md, next_step, collaborators, discord_thread_id, card_path, vault_ref (the vault item NAME, never a secret), started_on, and public draft fields summary, page_md, tech, categories, date_text, date_sort, image, video, links, doi). It starts unpublished' },
+        add: { scope: 'projects:agent-write', write: true, describe: 'add: file a project (title required; the slug is made from it unless given; optional status, categories (catalog names), na, repos [{url, host, owner, name, role}], locations [{host, path, note}; host is a device or network from Entities, by name or alias], deployments [{host (a device or network from Entities), url, port, container, note}], commands [{label, command}], stack_notes, gotchas, notes_md, next_step, collaborators, discord_thread_id, card_path, vault_ref (the vault item NAME, never a secret), started_on, and public draft fields summary, page_md, tech, categories, date_text, date_sort, image, video, links, doi). It starts unpublished' },
         edit: { scope: 'projects:agent-write', write: true, describe: 'edit: change one project (slug; only the fields sent change, null clears; optional note = why). Private fields, status, next_step and notes change freely; public fields (title, summary, page_md, tech, categories, date, image, video, links, doi) only while it is unpublished. Earlier versions are kept' },
         note: { scope: 'projects:agent-write', write: true, describe: `note: add text at the end of the project's working notes (slug, text up to ${projects.NOTE_APPEND_MAX} characters)` },
     },
@@ -41,7 +42,7 @@ module.exports = {
             shape.limit = z.number().int().min(1).max(LIST_MAX).optional().describe('list: how many');
         }
         if (has('list', 'add', 'edit')) shape.status = z.string().max(20).optional().describe(`${projects.STATUSES.join(', ')}`);
-        if (has('list', 'add', 'edit')) shape.kind = z.string().max(30).nullable().optional().describe('a short slug: research, product, tool, art, bot, game, ...');
+        if (has('list')) shape.category = z.string().max(40).optional().describe('list: only projects holding this category (a name from the categories action)');
         if (has('list', 'locate')) shape.q = z.string().max(200).optional().describe('list: words in the title, slug, summary, next step or notes; locate: a name, path, repo or container fragment');
         if (has('get', 'edit', 'note')) shape.slug = z.string().max(40).optional().describe('get/edit/note: the project slug');
         if (has('add')) shape.new_slug = z.string().max(40).optional().describe('add: the slug (default: made from the title)');
@@ -52,7 +53,8 @@ module.exports = {
             shape.summary = str(2000, 'add/edit: one or two sentences (public field)');
             shape.page_md = str(100000, 'add/edit: the public page, markdown (public field)');
             shape.tech = z.array(z.string().max(60)).max(40).nullable().optional().describe('add/edit: technologies (public field)');
-            shape.categories = z.array(z.string().max(40)).max(20).nullable().optional().describe('add/edit: portfolio categories (public field)');
+            shape.categories = z.array(z.string().max(40)).max(20).nullable().optional().describe('add/edit: categories, names from the shared catalog only (see the categories action; an unknown name is refused). Public field');
+            shape.na = z.array(z.enum(projects.NA_VALUES)).max(3).nullable().optional().describe('add/edit: facets that do not apply to this project: no_repo (no git), no_location (no local copy), not_deployed (nothing runs anywhere). Only set what is true; do not ask for a path or a repo for a facet listed here. A facet cannot be listed while the project has that data');
             shape.date_text = str(40, 'add/edit: the date as shown, like "October 2024" (public field)');
             shape.date_sort = str(10, 'add/edit: sort date 2024, 2024-10 or 2024-10-05; derived from date_text when not sent');
             shape.image = str(500, 'add/edit: image url (public field)');
@@ -88,9 +90,11 @@ module.exports = {
         };
         switch (action) {
         case 'list': {
-            const r = projects.list(db, { status: args.status, published: args.is_published, kind: args.kind, q: args.q, limit: args.limit || LIST_MAX });
+            const r = projects.list(db, { status: args.status, published: args.is_published, category: args.category, q: args.q, limit: args.limit || LIST_MAX });
             return { count: r.projects.length, total: r.total, projects: r.projects.map(({ id: _i, ...p }) => p) };
         }
+        case 'categories':
+            return require('../../projectCategories').list(db);
         case 'get':
             return { ...clean(projects.get(db, need(args.slug, 'a slug'), { noPage: args.include_page !== true })), activity: projectsGitea.activity(db, projects.need(db, args.slug)) };
         case 'locate':

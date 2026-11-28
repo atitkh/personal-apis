@@ -100,10 +100,10 @@ const ADAPTERS = {
             });
     },
 
-    // Title, slug, summary, kind, status, tech, next step and the working notes. Never the vault name, repos, hosts, paths or commands.
+    // Title, slug, summary, categories, status, tech, next step and the working notes. Never the vault name, repos, hosts, paths or commands.
     projects(db, terms, limit) {
-        const w = where(['title', 'slug', 'summary', 'kind', 'status', 'tech', 'next_step', 'stack_notes', 'gotchas', 'notes_md'], terms);
-        return db.prepare(`SELECT slug, title, summary, kind, next_step, notes_md, date_sort FROM projects WHERE ${w.sql}
+        const w = where(['title', 'slug', 'summary', 'categories', 'status', 'tech', 'next_step', 'stack_notes', 'gotchas', 'notes_md'], terms);
+        return db.prepare(`SELECT slug, title, summary, (SELECT value FROM json_each(categories) LIMIT 1) AS kind, next_step, notes_md, date_sort FROM projects WHERE ${w.sql}
             ORDER BY title COLLATE NOCASE LIMIT ?`).all(...w.args, limit).map((r) => ({
             id: r.slug,
             title: clip(r.title, TITLE_CHARS),

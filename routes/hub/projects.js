@@ -24,8 +24,8 @@ module.exports = (handle) => {
     const changed = keyChanged(projects.auditDetail);
 
     router.get('/', read, handle((req, res, conn) => {
-        const { status, published, kind, q, limit, offset } = req.query;
-        res.json(projects.list(conn, { status, published, kind, q, limit, offset }));
+        const { status, published, kind, category, q, limit, offset } = req.query;
+        res.json(projects.list(conn, { status, published, kind, category, q, limit, offset }));
     }));
 
     // Before /:slug: "where is it".

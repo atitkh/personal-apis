@@ -2,6 +2,7 @@ const projects = require('../../../services/projects');
 const projectsImport = require('../../../services/projectsImport');
 const projectsLint = require('../../../services/projectsLint');
 const projectsGitea = require('../../../services/projectsGitea');
+const categories = require('../../../services/projectCategories');
 const audit = require('../../../services/audit');
 const { adminHandler } = require('../../lib/handle');
 const { adminChanged } = require('../../lib/changed');
@@ -17,8 +18,8 @@ module.exports = (api) => {
     const ADMIN = { admin: true };
 
     api.get('/projects', projectHandler((req, res, conn) => {
-        const { status, published, kind, q, limit, offset } = req.query;
-        const out = projects.list(conn, { status, published, kind, q, limit: limit || 500, offset });
+        const { status, published, kind, category, q, limit, offset } = req.query;
+        const out = projects.list(conn, { status, published, kind, category, q, limit: limit || 500, offset });
         const badges = projectsGitea.badges(conn);
         res.json({ ...out, projects: out.projects.map((p) => (badges[p.slug] ? { ...p, ...badges[p.slug] } : p)) });
     }));
@@ -36,6 +37,37 @@ module.exports = (api) => {
             machines: board.machines,
             stale_days: projectsGitea.STALE_DAYS,
         });
+    }));
+
+    // The shared category catalog (the public portfolio's filter bar follows it). Admin only: REST and MCP can only read it.
+    // Rename cascades to every project; delete is refused while a project uses the category or it is file_owned.
+    const categoryHandler = adminHandler(categories.CategoryError, 'admin project categories error:', { extra: true });
+    const categoryChanged = adminChanged(categories.auditDetail);
+
+    api.get('/projects/categories', categoryHandler((req, res, conn) => {
+        res.json(categories.list(conn));
+    }));
+
+    api.post('/projects/categories', categoryHandler((req, res, conn) => {
+        categoryChanged(req, res, conn, 'project_category_created', categories.create(conn, req.body, 'admin'), 201);
+    }));
+
+    api.post('/projects/categories/reorder', categoryHandler((req, res, conn) => {
+        categoryChanged(req, res, conn, 'project_category_reordered', categories.reorder(conn, req.body));
+    }));
+
+    api.get('/projects/categories/:id/projects', categoryHandler((req, res, conn) => {
+        const row = conn.prepare('SELECT name FROM project_categories WHERE id = ?').get(Number(req.params.id));
+        if (!row) throw new categories.CategoryError(404, 'not_found', 'There is no such category.');
+        res.json({ name: row.name, projects: categories.users(conn, row.name) });
+    }));
+
+    api.patch('/projects/categories/:id', categoryHandler((req, res, conn) => {
+        categoryChanged(req, res, conn, 'project_category_renamed', categories.rename(conn, req.params.id, req.body, 'admin'));
+    }));
+
+    api.delete('/projects/categories/:id', categoryHandler((req, res, conn) => {
+        categoryChanged(req, res, conn, 'project_category_deleted', categories.remove(conn, req.params.id));
     }));
 
     api.get('/projects/locate', projectHandler((req, res, conn) => {

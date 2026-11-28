@@ -154,7 +154,7 @@ const SOURCES = {
         try { al = JSON.parse(r.aliases); } catch (e) { al = []; }
         return { id: r.id, title: r.name, text: [r.name, r.kind, al.join(', '), r.notes].filter(Boolean).join('. '), snippet: r.notes || al.join(', ') || r.kind, kind: r.kind };
     }),
-    projects: (db) => db.prepare('SELECT slug, title, summary, kind, status, tech, next_step, stack_notes, notes_md, date_sort FROM projects').all().map((r) => {
+    projects: (db) => db.prepare('SELECT slug, title, summary, (SELECT value FROM json_each(categories) LIMIT 1) AS kind, status, tech, next_step, stack_notes, notes_md, date_sort FROM projects').all().map((r) => {
         let tech = [];
         try { tech = JSON.parse(r.tech); } catch (e) { tech = []; }
         return { id: r.slug, title: r.title, text: [r.title, r.kind, r.status, r.summary, tech.join(', '), r.next_step, r.stack_notes, r.notes_md].filter(Boolean).join('. '), snippet: r.summary || r.next_step || r.kind, date: r.date_sort || undefined, kind: r.kind || undefined };

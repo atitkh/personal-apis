@@ -6,6 +6,9 @@
 //   - Projects are written out by an allowlist serializer (public fields + extras); a db row is never serialized.
 //     extras._legacy (key order, int date) only shapes the output and is never written out.
 //   - Nothing is cached here (the file is cached by mtime in freshJson): a publish, unpublish or edit shows on the next request.
+//   - main_categories (the site's filter bar) is generated: 'All' first, then the catalog's categories (services/projectCategories.js,
+//     in catalog order) that at least one PUBLISHED project or one highlight uses. A category only unpublished projects use is not
+//     in it. Only written when the file has the key.
 //   - If the db cannot be read, or anything here throws, the file is served exactly as it is (logged), so the site stays up.
 const fs = require('fs');
 const path = require('path');
@@ -67,6 +70,19 @@ function entryOf(row) {
     return out;
 }
 
+// The public filter bar: 'All' + catalog order, those with at least one published project or one highlight.
+function publicCategories(db, highlights, list) {
+    const used = new Set();
+    for (const e of highlights) for (const c of Array.isArray(e && e.mainCategory) ? e.mainCategory : []) used.add(c);
+    for (const r of list) if (r.published === 1) for (const c of parse(r.categories, [])) used.add(c);
+    return ['All', ...require('./projectCategories').names(db).filter((n) => used.has(n))];
+}
+
+// The file entries no project owns, as { id, title, categories } (what the catalog counts and the file_owned guard names).
+function highlightsOf(db) {
+    return build(db).highlights.map((e) => ({ id: e.id, title: typeof e.title === 'string' ? e.title : String(e.id), categories: Array.isArray(e.mainCategory) ? e.mainCategory : [] }));
+}
+
 // { base, highlights, projects (published entries), owned: Set of every project public_id, rows }. Throws if the db fails.
 function build(db) {
     const file = readJson(ATIT_JSON);
@@ -76,13 +92,14 @@ function build(db) {
     const projects = list.filter((r) => r.published === 1).map(entryOf);
     const base = {};
     for (const [k, v] of Object.entries(file)) if (k !== 'portfolio') base[k] = v;
+    if ('main_categories' in file) base.main_categories = publicCategories(db, highlights, list);
     const byId = (a, b) => Number(a.id) - Number(b.id);
     const portfolio = [...highlights, ...projects].sort(byId);
     // Keep the file's key position for `portfolio`.
     const out = {};
     for (const k of Object.keys(file)) out[k] = k === 'portfolio' ? portfolio : base[k];
     if (!('portfolio' in out)) out.portfolio = portfolio;
-    return { data: out, owned, rows: list };
+    return { data: out, owned, rows: list, highlights };
 }
 
 let lastError = null;
@@ -176,4 +193,4 @@ function assetHidden(kind, name, db) {
     }
 }
 
-module.exports = { atit, entries, page, assetHidden, entryOf, build, useDb, ATIT_JSON, ATIT_DIR, MD_DIR };
+module.exports = { atit, entries, page, assetHidden, entryOf, build, highlightsOf, publicCategories, useDb, ATIT_JSON, ATIT_DIR, MD_DIR };

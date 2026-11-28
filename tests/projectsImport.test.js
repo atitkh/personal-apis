@@ -68,7 +68,7 @@ test('slugs come from the titles and the duplicate titles are de-duped (TIA Airp
     expect(projects.get(conn, 'tia-airport-2')).toMatchObject({ public_id: 34, title: 'TIA Airport', date_text: '2017' });
 });
 
-test('page_md comes from md/<id>.md, kind and date_sort are derived, extras keep the passthrough keys', () => {
+test('page_md comes from md/<id>.md, date_sort is derived, extras keep the passthrough keys', () => {
     importPortfolio(conn, { file });
     const files = mdFiles().filter((f) => /^\d+\.md$/.test(f));
     const withMd = files.map((f) => Number(f.replace('.md', ''))).filter((id) => data.portfolio.some((e) => e.id === id && !isHighlight(e)));
@@ -77,7 +77,7 @@ test('page_md comes from md/<id>.md, kind and date_sort are derived, extras keep
         expect(p.page_md).toBe(fs.readFileSync(path.join(dir, 'md', `${id}.md`), 'utf8'));
     }
     expect(conn.prepare("SELECT COUNT(*) AS n FROM projects WHERE page_md IS NOT NULL").get().n).toBe(withMd.length);
-    expect(projects.get(conn, 'nft-viewer-vr')).toMatchObject({ kind: 'ar-vr', date_sort: '2022', tech: ['HTML', 'CSS', 'JavaScript', 'A-Frame', 'Web3.js'], categories: ['AR/VR', 'Webapp'] });
+    expect(projects.get(conn, 'nft-viewer-vr')).toMatchObject({ date_sort: '2022', tech: ['HTML', 'CSS', 'JavaScript', 'A-Frame', 'Web3.js'], categories: ['AR/VR', 'Webapp'] });
     const last = data.portfolio.find((e) => e.id === 58);
     expect(projects.get(conn, projects.slugify(last.title)).date_sort).toBe(projects.deriveDateSort(last.date));
     const doi = data.portfolio.find((e) => e.doi);

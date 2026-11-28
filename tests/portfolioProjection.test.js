@@ -217,7 +217,7 @@ describe('leaks: an unpublished project shows nowhere public', () => {
     const PRIVATE = ['canaryhost-feldspar', 'canary-path-gneiss', '10.77.88.99', 'canary-container-schist', 'canary-cmd-marble', 'canary-notes-quartz',
         'canary-gotcha-slate', 'canary-vault-mica', 'canary-next-shale', 'canary-stack-chert', 'canary-collab-flint'];
     const canary = {
-        title: 'Quillfeather Relay', summary: 'canary-summary-basalt words', page_md: '# Relay\n\ncanary-page-obsidian text\n', tech: ['canary-tech-pumice'], categories: ['Web'],
+        title: 'Quillfeather Relay', summary: 'canary-summary-basalt words', page_md: '# Relay\n\ncanary-page-obsidian text\n', tech: ['canary-tech-pumice'], categories: ['Webapp'],
         date_text: '2026', image: 'https://api.atitkharel.com.np/portfolio/atit/img?id=canary-img-tuff', links: ['https://example.com/canary-link-scoria'], status: 'active',
         locations: [{ host: 'canaryhost-feldspar', path: '/home/voltex/canary-path-gneiss', note: 'here' }],
         deployments: [{ host: 'canaryhost-feldspar', url: 'http://10.77.88.99:8123', port: 8123, container: 'canary-container-schist' }],
@@ -271,7 +271,7 @@ describe('leaks: an unpublished project shows nowhere public', () => {
         absent(text, PRIVATE);
         const entry = (await request(app).get('/portfolio/atit').expect(200)).body.portfolio.find((e) => e.id === id);
         expect(Object.keys(entry)).toEqual(['id', 'image', 'video', 'title', 'description', 'more', 'projectLink', 'categories', 'date', 'mainCategory']);
-        expect(entry).toMatchObject({ title: 'Quillfeather Relay', more: true, date: '2026', projectLink: canary.links, categories: canary.tech, mainCategory: ['Web'] });
+        expect(entry).toMatchObject({ title: 'Quillfeather Relay', more: true, date: '2026', projectLink: canary.links, categories: canary.tech, mainCategory: ['Webapp'] });
         expect((await request(app).get(`/portfolio/atit/md?id=${id}`).expect(200)).text).toBe(projects.get(db.get(), 'quillfeather-relay').page_md);
         expect((await request(app).get('/portfolio/atit').expect(200)).body.portfolio.length).toBe(TODAY.portfolio.length + 1);
     });

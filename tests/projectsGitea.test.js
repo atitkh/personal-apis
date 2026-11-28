@@ -221,8 +221,20 @@ describe('stale projects and the briefing item', () => {
         mk('Edge Twentyone', { status: 'active' });
         mk('Paused Old', { status: 'paused' });
         mk('Never Seen', { status: 'active' });
+        conn().prepare(`UPDATE projects SET repos = '[{"url":"https://gitea.example.lan/a/b","host":"gitea"}]'`).run();
         touch('old-one', day(40)); touch('older-one', day(90)); touch('fresh-one', day(2)); touch('edge-twenty', day(20)); touch('edge-twentyone', day(21)); touch('paused-old', day(60));
         expect(svc.stale(conn(), NOW).map((p) => [p.slug, p.days])).toEqual([['older-one', 90], ['old-one', 40], ['edge-twentyone', 21]]);
+    });
+
+    test('a project with no repo (none listed, or marked no_repo) is never stale', () => {
+        mk('Has Repo', { status: 'active', repos: [gitea('atit', 'has')] });
+        mk('No Repo Listed', { status: 'active' });
+        mk('Marked NA', { status: 'active', na: ['no_repo'] });
+        touch('has-repo', day(50)); touch('no-repo-listed', day(50)); touch('marked-na', day(50));
+        expect(svc.stale(conn(), NOW).map((p) => p.slug)).toEqual(['has-repo']);
+        // a stale last_touched_at left over from before the repo went away still gives nothing
+        conn().prepare(`UPDATE projects SET repos = '[{"url":"https://gitea.example.lan/a/b","host":"gitea"}]' WHERE slug = 'marked-na'`).run();
+        expect(svc.stale(conn(), NOW).map((p) => p.slug)).toEqual(['has-repo']);
     });
 
     test('the briefing has one info item per stale project with a fixed id; text is the title and days only', () => {

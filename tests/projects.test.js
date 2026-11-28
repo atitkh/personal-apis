@@ -45,7 +45,7 @@ describe('create and validation', () => {
         expect(code(() => projects.create(conn, { summary: 'x' }, 't'))).toBe('bad_title');
         expect(code(() => mk({ title: 't'.repeat(121) }))).toBe('bad_request');
         expect(code(() => mk({ status: 'dead' }))).toBe('bad_status');
-        expect(code(() => mk({ kind: 'Not a slug!' }))).toBe('bad_kind');
+        expect(code(() => mk({ kind: 'tool' }))).toBe('kind_retired');
         expect(code(() => mk({ colour: 'red' }))).toBe('bad_field');
         expect(code(() => mk({ tech: 'js' }))).toBe('bad_request');
         expect(code(() => mk({ date_sort: 'soon' }))).toBe('bad_date');
@@ -112,9 +112,9 @@ describe('create and validation', () => {
 
 describe('list, get, locate', () => {
     beforeEach(() => {
-        mk({ title: 'Alpha', status: 'shipped', kind: 'tool', summary: 'alpha tool' });
-        mk({ title: 'Beta', status: 'active', kind: 'research', next_step: 'write the intro', page_md: '# Beta\nbody' });
-        mk({ title: 'Gamma', status: 'paused', kind: 'tool', locations: [{ host: 'builder', path: '/srv/gamma' }], repos: [{ url: 'https://gitea.example.lan/voltex/gamma-core' }],
+        mk({ title: 'Alpha', status: 'shipped', categories: ['Webapp'], summary: 'alpha tool' });
+        mk({ title: 'Beta', status: 'active', categories: ['Research', 'ML'], next_step: 'write the intro', page_md: '# Beta\nbody' });
+        mk({ title: 'Gamma', status: 'paused', categories: ['Webapp'], locations: [{ host: 'builder', path: '/srv/gamma' }], repos: [{ url: 'https://gitea.example.lan/voltex/gamma-core' }],
             deployments: [{ host: 'docker1', container: 'gamma-web' }], commands: [{ label: 'run', command: 'npm start' }] });
         mk({ title: 'Delta', status: 'archived' });
         mk({ title: 'Epsilon', status: 'idea' });
@@ -123,7 +123,10 @@ describe('list, get, locate', () => {
     test('list orders by status (active, paused, idea, shipped, archived) and filters', () => {
         expect(projects.list(conn).projects.map((p) => p.title)).toEqual(['Beta', 'Gamma', 'Epsilon', 'Alpha', 'Delta']);
         expect(projects.list(conn, { status: 'paused' }).projects.map((p) => p.title)).toEqual(['Gamma']);
-        expect(projects.list(conn, { kind: 'tool' }).total).toBe(2);
+        expect(projects.list(conn, { category: 'webapp' }).total).toBe(2);
+        expect(projects.list(conn, { category: 'ML' }).projects.map((p) => p.slug)).toEqual(['beta']);
+        expect(code(() => projects.list(conn, { category: 'Nope' }))).toBe('unknown_category');
+        expect(code(() => projects.list(conn, { kind: 'tool' }))).toBe('kind_retired');
         expect(projects.list(conn, { q: 'INTRO' }).projects.map((p) => p.slug)).toEqual(['beta']);
         expect(projects.list(conn, { published: 0 }).total).toBe(5);
         expect(projects.list(conn, { published: '1' }).total).toBe(0);
@@ -213,7 +216,7 @@ describe('agents versus the dashboard (plan decisions 5 and 10)', () => {
         const p = projects.get(conn, slug);
         expect(p).toMatchObject({ published: 1, public_id: 1 });
         for (const field of projects.PUBLIC_FIELDS) {
-            const value = { tech: ['x'], categories: ['y'], links: ['https://example.org'], extras: { a: 1 }, date_sort: '2020' }[field] || 'changed';
+            const value = { tech: ['x'], categories: ['Game'], links: ['https://example.org'], extras: { a: 1 }, date_sort: '2020' }[field] || 'changed';
             expect(code(() => projects.update(conn, slug, { [field]: value }, 'agent'))).toBe('published_locked');
         }
         expect(projects.update(conn, slug, { next_step: 'private edit', status: 'paused', notes_md: 'n', repos: [{ url: 'https://github.com/a/b' }] }, 'agent').status).toBe('updated');

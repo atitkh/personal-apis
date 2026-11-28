@@ -1,7 +1,7 @@
 // Import of the portfolio file into the projects domain (plan decision 6). Idempotent, keyed by public_id: an entry whose
 // id already is a project's public_id is left alone (nothing is overwritten, so edits made later survive a second run).
 //   - every entry that is NOT In the Media / Community Engagements becomes a project: published = 1, status shipped,
-//     kind from the first main category, page_md from md/<id>.md (none = null), slug from the title (de-duped:
+//     categories from mainCategory (verbatim), page_md from md/<id>.md (none = null), slug from the title (de-duped:
 //     tia-airport, tia-airport-2), image, video, links and the rest copied verbatim;
 //   - press, talks and events (those two main categories) stay in the file as highlights and are only counted;
 //   - atit.json and the md files are only READ. Never edited or deleted.
@@ -34,7 +34,7 @@ function fieldsOf(entry, md) {
         title: entry.title, summary: str(entry.description), page_md: md, tech: Array.isArray(entry.categories) ? entry.categories : [],
         categories: main, date_text: str(entry.date), image: str(entry.image), video: str(entry.video),
         links: Array.isArray(entry.projectLink) ? entry.projectLink : [], doi: str(entry.doi), extras,
-        status: 'shipped', kind: main.length ? main[0] : null,
+        status: 'shipped',
     };
 }
 

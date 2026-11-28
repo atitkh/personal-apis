@@ -59,7 +59,7 @@ beforeAll(async () => {
     await agent.post('/admin/api/login').set(H).send({ key: KEY }).expect(200);
     keys['portfolio-only'] = apiKeys.create(db.get(), { name: 'portfolio-only', scopes: 'portfolio:read, links:read, search:read, overview:read' }).key;
     const made = (await agent.post('/admin/api/projects').set(H).send({
-        title: 'Zircon Relay', summary: 'canary-public-summary-basalt words', page_md: '# Relay\n\nA public page.\n', categories: ['Web'], status: 'active', date_text: '2026',
+        title: 'Zircon Relay', summary: 'canary-public-summary-basalt words', page_md: '# Relay\n\nA public page.\n', categories: ['Webapp'], status: 'active', date_text: '2026',
         repos: [{ url: 'http://x.test/canary-owner/canary-private-repo', host: 'gitea', owner: 'canary-owner', name: 'canary-private-repo' }],
     }).expect(201)).body;
     slug = made.slug;
