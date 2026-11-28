@@ -151,7 +151,7 @@ function mergePreview(db, fromId, intoId) {
     if (MERGE_KINDS_REFUSED.includes(from.kind) || MERGE_KINDS_REFUSED.includes(into.kind)) blockers.push('machine_kind');
     const rf = recordOf(db, from.id);
     const rt = recordOf(db, into.id);
-    if (rf && rt) blockers.push('both_have_records');
+    if (rf && rt && from.id !== into.id) blockers.push('both_have_records');
     const ops = from.id === into.id ? [] : planLinks(db, from.id, into.id);
     const al = mergedAliases(from, into);
     if (al.aliases.length > ALIAS_MAX) blockers.push('too_many_aliases');
