@@ -1,6 +1,6 @@
 // One project as its own page: #/projects/<slug> (deep-linkable; ?tab=where|activity|public|notes|history opens a tab). Header (title, status,
 // categories, publish switch with the lint result, last touched, repo and machine chips, Refresh Gitea, an overflow menu with Delete) over
-// real panels: Overview, Where it lives, Activity, Public page, Notes, History. Each form panel saves on its own and says so; leaving the
+// real panels: Overview (with the Brief), Where it lives, Activity, Public page, Log, Notes, History. Each form panel saves on its own and says so; leaving the
 // page with unsaved edits asks first (router guard + beforeunload). Browser back returns to the board with its filters.
 import {
     h, icon, button, plural, ago, when, emptyState, toast, confirmDialog, deleteDialog, toggleSwitch } from '../ui.js';
@@ -8,10 +8,10 @@ import { href, navigate, setGuard, clearGuard, setQuery } from '../router.js';
 import { STATUSES, STATUS, statusDot, askLint, projectHref, clip } from './projectsKit.js';
 import { boardHref, closeQuick } from './projectsBoard.js';
 import {
-    tabPanel, nextSection, detailsSection, healthSection, factsSection, summarySection, previewSection, whereSection, activitySection, publicSection, publishSection, notesSection, historySection } from './projectsPanels.js';
+    tabPanel, nextSection, detailsSection, briefSection, logSection, healthSection, factsSection, summarySection, previewSection, whereSection, activitySection, publicSection, publishSection, notesSection, historySection } from './projectsPanels.js';
 
-const TABS = [['overview', 'Overview'], ['where', 'Where it lives'], ['activity', 'Activity'], ['public', 'Public page'], ['notes', 'Notes'], ['history', 'History']];
-const SECTION_LABEL = { next: 'the next step', details: 'Overview', where: 'Where it lives', public: 'the Public page', notes: 'Notes' };
+const TABS = [['overview', 'Overview'], ['where', 'Where it lives'], ['activity', 'Activity'], ['public', 'Public page'], ['log', 'Log'], ['notes', 'Notes'], ['history', 'History']];
+const SECTION_LABEL = { brief: 'the brief', next: 'the next step', details: 'Overview', where: 'Where it lives', public: 'the Public page', log: 'the new log entry', notes: 'Notes' };
 const enc = encodeURIComponent;
 
 export async function renderPage(ctx, slug) {
@@ -217,6 +217,7 @@ export async function renderPage(ctx, slug) {
 
     const panels = Object.fromEntries(TABS.map(([k]) => [k, tabPanel(k)]));
     const add = (s) => { page.sections.push(s); return s; };
+    const brief = add(Object.assign(briefSection(page), { id: 'brief' }));
     const next = add(Object.assign(nextSection(page), { id: 'next' }));
     const details = add(Object.assign(detailsSection(page), { id: 'details' }));
     const health = add(healthSection(page));
@@ -227,22 +228,25 @@ export async function renderPage(ctx, slug) {
     const activity = add(activitySection(page));
     const publish = add(publishSection(page));
     const pub = add(Object.assign(publicSection(page), { id: 'public' }));
+    const log = add(Object.assign(logSection(page), { id: 'log' }));
     const notes = add(Object.assign(notesSection(page), { id: 'notes' }));
     const history = add(historySection(page));
     // One calm column: the next step, health, activity, where and when, notes, and the key facts (read, with Edit).
-    panels.overview.append(h('div', { class: 'pj-overview' }, next.el, health.el, summary.el, h('aside', { class: 'pj-rail', 'aria-label': 'Facts', 'data-key': 'rail' }, facts.el), preview.el, details.el));
+    panels.overview.append(h('div', { class: 'pj-overview' }, brief.el, next.el, health.el, summary.el, h('aside', { class: 'pj-rail', 'aria-label': 'Facts', 'data-key': 'rail' }, facts.el), preview.el, details.el));
     panels.where.append(where.el);
     panels.activity.append(activity.el);
     panels.public.append(publish.el, pub.el);
+    panels.log.append(log.el);
     panels.notes.append(notes.el);
     panels.history.append(history.el);
 
-    const countOf = { where: () => page.item.locations.length + page.item.deployments.length, activity: () => page.item.repos.length, history: () => page.item.history.length };
+    const countOf = { where: () => page.item.locations.length + page.item.deployments.length, activity: () => page.item.repos.length, history: () => page.item.history.length, log: () => page.item.log_total || 0 };
     const tabEls = TABS.map(([id, label]) => h('button', {
         type: 'button', role: 'tab', class: 'vtab', id: `pj-tab-${id}`, 'data-key': `tab:${id}`, 'aria-controls': `pj-panel-${id}`, tabindex: '-1', 'aria-selected': 'false',
         onclick: () => page.show(id),
     }, h('span', { text: label }), countOf[id] ? h('span', { class: 'vcount', 'data-count': id }) : null));
     function paintTabs() { for (const [id, fn] of Object.entries(countOf)) { const el = tabEls[TABS.findIndex(([k]) => k === id)].querySelector('.vcount'); if (el) el.textContent = String(fn()); } }
+    page.paintTabs = paintTabs;
     const tabs = h('div', { class: 'vtabs pj-tabs', role: 'tablist', 'aria-label': 'Project sections' }, tabEls);
     tabs.addEventListener('keydown', (event) => {
         const i = tabEls.indexOf(document.activeElement);
@@ -253,7 +257,7 @@ export async function renderPage(ctx, slug) {
         target.focus();
         target.click();
     });
-    void [next, details, health, facts, summary, preview, where, activity, publish, pub, notes, history];
+    void [brief, log, next, details, health, facts, summary, preview, where, activity, publish, pub, notes, history];
 
     const root = h('div', { class: 'view projects pj-page', 'data-slug': page.item.slug }, head, h('div', { class: 'pj-body' }, tabs, h('div', { class: 'pj-panels' }, Object.values(panels))));
     paintTabs();

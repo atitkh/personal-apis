@@ -120,6 +120,53 @@ export function nextSection(page) {
     return sec;
 }
 
+// The brief: the start-here text an agent reads first (at most 1500 characters). Read as a paragraph; Edit swaps in a textarea with a counter.
+const BRIEF_MAX = 1500;
+export function briefSection(page) {
+    const el = h('div', { class: 'pj-briefwrap' });
+    let editing = false;
+    let input = null;
+    const sec = { el, dirty: () => editing && input && input.value.trim() !== (page.item.brief || ''), repaint: (force) => { if (force || !sec.dirty()) { if (force) editing = false; draw(); } } };
+
+    function draw() {
+        const text = page.item.brief;
+        if (!editing) {
+            el.replaceChildren(card(head('Brief', textLink(text ? 'Edit' : 'Write a brief', () => { editing = true; draw(); input.focus(); }, { 'data-key': 'brief-edit' })),
+                text ? h('p', { class: 'pj-brief-text', 'data-key': 'brief-text', text })
+                    : h('p', { class: 'pj-brief-text is-missing', 'data-key': 'brief-text', text: 'No brief yet. Agents read this first: what the project is, where it stands and what to watch for.' })));
+            return;
+        }
+        const err = h('p', { class: 'error', role: 'alert' });
+        input = h('textarea', { name: 'brief', rows: '7', maxlength: String(BRIEF_MAX), 'aria-label': 'Brief', 'data-key': 'brief-input' });
+        input.value = text || '';
+        const count = h('span', { class: 'pj-state muted', 'aria-live': 'polite', 'data-key': 'brief-count' });
+        const save = button({ text: 'Save', type: 'submit', size: 'small', 'data-key': 'brief-save', disabled: true });
+        const paint = () => { const d = sec.dirty(); save.disabled = !d; count.textContent = `${input.value.length} / ${BRIEF_MAX}${d ? ', unsaved changes' : ''}`; };
+        input.addEventListener('input', paint);
+        input.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); editing = false; draw(); } });
+        const form = h('form', {
+            class: 'pj-nextform', novalidate: true,
+            onsubmit: async (event) => {
+                event.preventDefault();
+                err.textContent = '';
+                save.disabled = true;
+                try {
+                    const v = input.value.trim();
+                    const res = await page.patch({ brief: v === '' ? null : v });
+                    if (!res) { save.disabled = false; return; }
+                    toast('Brief saved', { kind: 'good' });
+                    editing = false;
+                    await page.reload(sec);
+                } catch (e) { if (e.status !== 401) { err.textContent = e.message; save.disabled = false; } }
+            },
+        }, input, h('div', { class: 'pj-nextbtns' }, save, button({ text: 'Cancel', variant: 'quiet', size: 'small', onClick: () => { editing = false; draw(); } }), count), err);
+        paint();
+        el.replaceChildren(card('Brief', form));
+    }
+    draw();
+    return sec;
+}
+
 // Key facts read as a short list; Edit swaps it for the form in place (Cancel or a save puts the list back).
 export function detailsSection(page) {
     const el = h('div', { class: 'pj-detailswrap' });
@@ -442,6 +489,81 @@ export function notesSection(page) {
                 h('div', { class: 'wide-field' }, field('Gotchas', f.gotchas, 'What bites when you come back to it.')))];
         },
     });
+}
+
+/* ---------- Log ---------- */
+
+const LOG_TYPES = [['decision', 'Decision'], ['shipped', 'Shipped'], ['blocker', 'Blocker'], ['note', 'Note']];
+const LOG_PAGE = 20;
+const LOG_MAX = 5000;
+// An imported entry keeps its dated "- 2026-11-02 14:30 ..." lead; the timeline already shows the time, so the lead is not repeated.
+export const logText = (t) => String(t || '').replace(/^-\s+\d{4}-\d{2}-\d{2}(?:[ T]\d{1,2}:\d{2})?\s*[:\u2013\u2014-]?\s*/, '');
+
+export function logSection(page) {
+    const base = `/projects/${encodeURIComponent(page.item.slug)}/log`;
+    const el = h('div', { class: 'pj-logwrap' });
+    const st = { type: '', entries: [], total: 0, next: null, loading: false, failed: '' };
+    const input = h('textarea', { name: 'text', rows: '3', maxlength: String(LOG_MAX), 'aria-label': 'New log entry', 'data-key': 'log-input', placeholder: 'A decision, what shipped, what is blocked, or a note' });
+    const kind = h('select', { name: 'type', 'aria-label': 'Entry type', 'data-key': 'log-type' }, LOG_TYPES.map(([k, label]) => h('option', { value: k, text: label })));
+    kind.value = 'note';
+    const add = button({ text: 'Add entry', type: 'submit', size: 'small', 'data-key': 'log-add', disabled: true });
+    const err = h('p', { class: 'error', role: 'alert' });
+    input.addEventListener('input', () => { add.disabled = !input.value.trim(); });
+    const form = h('form', {
+        class: 'pj-nextform pj-logform', novalidate: true, 'data-key': 'log-form',
+        onsubmit: async (event) => {
+            event.preventDefault();
+            err.textContent = '';
+            add.disabled = true;
+            try {
+                await page.api(base, { method: 'POST', body: { text: input.value, type: kind.value } });
+                input.value = '';
+                toast('Entry added', { kind: 'good' });
+                await load(true);
+            } catch (e) { if (e.status !== 401) { err.textContent = e.message; add.disabled = !input.value.trim(); } }
+        },
+    }, input, h('div', { class: 'pj-nextbtns' }, kind, add), err);
+    const filter = h('select', { name: 'filter', 'aria-label': 'Show only', 'data-key': 'log-filter', onchange: () => { st.type = filter.value; load(true); } },
+        [['', 'All types'], ...LOG_TYPES.map(([k, label]) => [k, `${label}s`])].map(([k, label]) => h('option', { value: k, text: label })));
+    const listEl = h('div', { class: 'pj-loglist', 'data-key': 'log-list' });
+    el.append(card(head('Log', filter), form), card(null, listEl));
+    const sec = { el, dirty: () => input.value.trim() !== '', repaint: () => {} };
+
+    async function load(fresh) {
+        if (st.loading) return;
+        st.loading = true;
+        try {
+            const q = new URLSearchParams({ limit: String(LOG_PAGE), ...(st.type ? { type: st.type } : {}), ...(!fresh && st.next ? { before: String(st.next) } : {}) });
+            const r = await page.api(`${base}?${q}`);
+            st.entries = fresh ? r.entries : st.entries.concat(r.entries);
+            st.total = r.total;
+            st.next = r.next_before;
+            st.failed = '';
+            if (!st.type) page.item.log_total = r.total;
+            if (page.paintTabs) page.paintTabs();
+        } catch (e) { if (e.status !== 401) st.failed = e.message; } finally { st.loading = false; }
+        draw();
+    }
+
+    function draw() {
+        if (st.failed) { listEl.replaceChildren(h('p', { class: 'error', role: 'alert', text: `Could not read the log. ${st.failed}` })); return; }
+        if (!st.entries.length) {
+            listEl.replaceChildren(h('p', { class: 'muted', 'data-key': 'log-empty', text: st.loading ? 'Loading' : st.type ? 'No entries of this type.' : 'Nothing logged yet. Decisions, releases and blockers go here, newest first.' }));
+            return;
+        }
+        listEl.replaceChildren(
+            h('ol', { class: 'rev-list pj-timeline pj-logtl' }, st.entries.map((e) => h('li', { class: 'rev', 'data-entry': String(e.id), 'data-type': e.type },
+                h('span', { class: 'pj-tl-dot', 'aria-hidden': 'true' }),
+                h('div', { class: 'rev-main' },
+                    h('p', { class: 'rev-title' }, h('span', { class: 'pj-log-type', 'data-type': e.type, text: cap(e.type) }),
+                        h('span', { class: 'rev-when' }, h('time', { datetime: e.at, title: when(e.at), text: ago(e.at) }), h('span', { text: ` by ${actorName(e.actor)}` }))),
+                    h('p', { class: 'pj-log-text', text: logText(e.text) }))))),
+            h('p', { class: 'muted pj-hist-note', text: `Showing ${st.entries.length} of ${st.total}.` }),
+            st.next ? button({ text: 'Load older', variant: 'quiet', size: 'small', 'data-key': 'log-more', onClick: () => load(false) }) : null);
+    }
+    draw();
+    load(true);
+    return sec;
 }
 
 /* ---------- History ---------- */

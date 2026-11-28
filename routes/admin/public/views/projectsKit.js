@@ -20,7 +20,7 @@ const LONG = new Set(['page_md', 'notes_md']); // sent as typed, never trimmed
 
 // The API names a problem by field (or by code): this is the tab that holds the input.
 export const TAB_OF = {
-    status: 'overview', na: 'overview', categories: 'overview', next_step: 'overview', started_on: 'overview', collaborators: 'overview', discord_thread_id: 'overview', card_path: 'overview', vault_ref: 'overview',
+    brief: 'overview', status: 'overview', na: 'overview', categories: 'overview', next_step: 'overview', started_on: 'overview', collaborators: 'overview', discord_thread_id: 'overview', card_path: 'overview', vault_ref: 'overview',
     repos: 'where', locations: 'where', deployments: 'where', commands: 'where',
     stack_notes: 'notes', gotchas: 'notes', notes_md: 'notes',
     title: 'public', summary: 'public', page_md: 'public', tech: 'public', date_text: 'public', date_sort: 'public', image: 'public', video: 'public', links: 'public', doi: 'public', extras: 'public',

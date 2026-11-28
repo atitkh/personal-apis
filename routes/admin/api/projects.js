@@ -110,7 +110,7 @@ module.exports = (api) => {
 
     api.get('/projects/:slug', projectHandler((req, res, conn) => {
         const one = projects.get(conn, req.params.slug, { rev: req.query.rev });
-        res.json({ ...one, history: projects.history(conn, req.params.slug), activity: projectsGitea.activity(conn, projects.need(conn, req.params.slug)) });
+        res.json({ ...one, log_total: projects.logList(conn, req.params.slug, { limit: 1 }).total, history: projects.history(conn, req.params.slug), activity: projectsGitea.activity(conn, projects.need(conn, req.params.slug)) });
     }));
 
     api.get('/projects/:slug/history', projectHandler((req, res, conn) => {
