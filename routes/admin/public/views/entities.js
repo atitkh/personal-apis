@@ -1,5 +1,5 @@
 // Entities: the people, projects, organizations and topics your records are linked to.
-//   #/entities                the list (?kind=person|project|organization|topic|device|network|other and ?q= narrow it)
+//   #/entities                the list (?kind=person|project|organization|topic|device|network|service|other and ?q= narrow it)
 //   #/entities/12             that entity's drawer: edit, Linked records, history (restore), delete permanently
 //   #/entities?new=1          the New entity dialog (the palette uses it)
 // Names, aliases and notes are your own text and go in as text. Deleting is permanent and takes the entity's links with it;
@@ -8,11 +8,11 @@ import { linkedSection } from './linked.js';
 import { tabBar, suggestionsTab, takeFocus } from './entitySuggestions.js';
 import {
     h, icon, button, chip, plural, ago, when, emptyState, errorState, toast, confirmDialog, deleteDialog, openDrawer, actorName,
-    pageHeader, formActions, chipNav, domainHue } from '../ui.js';
+    pageHeader, formActions, chipNav, domainHue, formDialog } from '../ui.js';
 import { href, navigate, parse } from '../router.js';
 
 const KINDS = [['person', 'Person', 'People'], ['project', 'Project', 'Projects'], ['organization', 'Organization', 'Organizations'],
-    ['topic', 'Topic', 'Topics'], ['device', 'Device', 'Devices'], ['network', 'Network', 'Networks'], ['other', 'Other', 'Other']];
+    ['topic', 'Topic', 'Topics'], ['device', 'Device', 'Devices'], ['network', 'Network', 'Networks'], ['service', 'Service', 'Services'], ['other', 'Other', 'Other']];
 const KIND = Object.fromEntries(KINDS.map(([k, one]) => [k, one]));
 const FIELDS = ['kind', 'name', 'aliases', 'notes'];
 const entHref = (id) => href('entities', [String(id)]);
@@ -108,6 +108,50 @@ async function deleteIt(ctx, e) {
     return out;
 }
 
+/* ---------- merge (admin only): pick the target, read the preview, confirm ---------- */
+
+const MERGE_REFUSALS = {
+    same_entity: 'An entity cannot be merged into itself.', kind_mismatch: 'Both entities must be the same kind.',
+    both_have_records: 'Both entities have a project record; one record per entity.', too_many_aliases: 'The target would end up with more than 10 other names.',
+};
+
+async function mergeIt(ctx, e) {
+    let list;
+    try { list = (await ctx.api(`/entities?kind=${encodeURIComponent(e.kind)}&limit=200`)).entities.filter((x) => x.id !== e.id); } catch (err) { if (err.status !== 401) toast(`Could not load the entities. ${err.message}`, { kind: 'bad' }); return null; }
+    if (!list.length) { toast(`There is no other ${(KIND[e.kind] || e.kind).toLowerCase()} to merge into.`, { kind: 'info' }); return null; }
+    const select = h('select', { name: 'into', 'data-key': 'merge-into' }, list.map((x) => h('option', { value: String(x.id), text: x.name })));
+    const pre = await formDialog({
+        title: `Merge ${e.name} into…`,
+        intro: 'Pick the entity that stays. Nothing changes until you confirm on the next step.',
+        fields: [h('div', { class: 'field' }, h('label', { for: 'merge-into-field', text: 'Merge into' }), Object.assign(select, { id: 'merge-into-field' }))],
+        submit: 'Preview',
+        onSubmit: async (form) => {
+            const out = await ctx.api(`/entities/${e.id}/merge-preview?into=${encodeURIComponent(form.elements.into.value)}`);
+            if (out.blockers.length) throw new Error(MERGE_REFUSALS[out.blockers[0]] || 'These two cannot be merged.');
+            return out;
+        },
+    });
+    if (!pre || pre === true) return null;
+    const lines = [
+        `${plural(pre.links.moved, 'link')} move to ${pre.into.label}`,
+        pre.links.deduped ? `${plural(pre.links.deduped, 'duplicate link')} dropped (the target already has them)` : null,
+        pre.links.dropped ? `${plural(pre.links.dropped, 'link')} between the two disappear` : null,
+        pre.aliases_added.length ? `Other names added to ${pre.into.label}: ${pre.aliases_added.join(', ')}` : null,
+        pre.project_record.moves ? `The project record ${pre.project_record.from} moves to ${pre.into.label}` : null,
+        `${plural(pre.revisions_kept, 'revision')} of ${pre.from.label} are kept in the merge ledger`,
+    ].filter(Boolean);
+    const ok = await confirmDialog({ title: `Merge ${pre.from.label} into ${pre.into.label}?`, body: `${lines.join('. ')}. ${pre.from.label} is removed. The database is backed up first. This cannot be undone here.`, confirm: 'Merge', danger: true });
+    if (!ok) return null;
+    try {
+        const res = await ctx.api(`/entities/${e.id}/merge`, { method: 'POST', body: { into: pre.into.id, confirm: true, backup: true } });
+        toast(`Merged into ${pre.into.label}`);
+        return res;
+    } catch (err) {
+        if (err.status !== 401) toast(`Could not merge. ${err.message}`, { kind: 'bad' });
+        return null;
+    }
+}
+
 /* ---------- the drawer for one entity ---------- */
 
 function closeDrawerTo(fromList) {
@@ -193,7 +237,8 @@ function entityDrawer(ctx, id, fromList, mark) {
                 form.el,
                 h('dl', { class: 'facts' },
                     h('dt', { text: 'Added' }), h('dd', { text: when(item.created_at) }),
-                    h('dt', { text: 'Last changed' }), h('dd', { text: `${ago(item.updated_at)} by ${actorName(item.updated_by)}` }))),
+                    h('dt', { text: 'Last changed' }), h('dd', { text: `${ago(item.updated_at)} by ${actorName(item.updated_by)}` }),
+                    item.project_record ? [h('dt', { text: 'Project record' }), h('dd', {}, h('a', { href: href('projects', [item.project_record.slug]), 'data-key': 'project-record-link', title: 'The project record this entity stands for', text: item.project_record.title }))] : null)),
             linkedSection(ctx, 'entities', item.id),
             h('section', { class: 'drawer-section', 'aria-labelledby': 'ed-history' },
                 h('h3', { id: 'ed-history', tabindex: '-1', 'data-key': 'history', text: `History, ${plural(item.history.length, 'revision')}` }),
@@ -201,10 +246,24 @@ function entityDrawer(ctx, id, fromList, mark) {
                 h('ol', { class: 'rev-list', reversed: true }, item.history.map((r) => h('li', { class: `rev${r.current ? ' current' : ''}` },
                     h('div', { class: 'rev-main' },
                         h('p', { class: 'rev-title' }, `Revision ${r.rev}`, r.current ? h('span', { class: 'chip', text: 'Current' }) : null),
-                        h('p', { class: 'rev-what', text: `${{ create: 'Created', edit: 'Edited', restore: 'Restored' }[r.source] || cap(r.source)} by ${actorName(r.actor)}${r.note ? `: ${r.note}` : ''}` }),
+                        h('p', { class: 'rev-what', text: `${{ create: 'Created', edit: 'Edited', restore: 'Restored', merge: 'Merged', migration: 'Migrated' }[r.source] || cap(r.source)} by ${actorName(r.actor)}${r.note ? `: ${r.note}` : ''}` }),
                         h('p', { class: 'rev-when' }, h('time', { datetime: r.at, text: when(r.at) }), ` (${ago(r.at)})`)),
                     r.current ? null : h('div', { class: 'rev-actions' },
                         button({ text: 'Restore', variant: 'quiet', size: 'small', label: `Restore revision ${r.rev}`, onClick: () => restore(r.rev) })))))),
+            item.kind === 'device' || item.kind === 'network' ? null : h('section', { class: 'drawer-section', 'aria-labelledby': 'ed-merge' },
+                h('h3', { id: 'ed-merge', text: 'Merge' }),
+                h('p', { class: 'note', text: 'Fold this entity into another of the same kind: its links move over, its names become other names of the target, and this entity is removed. Its history is kept.' }),
+                h('div', { class: 'row' }, button({
+                    text: 'Merge into…', variant: 'quiet', 'data-key': 'drawer-merge',
+                    onClick: async () => {
+                        if (!(await mergeIt(ctx, item))) return;
+                        form = null;
+                        drawer = null;
+                        handle.close(true);
+                        navigate(href('entities'), { replace: true });
+                        ctx.rerender();
+                    },
+                }))),
             h('section', { class: 'drawer-section danger-zone' },
                 h('p', { class: 'note', text: `Deleting erases this entity, its history and its ${plural(item.link_count || 0, 'link')} for good. The records it was linked to stay.` }),
                 h('div', { class: 'row' }, button({

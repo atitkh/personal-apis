@@ -3,6 +3,7 @@
 // The page (projectsPage.js) owns the item, the lint result, the registry and the save/reload plumbing; these only draw and ask.
 import {
     h, button, plural, when, ago, errorState, toast, confirmDialog, actorName, fact, hidden } from '../ui.js';
+import { href as routeHref } from '../router.js';
 import {
     HOSTS, STATUS, NA_FACETS, naHas, cap, clip, fieldError, CODE_FIELD, TAB_OF, SECRET_HELP, field, textInput, area, toLines, formState, saveBar, listEditor, mdEditor,
     choiceGroup, healthOf, findingsList, projectHref, askLint, repoError, NO_TOKEN, dayCounts, sparkline, chartWorthy, commitLine, shortDate, diffLines, machineChip } from './projectsKit.js';
@@ -257,6 +258,7 @@ export function factsSection(page) {
             block('Categories', 'rail-categories', (it.categories || []).length
                 ? h('p', { class: 'pj-inline' }, (it.categories || []).flatMap((c, i) => (i ? [', ', h('span', { 'data-key': 'category-chip', text: c })] : [h('span', { 'data-key': 'category-chip', text: c })])))
                 : none('None picked')),
+            it.entity_id != null ? block('Entity', 'rail-entity', h('p', { class: 'pj-inline' }, h('a', { href: routeHref('entities', [String(it.entity_id)]), 'data-key': 'entity-link', title: 'The project entity this record stands for: links and mentions of it are shared', text: it.entity_name || `Entity ${it.entity_id}` }))) : null,
             block('Machines', 'rail-machines', machines.length
                 ? h('ul', { class: 'pj-plain' }, machines.map((m) => h('li', {}, machineChip(m, { link: where }), m.unlinked ? h('span', { class: 'muted', text: ' not in the registry' }) : null)))
                 : none(naHas(it, 'no_location') && naHas(it, 'not_deployed') ? 'Not on any machine, by design' : 'None listed')),

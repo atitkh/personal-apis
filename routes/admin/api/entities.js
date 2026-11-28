@@ -51,7 +51,7 @@ module.exports = (api) => {
     }));
 
     api.get('/entities/:id', entityHandler((req, res, conn) => {
-        res.json({ ...entities.get(conn, req.params.id, { rev: req.query.rev }), history: entities.history(conn, req.params.id) });
+        res.json({ ...entities.get(conn, req.params.id, { rev: req.query.rev }), history: entities.history(conn, req.params.id), project_record: bridge.recordOf(conn, Number(req.params.id)) });
     }));
 
     api.get('/entities/:id/history', entityHandler((req, res, conn) => {

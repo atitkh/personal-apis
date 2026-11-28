@@ -92,11 +92,11 @@ const ADAPTERS = {
     // Name, aliases, kind and notes: what a person types to find someone. Names are content, so only this safe text.
     entities(db, terms, limit) {
         const w = where(['kind', 'name', 'aliases', 'notes'], terms);
-        return db.prepare(`SELECT id, kind, name, aliases, notes FROM entities WHERE ${w.sql} ORDER BY kind, name COLLATE NOCASE LIMIT ?`)
+        return db.prepare(`SELECT id, kind, name, aliases, notes, (SELECT slug FROM projects p WHERE p.entity_id = entities.id) AS project_slug FROM entities WHERE ${w.sql} ORDER BY kind, name COLLATE NOCASE LIMIT ?`)
             .all(...w.args, limit).map((r) => {
                 let al = [];
                 try { al = JSON.parse(r.aliases); } catch (e) { al = []; }
-                return { id: r.id, title: clip(r.name, TITLE_CHARS), snippet: snippetOf([al.join(', '), r.notes].filter(Boolean).join(' · ') || r.kind, terms), kind: r.kind };
+                return { id: r.id, title: clip(r.name, TITLE_CHARS), snippet: snippetOf([al.join(', '), r.notes].filter(Boolean).join(' · ') || r.kind, terms), kind: r.kind, ...(r.project_slug ? { project_slug: r.project_slug } : {}) };
             });
     },
 
@@ -220,7 +220,6 @@ function search(db, q, { domains: only, visible = null, perDomain } = {}) {
     const per = clampPer(perDomain);
     const asked = Array.isArray(only) && only.length ? new Set(only.map(String)) : null;
     const groups = [];
-    let total = 0;
     for (const name of domains.names()) {
         if (!ADAPTERS[name]) continue;
         if (visible && !visible.includes(name)) continue;
@@ -234,10 +233,33 @@ function search(db, q, { domains: only, visible = null, perDomain } = {}) {
             console.error(`search in ${name} failed:`, err.message);
         }
         if (!results.length) continue;
-        total += results.length;
         groups.push({ domain: name, title: domains.REGISTRY[name].title, count: results.length, results });
     }
-    return { query: String(q).slice(0, MAX_Q), terms, groups, total };
+    return { query: String(q).slice(0, MAX_Q), terms, ...oneNodePerProject(db, groups, visible, asked) };
+}
+
+// A project entity that has a project record is that record (migration 030): its hit is shown once, as the record. When the
+// records group is not searched or not visible, the entity hit stays as it is.
+function oneNodePerProject(db, groups, visible, asked) {
+    const eg = groups.find((g) => g.domain === 'entities');
+    if (!eg || !eg.results.some((r) => r.project_slug)) return { groups, total: groups.reduce((n, g) => n + g.count, 0) };
+    if ((visible && !visible.includes('projects')) || (asked && !asked.has('projects')) || !domains.isEnabled(db, 'projects')) return { groups, total: groups.reduce((n, g) => n + g.count, 0) };
+    let pg = groups.find((g) => g.domain === 'projects');
+    const keep = [];
+    for (const r of eg.results) {
+        if (!r.project_slug) { keep.push(r); continue; }
+        const hit = pg && pg.results.find((x) => String(x.id).toLowerCase() === r.project_slug.toLowerCase());
+        if (hit) { hit.entity_id = r.id; continue; }
+        const p = db.prepare('SELECT slug, title, (SELECT value FROM json_each(categories) LIMIT 1) AS kind FROM projects WHERE slug = ? COLLATE NOCASE').get(r.project_slug);
+        if (!p) { keep.push(r); continue; }
+        if (!pg) { pg = { domain: 'projects', title: domains.REGISTRY.projects.title, count: 0, results: [] }; groups.splice(groups.indexOf(eg) + 1, 0, pg); }
+        pg.results.push({ domain: 'projects', id: p.slug, title: clip(p.title, TITLE_CHARS), snippet: r.snippet, kind: p.kind || undefined, entity_id: r.id });
+    }
+    eg.results = keep;
+    eg.count = keep.length;
+    for (const g of groups) g.count = g.results.length;
+    const out = groups.filter((g) => g.count);
+    return { groups: out, total: out.reduce((n, g) => n + g.count, 0) };
 }
 
 // Keyword results, plus semantic matches when semantic search is on (embeddings endpoint). The two lists are merged per

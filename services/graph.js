@@ -19,8 +19,35 @@ function describe(db, domain, id) {
     try { return links.DESCRIBE[domain](db, String(id)); } catch (e) { return null; }
 }
 
+// ONE NODE PER PROJECT (migration 030): a project record and the project entity it stands for are the same thing. An end that
+// is an entity with a record is drawn as the record; a record's own links and its entity's links are read together.
+function canon(db, domain, id) {
+    if (domain === 'entities' && /^\d+$/.test(String(id)) && domains.exists('projects') && domains.isEnabled(db, 'projects')) {
+        const r = db.prepare('SELECT slug FROM projects WHERE entity_id = ?').get(Number(id));
+        if (r) return ['projects', r.slug];
+    }
+    return [domain, String(id)];
+}
+// Every (domain, id) a node's links may be stored under.
+function identities(db, domain, id) {
+    const out = [[domain, String(id)]];
+    if (domain === 'projects') {
+        const r = db.prepare('SELECT entity_id FROM projects WHERE slug = ? COLLATE NOCASE').get(String(id));
+        if (r && r.entity_id != null) out.push(['entities', String(r.entity_id)]);
+    }
+    return out;
+}
+const idClause = (ids) => ids.map(() => '(from_domain = ? AND from_id = ?) OR (to_domain = ? AND to_id = ?)').join(' OR ');
+const idArgs = (ids) => ids.flatMap(([d, i]) => [d, i, d, i]);
+// The two ends of a link row as nodes (canonical), or null when they collapse to one node.
+function ends(db, r) {
+    const a = canon(db, r.from_domain, r.from_id);
+    const b = canon(db, r.to_domain, r.to_id);
+    return a[0] === b[0] && a[1] === b[1] ? null : { a, b };
+}
+
 // A link as the picture needs it: its row id (to remove it), the two ends, the relation word and the short note, if any.
-const edge = (r) => ({ id: r.id, from: key(r.from_domain, r.from_id), to: key(r.to_domain, r.to_id), rel: r.rel, ...(r.note ? { note: clip(r.note, 200) } : {}), created_at: r.created_at || null });
+const edge = (r, e) => ({ id: r.id, from: key(e.a[0], e.a[1]), to: key(e.b[0], e.b[1]), rel: r.rel, ...(r.note ? { note: clip(r.note, 200) } : {}), created_at: r.created_at || null });
 
 // One sortable day for the timeline: 'YYYY-MM-DD', or null when the record has no usable date. Accepts a day, a month or a year,
 // an ISO time (its UTC day) and an ISO week period such as 2026-W45 (the week's last day, when a weekly digest is complete).
@@ -52,22 +79,24 @@ const node = (domain, id, d) => ({ key: key(domain, id), domain, id: String(id),
 // The records within `depth` hops of one record. Busy records show PER_NODE_CAP neighbours and say how many they hid.
 function neighborhood(db, { domain, id, depth = 1 } = {}) {
     const hops = Math.min(Math.max(Number(depth) || 1, 1), 2);
+    [domain, id] = canon(db, domain, id);
     const d0 = describe(db, domain, id);
     if (!d0) throw bad('not_found', `There is no ${String(domain).slice(0, 20)} record ${String(id).slice(0, 40)}.`, 404);
     const nodes = new Map([[key(domain, id), { ...node(domain, id, d0), depth: 0, hidden: 0 }]]);
     const edges = new Map();
     let frontier = [key(domain, id)];
     let truncated = false;
-    const q = db.prepare('SELECT * FROM links WHERE (from_domain = ? AND from_id = ?) OR (to_domain = ? AND to_id = ?) ORDER BY id DESC');
+    const rowsOf = (n) => { const ids = identities(db, n.domain, n.id); return db.prepare(`SELECT * FROM links WHERE ${idClause(ids)} ORDER BY id DESC`).all(...idArgs(ids)); };
     for (let level = 1; level <= hops; level += 1) {
         const next = [];
         for (const k of frontier) {
             const n = nodes.get(k);
             let shown = 0;
-            for (const r of q.all(n.domain, n.id, n.domain, n.id)) {
-                const mine = r.from_domain === n.domain && r.from_id === n.id;
-                const od = mine ? r.to_domain : r.from_domain;
-                const oi = mine ? r.to_id : r.from_id;
+            for (const r of rowsOf(n)) {
+                const e = ends(db, r);
+                if (!e) continue;
+                const mine = key(e.a[0], e.a[1]) === k;
+                const [od, oi] = mine ? e.b : e.a;
                 const ok = key(od, oi);
                 const seen = nodes.has(ok);
                 if (!seen) {
@@ -78,21 +107,17 @@ function neighborhood(db, { domain, id, depth = 1 } = {}) {
                     next.push(ok);
                     shown += 1;
                 }
-                edges.set(r.id, edge(r));
+                edges.set(r.id, edge(r, e));
             }
         }
         frontier = next;
     }
     // Edges between two shown nodes are all kept (a record linked to two neighbours shows a triangle), so add the ones not
     // reached through the walk.
-    const have = [...nodes.keys()];
-    const stmt = db.prepare('SELECT * FROM links WHERE (from_domain = ? AND from_id = ?) OR (to_domain = ? AND to_id = ?)');
-    for (const k of have) {
-        const n = nodes.get(k);
-        for (const r of stmt.all(n.domain, n.id, n.domain, n.id)) {
-            if (nodes.has(key(r.from_domain, r.from_id)) && nodes.has(key(r.to_domain, r.to_id))) {
-                edges.set(r.id, edge(r));
-            }
+    for (const n of [...nodes.values()]) {
+        for (const r of rowsOf(n)) {
+            const e = ends(db, r);
+            if (e && nodes.has(key(e.a[0], e.a[1])) && nodes.has(key(e.b[0], e.b[1]))) edges.set(r.id, edge(r, e));
         }
     }
     const deg = new Map();
@@ -109,10 +134,13 @@ function overview(db, { cap = OVERVIEW_CAP } = {}) {
     const on = new Map();
     const enabled = (d) => { if (!on.has(d)) on.set(d, Boolean(links.DESCRIBE[d]) && domains.exists(d) && domains.isEnabled(db, d)); return on.get(d); };
     const deg = new Map();
-    const rows = db.prepare('SELECT id, from_domain, from_id, to_domain, to_id, rel, note, created_at FROM links').all()
-        .filter((r) => enabled(r.from_domain) && enabled(r.to_domain));
+    const rows = [];
+    for (const r of db.prepare('SELECT id, from_domain, from_id, to_domain, to_id, rel, note, created_at FROM links').all()) {
+        const e = ends(db, r);
+        if (e && enabled(e.a[0]) && enabled(e.b[0])) rows.push({ ...r, e });
+    }
     for (const r of rows) {
-        for (const k of [key(r.from_domain, r.from_id), key(r.to_domain, r.to_id)]) deg.set(k, (deg.get(k) || 0) + 1);
+        for (const k of [key(r.e.a[0], r.e.a[1]), key(r.e.b[0], r.e.b[1])]) deg.set(k, (deg.get(k) || 0) + 1);
     }
     const order = [...deg.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
     const nodes = new Map();
@@ -131,8 +159,8 @@ function overview(db, { cap = OVERVIEW_CAP } = {}) {
     const counts = {};
     for (const n of nodes.values()) (counts[n.domain] || (counts[n.domain] = { shown: 0, total: 0 })).shown += 1;
     for (const [d, t] of Object.entries(total)) (counts[d] || (counts[d] = { shown: 0, total: 0 })).total = t;
-    const edges = rows.filter((r) => nodes.has(key(r.from_domain, r.from_id)) && nodes.has(key(r.to_domain, r.to_id)))
-        .map(edge);
+    const edges = rows.filter((r) => nodes.has(key(r.e.a[0], r.e.a[1])) && nodes.has(key(r.e.b[0], r.e.b[1])))
+        .map((r) => edge(r, r.e));
     return { nodes: [...nodes.values()], edges, shown: nodes.size, leftOut, cap: limit, domains: counts };
 }
 
@@ -140,19 +168,26 @@ function overview(db, { cap = OVERVIEW_CAP } = {}) {
 function hubs(db, { limit = 12 } = {}) {
     const rows = db.prepare(`SELECT d, i, COUNT(*) AS n FROM (
             SELECT from_domain AS d, from_id AS i FROM links UNION ALL SELECT to_domain AS d, to_id AS i FROM links)
-        WHERE d NOT IN ('digests', 'lifelog') GROUP BY d, i ORDER BY n DESC, d, i LIMIT ?`).all(Math.min(Math.max(Number(limit) || 12, 1), 50) * 3);
-    const out = [];
+        WHERE d NOT IN ('digests', 'lifelog') GROUP BY d, i`).all();
+    const merged = new Map();
     for (const r of rows) {
+        const [d, i] = canon(db, r.d, r.i);
+        const k = key(d, i);
+        merged.set(k, { d, i, n: ((merged.get(k) || {}).n || 0) + r.n });
+    }
+    const top = [...merged.values()].sort((a, b) => b.n - a.n || (a.d < b.d ? -1 : a.d > b.d ? 1 : a.i < b.i ? -1 : 1));
+    const out = [];
+    for (const r of top) {
         const d = describe(db, r.d, r.i);
         if (d) out.push({ ...node(r.d, r.i, d), degree: r.n });
-        if (out.length >= limit) break;
+        if (out.length >= Math.min(Math.max(Number(limit) || 12, 1), 50)) break;
     }
     return out;
 }
 
 // Listers for the domains that live in the database (portfolio is a file, digests are linked by the nightly job).
 const LISTERS = {
-    entities: (db) => db.prepare('SELECT id, name AS title, kind FROM entities ORDER BY kind, name').all(),
+    entities: (db) => db.prepare('SELECT id, name AS title, kind FROM entities WHERE id NOT IN (SELECT entity_id FROM projects WHERE entity_id IS NOT NULL) ORDER BY kind, name').all(),
     projects: (db) => db.prepare('SELECT slug AS id, title, (SELECT value FROM json_each(categories) LIMIT 1) AS kind, date_sort AS date FROM projects ORDER BY title COLLATE NOCASE').all(),
     notes: (db) => db.prepare('SELECT id, title, kind, substr(updated_at, 1, 10) AS date FROM notes WHERE removed_at IS NULL ORDER BY updated_at DESC').all(),
     trips: (db) => db.prepare('SELECT id, title, kind, start_date AS date FROM trips ORDER BY start_date DESC').all(),
@@ -168,6 +203,10 @@ function unlinked(db, { domain, limit = 50 } = {}) {
     const linked = {};
     for (const r of db.prepare('SELECT d, i FROM (SELECT from_domain AS d, from_id AS i FROM links UNION SELECT to_domain AS d, to_id AS i FROM links)').all()) {
         (linked[r.d] || (linked[r.d] = new Set())).add(String(r.i));
+    }
+    // a record and its entity are one node: linked at either end counts as linked
+    for (const p of db.prepare('SELECT slug, entity_id FROM projects WHERE entity_id IS NOT NULL').all()) {
+        if (linked.entities && linked.entities.has(String(p.entity_id))) (linked.projects || (linked.projects = new Set())).add(p.slug);
     }
     const counts = {};
     let list = [];
