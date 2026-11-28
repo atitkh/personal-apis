@@ -1,7 +1,9 @@
 // /hub/projects: the projects domain over REST. Mounted by hub.js, which supplies the rate limit, the JSON body parser,
 // no-store and `handle` (turns a ProjectError into a JSON error). A project is addressed by its slug.
 //   projects:read       list, locate, get, history
-//   projects:api-write  create, update, note, restore (also needs projects:read: the answer is the project)
+//   projects:api-write  create, update, note (a log entry), restore (also needs projects:read: the answer is the project)
+// get, log and note also take the Discord thread id in place of the slug. The log (migration 031) is append-only: GET /:slug/log pages it
+// (before = an entry id, limit, type) and POST /:slug/note adds an entry {text, type}; no entry can be changed or removed here.
 // There is no DELETE and no way to change `published` or `public_id` here: the publish switch and deleting are the
 // dashboard's (403 admin_only). The public fields of a published project cannot be changed here either (403 published_locked).
 // Changes are audited with projects.auditDetail: id, rev and field names, never titles, paths or notes.
@@ -38,7 +40,12 @@ module.exports = (handle) => {
     }));
 
     router.get('/:slug', read, handle((req, res, conn) => {
-        res.json({ ...projects.get(conn, req.params.slug, { rev: req.query.rev }), activity: projectsGitea.activity(conn, projects.need(conn, req.params.slug)) });
+        res.json({ ...projects.get(conn, req.params.slug, { rev: req.query.rev }), activity: projectsGitea.activity(conn, projects.needKey(conn, req.params.slug)) });
+    }));
+
+    router.get('/:slug/log', read, handle((req, res, conn) => {
+        const { before, limit, type } = req.query;
+        res.json(projects.logList(conn, req.params.slug, { before, limit, type }));
     }));
 
     router.get('/:slug/history', read, handle((req, res, conn) => {
@@ -50,7 +57,7 @@ module.exports = (handle) => {
     }));
 
     router.post('/:slug/note', write, handle((req, res, conn) => {
-        changed(req, res, conn, 'project_updated', projects.addNote(conn, req.params.slug, (req.body || {}).text, req.apiKey.name));
+        changed(req, res, conn, 'project_logged', projects.logAdd(conn, req.params.slug, req.body, req.apiKey.name));
     }));
 
     router.post('/:slug/restore', write, handle((req, res, conn) => {

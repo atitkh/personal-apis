@@ -45,7 +45,7 @@ const ICON = {
     place_rule_added: 'places', place_rule_updated: 'places', place_rule_removed: 'places',
     place_suggestion_accepted: 'places', place_suggestion_dismissed: 'places', place_suggestion_deleted: 'places', place_suggestions_dismissed: 'places',
     flight_created: 'calendar', flight_updated: 'calendar', flight_restored: 'calendar',
-    project_created: 'portfolio', project_updated: 'portfolio', project_restored: 'portfolio', project_deleted: 'portfolio', projects_imported: 'portfolio', project_refreshed: 'portfolio', projects_refreshed: 'portfolio',
+    project_created: 'portfolio', project_updated: 'portfolio', project_logged: 'portfolio', project_restored: 'portfolio', project_deleted: 'portfolio', projects_imported: 'portfolio', project_refreshed: 'portfolio', projects_refreshed: 'portfolio',
     project_category_created: 'portfolio', project_category_renamed: 'portfolio', project_category_reordered: 'portfolio', project_category_deleted: 'portfolio',
     trip_created: 'calendar', trip_updated: 'calendar', flight_settings_changed: 'calendar',
     trip_restored: 'calendar', trip_flight_linked: 'calendar', trip_flight_unlinked: 'calendar',
@@ -128,6 +128,7 @@ function sentence(e) {
     case 'flight_restored': return [who, ' restored an older version of the flight ', strong(d.flight || 'a flight')];
     case 'project_created': return [who, ' added a project'];
     case 'project_updated': return [who, ' changed a project', d.published === 1 ? ' and published it' : d.published === 0 ? ' and took it off the site' : '', d.fields && d.fields.length ? `: ${d.fields.join(', ')}` : ''];
+    case 'project_logged': return [who, ' added a ', d.type || 'note', ' to a project log'];
     case 'project_restored': return [who, ' restored an earlier version of a project'];
     case 'project_category_created': return [who, ' added the project category ', strong(d.name || 'a category')];
     case 'project_category_renamed': return [who, ' renamed the project category ', strong(d.from || 'a category'), ' to ', strong(d.name || '?'), d.projects ? ` (${plural(d.projects, 'project')} follow)` : ''];

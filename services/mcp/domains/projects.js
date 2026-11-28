@@ -13,7 +13,7 @@ const LIST_MAX = 100;
 const clean = ({ created_at: _c, updated_by: _u, id: _i, ...out }) => out;
 
 const SCALAR = ['title', 'summary', 'page_md', 'date_text', 'date_sort', 'image', 'video', 'doi', 'status', 'stack_notes', 'gotchas', 'notes_md',
-    'next_step', 'discord_thread_id', 'card_path', 'vault_ref', 'started_on'];
+    'next_step', 'discord_thread_id', 'card_path', 'vault_ref', 'started_on', 'brief'];
 const LISTS = ['tech', 'categories', 'na', 'links', 'repos', 'locations', 'deployments', 'commands', 'collaborators'];
 
 module.exports = {
@@ -27,11 +27,12 @@ module.exports = {
     actions: {
         list: { scope: 'projects:read', describe: `list: projects, active first (optional status, is_published 0 or 1, category = a catalog name, q = part of the title, slug, summary or notes; limit 1-${LIST_MAX}). Rows are short: no page, no notes` },
         categories: { scope: 'projects:read', describe: 'categories: the shared category list (the same one the public portfolio uses) with how many projects, published projects and portfolio highlights use each. Projects may only hold these names; the list is edited by a person in the dashboard' },
-        get: { scope: 'projects:read', describe: 'get: one project by slug with every field except the page (include_page=true adds the page text), entity_id and entity_name (the project entity it stands for in Entities and links), plus its cached Gitea activity (read-only; refreshing happens in the dashboard only)' },
+        get: { scope: 'projects:read', describe: 'get: one project by slug or Discord thread id (slug takes either), the start-here read: brief first, then status, next_step, gotchas and every fact (repos, locations, deployments, commands, stack notes, categories, entity_id/entity_name), the last 6 log entries (log_total says how many there are; use log for more), notes_chars. The long working notes only with include_notes=true, the public page only with include_page=true. Plus cached Gitea activity (read-only; refreshing happens in the dashboard only)' },
+        log: { scope: 'projects:read', describe: `log: the project\'s timeline, newest first (slug or thread id; limit 1-100, default 20; before = an entry id, next_before from the previous page; type = ${projects.LOG_TYPES.join(', ')}). Entries cannot be changed or removed here` },
         locate: { scope: 'projects:read', describe: 'locate: where is it? A title, slug, path (a file inside the folder works), repo or container fragment, or a machine name or alias (q) -> matching projects with their locations, repos, deployments and run commands' },
         add: { scope: 'projects:agent-write', write: true, describe: 'add: file a project (title required; the slug is made from it unless given; optional status, categories (catalog names), na, repos [{url, host, owner, name, role}], locations [{host, path, note}; host is a device or network from Entities, by name or alias], deployments [{host (a device or network from Entities), url, port, container, note}], commands [{label, command}], stack_notes, gotchas, notes_md, next_step, collaborators, discord_thread_id, card_path, vault_ref (the vault item NAME, never a secret), started_on, and public draft fields summary, page_md, tech, categories, date_text, date_sort, image, video, links, doi). It starts unpublished' },
         edit: { scope: 'projects:agent-write', write: true, describe: 'edit: change one project (slug; only the fields sent change, null clears; optional note = why). Private fields, status, next_step and notes change freely; public fields (title, summary, page_md, tech, categories, date, image, video, links, doi) only while it is unpublished. Earlier versions are kept' },
-        note: { scope: 'projects:agent-write', write: true, describe: `note: add text at the end of the project's working notes (slug, text up to ${projects.NOTE_APPEND_MAX} characters)` },
+        note: { scope: 'projects:agent-write', write: true, describe: `note: append an entry to the project's log (slug or thread id, text up to ${projects.NOTE_APPEND_MAX} characters, type = ${projects.LOG_TYPES.join(', ')}, default note); stamped now and by this key, never edited or removed. Use it for decisions, what shipped and what is blocked. The brief is set with edit` },
     },
 
     input(z, actions) {
@@ -44,8 +45,14 @@ module.exports = {
         if (has('list', 'add', 'edit')) shape.status = z.string().max(20).optional().describe(`${projects.STATUSES.join(', ')}`);
         if (has('list')) shape.category = z.string().max(40).optional().describe('list: only projects holding this category (a name from the categories action)');
         if (has('list', 'locate')) shape.q = z.string().max(200).optional().describe('list: words in the title, slug, summary, next step or notes; locate: a name, path, repo or container fragment');
-        if (has('get', 'edit', 'note')) shape.slug = z.string().max(40).optional().describe('get/edit/note: the project slug');
+        if (has('get', 'edit', 'note', 'log')) shape.slug = z.string().max(40).optional().describe('get/edit/note/log: the project slug (get, log and note also take the Discord thread id)');
+        if (has('log')) {
+            shape.before = z.number().int().min(1).optional().describe('log: only entries older than this entry id (next_before of the previous page)');
+            if (!shape.limit) shape.limit = z.number().int().min(1).max(100).optional().describe('log: how many (default 20)');
+        }
+        if (has('log', 'note')) shape.type = z.enum(projects.LOG_TYPES).optional().describe('log: only this type; note: the entry type (default note)');
         if (has('add')) shape.new_slug = z.string().max(40).optional().describe('add: the slug (default: made from the title)');
+        if (has('get')) shape.include_notes = z.boolean().optional().describe('get: include notes_md (the long working notes)');
         if (has('get')) shape.include_page = z.boolean().optional().describe('get: include page_md (the public page text)');
         if (has('add', 'edit')) {
             const str = (n, d) => z.string().max(n).nullable().optional().describe(d);
@@ -67,7 +74,8 @@ module.exports = {
             shape.commands = z.array(z.object({ label: z.string().max(60), command: z.string().max(500) })).max(30).nullable().optional().describe('add/edit: run, test, build and deploy commands');
             shape.stack_notes = str(4000, 'add/edit: stack notes');
             shape.gotchas = str(4000, 'add/edit: things that bite');
-            shape.notes_md = str(100000, 'add/edit: working notes, markdown (the note action appends)');
+            shape.notes_md = str(100000, 'add/edit: working notes, markdown (standing sections; dated decisions and progress go in the log with the note action)');
+            shape.brief = str(1500, 'add/edit: the brief an agent reads first: what the project is, where it stands, what to watch for (at most 1500 characters)');
             shape.next_step = str(500, 'add/edit: what to do next');
             shape.collaborators = z.array(z.string().max(80)).max(20).nullable().optional().describe('add/edit: names');
             shape.discord_thread_id = str(30, 'add/edit: the Discord thread id (digits)');
@@ -96,7 +104,9 @@ module.exports = {
         case 'categories':
             return require('../../projectCategories').list(db);
         case 'get':
-            return { ...clean(projects.get(db, need(args.slug, 'a slug'), { noPage: args.include_page !== true })), activity: projectsGitea.activity(db, projects.need(db, args.slug)) };
+            return { ...clean(projects.getCard(db, need(args.slug, 'a slug or thread id'), { includeNotes: args.include_notes === true, includePage: args.include_page === true })), activity: projectsGitea.activity(db, projects.needKey(db, args.slug)) };
+        case 'log':
+            return projects.logList(db, need(args.slug, 'a slug or thread id'), { before: args.before, limit: args.limit, type: args.type });
         case 'locate':
             return projects.locate(db, need(args.q, 'q (a name, path, repo or container fragment)'));
         case 'add': {
@@ -109,7 +119,7 @@ module.exports = {
         case 'edit':
             return projects.update(db, need(args.slug, 'a slug'), fields(), key.name);
         case 'note':
-            return projects.addNote(db, need(args.slug, 'a slug'), need(args.text, 'text'), key.name);
+            return projects.logAdd(db, need(args.slug, 'a slug or thread id'), { text: need(args.text, 'text'), type: args.type }, key.name);
         default:
             throw new ToolError('bad_action', `Unknown action "${action}".`);
         }

@@ -23,6 +23,12 @@
 // copy), not_deployed (nothing runs anywhere). Default empty, never guessed. A facet in `na` is not a gap: Needs-details,
 // health, unlinked machines, stale and the briefing skip it. A facet cannot be N/A while it holds data (400 na_conflict).
 //
+// LOG + BRIEF (migration 031): project_log is an append-only timeline (type decision | shipped | blocker | note, `at`, actor, text); an
+// entry is never edited or removed over /hub or MCP (it goes with its project, at the dashboard). `brief` (a private field, at most
+// 1500 characters, edit with agent-write) is what an agent reads first. getCard() is the tiered read: brief, facts, next step,
+// gotchas and the last 6 log entries, the long notes_md only on request. A project is addressed by slug or, for get/log/note, by
+// its discord_thread_id (needKey).
+//
 // IDENTITY: slug (kebab, unique, never changes, at most 40 characters: it is the id used by REST, MCP and links) and
 // public_id (the portfolio's existing integer id; imported projects keep theirs, a new one is assigned at first publish).
 //
@@ -49,13 +55,19 @@ const NA_VALUES = ['no_repo', 'no_location', 'not_deployed'];
 const cats = () => require('./projectCategories');
 const PUBLIC_FIELDS = ['title', 'summary', 'page_md', 'tech', 'categories', 'date_text', 'date_sort', 'image', 'video', 'links', 'doi', 'extras'];
 const PRIVATE_FIELDS = ['status', 'na', 'repos', 'locations', 'deployments', 'commands', 'stack_notes', 'gotchas', 'notes_md', 'next_step',
-    'collaborators', 'discord_thread_id', 'card_path', 'vault_ref', 'started_on'];
+    'collaborators', 'discord_thread_id', 'card_path', 'vault_ref', 'started_on', 'brief'];
 const FIELDS = [...PUBLIC_FIELDS, ...PRIVATE_FIELDS];
 const JSON_FIELDS = ['tech', 'categories', 'links', 'extras', 'na', 'repos', 'locations', 'deployments', 'commands', 'collaborators'];
 const LIST_MAX = 200;
 const PAGE_MAX = 100000;
 const NOTES_MAX = 100000;
 const NOTE_APPEND_MAX = 5000;
+const BRIEF_MAX = 1500;
+const LOG_TYPES = ['decision', 'shipped', 'blocker', 'note'];
+const LOG_TEXT_MAX = 20000; // an import may carry a long dated bullet; a person or agent writes up to NOTE_APPEND_MAX
+const LOG_PAGE = 20;
+const LOG_PAGE_MAX = 100;
+const CARD_LOG = 6;
 const SLUG_MAX = 40;
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const VAULT_SENTENCE = 'Keep passwords, numbers and keys in the vault, not here: this field is only the name of the vault item.';
@@ -377,13 +389,14 @@ const CLEAN = {
     card_path: (v) => cleanCardPath(v),
     vault_ref: (v) => cleanVaultRef(v),
     started_on: (v) => cleanDay(v, 'started_on'),
+    brief: (v) => { if (typeof v === 'string' && v.length > BRIEF_MAX) throw fieldErr('brief_too_long', `brief is longer than ${BRIEF_MAX} characters (it has ${v.length}): keep it short, the details live in the facts, the log and the notes.`, 'brief'); return block(v, 'brief', BRIEF_MAX); },
 };
 
 // The fields as the editor sees them: defaults for a new project.
 const DEFAULTS = {
     title: null, summary: null, page_md: null, tech: [], categories: [], date_text: null, date_sort: null, image: null, video: null, links: [], doi: null,
     extras: {}, status: 'idea', na: [], repos: [], locations: [], deployments: [], commands: [], stack_notes: null, gotchas: null, notes_md: null,
-    next_step: null, collaborators: [], discord_thread_id: null, card_path: null, vault_ref: null, started_on: null,
+    next_step: null, collaborators: [], discord_thread_id: null, card_path: null, vault_ref: null, started_on: null, brief: null,
 };
 
 function refuseKind(given, db) {
@@ -437,6 +450,19 @@ const need = (db, ref) => {
     const row = s && s.length <= SLUG_MAX ? db.prepare('SELECT * FROM projects WHERE slug = ? COLLATE NOCASE').get(s) : null;
     if (!row) throw bad('not_found', `There is no project ${String(ref).slice(0, 40)}.`, 404);
     return row;
+};
+
+// Like need(), but a string of 5 to 30 digits that is not a slug is a Discord thread id (get, log and note accept it as the key).
+// A thread id held by two projects is refused (409) with their slugs: use the slug.
+const needKey = (db, ref) => {
+    const s = typeof ref === 'string' || typeof ref === 'number' ? String(ref).trim() : '';
+    if (/^\d{5,30}$/.test(s)) {
+        if (s.length <= SLUG_MAX) { const bySlug = db.prepare('SELECT * FROM projects WHERE slug = ? COLLATE NOCASE').get(s); if (bySlug) return bySlug; }
+        const rows = db.prepare('SELECT * FROM projects WHERE discord_thread_id = ?').all(s);
+        if (rows.length === 1) return rows[0];
+        if (rows.length > 1) throw bad('ambiguous_thread', `More than one project holds that thread id (${rows.map((r) => r.slug).join(', ')}): use the slug.`, 409);
+    }
+    return need(db, ref);
 };
 
 const clip = (s, n) => { const t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
@@ -535,7 +561,7 @@ function withEntity(db, row, out) {
 }
 
 function get(db, ref, { rev, noPage } = {}) {
-    const row = need(db, ref);
+    const row = needKey(db, ref);
     if (rev == null || rev === '' || Number(rev) === row.current_rev) return withEntity(db, row, { ...resolveHosts(db, shape(row, { noPage })), revisions: row.current_rev });
     const r = findRevision(db, REVISIONS, row.id, rev);
     if (!r) throw bad('no_revision', `Revision ${String(rev).slice(0, 10)} does not exist.`, 404);
@@ -654,7 +680,7 @@ function boardStats(db) {
 /* ---------- writes ---------- */
 
 // What an audit row may say: id, rev and the NAMES of the fields that changed (and the publish state when it changed).
-const auditDetail = (r) => ({ id: r.id, rev: r.rev, ...(r.fields ? { fields: r.fields } : {}), ...(r.published != null ? { published: r.published } : {}) });
+const auditDetail = (r) => ({ id: r.id, ...(r.rev != null ? { rev: r.rev } : {}), ...(r.entry_id != null ? { entry_id: r.entry_id, type: r.type } : {}), ...(r.fields ? { fields: r.fields } : {}), ...(r.published != null ? { published: r.published } : {}) });
 
 const commit = (db, id, meta) => commitRevision(db, REVISIONS, id, meta, snapshot);
 
@@ -770,6 +796,100 @@ function addNote(db, ref, text, actor) {
     })();
 }
 
+/* ---------- log (migration 031): append-only ---------- */
+
+const logRow = (r) => ({ id: r.id, at: r.at, type: r.type, text: r.text, actor: r.actor });
+const logType = (v) => {
+    if (v == null || v === '') return null;
+    if (!LOG_TYPES.includes(v)) throw fieldErr('bad_type', `type must be one of: ${LOG_TYPES.join(', ')}.`, 'type');
+    return v;
+};
+
+// The log newest first (by `at`, then id). `before` is an entry id: only entries older than it (page with next_before); `type`
+// filters; limit 1-100 (default 20). total counts the filtered entries.
+function logList(db, ref, { before, limit, type } = {}) {
+    const row = needKey(db, ref);
+    const t = logType(type);
+    const lim = limitOrDefault(limit, LOG_PAGE, LOG_PAGE_MAX);
+    const where = ['project_id = @pid'];
+    const args = { pid: row.id, lim: lim + 1 };
+    if (t) { where.push('type = @type'); args.type = t; }
+    const total = db.prepare(`SELECT COUNT(*) AS n FROM project_log WHERE ${where.join(' AND ')}`).get(args).n;
+    if (before != null && before !== '') {
+        const b = toId(before) && db.prepare('SELECT at, id FROM project_log WHERE id = ? AND project_id = ?').get(toId(before), row.id);
+        if (!b) throw fieldErr('bad_before', 'before is the id of an entry of this project (next_before from the previous page).', 'before');
+        where.push('(at < @bat OR (at = @bat AND id < @bid))');
+        args.bat = b.at;
+        args.bid = b.id;
+    }
+    const rows = db.prepare(`SELECT * FROM project_log WHERE ${where.join(' AND ')} ORDER BY at DESC, id DESC LIMIT @lim`).all(args);
+    const more = rows.length > lim;
+    const page = rows.slice(0, lim);
+    return { slug: row.slug, total, entries: page.map(logRow), next_before: more ? page[page.length - 1].id : null };
+}
+
+// Appends one entry stamped now (agents and the dashboard; the time cannot be set). Text 1-5000 characters, type default note.
+function logAdd(db, ref, input, actor) {
+    const given = input || {};
+    const text = block(given.text, 'text', NOTE_APPEND_MAX);
+    if (!text) throw fieldErr('bad_request', 'text is required.', 'text');
+    const type = logType(given.type) || 'note';
+    return db.transaction(() => {
+        const row = needKey(db, ref);
+        const at = stamp();
+        const r = db.prepare('INSERT INTO project_log (project_id, at, type, text, actor, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(row.id, at, type, text, who(actor), at);
+        return { status: 'logged', id: row.id, slug: row.slug, entry_id: Number(r.lastInsertRowid), type, at };
+    })();
+}
+
+const sha = (t) => require('crypto').createHash('sha256').update(String(t), 'utf8').digest('hex');
+
+// Dashboard-side import of dated entries (the card converter): [{ at (ISO), type, text }] kept verbatim, time as given. Idempotent:
+// an entry whose project + at + text hash is already in the log (counted, so two identical lines stay two) is kept, not added again.
+// Answers the id and stored text of every submitted entry, in order, so the caller can verify what the hub holds.
+function logImport(db, ref, entries, actor) {
+    if (!Array.isArray(entries) || entries.length > 5000) throw fieldErr('bad_request', 'entries is a list of up to 5000 entries.', 'entries');
+    return db.transaction(() => {
+        const row = needKey(db, ref);
+        const have = new Map();
+        for (const r of db.prepare('SELECT id, at, text FROM project_log WHERE project_id = ? ORDER BY id').all(row.id)) {
+            const k = `${r.at}\n${sha(r.text)}`;
+            if (!have.has(k)) have.set(k, []);
+            have.get(k).push(r.id);
+        }
+        const ins = db.prepare('INSERT INTO project_log (project_id, at, type, text, actor, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+        const out = [];
+        let added = 0;
+        for (const e of entries) {
+            const d = new Date(e && e.at);
+            if (!e || Number.isNaN(d.getTime())) throw fieldErr('bad_request', 'every entry needs a valid at.', 'at');
+            if (typeof e.text !== 'string' || !e.text.length || e.text.length > LOG_TEXT_MAX) throw fieldErr('bad_request', `every entry needs text of 1-${LOG_TEXT_MAX} characters.`, 'text');
+            const at = d.toISOString();
+            const key = `${at}\n${sha(e.text)}`;
+            const free = have.get(key);
+            let id;
+            if (free && free.length) id = free.shift();
+            else { id = Number(ins.run(row.id, at, logType(e.type) || 'note', e.text, who(actor), stamp()).lastInsertRowid); added += 1; }
+            out.push(id);
+        }
+        const text = new Map(db.prepare('SELECT id, text FROM project_log WHERE project_id = ?').all(row.id).map((r) => [r.id, r.text]));
+        return { status: added ? 'imported' : 'unchanged', id: row.id, slug: row.slug, added, kept: entries.length - added, ids: out, texts: out.map((i) => text.get(i)) };
+    })();
+}
+
+// The tiered read an agent starts from: brief first, then the facts, next step and gotchas, the last 6 log entries and how much
+// there is behind them. notes_md only with includeNotes, page_md only with includePage.
+function getCard(db, ref, { includeNotes = false, includePage = false } = {}) {
+    const row = needKey(db, ref);
+    const { brief: b, notes_md: notes, slug, title, status, next_step: nextStep, gotchas, ...rest } = get(db, row.slug, { noPage: !includePage });
+    const log = logList(db, row.slug, { limit: CARD_LOG });
+    return {
+        brief: b, slug, title, status, next_step: nextStep, gotchas, ...rest,
+        notes_chars: notes ? notes.length : 0, ...(includeNotes ? { notes_md: notes } : {}),
+        log_total: log.total, log: log.entries, log_more: log.next_before != null,
+    };
+}
+
 // Puts the project back to how it was at `rev` (default: as it is now). `published`, `public_id` and the slug never move.
 function restore(db, ref, rev, actor, { admin = false } = {}) {
     return db.transaction(() => {
@@ -800,7 +920,7 @@ function removalPreview(db, ref) {
     const p = need(db, ref);
     return {
         id: p.id, label: p.title, published: p.published ? 1 : 0,
-        counts: { links: linkCount(db, p.slug), revisions: count(db, 'SELECT COUNT(*) AS n FROM project_revisions WHERE project_id = ?', p.id) },
+        counts: { links: linkCount(db, p.slug), revisions: count(db, 'SELECT COUNT(*) AS n FROM project_revisions WHERE project_id = ?', p.id), log: count(db, 'SELECT COUNT(*) AS n FROM project_log WHERE project_id = ?', p.id) },
     };
 }
 
@@ -819,5 +939,6 @@ module.exports = {
     ProjectError, STATUSES, HOSTS, FIELDS, PUBLIC_FIELDS, PRIVATE_FIELDS, JSON_FIELDS, LIST_MAX, SLUG_MAX, NOTE_APPEND_MAX, ATIT_JSON,
     build, editable, snapshotOf, naOf, needsDetails, NA_VALUES, insert, commit, need, slugify, freeSlug, deriveDateSort, nextPublicId, repoParts,
     shape, brief, list, get, locate, history, stats, boardStats, hostCheck, registry, matchMachine, MACHINE_KINDS, create, update, addNote, restore, auditDetail,
+    needKey, logList, logAdd, logImport, getCard, LOG_TYPES, BRIEF_MAX, CARD_LOG,
     removalPreview, remove, removedAuditDetail,
 };

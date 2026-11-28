@@ -145,6 +145,16 @@ module.exports = (api) => {
         projectChanged(req, res, conn, 'project_updated', projects.addNote(conn, req.params.slug, (req.body || {}).text, 'admin'));
     }));
 
+    // The log (migration 031): newest first, paged with before (an entry id), filtered by type; an entry is added, never changed or removed.
+    api.get('/projects/:slug/log', projectHandler((req, res, conn) => {
+        const { before, limit, type } = req.query;
+        res.json(projects.logList(conn, req.params.slug, { before, limit, type }));
+    }));
+
+    api.post('/projects/:slug/log', projectHandler((req, res, conn) => {
+        projectChanged(req, res, conn, 'project_logged', projects.logAdd(conn, req.params.slug, req.body, 'admin'), 201);
+    }));
+
     api.post('/projects/:slug/restore', projectHandler((req, res, conn) => {
         const { rev, confirm } = req.body || {};
         projectChanged(req, res, conn, 'project_restored', linted(conn, req.params.slug, confirm, () => projects.restore(conn, req.params.slug, rev, 'admin', ADMIN)));
