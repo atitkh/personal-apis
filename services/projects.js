@@ -805,7 +805,14 @@ const logType = (v) => {
     return v;
 };
 
-// The log newest first (by `at`, then id). `before` is an entry id: only entries older than it (page with next_before); `type`
+// Date-only entries (the card converter stores them at 12:00 America/Chicago) sort at the start of their day (migration 032): the
+// order key is `at` for a timed entry (timed = 1, or unknown) and `at` minus those 12 hours for a date-only one (timed = 0), then id.
+// A note added now therefore always follows the converted bullets of the same day, which keep their card order (id).
+const LOG_KEY = `(CASE WHEN timed = 0 THEN strftime('%Y-%m-%dT%H:%M:%fZ', at, '-12 hours') ELSE at END)`;
+const TIMED_RE = /^[-\s*`]*\d{4}-\d\d-\d\d[\sT*`]*\d{1,2}:\d\d/; // an approximate "~HH:MM" does not count: the converter stores it at 12:00 too
+const isTimed = (e) => (typeof e.timed === 'boolean' ? e.timed : TIMED_RE.test(String(e.text)));
+
+// The log newest first (by the order key above, then id). `before` is an entry id: only entries older than it (page with next_before); `type`
 // filters; limit 1-100 (default 20). total counts the filtered entries.
 function logList(db, ref, { before, limit, type } = {}) {
     const row = needKey(db, ref);
@@ -816,13 +823,13 @@ function logList(db, ref, { before, limit, type } = {}) {
     if (t) { where.push('type = @type'); args.type = t; }
     const total = db.prepare(`SELECT COUNT(*) AS n FROM project_log WHERE ${where.join(' AND ')}`).get(args).n;
     if (before != null && before !== '') {
-        const b = toId(before) && db.prepare('SELECT at, id FROM project_log WHERE id = ? AND project_id = ?').get(toId(before), row.id);
+        const b = toId(before) && db.prepare(`SELECT ${LOG_KEY} AS k, id FROM project_log WHERE id = ? AND project_id = ?`).get(toId(before), row.id);
         if (!b) throw fieldErr('bad_before', 'before is the id of an entry of this project (next_before from the previous page).', 'before');
-        where.push('(at < @bat OR (at = @bat AND id < @bid))');
-        args.bat = b.at;
+        where.push(`(${LOG_KEY} < @bat OR (${LOG_KEY} = @bat AND id < @bid))`);
+        args.bat = b.k;
         args.bid = b.id;
     }
-    const rows = db.prepare(`SELECT * FROM project_log WHERE ${where.join(' AND ')} ORDER BY at DESC, id DESC LIMIT @lim`).all(args);
+    const rows = db.prepare(`SELECT * FROM project_log WHERE ${where.join(' AND ')} ORDER BY ${LOG_KEY} DESC, id DESC LIMIT @lim`).all(args);
     const more = rows.length > lim;
     const page = rows.slice(0, lim);
     return { slug: row.slug, total, entries: page.map(logRow), next_before: more ? page[page.length - 1].id : null };
@@ -837,14 +844,15 @@ function logAdd(db, ref, input, actor) {
     return db.transaction(() => {
         const row = needKey(db, ref);
         const at = stamp();
-        const r = db.prepare('INSERT INTO project_log (project_id, at, type, text, actor, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(row.id, at, type, text, who(actor), at);
+        const r = db.prepare('INSERT INTO project_log (project_id, at, type, text, actor, created_at, timed) VALUES (?, ?, ?, ?, ?, ?, 1)').run(row.id, at, type, text, who(actor), at);
         return { status: 'logged', id: row.id, slug: row.slug, entry_id: Number(r.lastInsertRowid), type, at };
     })();
 }
 
 const sha = (t) => require('crypto').createHash('sha256').update(String(t), 'utf8').digest('hex');
 
-// Dashboard-side import of dated entries (the card converter): [{ at (ISO), type, text }] kept verbatim, time as given. Idempotent:
+// Dashboard-side import of dated entries (the card converter): [{ at (ISO), type, text, timed? }] kept verbatim, time as given. `timed`
+// (boolean) says whether the entry carried an explicit time; when left out it is read from the text (a date followed by HH:MM). Idempotent:
 // an entry whose project + at + text hash is already in the log (counted, so two identical lines stay two) is kept, not added again.
 // Answers the id and stored text of every submitted entry, in order, so the caller can verify what the hub holds.
 function logImport(db, ref, entries, actor) {
@@ -857,7 +865,7 @@ function logImport(db, ref, entries, actor) {
             if (!have.has(k)) have.set(k, []);
             have.get(k).push(r.id);
         }
-        const ins = db.prepare('INSERT INTO project_log (project_id, at, type, text, actor, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+        const ins = db.prepare('INSERT INTO project_log (project_id, at, type, text, actor, created_at, timed) VALUES (?, ?, ?, ?, ?, ?, ?)');
         const out = [];
         let added = 0;
         for (const e of entries) {
@@ -869,7 +877,7 @@ function logImport(db, ref, entries, actor) {
             const free = have.get(key);
             let id;
             if (free && free.length) id = free.shift();
-            else { id = Number(ins.run(row.id, at, logType(e.type) || 'note', e.text, who(actor), stamp()).lastInsertRowid); added += 1; }
+            else { id = Number(ins.run(row.id, at, logType(e.type) || 'note', e.text, who(actor), stamp(), isTimed(e) ? 1 : 0).lastInsertRowid); added += 1; }
             out.push(id);
         }
         const text = new Map(db.prepare('SELECT id, text FROM project_log WHERE project_id = ?').all(row.id).map((r) => [r.id, r.text]));

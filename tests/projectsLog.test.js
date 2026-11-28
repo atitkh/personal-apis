@@ -168,6 +168,54 @@ describe('admin API', () => {
     });
 });
 
+describe('log order (migration 032)', () => {
+    test('a note added now follows untimed card entries of the same day; card order is kept; timed entries stay by time', () => {
+        projects.create(conn, { title: 'Order Probe' }, 'seed');
+        const day = new Date().toISOString().slice(0, 10);
+        // date-only bullets are stored at 12:00 Chicago (17:00Z in summer, 18:00Z in winter): later than a note written at 04:45Z
+        projects.logImport(conn, 'order-probe', [
+            { at: `${day}T18:00:00.000Z`, type: 'note', text: '- first bullet' },
+            { at: `${day}T18:00:00.000Z`, type: 'note', text: '- second bullet' },
+            { at: '2000-01-01T15:30:00.000Z', type: 'note', text: '- 2000-01-01 09:30 timed old' },
+        ], 'conv');
+        const added = projects.logAdd(conn, 'order-probe', { text: 'written now' }, 'agent');
+        const all = projects.logList(conn, 'order-probe', { limit: 100 });
+        expect(all.entries.map((e) => e.text)).toEqual(['written now', '- second bullet', '- first bullet', '- 2000-01-01 09:30 timed old']);
+        expect(all.entries[0].id).toBe(added.entry_id);
+        const p1 = projects.logList(conn, 'order-probe', { limit: 1 });
+        const p2 = projects.logList(conn, 'order-probe', { limit: 2, before: p1.next_before });
+        expect(p2.entries.map((e) => e.text)).toEqual(['- second bullet', '- first bullet']);
+    });
+
+    test('timed is read from the text unless the entry says it; a timed entry keeps its own time', () => {
+        projects.create(conn, { title: 'Timed Probe' }, 'seed');
+        projects.logImport(conn, 'timed-probe', [
+            { at: '2026-05-01T10:00:00.000Z', text: '- **`2026-05-01 05:00`** with marks' },
+            { at: '2026-05-01T18:00:00.000Z', text: '- 2026-05-01 date only' },
+            { at: '2026-05-01T20:00:00.000Z', text: 'forced', timed: true },
+            { at: '2026-05-01T18:00:00.000Z', text: '- 2026-05-01 ~04:35 approximate' },
+        ], 'conv');
+        const rows = conn.prepare('SELECT text, timed FROM project_log WHERE project_id = (SELECT id FROM projects WHERE slug = ?) ORDER BY id').all('timed-probe');
+        expect(rows.map((r) => r.timed)).toEqual([1, 0, 1, 0]);
+        expect(projects.logList(conn, 'timed-probe').entries.map((e) => e.text)).toEqual(['forced', '- **`2026-05-01 05:00`** with marks', '- 2026-05-01 ~04:35 approximate', '- 2026-05-01 date only']); // date only sorts at its day's start
+    });
+});
+
+describe('migration 032 backfill', () => {
+    test('the UPDATE marks date + HH:MM entries timed and everything else date only', () => {
+        const sql = require('fs').readFileSync(require('path').join(__dirname, '../db/migrations/032_project_log_timed.sql'), 'utf8');
+        const update = sql.slice(sql.indexOf('UPDATE project_log'));
+        const pid = projects.create(conn, { title: 'Backfill Probe' }, 'seed').id;
+        const texts = ['- 2026-11-03 12:06: timed', '- **`2026-11-04 9:05`** marks', '- 2026-11-10T15:05 iso', '- 2026-11-10 ~15:05 approximate', '- 2026-10-13: date only', 'plain note', '- 2026-11-10 12:3 short'];
+        const ins = conn.prepare("INSERT INTO project_log (project_id, at, type, text, actor, created_at, timed) VALUES (?, '2026-11-10T18:00:00.000Z', 'note', ?, 'x', '2026-11-29T00:00:00.000Z', NULL)");
+        for (const t of texts) ins.run(pid, t);
+        conn.prepare("INSERT INTO project_log (project_id, at, type, text, actor, created_at, timed) VALUES (?, '2026-11-10T10:46:31.830Z', 'note', 'written by hand', 'x', '2026-11-10T10:46:31.830Z', NULL)").run(pid);
+        conn.exec(update.replace('UPDATE project_log SET', `UPDATE project_log SET`).replace(/;\s*$/, ` ;`).replace('END;', 'END WHERE project_id = ' + pid + ';'));
+        const got = conn.prepare('SELECT timed FROM project_log WHERE project_id = ? ORDER BY id').all(pid).map((r) => r.timed);
+        expect(got).toEqual([1, 1, 1, 0, 0, 0, 0, 1]);
+    });
+});
+
 describe('logImport', () => {
     test('verbatim, idempotent on at + text, two identical lines stay two, returns the stored text', () => {
         projects.create(conn, { title: 'Imp' }, 'seed');
