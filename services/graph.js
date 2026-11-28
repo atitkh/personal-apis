@@ -77,7 +77,12 @@ const timeOf = (domain, id, d) => normTime(d.date) || (domain === 'digests' ? no
 const node = (domain, id, d) => ({ key: key(domain, id), domain, id: String(id), title: clip(d.title, 80), kind: d.kind || null, date: d.date || null, t: timeOf(domain, id, d) });
 
 // The records within `depth` hops of one record. Busy records show PER_NODE_CAP neighbours and say how many they hid.
-function neighborhood(db, { domain, id, depth = 1 } = {}) {
+// LOG EPISODES are hidden by default: a day makes several and they would bury the records they belong to. `episodes` (true,
+// '1', 'true') shows them; hidden ones are not nodes, their links are not edges and do not count in any degree, and the
+// result says how many were left out (`hiddenEpisodes`). A focused lifelog record always shows its own links.
+const wants = (v) => v === true || v === 1 || v === '1' || v === 'true';
+
+function neighborhood(db, { domain, id, depth = 1, episodes = false } = {}) {
     const hops = Math.min(Math.max(Number(depth) || 1, 1), 2);
     [domain, id] = canon(db, domain, id);
     const d0 = describe(db, domain, id);
@@ -86,7 +91,19 @@ function neighborhood(db, { domain, id, depth = 1 } = {}) {
     const edges = new Map();
     let frontier = [key(domain, id)];
     let truncated = false;
-    const rowsOf = (n) => { const ids = identities(db, n.domain, n.id); return db.prepare(`SELECT * FROM links WHERE ${idClause(ids)} ORDER BY id DESC`).all(...idArgs(ids)); };
+    const showEp = wants(episodes) || domain === 'lifelog';
+    const hiddenEp = new Set();
+    const rowsOf = (n) => {
+        const ids = identities(db, n.domain, n.id);
+        const rows = db.prepare(`SELECT * FROM links WHERE ${idClause(ids)} ORDER BY id DESC`).all(...idArgs(ids));
+        if (showEp) return rows;
+        return rows.filter((r) => {
+            const side = r.from_domain === 'lifelog' ? r.from_id : r.to_domain === 'lifelog' ? r.to_id : null;
+            if (side == null) return true;
+            hiddenEp.add(String(side));
+            return false;
+        });
+    };
     for (let level = 1; level <= hops; level += 1) {
         const next = [];
         for (const k of frontier) {
@@ -123,21 +140,25 @@ function neighborhood(db, { domain, id, depth = 1 } = {}) {
     const deg = new Map();
     for (const e of edges.values()) { deg.set(e.from, (deg.get(e.from) || 0) + 1); deg.set(e.to, (deg.get(e.to) || 0) + 1); }
     for (const [k, n] of nodes) n.degree = deg.get(k) || 0;
-    return { center: key(domain, id), depth: hops, nodes: [...nodes.values()], edges: [...edges.values()], truncated };
+    return { center: key(domain, id), depth: hops, nodes: [...nodes.values()], edges: [...edges.values()], truncated, episodes: showEp, hiddenEpisodes: hiddenEp.size };
 }
 
 // Every record that has at least one link, in the enabled domains, with the links between them. At most `cap` records: the
 // most connected ones are kept and `leftOut` says how many more there are (never silently dropped). `domains` counts what is
 // shown and what exists per domain, for the legend. Records that no longer exist are skipped.
-function overview(db, { cap = OVERVIEW_CAP } = {}) {
+function overview(db, { cap = OVERVIEW_CAP, episodes = false } = {}) {
     const limit = Math.min(Math.max(Math.floor(Number(cap)) || OVERVIEW_CAP, 1), OVERVIEW_CAP);
     const on = new Map();
     const enabled = (d) => { if (!on.has(d)) on.set(d, Boolean(links.DESCRIBE[d]) && domains.exists(d) && domains.isEnabled(db, d)); return on.get(d); };
+    const showEp = wants(episodes);
+    const hiddenEp = new Set();
     const deg = new Map();
     const rows = [];
     for (const r of db.prepare('SELECT id, from_domain, from_id, to_domain, to_id, rel, note, created_at FROM links').all()) {
         const e = ends(db, r);
-        if (e && enabled(e.a[0]) && enabled(e.b[0])) rows.push({ ...r, e });
+        if (!e || !enabled(e.a[0]) || !enabled(e.b[0])) continue;
+        if (!showEp && (e.a[0] === 'lifelog' || e.b[0] === 'lifelog')) { hiddenEp.add(e.a[0] === 'lifelog' ? key(...e.a) : key(...e.b)); continue; }
+        rows.push({ ...r, e });
     }
     for (const r of rows) {
         for (const k of [key(r.e.a[0], r.e.a[1]), key(r.e.b[0], r.e.b[1])]) deg.set(k, (deg.get(k) || 0) + 1);
@@ -161,7 +182,7 @@ function overview(db, { cap = OVERVIEW_CAP } = {}) {
     for (const [d, t] of Object.entries(total)) (counts[d] || (counts[d] = { shown: 0, total: 0 })).total = t;
     const edges = rows.filter((r) => nodes.has(key(r.e.a[0], r.e.a[1])) && nodes.has(key(r.e.b[0], r.e.b[1])))
         .map((r) => edge(r, r.e));
-    return { nodes: [...nodes.values()], edges, shown: nodes.size, leftOut, cap: limit, domains: counts };
+    return { nodes: [...nodes.values()], edges, shown: nodes.size, leftOut, cap: limit, domains: counts, episodes: showEp, hiddenEpisodes: hiddenEp.size };
 }
 
 // The records with the most links: good places to start looking from (digests and episodes are many and thinly linked, so left out).

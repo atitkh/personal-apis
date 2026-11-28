@@ -214,3 +214,75 @@ test('timeline: the node cap is unchanged and the time fields add no reference o
     expect(graph.overview(conn, { cap: 99999 }).cap).toBe(400);
     expect(JSON.stringify(graph.overview(conn))).not.toMatch(/SECRET-REF-9|12345/);
 });
+
+describe('log episodes are hidden by default', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const lifelog = require('../services/lifelog');
+    let proj; let ep1; let ep2; const dayKey = 'daily/2026-11-20';
+    const ref = (domain, id) => ({ domain, id: String(id) });
+    beforeAll(() => {
+        proj = ents.create(conn, { kind: 'project', name: 'Episode Project' }, 't').id;
+        ep1 = lifelog.createEpisode(conn, { kind: 'work', title: 'Working on Episode Project', start_at: '2026-11-20T15:00:00.000Z', end_at: '2026-11-20T16:00:00.000Z' }, 't', { now: new Date('2026-11-21T00:00:00Z') }).id;
+        ep2 = lifelog.createEpisode(conn, { kind: 'work', title: 'Working on Episode Project', start_at: '2026-11-20T18:00:00.000Z', end_at: '2026-11-20T19:00:00.000Z' }, 't', { now: new Date('2026-11-21T00:00:00Z') }).id;
+        digests.put(conn, 'daily', '2026-11-20', { body: 'A day.', actor: 't' });
+        links.add(conn, { from: ref('digests', dayKey), to: ref('entities', proj), rel: 'worked-on' }, 't');
+        for (const ep of [ep1, ep2]) {
+            links.add(conn, { from: ref('digests', dayKey), to: ref('lifelog', ep), rel: 'covers' }, 't');
+            links.add(conn, { from: ref('entities', proj), to: ref('lifelog', ep), rel: 'during' }, 't');
+        }
+    });
+
+    test('neighbourhood: no episode nodes or edges, a count of what is left out, degree counts only what shows', () => {
+        const g = graph.neighborhood(conn, { domain: 'entities', id: String(proj) });
+        expect(g.nodes.map((n) => n.domain)).not.toContain('lifelog');
+        expect(g.nodes.map((n) => n.key).sort()).toEqual([`digests:${dayKey}`, `entities:${proj}`].sort());
+        expect(g.edges).toHaveLength(1);
+        expect(g.edges[0].rel).toBe('worked-on');
+        expect(g).toMatchObject({ episodes: false, hiddenEpisodes: 2 });
+        expect(g.nodes.find((n) => n.depth === 0).degree).toBe(1);
+    });
+
+    test('neighbourhood with episodes shown: the nodes, edges and degree come back', () => {
+        const g = graph.neighborhood(conn, { domain: 'entities', id: String(proj), episodes: '1' });
+        expect(g.nodes.filter((n) => n.domain === 'lifelog')).toHaveLength(2);
+        expect(g).toMatchObject({ episodes: true, hiddenEpisodes: 0 });
+        expect(g.nodes.find((n) => n.depth === 0).degree).toBe(3);
+        expect(g.edges).toHaveLength(5);
+    });
+
+    test('a focused episode always shows its own links', () => {
+        const g = graph.neighborhood(conn, { domain: 'lifelog', id: String(ep1) });
+        expect(g.nodes.map((n) => n.key)).toEqual(expect.arrayContaining([`entities:${proj}`, `digests:${dayKey}`]));
+        expect(g.hiddenEpisodes).toBe(0);
+    });
+
+    test('overview: episodes are left out before the cap, counted, and shown with episodes=1', () => {
+        const o = graph.overview(conn);
+        expect(o.nodes.map((n) => n.domain)).not.toContain('lifelog');
+        expect(o.domains.lifelog).toBeUndefined();
+        expect(o.hiddenEpisodes).toBeGreaterThanOrEqual(2);
+        expect(o.nodes.find((n) => n.key === `entities:${proj}`).degree).toBe(1);
+        const all = graph.overview(conn, { episodes: true });
+        expect(all.hiddenEpisodes).toBe(0);
+        expect(all.nodes.filter((n) => n.domain === 'lifelog').length).toBeGreaterThanOrEqual(2);
+        expect(all.nodes.find((n) => n.key === `entities:${proj}`).degree).toBe(3);
+    });
+
+    test('the dashboard API takes episodes=1; the MCP neighbourhood still shows episodes', async () => {
+        const off = (await agent.get(`/admin/api/graph?domain=entities&id=${proj}`).expect(200)).body;
+        expect(off.hiddenEpisodes).toBe(2);
+        const on = (await agent.get(`/admin/api/graph?domain=entities&id=${proj}&episodes=1`).expect(200)).body;
+        expect(on.nodes.some((n) => n.domain === 'lifelog')).toBe(true);
+        expect((await agent.get('/admin/api/graph/overview').expect(200)).body.hiddenEpisodes).toBeGreaterThanOrEqual(2);
+        expect((await agent.get('/admin/api/graph/overview?episodes=1').expect(200)).body.nodes.some((n) => n.domain === 'lifelog')).toBe(true);
+        const access = require('../services/graphAccess');
+        expect(access.neighbors(conn, { domain: 'entities', id: String(proj) }).neighbors.some((n) => n.domain === 'lifelog')).toBe(true);
+    });
+
+    test('the view has the toggle and the quiet count, keeps the choice in the address, and uses no inline style', () => {
+        const view = fs.readFileSync(path.join(__dirname, '../routes/admin/public/views/graph.js'), 'utf8');
+        for (const text of ["'Show log episodes'", "'Hide log episodes'", 'episode', "episodes: showEpisodes ? '1' : null", '&episodes=1', "'?episodes=1'", 'graph-episodes-toggle']) expect(view).toContain(text);
+        expect(view).not.toMatch(/\bstyle:|setAttribute\('style'|\.style\./);
+    });
+});

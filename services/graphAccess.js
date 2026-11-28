@@ -11,7 +11,7 @@ const seen = (visible, domain) => visible == null || visible.includes(domain);
 // A record and what it is linked to, out to 1 or 2 steps, as a flat list with the way each neighbour relates.
 function neighbors(db, { domain, id, depth = 1 } = {}, { visible = null } = {}) {
     if (!seen(visible, domain)) throw new HubError(403, 'not_allowed', `This key cannot read ${String(domain).slice(0, 20)}.`);
-    const g = graph.neighborhood(db, { domain, id, depth });
+    const g = graph.neighborhood(db, { domain, id, depth, episodes: true });
     const shown = new Map(g.nodes.filter((n) => seen(visible, n.domain)).map((n) => [n.key, n]));
     const edges = g.edges.filter((e) => shown.has(e.from) && shown.has(e.to));
     // Keep only what is still connected to the record through readable records.

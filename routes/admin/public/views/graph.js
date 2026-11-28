@@ -6,6 +6,7 @@
 //   #/graph?d=entities&i=9           that record's neighbourhood (?depth=1|2)
 //   ?hide=lifelog,digests            hides those domains in either picture
 //   ?hiderel=related,about           hides the links with those relation words (a soft hide: nothing moves)
+//   ?episodes=1                      shows the lifelog episodes (hidden by default: a day makes several; 'Show log episodes' toggles it)
 //   ?at=2026-03-14                   the timeline's playhead: only what exists on that day shows (T opens the bar); absent = everything
 // Links can be added and removed here, but only after turning on "Edit links" (pencil button, or E; it is off on every visit):
 // drag from the ring around a record to another record, or press L on a record and pick another, or tap "Link from here" and
@@ -20,11 +21,12 @@ import { createCanvas, seedFocused, seedOverview } from './graphCanvas.js';
 const TITLE = { digests: 'Digests', deadlines: 'Deadlines', preferences: 'Preferences', places: 'Places', flights: 'Flights', trips: 'Trips', lifelog: 'Lifelog', portfolio: 'Portfolio', entities: 'Entities', notes: 'Notes' };
 const ONE = { digests: 'Digest', deadlines: 'Deadline', preferences: 'Preference', places: 'Place', flights: 'Flight', trips: 'Trip', lifelog: 'Lifelog', portfolio: 'Portfolio', entities: 'Entity', notes: 'Note' };
 // `keep` carries the hidden domains and link types over to the next page: { hide, hiderel, at } (comma lists, and the timeline's playhead, or null).
-const nodeHref = (n, keep) => href('graph', [], { d: n.domain, i: n.id, hide: (keep && keep.hide) || null, hiderel: (keep && keep.hiderel) || null, at: (keep && keep.at) || null });
+const nodeHref = (n, keep) => href('graph', [], { d: n.domain, i: n.id, hide: (keep && keep.hide) || null, hiderel: (keep && keep.hiderel) || null, episodes: (keep && keep.episodes) || null, at: (keep && keep.at) || null });
 
 const oneLabel = (d) => ONE[d] || d;
 const hiddenFrom = (q) => new Set((q.get('hide') || '').split(',').filter(Boolean));
 const hiddenRelFrom = (q) => new Set((q.get('hiderel') || '').split(',').filter(Boolean));
+const episodesFrom = (q) => q.get('episodes') === '1';
 const hideText = (set) => [...set].join(',') || null;
 const linkApi = (ctx) => ({
     create: (body) => ctx.api('/links', { method: 'POST', body }),
@@ -32,13 +34,18 @@ const linkApi = (ctx) => ({
 });
 
 // The Global | Local switch (and, in Local, how far: 1 or 2 steps). Local needs a record: in Global it waits for a selection.
-function modes({ local, depth, center, keep, goLocal }) {
+function modes({ local, depth, center, keep, goLocal, episodes }) {
     const seg = (key, text, pressed, fn, extra) => h('button', { type: 'button', class: 'graph-seg-btn', 'data-key': key, 'aria-pressed': String(pressed), onclick: fn, ...extra }, text);
     const localBtn = seg('graph-local', 'Local', local, goLocal, local ? {} : { disabled: '', title: 'Select a record first' });
     const row = h('div', { class: 'graph-modes' },
         h('div', { class: 'graph-seg', role: 'group', 'aria-label': 'Graph scope' }, seg('graph-global', 'Global', !local, () => { if (local) navigate(href('graph', [], keep())); }), localBtn),
         local ? h('div', { class: 'graph-seg', role: 'group', 'aria-label': 'How far' }, [1, 2].map((n) => seg(`graph-depth-${n}`, n === 1 ? '1 step' : '2 steps', depth === n,
-            () => { if (depth !== n) navigate(href('graph', [], { d: center.domain, i: center.id, depth: n === 1 ? null : n, ...keep() })); }))) : null);
+            () => { if (depth !== n) navigate(href('graph', [], { d: center.domain, i: center.id, depth: n === 1 ? null : n, ...keep() })); }))) : null,
+        // Log episodes are left out of the picture until asked for; the count of what is left out stays quiet beside the button.
+        h('div', { class: 'graph-episodes', 'data-key': 'graph-episodes' },
+            h('button', { type: 'button', class: 'graph-seg-btn', 'data-key': 'graph-episodes-toggle', 'aria-pressed': String(episodes.on), text: episodes.on ? 'Hide log episodes' : 'Show log episodes',
+                onclick: () => navigate(href('graph', [], { ...(local ? { d: center.domain, i: center.id, depth: depth === 2 ? 2 : null } : {}), ...keep(), episodes: episodes.on ? null : '1' })) }),
+            !episodes.on && episodes.hidden ? h('span', { class: 'muted graph-episodes-note', 'data-key': 'graph-episodes-hidden', text: `${plural(episodes.hidden, 'episode')} hidden` }) : null));
     return { el: row, setLocal(ok) { if (!local) { localBtn.disabled = !ok; localBtn.title = ok ? 'Show just this record and its neighbours' : 'Select a record first'; } } };
 }
 
@@ -122,10 +129,11 @@ function details({ by, edges, centerKey, jump, close, keep, editing, selectEdge,
 function focused(ctx, g) {
     const q = ctx.route.query;
     const depth = g.depth;
+    const showEpisodes = episodesFrom(q);
     const hidden = hiddenFrom(q);
     const hiddenRel = hiddenRelFrom(q);
     let canvas;
-    const keep = () => ({ hide: hideText(hidden), hiderel: hideText(hiddenRel), at: canvas && canvas.timeline ? canvas.timeline.at() : (ctx.route.query.get('at') || null) });
+    const keep = () => ({ hide: hideText(hidden), hiderel: hideText(hiddenRel), episodes: showEpisodes ? '1' : null, at: canvas && canvas.timeline ? canvas.timeline.at() : (ctx.route.query.get('at') || null) });
     const center = g.nodes.find((n) => n.key === g.center);
     const nodes = g.nodes.map((n) => ({ ...n }));
     const anchors = seedFocused(nodes, g.edges);
@@ -146,7 +154,7 @@ function focused(ctx, g) {
     const edgeOf = (id) => g.edges.find((e) => e.id === id);
     const card = details({ by, edges: g.edges, centerKey: g.center, keep, jump: (k) => { select(k); canvas.focusOn(k); }, close: () => { canvas.setSelected(null); card.show(null); },
         editing: () => canvas.isEditing(), selectEdge: (id) => { canvas.setSelectedEdge(id); card.showLink(edgeOf(id)); }, linkFrom: (k) => canvas.startLink(k), removeLink: (id) => canvas.removeLink(id) });
-    const sw = modes({ local: true, depth, center, keep });
+    const sw = modes({ local: true, depth, center, keep, episodes: { on: showEpisodes, hidden: g.hiddenEpisodes || 0 } });
     const present = [...new Set(nodes.map((n) => n.domain))].sort().filter((d) => d !== center.domain || nodes.some((n) => n.domain === d && n.depth > 0));
     canvas = createCanvas({ nodes, edges: g.edges, anchors, centerKey: g.center, selected: g.center, hidden, hiddenRel, at: ctx.route.query.get('at'), onAt: (v) => setQuery({ at: v }), oneLabel, hudLeft: [sw.el], card: card.el, api: linkApi(ctx),
         groups: present.map((d) => ({ d, text: `${TITLE[d] || d} ${nodes.filter((n) => n.domain === d).length}` })),
@@ -170,13 +178,14 @@ function everything(ctx, ov) {
     if (!ov.nodes.length) return { el: emptyState({ title: 'No links yet.', text: 'Link records from their pages and the whole picture shows up here.', iconName: 'info' }), note: null };
     const hidden = hiddenFrom(ctx.route.query);
     const hiddenRel = hiddenRelFrom(ctx.route.query);
+    const showEpisodes = episodesFrom(ctx.route.query);
     let canvas;
-    const keep = () => ({ hide: hideText(hidden), hiderel: hideText(hiddenRel), at: canvas && canvas.timeline ? canvas.timeline.at() : (ctx.route.query.get('at') || null) });
+    const keep = () => ({ hide: hideText(hidden), hiderel: hideText(hiddenRel), episodes: showEpisodes ? '1' : null, at: canvas && canvas.timeline ? canvas.timeline.at() : (ctx.route.query.get('at') || null) });
     const nodes = ov.nodes.map((n) => ({ ...n }));
     const anchors = seedOverview(nodes);
     const by = new Map(nodes.map((n) => [n.key, n]));
     let picked = null;
-    const sw = modes({ local: false, depth: 1, center: null, keep, goLocal: () => { if (picked) navigate(nodeHref(by.get(picked), keep())); } });
+    const sw = modes({ local: false, depth: 1, center: null, keep, episodes: { on: showEpisodes, hidden: ov.hiddenEpisodes || 0 }, goLocal: () => { if (picked) navigate(nodeHref(by.get(picked), keep())); } });
     const select = (k) => { picked = k; canvas.setSelected(k); card.show(k); sw.setLocal(Boolean(k)); };
     const edgeOf = (id) => ov.edges.find((e) => e.id === id);
     const card = details({ by, edges: ov.edges, centerKey: null, keep, jump: (k) => { select(k); canvas.focusOn(k); }, close: () => select(null),
@@ -195,7 +204,7 @@ function everything(ctx, ov) {
 
 async function start(ctx) {
     const u = ctx.route.query.get('u') || '';
-    const [ov, hubs, unl] = await Promise.all([ctx.api('/graph/overview'), ctx.api('/graph/hubs?limit=12'), ctx.api(`/graph/unlinked${u ? `?domain=${encodeURIComponent(u)}&limit=50` : ''}`)]);
+    const [ov, hubs, unl] = await Promise.all([ctx.api(`/graph/overview${episodesFrom(ctx.route.query) ? '?episodes=1' : ''}`), ctx.api('/graph/hubs?limit=12'), ctx.api(`/graph/unlinked${u ? `?domain=${encodeURIComponent(u)}&limit=50` : ''}`)]);
     const search = h('input', { type: 'search', name: 'q', placeholder: 'Find a record to start from', 'aria-label': 'Find a record to start from', autocomplete: 'off', 'data-key': 'g-search' });
     const results = h('div', { class: 'graph-results', 'aria-live': 'polite' });
     let timer = null;
@@ -236,7 +245,7 @@ export async function render(ctx) {
     if (!d || !i) return start(ctx);
     try {
         const depth = ctx.route.query.get('depth') === '2' ? 2 : 1;
-        const g = await ctx.api(`/graph?domain=${encodeURIComponent(d)}&id=${encodeURIComponent(i)}&depth=${depth}`);
+        const g = await ctx.api(`/graph?domain=${encodeURIComponent(d)}&id=${encodeURIComponent(i)}&depth=${depth}${episodesFrom(ctx.route.query) ? '&episodes=1' : ''}`);
         return focused(ctx, g);
     } catch (err) {
         return h('div', { class: 'view graph' },

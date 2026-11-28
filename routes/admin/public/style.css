@@ -1660,7 +1660,9 @@ button.chip-link { font: inherit; font-weight: 500; cursor: pointer; }
 .graph-btn { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border-radius: var(--r-ctl); color: var(--g-text); font: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
 .graph-btn:hover, .graph-btn[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
 .graph-btn:focus-visible, .graph-seg-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.graph-modes { display: flex; flex-wrap: wrap; gap: 8px; }
+.graph-modes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.graph-episodes { display: flex; align-items: center; gap: 8px; }
+.graph-episodes-note { font-size: 0.85em; }
 .graph-seg { display: inline-flex; padding: 2px; border-radius: var(--r-ctl); }
 .graph-seg-btn { min-height: 30px; padding: 0 12px; border: 0; border-radius: 4px; background: none; color: var(--g-dim); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
 .graph-seg-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
