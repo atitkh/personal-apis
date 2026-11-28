@@ -1,6 +1,9 @@
 // Entities: the people, projects, organizations and topics other records can point at through links. A link to
 // "Mira" is a link to the entity, so everything about that person is one click away from any record.
 //
+// SERVICES (migration 030): kind `service` is the hub's own infrastructure (Gitea, Home Assistant, Pi-hole ...), apart from
+// the projects Atit builds. A project record points at its project entity (projects.entity_id; services/entityBridge.js).
+//
 // MACHINE REGISTRY (migration 028): kinds `device` and `network` are the registry of machines. A project location or
 // deployment host has to be one of them, by name or alias (services/projects.js stores its id and follows a rename).
 // Specs stay in the notes ("Device. ..."); there is no separate devices table.
@@ -21,7 +24,7 @@ const { limitOrDefault, clampOffset } = require('./lib/listing');
 const { needConfirm, count } = require('./lib/remove');
 const { toId } = validate;
 
-const KINDS = ['person', 'project', 'organization', 'topic', 'device', 'network', 'other'];
+const KINDS = ['person', 'project', 'organization', 'topic', 'device', 'network', 'service', 'other'];
 const FIELDS = ['kind', 'name', 'aliases', 'notes'];
 const LIST_MAX = 200;
 const ALIAS_MAX = 10;
@@ -258,6 +261,6 @@ const removedAuditDetail = (r) => ({ id: r.id, kind: r.kind, ...r.counts });
 
 module.exports = {
     removalPreview, remove, removedAuditDetail,
-    EntityError, KINDS, FIELDS, LIST_MAX, ALIAS_MAX,
+    EntityError, KINDS, FIELDS, LIST_MAX, ALIAS_MAX, commit,
     shape, list, get, find, history, stats, create, update, restore, auditDetail,
 };

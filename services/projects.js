@@ -528,15 +528,21 @@ function list(db, { status, published, kind, category, q, limit, offset } = {}) 
 }
 
 // One project by slug. `rev` shows it as it was at that revision (published, public_id and slug are always the current ones).
+// The entity this record stands for (migration 030): its id and name, or nulls. A pointer, not content of the record: not in revisions.
+function withEntity(db, row, out) {
+    const e = row.entity_id == null ? null : db.prepare('SELECT name FROM entities WHERE id = ?').get(row.entity_id);
+    return { ...out, entity_id: e ? row.entity_id : null, entity_name: e ? e.name : null };
+}
+
 function get(db, ref, { rev, noPage } = {}) {
     const row = need(db, ref);
-    if (rev == null || rev === '' || Number(rev) === row.current_rev) return { ...resolveHosts(db, shape(row, { noPage })), revisions: row.current_rev };
+    if (rev == null || rev === '' || Number(rev) === row.current_rev) return withEntity(db, row, { ...resolveHosts(db, shape(row, { noPage })), revisions: row.current_rev });
     const r = findRevision(db, REVISIONS, row.id, rev);
     if (!r) throw bad('no_revision', `Revision ${String(rev).slice(0, 10)} does not exist.`, 404);
     const snap = JSON.parse(r.snapshot);
     const old = { ...row };
     for (const k of FIELDS) if (k in snap) old[k] = JSON_FIELDS.includes(k) ? JSON.stringify(snap[k]) : snap[k];
-    return { ...resolveHosts(db, shape({ ...old, current_rev: r.rev, updated_at: r.at, updated_by: r.actor }, { noPage })), revisions: row.current_rev };
+    return withEntity(db, row, { ...resolveHosts(db, shape({ ...old, current_rev: r.rev, updated_at: r.at, updated_by: r.actor }, { noPage })), revisions: row.current_rev });
 }
 
 // "Where is it": a title, a slug, a path (inside a project's folder counts) or a repo or container fragment -> the
@@ -696,6 +702,7 @@ function create(db, input, actor, { admin = false, file } = {}) {
             slug = freeSlug(db, slugify(f.title));
         }
         const r = insert(db, f, { slug, source: 'create', actor });
+        require('./entityBridge').linkProjects(db, actor, { only: slug });
         const published = 'published' in given ? applyPublished(db, { id: r.id, public_id: null }, given.published, { file }) : 0;
         return { status: 'created', id: r.id, slug, rev: r.rev, ...(published ? { published } : {}) };
     })();

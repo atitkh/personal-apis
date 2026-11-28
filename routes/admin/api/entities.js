@@ -1,5 +1,6 @@
 const entities = require('../../../services/entities');
 const suggestions = require('../../../services/entitySuggestions');
+const bridge = require('../../../services/entityBridge');
 const audit = require('../../../services/audit');
 const { adminHandler } = require('../../lib/handle');
 const { adminChanged } = require('../../lib/changed');
@@ -71,6 +72,21 @@ module.exports = (api) => {
     api.get('/entities/:id/delete-preview', entityHandler((req, res, conn) => {
         res.json(entities.removalPreview(conn, req.params.id));
     }));
+
+    // Merge (admin only): GET previews, POST { into, confirm: true, backup? } folds this entity into `into` (services/entityBridge.js).
+    const bridgeHandler = adminHandler(bridge.BridgeError, 'admin entity merge error:', { extra: true, async: true });
+    api.get('/entities/:id/merge-preview', bridgeHandler((req, res, conn) => {
+        res.json(bridge.mergePreview(conn, req.params.id, req.query.into));
+    }));
+    api.post('/entities/:id/merge', bridgeHandler((req, res, conn) => removal(req, res, conn, 'entity_merged', {
+        plan: () => {
+            if ((req.body || {}).confirm !== true) throw new bridge.BridgeError(400, 'confirm_required', 'Merging is permanent. Send confirm: true to apply.');
+            const pre = bridge.mergePreview(conn, req.params.id, (req.body || {}).into);
+            if (pre.blockers.length) throw new bridge.BridgeError(409, 'merge_blocked', bridge.REFUSALS[pre.blockers[0]], { blockers: pre.blockers });
+        },
+        run: () => bridge.merge(conn, req.params.id, (req.body || {}).into, 'admin', { confirm: true }),
+        detail: bridge.mergeAuditDetail,
+    })));
 
     api.delete('/entities/:id', entityHandler((req, res, conn) => removal(req, res, conn, 'entity_deleted', {
         plan: () => { needConfirm(bad, req.body); entities.removalPreview(conn, req.params.id); },
