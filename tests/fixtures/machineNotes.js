@@ -1,0 +1,21 @@
+// The notes of the device and network entities as they stood on the live hub on 2026-11-28 (copied for the extraction tests).
+module.exports = [
+    { kind: 'device', name: "ATIT-PC", notes: "Device. Lenovo Legion 7i laptop, Windows (i9-10980HK, 32 GB, RTX 2080 Super 8 GB). On the tailnet as atit-pc." },
+    { kind: 'device', name: "Bizon GPU box", notes: "Device. The EAC Lab's shared GPU server. Runs local LLMs through bizen-ctl (profiles, lazy start, idle unload). Shared with lab members, so not part of the home network." },
+    { kind: 'device', name: "EAC-ST-23", notes: "Device. Windows. On the tailnet as eac-st-23." },
+    { kind: 'device', name: "LAPTOP-KQ06A68R", notes: "Device. Windows. On the tailnet as laptop-kq06a68r." },
+    { kind: 'device', name: "MacBook Air M2", notes: "Device. MacBook Air M2 (8 GB / 256 GB). On the tailnet as atits-macbook-air." },
+    { kind: 'device', name: "Meta Quest 3", notes: "Device. Quest 3 headset, on the tailnet as quest-3. Used for XR work and as a VorteX Axis client." },
+    { kind: 'device', name: "Orange Pi 4 Pro", notes: "Device. Orange Pi 4 Pro (Allwinner A733) running Armbian, hostname orangepizero3w. Test box and backup voice server; has a voice-bench setup. Added 2026-09-23." },
+    { kind: 'device', name: "TrueNAS", notes: "Device. TrueNAS box (i5-8500T, 32 GB). ZFS pools: vault (about 11 TB) and mini (about 1 TB). Shares NFS to the Ubuntu hosts: Docker data, media, backups and Gitea data." },
+    { kind: 'device', name: "ipad", notes: "Device. iOS. On the tailnet as ipad." },
+    { kind: 'device', name: "iphone-14", notes: "Device. iOS. On the tailnet as iphone-14." },
+    { kind: 'device', name: "iphone-15-pro", notes: "Device. iOS. On the tailnet as iphone-15-pro." },
+    { kind: 'device', name: "iphone192", notes: "Device. iOS. On the tailnet as iphone192." },
+    { kind: 'device', name: "voltex-ubuntu", notes: "Device. HP EliteDesk 800 G3 (i5-6500, 16 GB), Ubuntu 24.04. Main Docker host: runs the OpenClaw gateway, Gitea, Home Assistant, the Personal Hub, VorteX Axis, the CCI digital twin containers and the media stack. SSH is key-only over Tailscale." },
+    { kind: 'device', name: "vortex-ubuntu", notes: "Device. Dell Precision T5810 (Xeon E5-1603 v3, 8 GB ECC, RTX 3060 12 GB), Ubuntu Server 26.04. AI/GPU node: Ollama (models and the hub's embeddings), ComfyUI, OpenWebUI, Whisper and Piper. Planned upgrades: Xeon v4, more ECC RAM, bigger PSU, NVMe." },
+    { kind: 'network', name: "Cloudflare tunnel", notes: "Network. Public access to a few home services (for example the Gitea site) through Cloudflare tunnels from voltex-ubuntu, with no ports opened on the router." },
+    { kind: 'network', name: "GitHub Pages", notes: "Network. Static site hosting for Atit's projects under atitkh.github.io; custom domains (nftviewervr.atitkharel.com.np, asl.atitkharel.com.np, bcard.kerkarcreations.com) are CNAMEs to atitkh.github.io. Deploys on push to the project's GitHub repo." },
+    { kind: 'network', name: "Streamlit Community Cloud", notes: "Network. Free hosting for Streamlit apps, deployed from a GitHub repo, served under streamlit.app." },
+    { kind: 'network', name: "Tailscale mesh", notes: "Network. The private mesh joining the home servers, laptops, phones and the Quest. SSH and Gitea git access go over it only." },
+];
