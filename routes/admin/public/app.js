@@ -21,6 +21,7 @@ router.register('places', { title: 'Places', icon: 'places', nav: true, group: '
 router.register('flights', { title: 'Flights', icon: 'flights', nav: true, group: 'data', load: () => import('./views/flights.js') });
 router.register('trips', { title: 'Trips', icon: 'trips', nav: true, group: 'data', load: () => import('./views/trips.js') });
 router.register('projects', { title: 'Projects', icon: 'projects', nav: true, group: 'data', load: () => import('./views/projects.js') });
+router.register('machines', { title: 'Machines', icon: 'device', nav: true, group: 'data', load: () => import('./views/machines.js') });
 router.register('lifelog', { title: 'Lifelog', icon: 'lifelog', nav: true, group: 'data', load: () => import('./views/lifelog.js') });
 router.register('deadlines', { title: 'Deadlines', icon: 'deadlines', nav: true, group: 'data', load: () => import('./views/deadlines.js') });
 router.register('preferences', { title: 'Preferences', icon: 'preferences', nav: true, group: 'data', load: () => import('./views/preferences.js') });
@@ -311,7 +312,7 @@ addSource(() => [
 ]);
 
 addSource(async () => {
-    const [daily, weekly, keys, places, flights, due, tripList, entityList, noteList, projectList] = await Promise.all([
+    const [daily, weekly, keys, places, flights, due, tripList, entityList, noteList, projectList, machineList] = await Promise.all([
         api('/digests?kind=daily&limit=200').catch(() => ({ digests: [] })),
         api('/digests?kind=weekly&limit=60').catch(() => ({ digests: [] })),
         api('/keys').catch(() => ({ keys: [] })),
@@ -322,6 +323,7 @@ addSource(async () => {
         api('/entities?limit=200').catch(() => ({ entities: [] })),
         api('/notes?limit=100').catch(() => ({ notes: [] })),
         api('/projects?limit=200').catch(() => ({ projects: [] })),
+        api('/machines?limit=200').catch(() => ({ machines: [] })),
     ]);
     return [
         ...daily.digests.map((d, i) => digestCommand(d, 100 + i)),
@@ -352,6 +354,12 @@ addSource(async () => {
             id: `project:${p.slug}`, group: 'Projects', icon: 'projects', label: p.title, hint: p.status,
             keywords: `project ${p.slug} ${(p.categories || []).join(' ')} ${p.status}`, order: 1900 + i,
             run: () => router.navigate(router.href('projects', [p.slug])),
+        })),
+        // Name, kind, site and aliases only: never access notes or specs.
+        ...machineList.machines.map((m, i) => ({
+            id: `machine:${m.id}`, group: 'Machines', icon: 'device', label: m.name, hint: m.site || m.kind,
+            keywords: `machine ${m.kind} ${m.site || ''} ${m.aliases.join(' ')}`, order: 1950 + i,
+            run: () => router.navigate(router.href('machines', [String(m.id)])),
         })),
         // Name, kind and aliases only (what a person types to find them): never notes.
         ...entityList.entities.map((e, i) => ({

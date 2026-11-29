@@ -2436,3 +2436,19 @@ textarea.pj-md { width: 100%; min-height: 360px; padding: var(--sp3) var(--sp4);
 .ts-sug { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
 .ts-sug-name { font-weight: 600; }
 .ts-sug-actions { margin-left: auto; display: inline-flex; gap: 6px; }
+
+/* Machines (stage 9): the Projects board and page styles are reused; these are the few pieces of their own. */
+.mc-name { display: inline-flex; align-items: baseline; min-width: 0; }
+.mc-card.is-offline .pj-title { color: var(--muted); }
+.mc-toolbar { margin: var(--sp2) 0 var(--sp4); }
+.mc-rail { margin-bottom: var(--sp3); }
+.mc-rail .pj-dl { grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); }
+.mc-desc { margin: var(--sp2) 0 0; max-width: 70ch; overflow-wrap: anywhere; }
+.mc-hostlist { display: grid; gap: var(--sp3); margin: 0; padding: 0; list-style: none; }
+.mc-hostlist li::after { content: none; }
+.mc-host { display: grid; gap: var(--sp1); padding-bottom: var(--sp3); border-bottom: 1px solid var(--line); }
+.mc-host:last-child { padding-bottom: 0; border-bottom: 0; }
+.mc-host-title, .mc-host-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp1) var(--sp2); margin: 0; overflow-wrap: anywhere; }
+.mc-host-line { padding-left: var(--sp4); font-size: var(--fs-sm); }
+.mc-ts-dl { grid-template-columns: minmax(120px, auto) minmax(0, 1fr); }
+.mc-ts-dl dd { overflow-wrap: anywhere; }

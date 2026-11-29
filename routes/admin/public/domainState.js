@@ -11,6 +11,7 @@ export const ROUTE_DOMAIN = {
     flights: 'flights',
     trips: 'trips',
     projects: 'projects',
+    machines: 'machines',
     lifelog: 'lifelog',
     deadlines: 'deadlines',
     preferences: 'preferences',
