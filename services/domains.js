@@ -79,6 +79,16 @@ const REGISTRY = {
         stats: (db) => require('./projects').stats(db),
         briefing: (db, o) => require('./briefingHooks').projects(db, o),
     },
+    // The specs and role of every device and network (services/machines.js): one record per device/network entity, created with the
+    // entity. Hosts (the projects on a machine) and the Tailscale state are computed on read. Agent tool services/mcp/domains/machines.js.
+    // No briefing hook: nothing here is ever "missing", and a long-offline linked device already reaches the briefing through entities.
+    machines: {
+        title: 'Machines',
+        sensitivity: 'private',   // what runs where, how to reach a machine
+        storage: 'db',
+        defaultEnabled: true,
+        stats: (db) => require('./machines').stats(db),
+    },
     // Links between records of any two domains (services/links.js). Agent tool services/mcp/domains/links.js; no briefing hook.
     links: {
         title: 'Links',

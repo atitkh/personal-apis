@@ -128,6 +128,15 @@ export const CATALOGUE = [
         ],
     },
     {
+        domain: 'machines',
+        title: 'Machines',
+        scopes: [
+            { scope: 'machines:read', label: 'Read', text: 'Read your machines (role, operating system, CPU, RAM, GPU, storage, site, owner, access notes, and whether Tailscale says it is online) and which projects live or run on each, through the agent endpoint and /hub. It never shows network addresses.' },
+            { scope: 'machines:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). Lets an agent change the fields of a machine. It cannot rename, add or delete one: machines follow their entity.' },
+            { scope: 'machines:api-write', label: 'API write', text: 'Write through the API (jobs and scripts). Change the fields of a machine and restore older versions through the /hub REST API. It needs Read as well, because the answer is the machine. There is no delete.', write: true },
+        ],
+    },
+    {
         domain: 'lifelog',
         title: 'Lifelog',
         note: 'The most private domain: a key with "*" (everything) does not get it. Grant Lifelog: everything or the scopes below on purpose.',

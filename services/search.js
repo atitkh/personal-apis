@@ -113,6 +113,18 @@ const ADAPTERS = {
         }));
     },
 
+    // Name, aliases, role, specs, site and owner of a device or network. Never the access notes, the vault name or anything about hosts or Tailscale.
+    // The id is the entity's id (a machine and its entity are one node).
+    machines(db, terms, limit) {
+        const w = where(['e.name', 'e.kind', 'e.aliases', 'm.role', 'm.os', 'm.cpu', 'm.ram', 'm.gpu', 'm.storage', 'm.site', 'm.owner'], terms);
+        return db.prepare(`SELECT e.id, e.name, e.kind, e.aliases, m.role, m.os, m.cpu, m.site FROM machines m JOIN entities e ON e.id = m.entity_id
+            WHERE e.kind IN ('device', 'network') AND ${w.sql} ORDER BY e.kind, e.name COLLATE NOCASE LIMIT ?`).all(...w.args, limit).map((r) => {
+            let al = [];
+            try { al = JSON.parse(r.aliases); } catch (e) { al = []; }
+            return { id: String(r.id), title: clip(r.name, TITLE_CHARS), snippet: snippetOf([r.role, r.os, r.cpu, al.join(', ')].filter(Boolean).join(' · '), terms) || clip(r.kind, 40), kind: r.site || r.kind };
+        });
+    },
+
     // Title, kind, tags and body; the snippet is the part of the body around the match (digests do the same).
     notes(db, terms, limit) {
         const w = where(['title', 'kind', 'tags', 'body'], terms);
@@ -235,7 +247,7 @@ function search(db, q, { domains: only, visible = null, perDomain } = {}) {
         if (!results.length) continue;
         groups.push({ domain: name, title: domains.REGISTRY[name].title, count: results.length, results });
     }
-    return { query: String(q).slice(0, MAX_Q), terms, ...oneNodePerProject(db, groups, visible, asked) };
+    return { query: String(q).slice(0, MAX_Q), terms, ...oneNodePerMachine(db, oneNodePerProject(db, groups, visible, asked).groups, visible, asked) };
 }
 
 // A project entity that has a project record is that record (migration 030): its hit is shown once, as the record. When the
@@ -254,6 +266,31 @@ function oneNodePerProject(db, groups, visible, asked) {
         if (!p) { keep.push(r); continue; }
         if (!pg) { pg = { domain: 'projects', title: domains.REGISTRY.projects.title, count: 0, results: [] }; groups.splice(groups.indexOf(eg) + 1, 0, pg); }
         pg.results.push({ domain: 'projects', id: p.slug, title: clip(p.title, TITLE_CHARS), snippet: r.snippet, kind: p.kind || undefined, entity_id: r.id });
+    }
+    eg.results = keep;
+    eg.count = keep.length;
+    for (const g of groups) g.count = g.results.length;
+    const out = groups.filter((g) => g.count);
+    return { groups: out, total: out.reduce((n, g) => n + g.count, 0) };
+}
+
+// A device or network entity that has a machine record is that record (migration 034): its entity hit is shown once, as the machine.
+// Every device and network has one, so this only does something while the machines group is searched, visible and on.
+function oneNodePerMachine(db, groups, visible, asked) {
+    const done = () => ({ groups, total: groups.reduce((n, g) => n + g.count, 0) });
+    const eg = groups.find((g) => g.domain === 'entities');
+    if (!eg || !eg.results.some((r) => r.kind === 'device' || r.kind === 'network')) return done();
+    if ((visible && !visible.includes('machines')) || (asked && !asked.has('machines')) || !domains.isEnabled(db, 'machines')) return done();
+    let mg = groups.find((g) => g.domain === 'machines');
+    const keep = [];
+    for (const r of eg.results) {
+        if (r.kind !== 'device' && r.kind !== 'network') { keep.push(r); continue; }
+        const hit = mg && mg.results.find((x) => String(x.id) === String(r.id));
+        if (hit) { hit.entity_id = r.id; continue; }
+        const m = db.prepare('SELECT m.id FROM machines m WHERE m.entity_id = ?').get(r.id);
+        if (!m) { keep.push(r); continue; }
+        if (!mg) { mg = { domain: 'machines', title: domains.REGISTRY.machines.title, count: 0, results: [] }; groups.splice(groups.indexOf(eg) + 1, 0, mg); }
+        mg.results.push({ domain: 'machines', id: String(r.id), title: r.title, snippet: r.snippet, kind: r.kind, entity_id: r.id });
     }
     eg.results = keep;
     eg.count = keep.length;

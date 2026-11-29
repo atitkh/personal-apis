@@ -159,6 +159,12 @@ const SOURCES = {
         try { tech = JSON.parse(r.tech); } catch (e) { tech = []; }
         return { id: r.slug, title: r.title, text: [r.title, r.kind, r.status, r.summary, tech.join(', '), r.next_step, r.stack_notes, r.notes_md].filter(Boolean).join('. '), snippet: r.summary || r.next_step || r.kind, date: r.date_sort || undefined, kind: r.kind || undefined };
     }),
+    // Name, aliases, role, specs, site and owner. Never the access notes or the vault name. Keyed by the entity id.
+    machines: (db) => db.prepare(`SELECT e.id, e.name, e.kind, e.aliases, m.role, m.os, m.cpu, m.ram, m.gpu, m.storage, m.site, m.owner FROM machines m JOIN entities e ON e.id = m.entity_id WHERE e.kind IN ('device', 'network')`).all().map((r) => {
+        let al = [];
+        try { al = JSON.parse(r.aliases); } catch (e) { al = []; }
+        return { id: String(r.id), title: r.name, text: [r.name, r.kind, al.join(', '), r.role, r.os, r.cpu, r.ram, r.gpu, r.storage, r.site, r.owner].filter(Boolean).join('. '), snippet: r.role || r.os || r.kind, kind: r.site || r.kind };
+    }),
     // The body is clipped to TEXT_CHARS when indexed, like every other source.
     notes: (db) => db.prepare('SELECT id, title, kind, body FROM notes WHERE removed_at IS NULL').all()
         .map((r) => ({ id: r.id, title: r.title, text: [r.kind, r.body].filter(Boolean).join('. '), snippet: clip(r.body, 160) || r.kind, kind: r.kind })),
