@@ -24,6 +24,7 @@ const ACTIVITY_TYPES = {
     entities: ['entity_created', 'entity_updated', 'entity_restored', 'entity_deleted'],
     projects: ['project_created', 'project_updated', 'project_logged', 'project_restored', 'project_deleted', 'projects_imported', 'project_refreshed', 'projects_refreshed',
         'project_category_created', 'project_category_renamed', 'project_category_reordered', 'project_category_deleted'],
+    machines: ['machine_updated', 'machine_restored'],
     notes: ['note_created', 'note_updated', 'note_restored', 'note_trashed', 'note_untrashed', 'note_deleted'],
     lifelog: ['lifelog_pushed', 'lifelog_observation_added', 'lifelog_episode_created', 'lifelog_episode_updated', 'lifelog_episode_restored',
         'lifelog_episode_linked', 'lifelog_episode_unlinked', 'lifelog_forgotten', 'lifelog_episode_deleted', 'lifelog_cancelled_deleted'],

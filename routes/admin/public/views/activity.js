@@ -33,7 +33,7 @@ const SETTING_NAME = {
 };
 const settingChange = (d) => (d.from === undefined || d.to === undefined ? '' : ` from ${d.from === null ? 'default' : d.from} to ${d.to === null ? 'default' : d.to}`);
 const NONE = { keys: 'No key changes yet.', agents: 'No agent calls yet.', backups: 'No backups yet.', domains: 'No domain changes yet.', digests: 'No digest edits yet.', places: 'No place changes yet.', flights: 'No flight changes yet.', deadlines: 'No deadline changes yet.', trips: 'No trip changes yet.', projects: 'No project changes yet.', preferences: 'No preference changes yet.', lifelog: 'No lifelog changes yet.', settings: 'No settings changes yet.', signins: 'No sign-ins yet.' };
-const DOMAIN_TITLE = { digests: 'Digests', portfolio: 'Portfolio', places: 'Places', flights: 'Flights', deadlines: 'Deadlines', trips: 'Trips', projects: 'Projects', preferences: 'Preferences', entities: 'Entities', notes: 'Notes', lifelog: 'Lifelog' };
+const DOMAIN_TITLE = { digests: 'Digests', portfolio: 'Portfolio', places: 'Places', flights: 'Flights', deadlines: 'Deadlines', trips: 'Trips', projects: 'Projects', machines: 'Machines', preferences: 'Preferences', entities: 'Entities', notes: 'Notes', lifelog: 'Lifelog' };
 const ICON = {
     login: 'user', logout: 'user', login_failed: 'warn',
     key_created: 'keys', key_updated: 'keys', key_revoked: 'keys',
@@ -46,6 +46,7 @@ const ICON = {
     place_suggestion_accepted: 'places', place_suggestion_dismissed: 'places', place_suggestion_deleted: 'places', place_suggestions_dismissed: 'places',
     flight_created: 'calendar', flight_updated: 'calendar', flight_restored: 'calendar',
     project_created: 'portfolio', project_updated: 'portfolio', project_logged: 'portfolio', project_restored: 'portfolio', project_deleted: 'portfolio', projects_imported: 'portfolio', project_refreshed: 'portfolio', projects_refreshed: 'portfolio',
+    machine_updated: 'entities', machine_restored: 'entities',
     project_category_created: 'portfolio', project_category_renamed: 'portfolio', project_category_reordered: 'portfolio', project_category_deleted: 'portfolio',
     trip_created: 'calendar', trip_updated: 'calendar', flight_settings_changed: 'calendar',
     trip_restored: 'calendar', trip_flight_linked: 'calendar', trip_flight_unlinked: 'calendar',
@@ -128,6 +129,8 @@ function sentence(e) {
     case 'flight_restored': return [who, ' restored an older version of the flight ', strong(d.flight || 'a flight')];
     case 'project_created': return [who, ' added a project'];
     case 'project_updated': return [who, ' changed a project', d.published === 1 ? ' and published it' : d.published === 0 ? ' and took it off the site' : '', d.fields && d.fields.length ? `: ${d.fields.join(', ')}` : ''];
+    case 'machine_updated': return [who, ' changed a machine', d.fields && d.fields.length ? `: ${d.fields.join(', ')}` : ''];
+    case 'machine_restored': return [who, ' restored an earlier version of a machine'];
     case 'project_logged': return [who, ' added a ', d.type || 'note', ' to a project log'];
     case 'project_restored': return [who, ' restored an earlier version of a project'];
     case 'project_category_created': return [who, ' added the project category ', strong(d.name || 'a category')];
