@@ -4,7 +4,7 @@
 // --apply writes, after a backup copy. Run inside the container so it uses the same database file as the server:
 //   docker exec personal-hub node scripts/extract-machine-specs.js            (report only)
 //   docker exec personal-hub node scripts/extract-machine-specs.js --apply
-// Options: --apply, --db <hub.db> (default: the server's file), --no-backup.
+// Options: --apply, --partial (with --apply: fill what parsed even when some devices fail the gate; conflicts still refuse), --db <hub.db> (default: the server's file), --no-backup.
 // APPLY ONLY IF every DEVICE entity yields a role and at least one spec and nothing conflicts (two different values for one field, or
 // a value that differs from what the machine already holds). Otherwise it changes nothing and prints why. Never guesses: a field the notes
 // do not state stays empty. The entity notes are never touched (they stay the entity's description; every earlier version is in the entity
@@ -60,7 +60,7 @@ async function main() {
     console.log(`\nsummary: ${devices.length} devices, ${devices.length - failing.length} pass the gate, ${failing.length} fail; ${conflicted.length} with conflicts; ${rows.filter((r) => Object.keys(r.set).length).length} entities would get fields`);
     if (failing.length) console.log(`  failing devices: ${failing.map((r) => `${r.name} (needs ${r.missing.join(' and ')})`).join('; ')}`);
     if (!apply) { console.log('dry run: nothing changed'); conn.close(); return; }
-    if (failing.length || conflicted.length) {
+    if ((failing.length && !flag('--partial')) || conflicted.length) {
         console.log('NOT APPLIED: every device needs a role and one spec, with no conflicts. Nothing was changed.');
         conn.close();
         process.exitCode = 2;

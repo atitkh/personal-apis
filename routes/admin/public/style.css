@@ -2443,6 +2443,9 @@ textarea.pj-md { width: 100%; min-height: 360px; padding: var(--sp3) var(--sp4);
 .mc-toolbar { margin: var(--sp2) 0 var(--sp4); }
 .mc-rail { margin-bottom: var(--sp3); }
 .mc-rail .pj-dl { grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); }
+/* the machine rail's facts section holds a list, the description and a link: stack them (the project rail puts every child of a fact in one cell) */
+.mc-rail .pj-fact { grid-template-columns: minmax(0, 1fr); gap: var(--sp3); }
+.mc-rail .pj-fact > * { grid-row: auto; grid-column: 1; }
 .mc-desc { margin: var(--sp2) 0 0; max-width: 70ch; overflow-wrap: anywhere; }
 .mc-hostlist { display: grid; gap: var(--sp3); margin: 0; padding: 0; list-style: none; }
 .mc-hostlist li::after { content: none; }
