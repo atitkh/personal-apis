@@ -271,6 +271,29 @@ describe('suggestions', () => {
         expect(conn.prepare("SELECT status FROM machine_suggestions WHERE ts_node_id = 'n1'").get().status).toBe('accepted');
     });
 
+    test('a generic HostName (localhost, empty, or shared by two peers) is replaced by the Tailscale node name; others stay', async () => {
+        serve([
+            peer('n1', 'localhost', { os: 'iOS', dns: 'iphone-14', online: true }),
+            peer('n2', 'localhost', { os: 'iOS', dns: 'iphone-15-pro', online: true }),
+            peer('n3', 'iPhone', { os: 'iOS', dns: 'iphone192', online: true }),
+            peer('n4', 'iPhone', { os: 'iOS', dns: 'iphone-16', online: true }),
+            peer('n5', 'laptop-b', { os: 'windows', dns: 'laptop-b-1', online: true }),
+        ]);
+        await run();
+        expect(ts.suggestions(conn).map((s) => s.hostname).sort()).toEqual(['hub-host', 'iphone-14', 'iphone-15-pro', 'iphone-16', 'iphone192', 'laptop-b']);
+    });
+
+    test('an existing pending suggestion is renamed on the next sync (same node id); accepting uses the node name', async () => {
+        serve([peer('n1', 'localhost', { os: 'iOS', dns: 'iphone-14', online: true })]);
+        conn.prepare("INSERT INTO machine_suggestions (hostname, dns_name, os, online, seen_at, ts_node_id, status) VALUES ('localhost', 'iphone-14.tail-test.ts.net', 'iOS', 1, ?, 'n1', 'new')").run(NOW.toISOString());
+        await run();
+        const list = ts.suggestions(conn).filter((x) => x.dns_name === 'iphone-14.tail-test.ts.net');
+        expect(list).toHaveLength(1);
+        expect(list[0].hostname).toBe('iphone-14');
+        const r = ts.accept(conn, list[0].id, 'admin');
+        expect(entities.get(conn, r.id)).toMatchObject({ name: 'iphone-14', aliases: ['iphone-14.tail-test.ts.net'], notes: 'Device. iOS. On the tailnet as iphone-14.' });
+    });
+
     test('dismiss hides it for good: later syncs keep it dismissed; a new node id is a new suggestion', async () => {
         serve([peer('n1', 'noisy', { online: true })]);
         await run();

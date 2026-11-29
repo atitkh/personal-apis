@@ -109,6 +109,19 @@ function matchNodes(nodes, devices, byNode, byEntity) {
     return { matches, ambiguous, unmatched };
 }
 
+// A phone often reports HostName 'localhost' (or the same name as its twin): the Tailscale node name (first label of the DNS name,
+// e.g. iphone-14) is the name that tells them apart. A generic or shared HostName is replaced by it; other nodes pass through. Pure.
+const GENERIC_HOSTS = new Set(['', 'localhost']);
+function withNodeNames(nodes) {
+    const count = new Map();
+    for (const n of nodes) count.set(lc(n.hostname), (count.get(lc(n.hostname)) || 0) + 1);
+    return nodes.map((n) => {
+        const nodeName = label(n.dns_name);
+        const generic = GENERIC_HOSTS.has(lc(n.hostname)) || count.get(lc(n.hostname)) > 1;
+        return generic && nodeName && lc(nodeName) !== lc(n.hostname) ? { ...n, hostname: nodeName } : n;
+    });
+}
+
 // Machines other people shared into the tailnet (named alike, not yours) are never suggested; a device that already names one still syncs.
 function eligible(n, cfg, nowMs) {
     if (n.shared) return false;
@@ -194,7 +207,7 @@ function prune(conn, cfg, nodes, nowIso, nowMs) {
 }
 
 function apply(conn, cfg, read, nowIso, nowMs) {
-    const nodes = [...(read.self ? [read.self] : []), ...read.peers];
+    const nodes = withNodeNames([...(read.self ? [read.self] : []), ...read.peers]);
     const devices = deviceRows(conn);
     const rows = conn.prepare('SELECT entity_id, ts_node_id FROM machine_status').all();
     const byNode = new Map(rows.map((r) => [r.ts_node_id, r.entity_id]));
