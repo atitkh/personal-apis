@@ -375,7 +375,8 @@ function detail(conn, entityId) {
     };
 }
 
-// Briefing items (domain entities): a LINKED device (a project location/deployment host, or any entity link) that has been offline
+// Briefing items (domain entities): a device that HOSTS something (a project location or deployment names it; an entity link alone does
+// not count) that has been offline
 // longer than tailscale_offline_alert_hours. Only while the last read worked; ids carry the outage's start date, so a webhook fires once
 // per outage and again for a new one; the item goes by itself when the device is back. No IPs.
 function offlineItems(conn, now = new Date()) {
@@ -389,7 +390,7 @@ function offlineItems(conn, now = new Date()) {
     const out = [];
     for (const r of rows) {
         if (now.getTime() - Date.parse(r.last_seen) < cfg.alertHours * 3600000) continue;
-        if (!refs.has(r.entity_id) && linkCount(conn, r.entity_id) === 0) continue;
+        if (!refs.has(r.entity_id)) continue; // only machines that host something raise an alert
         const since = todayIn(tz, new Date(r.last_seen));
         out.push({ id: `machines:${r.entity_id}:offline-${since}`, severity: 'attention', text: `${r.name} has been offline since ${since}`, date: since, ref: { domain: 'entities', id: r.entity_id } });
     }

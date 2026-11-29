@@ -422,6 +422,18 @@ describe('offline alert', () => {
         expect(items(new Date(NOW.getTime() + 3 * 86400000))[0].id).toBe(`machines:${id}:offline-2026-11-28`); // a new outage: a new id
     });
 
+    test('a device with only an entity link (it hosts nothing) never raises the alert', async () => {
+        const id = device('desk-quest');
+        serve([peer('n9', 'desk-quest', { online: false, lastSeen: '2026-11-20T09:00:00Z' })]);
+        await run({ now: new Date(NOW.getTime() - 3 * 86400000) });
+        const person = entities.create(conn, { kind: 'person', name: 'Somebody' }, 'test').id;
+        links.add(conn, { from: { domain: 'entities', id: String(person) }, to: { domain: 'entities', id: String(id) }, rel: 'uses' }, 'test');
+        await run();
+        expect(items(NOW)).toEqual([]);
+        projects.create(conn, { title: 'Quest App', status: 'active', deployments: [{ host: 'desk-quest', url: 'http://q.test' }] }, 'test');
+        expect(items(NOW)).toEqual([expect.objectContaining({ id: `machines:${id}:offline-2026-11-20` })]);
+    });
+
     test('not for a short outage, not at 0 hours, not for an unlinked device, not while Tailscale is unavailable', async () => {
         await setup();
         serve([peer('n1', 'rack-server', { online: false, lastSeen: '2026-11-28T12:00:00Z' })]); // 6 h
