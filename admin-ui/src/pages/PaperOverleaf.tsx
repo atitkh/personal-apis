@@ -1,0 +1,121 @@
+import { Alert, Button, Code, Group, Select, Stack, Text, TextInput } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { FormEvent, useState } from 'react';
+import { api } from '../api';
+import { Actions, SectionCard } from '../components/ui';
+import { Fact } from './ProjectDetail';
+
+// The paper record says approval|automatic; the link route takes approve|auto.
+export interface OverleafLink { project_id?: string | null; push_mode?: 'approval' | 'automatic' | null }
+type Mode = 'approve' | 'auto';
+interface Conflict { branch: string; files: string[]; at: string }
+interface State {
+  enabled: boolean;
+  reason: string | null;
+  status: string | null;
+  last_pull_at: string | null;
+  last_overleaf_commit: string | null;
+  last_error: string | null;
+  conflicts: Conflict[];
+}
+interface Pulled { state: 'pulled' | 'up to date' | 'skipped' | 'blocked' | 'error'; reason?: string; error?: string; overleaf_commit?: string; merge?: string | null }
+const COLORS = { pulled: 'green', 'up to date': 'green', skipped: 'gray', blocked: 'yellow', error: 'red' };
+
+export function PaperOverleaf({ slug, link }: { slug: string; link?: OverleafLink | null }) {
+  const client = useQueryClient();
+  const base = `/papers/${encodeURIComponent(slug)}/overleaf`;
+  const state = useQuery({ queryKey: ['papers', 'overleaf', slug], queryFn: () => api<State>(base) });
+  const [idDraft, setId] = useState<string | null>(null);
+  const [modeDraft, setMode] = useState<Mode | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [test, setTest] = useState<{ ok: boolean; text: string } | null>(null);
+  const saved = link?.project_id ?? '';
+  const id = idDraft ?? saved;
+  const mode: Mode = modeDraft ?? (link?.push_mode === 'automatic' ? 'auto' : 'approve');
+  const dirty = idDraft !== null || modeDraft !== null;
+
+  const run = async (what: string, failed: string, work: () => Promise<void>) => {
+    setBusy(what);
+    setTest(null);
+    try {
+      await work();
+    } catch (e) {
+      notifications.show({ color: 'red', title: failed, message: (e as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  };
+  const refresh = () => client.invalidateQueries({ queryKey: ['papers'] });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    run('save', 'Could not save', async () => {
+      await api(base, { method: 'PUT', body: JSON.stringify({ project_id: id.trim() || null, push_mode: mode }) });
+      await refresh();
+      setId(null);
+      setMode(null);
+      notifications.show({ color: 'green', message: id.trim() ? 'Overleaf link saved' : 'Overleaf link cleared' });
+    });
+  };
+  const check = () => run('test', 'Could not test', async () => {
+    const r = await api<{ ok: boolean; reason?: string }>(`${base}/test`, { method: 'POST', body: '{}' });
+    setTest({ ok: r.ok, text: r.ok ? 'The project can be read.' : r.reason || 'The test failed.' });
+  });
+  const pull = () => run('pull', 'Could not pull', async () => {
+    const r = await api<Pulled>(`${base}/pull`, { method: 'POST', body: '{}' });
+    await refresh();
+    const clash = r.merge === 'conflicts';
+    notifications.show({
+      color: clash ? 'yellow' : COLORS[r.state],
+      title: `Pull: ${r.state}`,
+      message: r.error || r.reason || (clash ? 'Some files clash; see the conflicts below.' : r.overleaf_commit ? `Overleaf commit ${r.overleaf_commit.slice(0, 8)}` : 'Done'),
+    });
+  });
+  const dismiss = (branch: string) => run(branch, 'Could not dismiss', async () => {
+    await api(`${base}/dismiss`, { method: 'POST', body: JSON.stringify({ branch }) });
+    await refresh();
+  });
+
+  const s = state.data;
+  return (
+    <SectionCard h="auto" title="Overleaf" description="Link an Overleaf project and pull its changes into the paper.">
+      <Stack>
+        <form onSubmit={submit} noValidate>
+          <Stack>
+            <TextInput label="Project URL or id" placeholder="https://www.overleaf.com/project/…" value={id}
+              onChange={(e) => setId(e.currentTarget.value)} description="Leave empty and save to remove the link." />
+            <Select label="Push mode" allowDeselect={false} value={mode} onChange={(v) => v && setMode(v as Mode)}
+              description="Publishing to Overleaf is not built yet; this only records the choice."
+              data={[{ value: 'approve', label: 'Ask for approval' }, { value: 'auto', label: 'Automatic' }]} />
+            {test && <Alert color={test.ok ? 'green' : 'red'}>{test.text}</Alert>}
+            <Actions>
+              <Button variant="default" loading={busy === 'test'} disabled={!saved || dirty || !!busy} onClick={check}>Test</Button>
+              <Button variant="default" loading={busy === 'pull'} disabled={!saved || dirty || !!busy} onClick={pull}>Pull now</Button>
+              <Button type="submit" loading={busy === 'save'} disabled={!dirty || !!busy}>Save</Button>
+            </Actions>
+          </Stack>
+        </form>
+        {state.error && <Alert color="red">{state.error.message}</Alert>}
+        {s && (
+          <Stack gap="xs">
+            {saved && !s.enabled && <Alert color="yellow">Pulling is not enabled for this link ({s.reason}). Save the link again to enable it.</Alert>}
+            <Fact label="Last pull"><Text size="sm">{s.last_pull_at ? `${new Date(s.last_pull_at).toLocaleString()}${s.status ? ` · ${s.status}` : ''}` : 'Never'}</Text></Fact>
+            <Fact label="Overleaf commit"><Text size="sm">{s.last_overleaf_commit?.slice(0, 8) || 'None'}</Text></Fact>
+            {s.last_error && <Alert color="red" title="Last error">{s.last_error}</Alert>}
+            {s.conflicts.map((c) => (
+              <Alert key={c.branch} color="yellow" title={`Conflict · ${new Date(c.at).toLocaleString()}`}>
+                <Stack gap={4}>
+                  <Code style={{ overflowWrap: 'anywhere' }}>{c.branch}</Code>
+                  {c.files.map((f) => <Text key={f} size="sm" style={{ overflowWrap: 'anywhere' }}>{f}</Text>)}
+                  <Group justify="flex-end">
+                    <Button size="xs" variant="default" loading={busy === c.branch} disabled={!!busy} onClick={() => dismiss(c.branch)}>Dismiss</Button>
+                  </Group>
+                </Stack>
+              </Alert>
+            ))}
+          </Stack>
+        )}
+      </Stack>
+    </SectionCard>
+  );
+}

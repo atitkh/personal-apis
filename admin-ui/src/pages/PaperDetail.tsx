@@ -7,6 +7,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { PageHeader, SectionCard } from '../components/ui';
 import { PaperFiles } from './PaperFiles';
+import { OverleafLink, PaperOverleaf } from './PaperOverleaf';
 import { DeadlineBadge, deadlineWords, PAPER_STATUSES } from './Papers';
 import { EditableText, Fact } from './ProjectDetail';
 import { ProjectLog } from './ProjectLog';
@@ -23,6 +24,7 @@ interface Detail {
   co_authors: string[];
   tags: string[];
   projects: { slug: string; title?: string }[];
+  overleaf?: OverleafLink | null;
   rev: number;
   updated_at: string;
 }
@@ -111,6 +113,7 @@ function PaperView({ slug }: { slug: string }) {
           <Stack gap="md">
             <EditableText title="Brief" value={p.brief} max={1500} save={(v) => save({ brief: v })} />
             <EditableText title="Next step" value={p.next_step} max={500} save={(v) => save({ next_step: v })} />
+            <PaperOverleaf key={slug} slug={slug} link={p.overleaf} />
             <ProjectLog slug={slug} domain="papers" />
           </Stack>
         </Grid.Col>
