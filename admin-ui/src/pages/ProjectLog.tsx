@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Card, Group, SegmentedControl, Select, Skeleton, Stack, Text, Textarea, Timeline, Title } from '@mantine/core';
+import { Alert, Badge, Box, Button, Card, Group, SegmentedControl, Select, Skeleton, Stack, Text, Textarea, Timeline, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
@@ -73,9 +73,9 @@ export function ProjectLog({ slug, domain = 'projects' }: { slug: string; domain
         ) : !entries.length ? (
           <Text c="dimmed" size="sm">{filter ? `No ${filter} entries.` : 'Nothing in the log yet.'}</Text>
         ) : (
-          <Timeline bulletSize={12} lineWidth={2} active={-1}>
+          <Timeline bulletSize={14} lineWidth={2} active={-1}>
             {entries.map((e) => (
-              <Timeline.Item key={e.id}>
+              <Timeline.Item key={e.id} bullet={<Box w={8} h={8} bg={`${COLORS[e.type] ?? 'gray'}.6`} style={{ borderRadius: '50%' }} />}>
                 <Group gap="xs">
                   <Badge size="xs" color={COLORS[e.type] ?? 'gray'} variant="light">{e.type}</Badge>
                   <Text size="xs" c="dimmed">{new Date(e.at).toLocaleString()} · {e.actor}</Text>

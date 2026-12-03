@@ -4,11 +4,14 @@ import { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
 
-export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, description, actions, badges }: { title: string; description?: ReactNode; actions?: ReactNode; badges?: ReactNode }) {
   return (
     <Group justify="space-between" align="flex-end" gap="sm">
-      <Box>
-        <Title order={2} fz={26}>{title}</Title>
+      <Box style={{ minWidth: 0 }}>
+        <Group gap="sm">
+          <Title order={2} fz={26} style={{ overflowWrap: 'anywhere' }}>{title}</Title>
+          {badges}
+        </Group>
         {description && <Text c="dimmed" size="sm">{description}</Text>}
       </Box>
       {actions}
@@ -16,8 +19,10 @@ export function PageHeader({ title, description, actions }: { title: string; des
   );
 }
 
-export function StatCard({ label, value, detail, icon: IconType, color = 'brand', to }: {
+export function StatCard({ label, value, detail, icon: IconType, color = 'brand', to, onClick, active }: {
   label: string; value: ReactNode; detail?: ReactNode; icon: Icon; color?: string; to?: string;
+  // A card that toggles a filter: pass onClick, and active for the picked one.
+  onClick?: () => void; active?: boolean;
 }) {
   const body = (
     <Group justify="space-between" align="flex-start" wrap="nowrap">
@@ -29,12 +34,19 @@ export function StatCard({ label, value, detail, icon: IconType, color = 'brand'
       <ThemeIcon variant="light" color={color} size={44} radius="md"><IconType size={24} stroke={1.7} /></ThemeIcon>
     </Group>
   );
+  if (onClick) {
+    return (
+      <Card component="button" type="button" onClick={onClick} aria-pressed={!!active} padding="md" ta="left" className="stat-button">
+        {body}
+      </Card>
+    );
+  }
   return to ? <Card component={Link} to={to}>{body}</Card> : <Card>{body}</Card>;
 }
 
-export function SectionCard({ title, description, action, children }: { title: string; description?: ReactNode; action?: ReactNode; children: ReactNode }) {
+export function SectionCard({ title, description, action, children, h = '100%' }: { title: string; description?: ReactNode; action?: ReactNode; children: ReactNode; h?: string }) {
   return (
-    <Card h="100%">
+    <Card h={h}>
       <Group justify="space-between" align="flex-start" mb="md" wrap="nowrap">
         <Box>
           <Title order={5}>{title}</Title>

@@ -7,3 +7,10 @@ body { background: var(--app-bg); }
 .nav-link[data-active] { font-weight: 600; box-shadow: inset 3px 0 0 var(--mantine-color-brand-6); }
 .quick-link { border: 1px solid var(--app-border); border-radius: var(--mantine-radius-md); padding: 12px; display: block; }
 .quick-link:hover { border-color: var(--mantine-color-brand-5); background: var(--mantine-color-brand-light); }
+
+.stat-button { cursor: pointer; font: inherit; color: inherit; }
+.stat-button:hover { border-color: var(--mantine-color-brand-5); }
+.stat-button[aria-pressed='true'] { border-color: var(--mantine-color-brand-5); box-shadow: 0 0 0 1px var(--mantine-color-brand-5); }
+.project-card { cursor: pointer; border-left: 3px solid var(--accent) !important; }
+.project-card:hover, .project-row:hover { background: var(--mantine-color-brand-light); }
+.project-row { cursor: pointer; }

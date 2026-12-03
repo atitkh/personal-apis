@@ -1,10 +1,11 @@
-import { ActionIcon, Alert, Anchor, Badge, Button, Card, Code, CopyButton, Group, List, Modal, Select, SimpleGrid, Skeleton, Stack, Text, Textarea, Title, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Anchor, Badge, Box, Button, Card, Code, CopyButton, Grid, Group, List, Modal, Select, Skeleton, Stack, Text, Textarea, Title, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconCheck, IconCopy } from '@tabler/icons-react';
+import { IconArrowLeft, IconCheck, IconCopy, IconExternalLink, IconGitBranch } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ReactNode, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
+import { PageHeader, SectionCard } from '../components/ui';
 import { ProjectLog } from './ProjectLog';
 import { STATUSES } from './Projects';
 
@@ -62,14 +63,21 @@ function Row({ children, copy }: { children: ReactNode; copy?: string | null }) 
   );
 }
 
+// A side card holding one list, with a quiet "None" when it is empty.
 function Block({ title, empty, children }: { title: string; empty: boolean; children: ReactNode }) {
   return (
-    <Stack gap={4}>
-      <Title order={6}>{title}</Title>
-      {empty ? <Text size="sm" c="dimmed">None</Text> : children}
-    </Stack>
+    <SectionCard h="auto" title={title}>
+      {empty ? <Text size="sm" c="dimmed">None</Text> : <Stack gap="sm">{children}</Stack>}
+    </SectionCard>
   );
 }
+
+const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
+  <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
+    <Text size="sm" c="dimmed">{label}</Text>
+    <Box ta="right" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{children}</Box>
+  </Group>
+);
 
 // One text field with its own Save, so a save sends only what was edited.
 export function EditableText({ title, value, max, save }: { title: string; value: string | null; max: number; save: (v: string) => Promise<boolean> }) {
@@ -132,7 +140,11 @@ function ProjectView({ slug }: { slug: string }) {
   });
   const save = (field: Field) => (value: string) => update.mutateAsync({ [field]: value }).catch(() => false);
 
-  const back = <Anchor component={Link} to="/projects" size="sm">Back to the projects</Anchor>;
+  const back = (
+    <Anchor component={Link} to="/projects" size="sm" w="fit-content">
+      <Group gap={4}><IconArrowLeft size={14} />Back to the projects</Group>
+    </Anchor>
+  );
   if (project.isLoading) return <Stack><Skeleton h={36} /><Skeleton h={300} /></Stack>;
   if (!project.data) {
     const gone = project.error instanceof ApiError && project.error.status === 404;
@@ -146,77 +158,88 @@ function ProjectView({ slug }: { slug: string }) {
   const p = project.data;
   const cats = p.categories ?? [];
   const tech = p.tech ?? [];
+  const [, statusLabel, statusColor] = STATUSES.find(([k]) => k === p.status) ?? [p.status, p.status, 'gray'];
+  const repo = p.repos.map((r) => r.url).find(isWeb);
+  const site = p.deployments.map((d) => d.url).find(isWeb);
 
   return (
     <Stack gap="md">
       {back}
-      <Group justify="space-between">
-        <Group gap="sm">
-          <Title order={2}>{p.title}</Title>
-          <Badge variant="light" color={p.published ? 'green' : 'gray'}>{p.published ? 'Published' : 'Private'}</Badge>
-        </Group>
-        <Select aria-label="Status" allowDeselect={false} value={p.status} disabled={update.isPending}
-          onChange={(v) => { if (v && v !== p.status) update.mutate({ status: v }); }}
-          data={STATUSES.map(([value, label]) => ({ value, label }))} />
-      </Group>
-      <Text size="xs" c="dimmed">{p.slug} · revision {p.rev} · edited {new Date(p.updated_at).toLocaleString()}</Text>
-      <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <EditableText title="Brief" value={p.brief} max={1500} save={save('brief')} />
-        <EditableText title="Next step" value={p.next_step} max={500} save={save('next_step')} />
-        <EditableText title="Summary" value={p.summary} max={2000} save={save('summary')} />
-        <EditableText title="Gotchas" value={p.gotchas} max={4000} save={save('gotchas')} />
-      </SimpleGrid>
-      <Card withBorder>
-        <Stack gap="md">
-          <Title order={5}>Where it lives</Title>
-          <Block title="Repos" empty={!p.repos.length}>
-            {p.repos.map((r, i) => (
-              <Row key={i} copy={r.url}>
-                <Address url={r.url} />
-                {r.role && <Text size="xs" c="dimmed">{r.role}</Text>}
-              </Row>
-            ))}
-          </Block>
-          <Block title="Locations" empty={!p.locations.length}>
-            {p.locations.map((l, i) => (
-              <Row key={i} copy={l.path}>
-                <Text size="sm">{l.host}: <Code>{l.path}</Code></Text>
-                {l.note && <Text size="xs" c="dimmed">{l.note}</Text>}
-              </Row>
-            ))}
-          </Block>
-          <Block title="Deployments" empty={!p.deployments.length}>
-            {p.deployments.map((d, i) => (
-              <Row key={i} copy={d.url}>
-                <Text size="sm">{[d.host, d.container, d.port ? `port ${d.port}` : null].filter(Boolean).join(' · ')}</Text>
-                {d.url && <Address url={d.url} />}
-                {d.note && <Text size="xs" c="dimmed">{d.note}</Text>}
-              </Row>
-            ))}
-          </Block>
-          <Block title="Commands" empty={!p.commands.length}>
-            {p.commands.map((c, i) => (
-              <Row key={i} copy={c.command}>
-                <Text size="sm">{c.label}</Text>
-                <Code block>{c.command}</Code>
-              </Row>
-            ))}
-          </Block>
-        </Stack>
-      </Card>
-      <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <Card withBorder>
-          <Block title="Categories" empty={!cats.length}>
-            <Group gap={6}>{cats.map((c) => <Badge key={c} variant="outline" color="gray">{c}</Badge>)}</Group>
-          </Block>
-        </Card>
-        <Card withBorder>
-          <Block title="Tech" empty={!tech.length}>
-            <Group gap={6}>{tech.map((t) => <Badge key={t} variant="light">{t}</Badge>)}</Group>
-          </Block>
-        </Card>
-      </SimpleGrid>
-      <ProjectLog slug={slug} />
+      <PageHeader title={p.title}
+        badges={<>
+          <Badge variant="light" color={statusColor}>{statusLabel}</Badge>
+          <Badge variant="outline" color={p.published ? 'green' : 'gray'}>{p.published ? 'Published' : 'Private'}</Badge>
+        </>}
+        description={`${p.slug} · revision ${p.rev} · edited ${new Date(p.updated_at).toLocaleString()}`}
+        actions={
+          <Group gap="xs">
+            {repo && <Button component="a" href={repo} target="_blank" rel="noreferrer" variant="default" leftSection={<IconGitBranch size={16} />}>Repo</Button>}
+            {site && <Button component="a" href={site} target="_blank" rel="noreferrer" variant="default" leftSection={<IconExternalLink size={16} />}>Open site</Button>}
+            <Select aria-label="Status" w={140} allowDeselect={false} value={p.status} disabled={update.isPending}
+              onChange={(v) => { if (v && v !== p.status) update.mutate({ status: v }); }}
+              data={STATUSES.map(([value, label]) => ({ value, label }))} />
+          </Group>
+        } />
+      <Grid gutter="md">
+        <Grid.Col span={{ base: 12, md: 8 }} style={{ minWidth: 0 }}>
+          <Stack gap="md">
+            <EditableText title="Brief" value={p.brief} max={1500} save={save('brief')} />
+            <EditableText title="Next step" value={p.next_step} max={500} save={save('next_step')} />
+            <EditableText title="Summary" value={p.summary} max={2000} save={save('summary')} />
+            <EditableText title="Gotchas" value={p.gotchas} max={4000} save={save('gotchas')} />
+            <ProjectLog slug={slug} />
+          </Stack>
+        </Grid.Col>
+        <Grid.Col span={{ base: 12, md: 4 }} style={{ minWidth: 0 }}>
+          <Stack gap="md">
+            <SectionCard h="auto" title="Facts">
+              <Stack gap="xs">
+                <Fact label="Status"><Text size="sm">{statusLabel}</Text></Fact>
+                <Fact label="Visibility"><Text size="sm">{p.published ? 'Published' : 'Private'}</Text></Fact>
+                <Fact label="Categories">
+                  {cats.length ? <Group gap={4} justify="flex-end">{cats.map((c) => <Badge key={c} size="sm" variant="outline" color="gray">{c}</Badge>)}</Group> : <Text size="sm" c="dimmed">None</Text>}
+                </Fact>
+                <Fact label="Tech">
+                  {tech.length ? <Group gap={4} justify="flex-end">{tech.map((t) => <Badge key={t} size="sm" variant="light">{t}</Badge>)}</Group> : <Text size="sm" c="dimmed">None</Text>}
+                </Fact>
+              </Stack>
+            </SectionCard>
+            <Block title="Repos" empty={!p.repos.length}>
+              {p.repos.map((r, i) => (
+                <Row key={i} copy={r.url}>
+                  <Address url={r.url} />
+                  {r.role && <Text size="xs" c="dimmed">{r.role}</Text>}
+                </Row>
+              ))}
+            </Block>
+            <Block title="Locations" empty={!p.locations.length}>
+              {p.locations.map((l, i) => (
+                <Row key={i} copy={l.path}>
+                  <Text size="sm">{l.host}: <Code>{l.path}</Code></Text>
+                  {l.note && <Text size="xs" c="dimmed">{l.note}</Text>}
+                </Row>
+              ))}
+            </Block>
+            <Block title="Deployments" empty={!p.deployments.length}>
+              {p.deployments.map((d, i) => (
+                <Row key={i} copy={d.url}>
+                  <Text size="sm">{[d.host, d.container, d.port ? `port ${d.port}` : null].filter(Boolean).join(' · ')}</Text>
+                  {d.url && <Address url={d.url} />}
+                  {d.note && <Text size="xs" c="dimmed">{d.note}</Text>}
+                </Row>
+              ))}
+            </Block>
+            <Block title="Commands" empty={!p.commands.length}>
+              {p.commands.map((c, i) => (
+                <Row key={i} copy={c.command}>
+                  <Text size="sm">{c.label}</Text>
+                  <Code block>{c.command}</Code>
+                </Row>
+              ))}
+            </Block>
+          </Stack>
+        </Grid.Col>
+      </Grid>
       <Modal opened={!!held} onClose={() => held?.answer(false)} title="Check the public text">
         <Stack gap="sm">
           <Text size="sm">These look private and this text can be shown publicly.</Text>
