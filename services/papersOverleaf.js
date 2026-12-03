@@ -1,16 +1,17 @@
-// Overleaf PULL only. Nothing here ever pushes to Overleaf, and only the ids in OVERLEAF_ALLOWED_IDS (default: the test project) are pulled.
+// Overleaf PULL only. Nothing here ever pushes to Overleaf, and only allowed ids are pulled: OVERLEAF_ALLOWED_IDS (default: the test project) plus ids an admin saved with setLink.
 // The project of a paper is the paper row's overleaf.project_id (admin writes only), nothing else.
 // overleaf-pull/<slug> MIRRORS Overleaf: its commits hold only papers/<slug>/paper and each is parented on the previous mirror commit.
 // After a pull the mirror is merged into main with a merge commit (parents: main, mirror), so git's merge-base is the last merged mirror:
 // hub edits that do not clash are kept; where they clash Overleaf wins, the pre-merge main is kept as proposal/<slug>/<stamp> and the paper
 // is flagged. The first merge of a paper takes Overleaf's paper/ whole. CLAUDE.md files and everything outside paper/ are left alone.
-// THE KEY (OVERLEAF_GIT_KEY) is read at call time and handed to git through the environment only: never in a URL, a config file, a log,
+// THE KEY (saved from the dashboard, else OVERLEAF_GIT_KEY; see overleafToken.js) is read at call time and handed to git through the environment only: never in a URL, a config file, a log,
 // an error or an answer. State is one hub_settings row per paper (papers.overleaf.<slug>).
 
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const pg = require('./papersGit');
+const tokens = require('./overleafToken');
 
 const DEFAULT_ALLOWED_IDS = '6b11e378e45b82f6876298a4';
 const BASE_URL = 'https://git.overleaf.com/';
@@ -20,9 +21,17 @@ const AUTHOR_EMAIL = `overleaf@${pg.EMAIL_DOMAIN}`;
 const FILE_MAX = 64 * 1024 * 1024; // binary files; text files keep the hub's write limit
 const FILES_MAX = 3000;
 const CLONE_TIMEOUT_MS = 5 * 60 * 1000;
+const TEST_TIMEOUT_MS = 30 * 1000;
 
 const branchName = (slug) => `overleaf-pull/${slug}`;
-const allowedIds = () => new Set(String(process.env.OVERLEAF_ALLOWED_IDS || DEFAULT_ALLOWED_IDS).split(',').map((x) => x.trim()).filter(Boolean));
+const envIds = () => String(process.env.OVERLEAF_ALLOWED_IDS || DEFAULT_ALLOWED_IDS).split(',').map((x) => x.trim()).filter(Boolean);
+// Ids an admin saved through the dashboard (setLink); nothing else writes this row.
+const ALLOWED_KEY = 'papers.overleaf_allowed';
+function savedIds(db) {
+    const row = db.prepare('SELECT value FROM hub_settings WHERE key = ?').get(ALLOWED_KEY);
+    try { const v = row ? JSON.parse(row.value) : []; return Array.isArray(v) ? v : []; } catch (e) { return []; }
+}
+const allowedIds = (db) => new Set([...savedIds(db), ...envIds()]);
 const basicOf = (key) => Buffer.from(`git:${key}`).toString('base64');
 
 // Text with the key, its Basic form and any credential syntax removed.
@@ -30,7 +39,7 @@ function redact(text, key = process.env.OVERLEAF_GIT_KEY) {
     let t = String(text == null ? '' : text);
     const k = String(key || '').trim();
     if (k) for (const s of [basicOf(k), k]) t = t.split(s).join('***');
-    return t.replace(/(https?:\/\/)[^\s/@]+@/g, '$1***@').replace(/(authorization:\s*)\S+(\s+\S+)?/gi, '$1***');
+    return t.replace(/olp_[A-Za-z0-9]+/g, '***').replace(/(https?:\/\/)[^\s/@]+@/g, '$1***@').replace(/(authorization:\s*)\S+(\s+\S+)?/gi, '$1***');
 }
 
 class PullError extends Error {
@@ -50,7 +59,7 @@ function target(db, slug) {
     const row = rowProject(db, slug);
     if (!row.found) return { skip: 'no_paper' };
     if (!row.id) return { skip: 'no_overleaf_link' };
-    if (!allowedIds().has(row.id)) return { skip: 'not_enabled' };
+    if (!allowedIds(db).has(row.id)) return { skip: 'not_enabled' };
     return { id: row.id };
 }
 
@@ -94,19 +103,53 @@ async function local(cfg, args, opts) {
 
 const revOf = async (cfg, ref) => { const r = await pg.git({ ...cfg, token: null }, ['rev-parse', '--verify', '--quiet', ref]); return r.code === 0 ? r.stdout.trim() : null; };
 
-// The one network call. The header travels in the environment, so it is not in argv, the remote URL or the clone's config.
-function clone(url, dest, key) {
+// The network calls (clone, ls-remote). The header travels in the environment, so it is not in argv, the remote URL or the clone's config.
+function remoteGit(args, key, timeout, code_) {
     const entries = [['safe.directory', '*'], ['core.hooksPath', '/dev/null'], ['http.followRedirects', 'false'],
         ['http.extraheader', `Authorization: Basic ${basicOf(key)}`]];
     const env = { PATH: process.env.PATH, HOME: process.env.HOME || '/tmp', LANG: 'C', LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: 'true', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: String(entries.length) };
     entries.forEach(([k, v], i) => { env[`GIT_CONFIG_KEY_${i}`] = k; env[`GIT_CONFIG_VALUE_${i}`] = v; });
     return new Promise((resolve, reject) => {
         let err = '';
-        const child = spawn('git', ['clone', '--quiet', '--no-checkout', url, dest], { env, stdio: ['ignore', 'ignore', 'pipe'], timeout: CLONE_TIMEOUT_MS, killSignal: 'SIGKILL' });
+        const child = spawn('git', args, { env, stdio: ['ignore', 'ignore', 'pipe'], timeout, killSignal: 'SIGKILL' });
         child.stderr.on('data', (d) => { if (err.length < 4000) err += d.toString('utf8'); });
         child.on('error', () => reject(new PullError('git_failed', 'git could not be started')));
-        child.on('close', (code) => (code === 0 ? resolve() : reject(new PullError('clone_failed', redact(err.trim() || 'timeout', key).slice(0, 300)))));
+        child.on('close', (code) => (code === 0 ? resolve() : reject(new PullError(code_, redact(err.trim() || 'timeout', key).slice(0, 300)))));
     });
+}
+
+const clone = (url, dest, key) => remoteGit(['clone', '--quiet', '--no-checkout', url, dest], key, CLONE_TIMEOUT_MS, 'clone_failed');
+
+// Can the current token read this project? { ok: true } or { ok: false, reason } (redacted). `remoteUrl` is for tests only.
+async function testAccess(db, id, { remoteUrl } = {}) {
+    const key = tokens.resolve(db).token;
+    if (!key) return { ok: false, reason: 'no_key: No Overleaf token is saved and OVERLEAF_GIT_KEY is not set.' };
+    const project = id || savedIds(db)[0] || envIds()[0];
+    try {
+        await remoteGit(['ls-remote', '--quiet', remoteUrl || `${BASE_URL}${project}`, 'HEAD'], key, TEST_TIMEOUT_MS, 'access_failed');
+        return { ok: true };
+    } catch (e) {
+        return { ok: false, reason: redact(`${e.code || 'error'}: ${e.message}`, key).slice(0, 300) };
+    }
+}
+
+// A full project URL or a bare 24-hex id -> the id, else null.
+function parseProjectId(v) {
+    const s = typeof v === 'string' ? v.trim() : '';
+    const m = /^(?:https:\/\/(?:www\.)?overleaf\.com\/project\/)?([a-f0-9]{24})(?:\/?(?:[?#]\S*)?)?$/i.exec(s);
+    return m ? m[1].toLowerCase() : null;
+}
+
+// Keeps the saved allow list in step after an admin changed one paper's link from `was` to `id` (either may be null).
+function setLink(db, was, id) {
+    const ids = new Set(savedIds(db));
+    if (was && was !== id) {
+        const used = db.prepare('SELECT overleaf FROM papers WHERE overleaf IS NOT NULL').all().some((r) => String(r.overleaf).includes(`"${was}"`));
+        if (!used) ids.delete(was);
+    }
+    if (id) ids.add(id);
+    db.prepare('INSERT INTO hub_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at')
+        .run(ALLOWED_KEY, JSON.stringify([...ids]), new Date().toISOString());
 }
 
 // ls-tree -r -z -l as [{ mode, type, sha, size, path }].
@@ -302,9 +345,9 @@ function pull(cfg, slug, { db, remoteUrl } = {}) {
     return pg.locked(cfg, async () => {
         const t = target(db, slug);
         if (t.skip) return { state: 'skipped', reason: t.skip };
-        const key = String(process.env.OVERLEAF_GIT_KEY || '').trim();
+        const key = tokens.resolve(db).token;
         try {
-            if (!key) throw new PullError('no_key', 'OVERLEAF_GIT_KEY is not set.');
+            if (!key) throw new PullError('no_key', 'No Overleaf token is saved and OVERLEAF_GIT_KEY is not set.');
             if (!pg.hasRepo(cfg)) throw new PullError('no_repo', 'There is no Papers-Hub clone yet.');
             const why = await blocker(cfg);
             if (why) {
@@ -334,4 +377,4 @@ async function state(cfg, slug, { db } = {}) {
     return out;
 }
 
-module.exports = { DEFAULT_ALLOWED_IDS, pull, state, dismiss, conflictsOf, redact, branchName, rowProject };
+module.exports = { DEFAULT_ALLOWED_IDS, pull, state, dismiss, conflictsOf, redact, branchName, rowProject, testAccess, parseProjectId, setLink };

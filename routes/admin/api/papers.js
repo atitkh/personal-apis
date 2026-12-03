@@ -60,6 +60,41 @@ module.exports = (api) => {
         res.json({ ...one, log_total: papers.logList(conn, req.params.slug, { limit: 1 }).total, history: papers.history(conn, req.params.slug) });
     }));
 
+    // The paper's Overleaf link. Body { project_id: URL | 24-hex id | null, push_mode?: 'approve'|'auto' }; null clears.
+    // Saving an id here is what allows that project to be pulled. Agents cannot write this field.
+    const PUSH = { approve: 'approval', auto: 'automatic' };
+    const linkOf = (o) => ({ project_id: (o && o.project_id) || null, push_mode: o && o.project_id ? (o.push_mode === 'automatic' ? 'auto' : 'approve') : null });
+    api.put('/papers/:slug/overleaf', handler((req, res, conn) => {
+        const body = req.body || {};
+        const { slug } = papers.get(conn, req.params.slug);
+        const clearing = body.project_id === null;
+        const id = clearing ? null : papersOverleaf.parseProjectId(body.project_id);
+        if (!clearing && !id) throw new papers.PaperError(400, 'bad_overleaf', 'project_id is an Overleaf project URL, its 24-character id, or null.');
+        const mode = body.push_mode == null ? 'approve' : body.push_mode;
+        if (!clearing && !Object.prototype.hasOwnProperty.call(PUSH, mode)) throw new papers.PaperError(400, 'bad_overleaf', 'push_mode is approve or auto.');
+        let result;
+        conn.transaction(() => {
+            const was = papersOverleaf.rowProject(conn, slug).id;
+            result = papers.update(conn, slug, { overleaf: clearing ? null : { project_id: id, push_mode: PUSH[mode] } }, 'admin', ADMIN);
+            papersOverleaf.setLink(conn, was, id);
+        })();
+        if (result.status !== 'unchanged') audit.record(conn, 'admin', 'paper_updated', papers.auditDetail(result), req.ip);
+        res.json({ slug, overleaf: linkOf(papers.get(conn, slug).overleaf) });
+    }));
+
+    api.post('/papers/:slug/overleaf/test', gitHandler(async (req, res, conn) => {
+        const { slug } = papers.get(conn, req.params.slug);
+        const { id } = papersOverleaf.rowProject(conn, slug);
+        res.json(id ? await papersOverleaf.testAccess(conn, id) : { ok: false, reason: 'no_overleaf_link' });
+    }));
+
+    api.post('/papers/:slug/overleaf/pull', gitHandler(async (req, res, conn) => {
+        const { slug } = papers.get(conn, req.params.slug);
+        const out = await papersOverleaf.pull(papersGit.config(conn), slug, { db: conn });
+        audit.record(conn, 'admin', 'papers_overleaf_pull', { state: out.state }, req.ip);
+        res.json(out);
+    }));
+
     api.get('/papers/:slug/history', handler((req, res, conn) => {
         res.json({ revisions: papers.history(conn, req.params.slug) });
     }));

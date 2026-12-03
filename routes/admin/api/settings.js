@@ -3,6 +3,8 @@
 // keys sent change; every one is checked before any is saved. backup.dir null (or empty) goes back to the default folder.
 const settings = require('../../../services/settings');
 const backup = require('../../../services/backup');
+const overleafToken = require('../../../services/overleafToken');
+const papersOverleaf = require('../../../services/papersOverleaf');
 const fs = require('fs');
 const path = require('path');
 
@@ -70,6 +72,14 @@ module.exports = (api, ctx) => {
         }
     };
 
+    // The error object is not logged: it could hold what was sent.
+    const asyncHandler = (fn) => async (req, res) => {
+        try { await fn(req, res, db.get()); } catch (err) {
+            console.error('admin settings overleaf error:', err.code || err.name);
+            res.status(500).json({ error: 'Something went wrong.' });
+        }
+    };
+
     api.get('/settings', handler((req, res, conn) => res.json(shape(conn))));
 
     api.put('/settings', handler((req, res, conn) => {
@@ -107,6 +117,32 @@ module.exports = (api, ctx) => {
             if (!out.writable) out.error = `Cannot write in ${resolved}.`;
         } catch (e) { out.ok = true; out.note = 'The folder does not exist yet; the clone is made there at the next sync.'; out.writable = null; }
         res.json(out);
+    }));
+
+    // The Overleaf token: write-only. No answer, audit row or log line ever carries it.
+    api.get('/settings/overleaf', handler((req, res, conn) => {
+        res.json(overleafToken.status(conn));
+    }));
+
+    api.put('/settings/overleaf', handler((req, res, conn) => {
+        try { overleafToken.set(conn, (req.body || {}).token); } catch (e) {
+            if (!(e instanceof overleafToken.TokenError)) throw e;
+            return res.status(e.status).json({ error: e.message, code: e.code, field: 'token' });
+        }
+        audit.record(conn, 'admin', 'overleaf_token_saved', {}, req.ip);
+        res.json(overleafToken.status(conn));
+    }));
+
+    api.delete('/settings/overleaf', handler((req, res, conn) => {
+        if (overleafToken.clear(conn)) audit.record(conn, 'admin', 'overleaf_token_removed', {}, req.ip);
+        res.json(overleafToken.status(conn));
+    }));
+
+    api.post('/settings/overleaf/test', asyncHandler(async (req, res, conn) => {
+        const given = (req.body || {}).project_id;
+        const id = given == null || given === '' ? null : papersOverleaf.parseProjectId(given);
+        if (given != null && given !== '' && !id) return res.status(400).json({ error: 'project_id is an Overleaf project URL or its 24-character id.', code: 'bad_project_id', field: 'project_id' });
+        res.json(await papersOverleaf.testAccess(conn, id));
     }));
 
     api.post('/settings/backup-dir/test', handler((req, res) => {
