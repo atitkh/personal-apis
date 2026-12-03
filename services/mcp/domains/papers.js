@@ -7,7 +7,9 @@ const papersGit = require('../../papersGit');
 const { ToolError } = require('../util');
 
 const LIST_MAX = 100;
-const CONTEXT_MAX = 40 * 1024;
+// get_context is the first call an agent makes, so it stays small: the head of each file (PER_FILE), at most CONTEXT_MAX in all; the rest is read with paper_files.
+const CONTEXT_MAX = 12 * 1024;
+const PER_FILE = 4 * 1024;
 const CONTEXT_FILES = [['INSTRUCTIONS.md', 'instructions'], ['outline.md', 'outline'], ['claims.md', 'claims']];
 const EDITABLE = ['title', 'status', 'venue', 'deadline', 'co_authors', 'tags', 'brief', 'next_step', 'projects', 'note'];
 
@@ -24,14 +26,14 @@ module.exports = {
     domain: 'papers',
     readScope: 'papers:read',
     untrusted: true,
-    maxResultChars: 120000, // get_context carries up to 40 KB of files, JSON-escaped
+    maxResultChars: 120000, // get_context carries up to 12 KB of files, JSON-escaped
     description: "Atit's papers: each has a slug (its id), a status (" + papers.STATUSES.join(', ') + '), venue, deadline, co-authors, tags, linked projects, a brief, a next step and a dated log. '
         + 'Start with get_context for the paper you work on: it returns the instructions, outline and claims, status, deadline, open items, sync health and how to work. '
         + 'The paper files themselves (text, bib, figures list, notes) are read and edited with the paper_files tool.',
     actions: {
         list: { scope: 'papers:read', describe: `list: papers, drafting first (optional status, tag, project = a project slug, q = words in title, slug, venue, brief, next step or tags; limit 1-${LIST_MAX}). Rows are short` },
         get: { scope: 'papers:read', describe: 'get: one paper by slug: brief, status, venue, deadline (days_left), co-authors, tags, next_step, linked projects, entity, and the last 6 log entries cut to 300 characters (log_total says how many; the log action has the full text)' },
-        get_context: { scope: 'papers:read', describe: 'get_context: start here for a paper (slug): the card plus INSTRUCTIONS.md, outline.md and claims.md (40 KB in all, with truncation notes), open items (next step, recent blockers), the sync health of the files and a short how-to-work workflow' },
+        get_context: { scope: 'papers:read', describe: 'get_context: start here for a paper (slug): the card plus INSTRUCTIONS.md, outline.md and claims.md (12 KB in all, the head of each, with truncation notes), open items (next step, recent blockers), the sync health of the files and a short how-to-work workflow' },
         log: { scope: 'papers:read', describe: `log: the paper's dated log, newest first (slug; limit 1-100, default 20; before = an entry id, next_before from the previous page; type = ${papers.LOG_TYPES.join(', ')}). Entries cannot be changed or removed here` },
         locate: { scope: 'papers:read', describe: 'locate: which paper is it? A title, slug, venue, tag or co-author fragment (q) -> matching papers, best first' },
         note: { scope: 'papers:agent-write', write: true, describe: `note: append an entry to the paper's log (slug, text up to ${papers.LOG_TEXT_MAX} characters, type = ${papers.LOG_TYPES.join(', ')}, default note); stamped now and by this key, never edited or removed. Use it for decisions, what shipped and what is blocked` },
@@ -98,7 +100,7 @@ module.exports = {
     },
 };
 
-// The card, the three context files (40 KB in all, each cut with a note), open items, sync health and the workflow.
+// The card, the three context files (the head of each, 12 KB in all, each cut with a note), open items, sync health and the workflow.
 async function context(db, slug) {
     const card = papers.getCard(db, slug);
     const cfg = papersGit.config(db);
@@ -113,8 +115,8 @@ async function context(db, slug) {
         for (const [name, label] of CONTEXT_FILES) {
             const rel = `context/${name}`;
             try {
-                const r = papersGit.readFile(cfg, base, rel, { max_bytes: Math.max(1024, budget) });
-                if (budget <= 0) { out.files[label] = { path: rel, size: r.size, content: null, note: 'Not included: the 40 KB context budget is used up; read it with paper_files.' }; continue; }
+                const r = papersGit.readFile(cfg, base, rel, { max_bytes: Math.max(1024, Math.min(budget, PER_FILE)) });
+                if (budget <= 0) { out.files[label] = { path: rel, size: r.size, content: null, note: 'Not included: the context budget is used up; read it with paper_files.' }; continue; }
                 const text = r.content == null ? '' : r.content;
                 const used = Buffer.byteLength(text);
                 budget -= used;

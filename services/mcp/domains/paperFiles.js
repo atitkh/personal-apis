@@ -52,6 +52,7 @@ module.exports = {
         const has = (...names) => names.some((n) => actions.includes(n));
         const files = ['tree', 'read', 'search', 'check', 'history', 'diff', 'edit', 'write', 'move', 'delete', 'restore'];
         if (has(...files)) shape.paper = z.string().max(40).optional().describe('the paper slug (or _shared); search without it covers all papers');
+        if (has(...files)) shape.slug = z.string().max(40).optional().describe('same as paper (the name the papers tool uses)');
         if (has('tree', 'read', 'search', 'history', 'diff', 'edit', 'write', 'move', 'delete', 'restore')) shape.path = z.string().max(400).optional().describe('path relative to the paper folder, like paper/main.tex (tree/search: a folder or file inside it)');
         if (has('tree')) shape.depth = z.number().int().min(1).max(20).optional().describe('tree: how many levels (default all)');
         if (has('read')) {
@@ -86,6 +87,7 @@ module.exports = {
 
     async run(action, args, { db, key }) {
         const need = (v, what) => { if (v == null || v === '') throw new ToolError('bad_request', `The ${action} action needs ${what}.`); return v; };
+        if (args.paper == null && args.slug != null) args = { ...args, paper: args.slug }; // `slug` is the name the papers tool uses; accept both
         const cfg = papersGit.config(db);
         try {
             if (action === 'status') return await papersGit.status(cfg);
