@@ -2,7 +2,7 @@
 FROM node:20 AS admin-ui
 WORKDIR /build/admin-ui
 COPY admin-ui/package*.json ./
-RUN npm install --no-audit --no-fund
+RUN npm ci --no-audit --no-fund
 COPY admin-ui/ ./
 RUN mkdir -p /build/routes/admin && npm run build
 
