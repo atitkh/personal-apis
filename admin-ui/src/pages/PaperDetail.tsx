@@ -1,12 +1,14 @@
-import { Alert, Anchor, Button, Card, Group, Select, SimpleGrid, Skeleton, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Grid, Group, Select, Skeleton, Stack, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
+import { IconArrowLeft } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
+import { PageHeader, SectionCard } from '../components/ui';
 import { PaperFiles } from './PaperFiles';
-import { deadlineWords, PAPER_STATUSES } from './Papers';
-import { EditableText } from './ProjectDetail';
+import { DeadlineBadge, deadlineWords, PAPER_STATUSES } from './Papers';
+import { EditableText, Fact } from './ProjectDetail';
 import { ProjectLog } from './ProjectLog';
 
 interface Detail {
@@ -44,16 +46,16 @@ function Facts({ p, save }: { p: Detail; save: (body: Patch) => Promise<boolean>
     setSaving(false);
   };
   return (
-    <Card withBorder>
-      <form onSubmit={submit}>
-        <Group align="flex-end">
-          <TextInput label="Venue" maxLength={120} value={venue} onChange={(e) => { const v = e.currentTarget.value; setDraft((d) => ({ ...d, venue: v })); }} />
-          <TextInput label="Deadline" placeholder="YYYY-MM-DD" maxLength={10} value={deadline} onChange={(e) => { const v = e.currentTarget.value; setDraft((d) => ({ ...d, deadline: v })); }} />
-          <Button type="submit" loading={saving} disabled={!dirty}>Save</Button>
-          {dirty && <Button variant="default" disabled={saving} onClick={() => setDraft({})}>Cancel</Button>}
+    <form onSubmit={submit}>
+      <Stack gap="xs">
+        <TextInput label="Venue" maxLength={120} value={venue} onChange={(e) => { const v = e.currentTarget.value; setDraft((d) => ({ ...d, venue: v })); }} />
+        <TextInput label="Deadline" placeholder="YYYY-MM-DD" maxLength={10} value={deadline} onChange={(e) => { const v = e.currentTarget.value; setDraft((d) => ({ ...d, deadline: v })); }} />
+        <Group justify="flex-end" gap="xs">
+          {dirty && <Button size="xs" variant="default" disabled={saving} onClick={() => setDraft({})}>Cancel</Button>}
+          <Button size="xs" type="submit" loading={saving} disabled={!dirty}>Save</Button>
         </Group>
-      </form>
-    </Card>
+      </Stack>
+    </form>
   );
 }
 
@@ -71,7 +73,11 @@ function PaperView({ slug }: { slug: string }) {
   });
   const save = (body: Patch) => update.mutateAsync(body).then(() => true, () => false);
 
-  const back = <Anchor component={Link} to="/papers" size="sm">Back to the papers</Anchor>;
+  const back = (
+    <Anchor component={Link} to="/papers" size="sm" w="fit-content">
+      <Group gap={4}><IconArrowLeft size={14} />Back to the papers</Group>
+    </Anchor>
+  );
   if (paper.isLoading) return <Stack><Skeleton h={36} /><Skeleton h={300} /></Stack>;
   if (!paper.data) {
     const gone = paper.error instanceof ApiError && paper.error.status === 404;
@@ -83,33 +89,54 @@ function PaperView({ slug }: { slug: string }) {
     );
   }
   const p = paper.data;
+  const [, statusLabel, statusColor] = PAPER_STATUSES.find(([k]) => k === p.status) ?? [p.status, p.status, 'gray'];
 
   return (
     <Stack gap="md">
       {back}
-      <Group justify="space-between">
-        <Title order={2}>{p.title}</Title>
-        <Select aria-label="Status" allowDeselect={false} value={p.status} disabled={update.isPending}
-          onChange={(v) => { if (v && v !== p.status) update.mutate({ status: v }); }}
-          data={PAPER_STATUSES.map(([value, label]) => ({ value, label }))} />
-      </Group>
-      <Text size="xs" c="dimmed">{p.slug} · revision {p.rev} · edited {new Date(p.updated_at).toLocaleString()}</Text>
-      {p.deadline && <Text size="sm">{deadlineWords(p)}</Text>}
-      {p.co_authors.length > 0 && <Text size="sm">Co-authors: {p.co_authors.join(', ')}</Text>}
-      {p.tags.length > 0 && <Text size="sm" c="dimmed">{p.tags.map((t) => `#${t}`).join(' ')}</Text>}
-      {p.projects.length > 0 && (
-        <Group gap="xs">
-          <Text size="sm">Projects:</Text>
-          {p.projects.map((x) => <Anchor key={x.slug} component={Link} to={`/projects/${encodeURIComponent(x.slug)}`} size="sm">{x.title || x.slug}</Anchor>)}
-        </Group>
-      )}
-      <Facts p={p} save={save} />
-      <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <EditableText title="Brief" value={p.brief} max={1500} save={(v) => save({ brief: v })} />
-        <EditableText title="Next step" value={p.next_step} max={500} save={(v) => save({ next_step: v })} />
-      </SimpleGrid>
+      <PageHeader title={p.title}
+        badges={<>
+          <Badge variant="light" color={statusColor}>{statusLabel}</Badge>
+          {p.venue && <Badge variant="outline" color="gray" tt="none">{p.venue}</Badge>}
+          <DeadlineBadge p={p} />
+        </>}
+        description={`${p.slug} · revision ${p.rev} · edited ${new Date(p.updated_at).toLocaleString()}`}
+        actions={
+          <Select aria-label="Status" w={140} allowDeselect={false} value={p.status} disabled={update.isPending}
+            onChange={(v) => { if (v && v !== p.status) update.mutate({ status: v }); }}
+            data={PAPER_STATUSES.map(([value, label]) => ({ value, label }))} />
+        } />
+      <Grid gutter="md">
+        <Grid.Col span={{ base: 12, md: 8 }} style={{ minWidth: 0 }}>
+          <Stack gap="md">
+            <EditableText title="Brief" value={p.brief} max={1500} save={(v) => save({ brief: v })} />
+            <EditableText title="Next step" value={p.next_step} max={500} save={(v) => save({ next_step: v })} />
+            <ProjectLog slug={slug} domain="papers" />
+          </Stack>
+        </Grid.Col>
+        <Grid.Col span={{ base: 12, md: 4 }} style={{ minWidth: 0 }}>
+          <SectionCard h="auto" title="Facts">
+            <Stack gap="sm">
+              <Facts p={p} save={save} />
+              {p.deadline && <Text size="sm">{deadlineWords(p)}</Text>}
+              <Fact label="Co-authors">
+                <Text size="sm" c={p.co_authors.length ? undefined : 'dimmed'}>{p.co_authors.join(', ') || 'None'}</Text>
+              </Fact>
+              <Fact label="Tags">
+                {p.tags.length ? <Group gap={4} justify="flex-end">{p.tags.map((t) => <Badge key={t} size="sm" variant="light">{t}</Badge>)}</Group> : <Text size="sm" c="dimmed">None</Text>}
+              </Fact>
+              <Fact label="Projects">
+                {p.projects.length ? (
+                  <Stack gap={2} align="flex-end">
+                    {p.projects.map((x) => <Anchor key={x.slug} component={Link} to={`/projects/${encodeURIComponent(x.slug)}`} size="sm">{x.title || x.slug}</Anchor>)}
+                  </Stack>
+                ) : <Text size="sm" c="dimmed">None</Text>}
+              </Fact>
+            </Stack>
+          </SectionCard>
+        </Grid.Col>
+      </Grid>
       <PaperFiles slug={slug} />
-      <ProjectLog slug={slug} domain="papers" />
     </Stack>
   );
 }

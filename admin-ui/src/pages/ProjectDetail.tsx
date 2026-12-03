@@ -72,7 +72,7 @@ function Block({ title, empty, children }: { title: string; empty: boolean; chil
   );
 }
 
-const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
+export const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
   <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
     <Text size="sm" c="dimmed">{label}</Text>
     <Box ta="right" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{children}</Box>

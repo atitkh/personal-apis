@@ -1,7 +1,9 @@
-import { Alert, Button, Card, Code, ScrollArea, SimpleGrid, Skeleton, Stack, Text, Title } from '@mantine/core';
+import { Alert, Badge, Button, Card, Code, Grid, Group, ScrollArea, Skeleton, Stack, Text, Title } from '@mantine/core';
+import { IconFile, IconFileOff, IconFileText, IconFolder } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../api';
+import { EmptyState, SectionCard } from '../components/ui';
 
 interface Entry {
   path: string;
@@ -45,40 +47,52 @@ export function PaperFiles({ slug }: { slug: string }) {
   const [open, setOpen] = useState<string | null>(null);
   const tree = useQuery({ queryKey: ['papers', 'files', slug], queryFn: () => api<Tree>(`${base}/files`) });
   return (
-    <Card withBorder>
-      <Stack gap="sm">
-        <Title order={5}>Files{tree.data ? `, ${tree.data.count}` : ''}</Title>
-        <Text size="xs" c="dimmed">Read only here: agents change files through the paper_files tool.</Text>
-        {tree.isLoading ? (
-          <Skeleton h={120} />
-        ) : !tree.data ? (
-          <Alert color="gray" title="No files to show">{tree.error?.message}</Alert>
-        ) : (
-          <>
-            {tree.data.warnings?.map((w) => <Alert key={w} color="yellow">{w}</Alert>)}
-            <SimpleGrid cols={{ base: 1, md: 2 }}>
-              <ScrollArea.Autosize mah={600}>
-                <Stack gap={2} align="flex-start">
-                  {tree.data.files.map((f) => {
-                    const parts = f.path.replace(/\/$/, '').split('/');
-                    const name = parts[parts.length - 1];
-                    const pl = (parts.length - 1) * 16;
-                    return f.kind === 'dir' ? (
-                      <Text key={f.path} size="sm" fw={600} pl={pl}>{name}/</Text>
-                    ) : (
-                      <Button key={f.path} ml={pl} size="compact-sm" variant={open === f.path ? 'light' : 'subtle'} onClick={() => setOpen(f.path)}>
-                        {name} · {sizeWords(f.size)}{f.kind === 'binary' ? ' · binary' : ''}
-                      </Button>
-                    );
-                  })}
-                </Stack>
-              </ScrollArea.Autosize>
-              {open ? <Viewer key={open} base={base} path={open} /> : <Text size="sm" c="dimmed">Pick a file to read it.</Text>}
-            </SimpleGrid>
-            {tree.data.truncated && <Text size="xs" c="dimmed">The list is cut: there are more files.</Text>}
-          </>
-        )}
-      </Stack>
-    </Card>
+    <SectionCard h="auto" title="Files" description="Read only here: agents change files through the paper_files tool."
+      action={tree.data && <Badge variant="light" color="gray">{tree.data.count}</Badge>}>
+      {tree.isLoading ? (
+        <Skeleton h={120} />
+      ) : !tree.data ? (
+        <EmptyState icon={IconFileOff} h={120}>No files to show{tree.error ? `: ${tree.error.message}` : ''}</EmptyState>
+      ) : (
+        <Stack gap="sm">
+          {tree.data.warnings?.map((w) => <Alert key={w} color="yellow">{w}</Alert>)}
+          <Grid gutter="md">
+            <Grid.Col span={{ base: 12, md: 4 }} style={{ minWidth: 0 }}>
+              <Card padding="xs" shadow="none">
+                <ScrollArea.Autosize mah={600}>
+                  <Stack gap={2}>
+                    {tree.data.files.map((f) => {
+                      const parts = f.path.replace(/\/$/, '').split('/');
+                      const name = parts[parts.length - 1];
+                      const pl = (parts.length - 1) * 16;
+                      return f.kind === 'dir' ? (
+                        <Group key={f.path} gap={6} pl={pl + 8} py={4} wrap="nowrap">
+                          <IconFolder size={14} />
+                          <Text size="sm" fw={600}>{name}/</Text>
+                        </Group>
+                      ) : (
+                        <Button key={f.path} ml={pl} size="compact-sm" justify="flex-start" color={open === f.path ? undefined : 'gray'}
+                          variant={open === f.path ? 'light' : 'subtle'} aria-pressed={open === f.path} style={{ flexShrink: 0 }}
+                          leftSection={f.kind === 'binary' ? <IconFile size={14} /> : <IconFileText size={14} />}
+                          rightSection={<Text size="xs" c="dimmed">{sizeWords(f.size)}{f.kind === 'binary' ? ' · binary' : ''}</Text>}
+                          onClick={() => setOpen(f.path)}>
+                          {name}
+                        </Button>
+                      );
+                    })}
+                  </Stack>
+                </ScrollArea.Autosize>
+              </Card>
+            </Grid.Col>
+            <Grid.Col span={{ base: 12, md: 8 }} style={{ minWidth: 0 }}>
+              <Card padding="sm" shadow="none" h="100%">
+                {open ? <Viewer key={open} base={base} path={open} /> : <EmptyState icon={IconFileText}>Pick a file to read it.</EmptyState>}
+              </Card>
+            </Grid.Col>
+          </Grid>
+          {tree.data.truncated && <Text size="xs" c="dimmed">The list is cut: there are more files.</Text>}
+        </Stack>
+      )}
+    </SectionCard>
   );
 }

@@ -1,8 +1,12 @@
-import { Alert, Anchor, Badge, Box, Button, Card, Group, Select, SimpleGrid, Skeleton, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Box, Button, Card, Center, Group, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Table, Text, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
+import {
+  IconArchive, IconBulb, IconCircleCheck, IconFileText, IconGitBranch, IconPencil, IconRefresh, IconSearch, IconSend, IconTool, IconWorld,
+} from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
+import { EmptyState, PageHeader, StatCard } from '../components/ui';
 
 export const PAPER_STATUSES: [string, string, string][] = [
   ['drafting', 'Drafting', 'green'],
@@ -44,11 +48,31 @@ export function deadlineWords(p: { deadline: string | null; days_left: number | 
   return p.days_left === 0 ? 'Deadline today' : `Deadline in ${days(p.days_left)} (${p.deadline})`;
 }
 
-function repoWords(r: Repo): string {
-  if (!r.repo_present) return r.configured ? 'Files: the Papers-Hub clone is not on the volume yet.' : 'Files: not set up on this hub (no clone and no Gitea token).';
-  const state = r.state === 'needs_merge' ? 'the remote has diverged, needs a merge' : r.dirty ? 'uncommitted changes in the clone' : 'in sync';
-  const fetched = r.last_fetch_at ? ` · fetched ${new Date(r.last_fetch_at).toLocaleString()}` : '';
-  return `Files: ${state} · ${r.branch || 'no branch'}${r.head ? ` @ ${r.head}` : ''}${fetched}`;
+const STATUS_ICONS = { drafting: IconPencil, revision: IconTool, submitted: IconSend, idea: IconBulb, accepted: IconCircleCheck, published: IconWorld, archived: IconArchive };
+const statusColor = (status: string) => PAPER_STATUSES.find(([k]) => k === status)?.[2] ?? 'gray';
+
+// The countdown as a badge: red once passed, orange within 30 days, only while the paper is still being written.
+export function DeadlineBadge({ p }: { p: { status: string; deadline: string | null; days_left: number | null } }) {
+  if (!p.deadline) return null;
+  const n = p.days_left;
+  const open = ['idea', 'drafting', 'revision'].includes(p.status);
+  const color = !open || n == null || n > 30 ? 'gray' : n < 0 ? 'red' : 'orange';
+  const words = n == null ? p.deadline : n < 0 ? `Passed ${days(-n)} ago` : n === 0 ? 'Due today' : `${days(n)} left`;
+  return <Badge size="sm" variant="light" color={color} tt="none" title={deadlineWords(p) ?? undefined}>{words}</Badge>;
+}
+
+function RepoStatus({ r }: { r: Repo }) {
+  if (!r.repo_present) {
+    return <Text size="sm" c="dimmed">{r.configured ? 'The Papers-Hub clone is not on the volume yet.' : 'Not set up on this hub (no clone and no Gitea token).'}</Text>;
+  }
+  const [color, state] = r.state === 'needs_merge' ? ['red', 'The remote has diverged, needs a merge'] : r.dirty ? ['orange', 'Uncommitted changes in the clone'] : ['green', 'In sync'];
+  return (
+    <Group gap="sm">
+      <Badge variant="light" color={color} tt="none">{state}</Badge>
+      <Text size="sm" c="dimmed">{r.branch || 'no branch'}{r.head ? ` @ ${r.head}` : ''}</Text>
+      {r.last_fetch_at && <Text size="sm" c="dimmed">Fetched {new Date(r.last_fetch_at).toLocaleString()}</Text>}
+    </Group>
+  );
 }
 
 function RepoLine() {
@@ -61,33 +85,81 @@ function RepoLine() {
     onSettled: () => client.invalidateQueries({ queryKey: ['papers', 'repo'] }),
   });
   return (
-    <Group gap="sm">
-      <Text size="sm" c="dimmed">{repo.data ? repoWords(repo.data) : repo.isError ? `Files: ${repo.error.message}` : 'Files: checking…'}</Text>
-      <Button size="compact-sm" variant="default" loading={sync.isPending} onClick={() => sync.mutate()}>Sync</Button>
-    </Group>
+    <Card padding="sm">
+      <Group gap="sm" justify="space-between">
+        <Group gap="sm">
+          <IconGitBranch size={18} />
+          <Text size="sm" fw={600}>Files repo</Text>
+          {repo.data ? <RepoStatus r={repo.data} /> : <Text size="sm" c="dimmed">{repo.isError ? repo.error.message : 'Checking…'}</Text>}
+        </Group>
+        <Button size="compact-sm" variant="default" leftSection={<IconRefresh size={14} />} loading={sync.isPending} onClick={() => sync.mutate()}>Sync</Button>
+      </Group>
+    </Card>
   );
 }
 
 function PaperCard({ p }: { p: Paper }) {
-  const soon = p.days_left != null && p.days_left <= 30 && ['idea', 'drafting', 'revision'].includes(p.status);
-  const deadline = deadlineWords(p);
+  const navigate = useNavigate();
+  const to = `/papers/${encodeURIComponent(p.slug)}`;
   return (
-    <Card withBorder padding="sm">
-      <Stack gap={4}>
-        <Anchor component={Link} to={`/papers/${encodeURIComponent(p.slug)}`} fw={600} size="sm">{p.title}</Anchor>
-        {p.next_step && <Text size="sm" lineClamp={3}>{p.next_step}</Text>}
-        {p.venue && <Text size="xs" c="dimmed">{p.venue}</Text>}
-        {deadline && <Text size="xs" c={soon ? 'orange' : 'dimmed'} fw={soon ? 600 : undefined}>{deadline}</Text>}
+    <Card padding="sm" radius="md" className="project-card" style={{ '--accent': `var(--mantine-color-${statusColor(p.status)}-6)` }}
+      onClick={() => navigate(to)}>
+      <Stack gap={8}>
+        <Anchor component={Link} to={to} fw={600} c="inherit" onClick={(e) => e.stopPropagation()}>{p.title}</Anchor>
+        {p.next_step && <Text size="sm" lineClamp={3}><Text span c="dimmed">Next: </Text>{p.next_step}</Text>}
+        {(p.venue || p.deadline) && (
+          <Group gap={6} justify="space-between">
+            <Text size="xs" c="dimmed">{[p.venue, p.deadline].filter(Boolean).join(' · ')}</Text>
+            <DeadlineBadge p={p} />
+          </Group>
+        )}
+        {p.tags.length > 0 && <Group gap={4}>{p.tags.map((t) => <Badge key={t} size="xs" variant="light" color="gray">{t}</Badge>)}</Group>}
         {p.co_authors > 0 && <Text size="xs" c="dimmed">{p.co_authors} {p.co_authors === 1 ? 'co-author' : 'co-authors'}</Text>}
-        {p.tags.length > 0 && <Text size="xs" c="dimmed">{p.tags.map((t) => `#${t}`).join(' ')}</Text>}
       </Stack>
+    </Card>
+  );
+}
+
+function PaperTable({ items }: { items: Paper[] }) {
+  const navigate = useNavigate();
+  return (
+    <Card padding={0}>
+      <Table.ScrollContainer minWidth={760}>
+        <Table verticalSpacing="sm" horizontalSpacing="md">
+          <Table.Thead>
+            <Table.Tr>{['Paper', 'Status', 'Venue', 'Deadline', 'Next step', 'Tags'].map((h) => <Table.Th key={h}>{h}</Table.Th>)}</Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {items.map((p) => {
+              const to = `/papers/${encodeURIComponent(p.slug)}`;
+              return (
+                <Table.Tr key={p.slug} className="project-row" onClick={() => navigate(to)}>
+                  <Table.Td>
+                    <Anchor component={Link} to={to} fw={600} size="sm" c="inherit" onClick={(e) => e.stopPropagation()}>{p.title}</Anchor>
+                    {p.co_authors > 0 && <Text size="xs" c="dimmed">{p.co_authors} {p.co_authors === 1 ? 'co-author' : 'co-authors'}</Text>}
+                  </Table.Td>
+                  <Table.Td><Badge size="sm" variant="light" color={statusColor(p.status)}>{p.status}</Badge></Table.Td>
+                  <Table.Td><Text size="sm">{p.venue || '-'}</Text></Table.Td>
+                  <Table.Td>
+                    <Text size="xs" c="dimmed">{p.deadline || '-'}</Text>
+                    <DeadlineBadge p={p} />
+                  </Table.Td>
+                  <Table.Td maw={380}><Text size="sm" lineClamp={2}>{p.next_step || '-'}</Text></Table.Td>
+                  <Table.Td><Text size="xs" c="dimmed">{p.tags.map((t) => `#${t}`).join(' ')}</Text></Table.Td>
+                </Table.Tr>
+              );
+            })}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
     </Card>
   );
 }
 
 export function Papers() {
   const [params, setParams] = useSearchParams();
-  const status = params.get('status') ?? '';
+  const status = PAPER_STATUSES.some(([k]) => k === params.get('status')) ? params.get('status')! : '';
+  const view = params.get('view') === 'table' ? 'table' : 'board';
   const tag = params.get('tag') ?? '';
   const q = params.get('q') ?? '';
   const set = (patch: Record<string, string>) => {
@@ -108,42 +180,62 @@ export function Papers() {
     (!tag || p.tags.includes(tag)) &&
     (!needle || [p.title, p.slug, p.venue, p.next_step, ...p.tags].some((x) => x && x.toLowerCase().includes(needle))));
   const anyFilter = !!(status || tag || q);
-  const columns = PAPER_STATUSES.filter(([k]) => (status ? k === status : k !== 'archived' || shown.some((p) => p.status === k)));
+  const columns = PAPER_STATUSES.filter(([k]) => k !== 'archived' || shown.some((p) => p.status === k));
+
+  const clear = () => set({ status: '', tag: '', q: '' });
 
   return (
     <Stack gap="md">
-      <Group gap="xs">
-        <Badge component="button" size="lg" color="gray" variant={status ? 'light' : 'filled'} style={{ cursor: 'pointer' }} onClick={() => set({ status: '' })}>All {rows.length}</Badge>
+      <PageHeader title="Papers" description={<span aria-live="polite">{anyFilter ? `${shown.length} of ` : ''}{rows.length} {rows.length === 1 ? 'paper' : 'papers'}</span>}
+        actions={
+          <SegmentedControl aria-label="View" value={view} onChange={(v) => set({ view: v === 'table' ? v : '' })}
+            data={[{ value: 'board', label: 'Board' }, { value: 'table', label: 'Table' }]} />
+        } />
+      <SimpleGrid cols={{ base: 2, sm: 4, xl: 8 }} spacing="sm">
+        <StatCard label="All" value={rows.length} icon={IconFileText} active={!status} onClick={() => set({ status: '' })} />
         {PAPER_STATUSES.map(([k, label, color]) => (
-          <Badge key={k} component="button" size="lg" color={color} variant={status === k ? 'filled' : 'light'} style={{ cursor: 'pointer' }} onClick={() => set({ status: k })}>
-            {label} {rows.filter((p) => p.status === k).length}
-          </Badge>
+          <StatCard key={k} label={label} value={rows.filter((p) => p.status === k).length} color={color} icon={STATUS_ICONS[k as keyof typeof STATUS_ICONS]}
+            active={status === k} onClick={() => set({ status: status === k ? '' : k })} />
         ))}
-      </Group>
+      </SimpleGrid>
+      <Card padding="sm">
+        <Group gap="sm">
+          <TextInput key={q} style={{ flex: '1 1 220px' }} leftSection={<IconSearch size={16} />} placeholder="Search papers" aria-label="Search papers" defaultValue={q}
+            onKeyDown={(e) => { if (e.key === 'Enter') set({ q: e.currentTarget.value.trim() }); }}
+            onBlur={(e) => { if (e.currentTarget.value.trim() !== q) set({ q: e.currentTarget.value.trim() }); }} />
+          {tags.length > 0 && (
+            <Select aria-label="Tag" w={{ base: '100%', xs: 190 }} allowDeselect={false} value={tag} onChange={(v) => set({ tag: v ?? '' })}
+              data={[{ value: '', label: 'Any tag' }, ...tags.map((t) => ({ value: t, label: `#${t}` }))]} />
+          )}
+          {anyFilter && <Button variant="subtle" size="compact-sm" onClick={clear}>Clear filters</Button>}
+        </Group>
+      </Card>
       <RepoLine />
-      <Group gap="sm">
-        <TextInput key={q} placeholder="Search papers" aria-label="Search papers" defaultValue={q}
-          onKeyDown={(e) => { if (e.key === 'Enter') set({ q: e.currentTarget.value.trim() }); }}
-          onBlur={(e) => { if (e.currentTarget.value.trim() !== q) set({ q: e.currentTarget.value.trim() }); }} />
-        {tags.length > 0 && (
-          <Select aria-label="Tag" allowDeselect={false} value={tag} onChange={(v) => set({ tag: v ?? '' })}
-            data={[{ value: '', label: 'Any tag' }, ...tags.map((t) => ({ value: t, label: `#${t}` }))]} />
-        )}
-        {anyFilter && <Anchor component="button" size="sm" onClick={() => set({ status: '', tag: '', q: '' })}>Clear filters</Anchor>}
-      </Group>
-      <Text size="sm" c="dimmed" aria-live="polite">{anyFilter ? `${shown.length} of ` : ''}{rows.length} {rows.length === 1 ? 'paper' : 'papers'}</Text>
       {!rows.length ? (
-        <Alert color="gray" title="No papers yet" />
+        <Card><EmptyState icon={IconFileText}>No papers yet</EmptyState></Card>
       ) : !shown.length ? (
-        <Alert color="gray" title="No paper matches">Try other words or clear a filter.</Alert>
+        <Card>
+          <EmptyState icon={IconSearch}>No paper matches. Try other words or clear a filter.</EmptyState>
+          {anyFilter && <Center><Button variant="light" onClick={clear}>Clear filters</Button></Center>}
+        </Card>
+      ) : view === 'table' ? (
+        <PaperTable items={shown} />
+      ) : status ? (
+        <SimpleGrid cols={{ base: 1, sm: 2, lg: 3, xl: 4 }} spacing="sm">
+          {shown.map((p) => <PaperCard key={p.slug} p={p} />)}
+        </SimpleGrid>
       ) : (
-        <SimpleGrid cols={{ base: 1, sm: Math.min(columns.length, 2), lg: Math.min(columns.length, 3), xl: columns.length }} spacing="md">
+        <SimpleGrid cols={{ base: 1, sm: 2, lg: 3, xl: columns.length }} spacing="md">
           {columns.map(([k, label, color]) => {
             const items = shown.filter((p) => p.status === k);
             return (
               <Box key={k}>
                 <Group gap="xs" mb="xs"><Title order={5}>{label}</Title><Badge size="sm" color={color} variant="light">{items.length}</Badge></Group>
-                <Stack gap="xs">{items.map((p) => <PaperCard key={p.slug} p={p} />)}</Stack>
+                <Stack gap="xs">
+                  {items.length ? items.map((p) => <PaperCard key={p.slug} p={p} />) : (
+                    <Card padding="sm" radius="md" shadow="none"><Text size="sm" c="dimmed" ta="center">Nothing here</Text></Card>
+                  )}
+                </Stack>
               </Box>
             );
           })}
