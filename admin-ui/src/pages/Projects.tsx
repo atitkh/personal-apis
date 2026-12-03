@@ -2,6 +2,7 @@ import { Alert, Anchor, Badge, Box, Card, Group, Select, SimpleGrid, Skeleton, S
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
+import { QuickAdd } from './QuickAdd';
 
 interface Project {
   slug: string;
@@ -22,7 +23,7 @@ interface Category {
   name: string;
 }
 
-const STATUSES: [string, string, string][] = [
+export const STATUSES: [string, string, string][] = [
   ['active', 'Active', 'green'],
   ['paused', 'Paused', 'yellow'],
   ['idea', 'Idea', 'blue'],
@@ -150,6 +151,7 @@ export function Projects() {
 
   return (
     <Stack gap="md">
+      <Group justify="space-between" align="flex-start">
       <Group gap="xs">
         <Badge component="button" size="lg" variant={f.status === '' ? 'filled' : 'light'} color="gray" style={{ cursor: 'pointer' }} onClick={() => set({ status: '' })}>
           All {rows.length}
@@ -159,6 +161,8 @@ export function Projects() {
             {label} {n((p) => p.status === k)}
           </Badge>
         ))}
+      </Group>
+        <QuickAdd categories={catList.map((c) => c.name)} />
       </Group>
       <Group gap="sm" align="flex-end">
         <TextInput
