@@ -134,3 +134,7 @@ data/
 
 # Internal notes and progress files (kept on disk, never committed)
 internal/
+
+# New admin UI build output
+routes/admin/dist-next/
+admin-ui/node_modules/

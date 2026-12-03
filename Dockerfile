@@ -1,3 +1,11 @@
+# Build stage: compiles the React admin (admin-ui/) into routes/admin/dist-next.
+FROM node:20 AS admin-ui
+WORKDIR /build/admin-ui
+COPY admin-ui/package*.json ./
+RUN npm install --no-audit --no-fund
+COPY admin-ui/ ./
+RUN mkdir -p /build/routes/admin && npm run build
+
 FROM node:20
 
 ENV NODE_ENV=production
@@ -13,6 +21,7 @@ ENV NODE_PATH=/opt/deps/node_modules
 
 WORKDIR /home/node/app
 COPY --chown=node:node . .
+COPY --from=admin-ui --chown=node:node /build/routes/admin/dist-next ./routes/admin/dist-next
 
 # Run as non-root user
 USER node

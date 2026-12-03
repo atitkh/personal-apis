@@ -20,6 +20,7 @@ const nftlisterRoute = require('./routes/nft/nftsearch');
 const portfolioRoute = require('./routes/portfolio/portfolio');
 const attendanceRoute = require('./routes/kerkarcreations/attendance');
 const { createAdminRouter } = require('./routes/admin/admin');
+const { createNextUiRouter } = require('./routes/admin/nextUi');
 const hubRoute = require('./routes/hub/hub');
 const hubMcpRoute = require('./routes/hub/mcp');
 const { createOAuthRouter } = require('./routes/oauth');
@@ -85,6 +86,8 @@ app.use(express.static("html"));
 
 // Admin dashboard (off unless ADMIN_KEY is set in .env)
 app.use('/admin', createAdminRouter());
+const nextUi = createNextUiRouter();
+if (nextUi) app.use('/admin-next', nextUi);
 
 // OAuth for /hub/mcp (off unless HUB_PUBLIC_URL and ADMIN_KEY are set): well-known metadata, /authorize, /token,
 // /register and /revoke at the root, as the MCP SDK requires. Consent happens on the dashboard.

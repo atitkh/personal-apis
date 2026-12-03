@@ -10,3 +10,5 @@ logs
 *.log
 coverage
 internal/
+admin-ui/node_modules
+routes/admin/dist-next
