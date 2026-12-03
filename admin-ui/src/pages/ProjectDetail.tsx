@@ -215,7 +215,7 @@ function ProjectView({ slug }: { slug: string }) {
             <Block title="Locations" empty={!p.locations.length}>
               {p.locations.map((l, i) => (
                 <Row key={i} copy={l.path}>
-                  <Text size="sm">{l.host}: <Code>{l.path}</Code></Text>
+                  <Text size="sm"><Anchor component={Link} to={`/machines/${encodeURIComponent(l.host)}`}>{l.host}</Anchor>: <Code>{l.path}</Code></Text>
                   {l.note && <Text size="xs" c="dimmed">{l.note}</Text>}
                 </Row>
               ))}
@@ -223,7 +223,7 @@ function ProjectView({ slug }: { slug: string }) {
             <Block title="Deployments" empty={!p.deployments.length}>
               {p.deployments.map((d, i) => (
                 <Row key={i} copy={d.url}>
-                  <Text size="sm">{[d.host, d.container, d.port ? `port ${d.port}` : null].filter(Boolean).join(' · ')}</Text>
+                  <Text size="sm">{d.host && <Anchor component={Link} to={`/machines/${encodeURIComponent(d.host)}`}>{d.host}</Anchor>}{d.host && (d.container || d.port) ? ' · ' : ''}{[d.container, d.port ? `port ${d.port}` : null].filter(Boolean).join(' · ')}</Text>
                   {d.url && <Address url={d.url} />}
                   {d.note && <Text size="xs" c="dimmed">{d.note}</Text>}
                 </Row>

@@ -30,7 +30,7 @@ export const when = (iso: string) => {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 };
 
-const SOURCES: Record<string, string> = { create: 'Created', edit: 'Edited', restore: 'Restored', done: 'Marked done', end: 'Ended', unset: 'Removed' };
+const SOURCES: Record<string, string> = { create: 'Created', edit: 'Edited', restore: 'Restored', done: 'Marked done', end: 'Ended', unset: 'Removed', import: 'Filled from the entity notes' };
 
 export function History({ history, onRestore, onCompare }: { history: Revision[]; onRestore: (rev: number) => void; onCompare?: (rev: number) => void }) {
   return (

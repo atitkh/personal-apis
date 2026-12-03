@@ -18,6 +18,8 @@ const Digests = lazy(() => import('./pages/Digests').then((m) => ({ default: m.D
 const Notes = lazy(() => import('./pages/Notes').then((m) => ({ default: m.Notes })));
 const NoteEditor = lazy(() => import('./pages/NoteEditor').then((m) => ({ default: m.NoteEditor })));
 const Entities = lazy(() => import('./pages/Entities').then((m) => ({ default: m.Entities })));
+const Machines = lazy(() => import('./pages/Machines').then((m) => ({ default: m.Machines })));
+const MachineDetail = lazy(() => import('./pages/Machines').then((m) => ({ default: m.MachineDetail })));
 const Graph = lazy(() => import('./pages/Graph').then((m) => ({ default: m.Graph })));
 const Activity = lazy(() => import('./pages/Activity').then((m) => ({ default: m.Activity })));
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
@@ -32,6 +34,8 @@ export function App() {
         <Route path="/projects/:slug" element={<ProjectDetail />} />
         <Route path="/papers" element={<Papers />} />
         <Route path="/papers/:slug" element={<PaperDetail />} />
+        <Route path="/machines" element={<Machines />} />
+        <Route path="/machines/:ref" element={<MachineDetail />} />
         <Route path="/deadlines" element={<Deadlines />} />
         <Route path="/flights" element={<Flights />} />
         <Route path="/trips" element={<Trips />} />

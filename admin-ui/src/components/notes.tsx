@@ -15,7 +15,7 @@ export const keyOf = (t: string) => t.normalize('NFKC').replace(/\s+/g, ' ').tri
 export function recordHref(domain: string, id: string | number): string {
   const i = encodeURIComponent(String(id));
   if (domain === 'notes') return `#/notes/${i}`;
-  if (domain === 'entities') return `#/entities/${i}`;
+  if (domain === 'entities' || domain === 'machines') return `#/${domain}/${i}`;
   if (['deadlines', 'trips', 'flights', 'places', 'preferences'].includes(domain)) return `#/${domain}?id=${i}`;
   if (domain === 'projects' || domain === 'papers') return `#/${domain}/${i}`;
   if (domain === 'digests') return `/admin/#/digests/${String(id).split('/').map(encodeURIComponent).join('/')}`;
