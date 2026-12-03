@@ -1,8 +1,9 @@
-import { Alert, Button, Card, Group, PasswordInput, Skeleton, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Button, Group, PasswordInput, Skeleton, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../api';
+import { Actions, SectionCard } from '../components/ui';
 
 interface SearchData {
   settings: { enabled: boolean; include_lifelog: boolean; base_url: string | null; model: string | null; has_api_key: boolean };
@@ -51,10 +52,8 @@ function SearchForm({ data: { settings: s, status: st } }: { data: SearchData })
   });
 
   return (
-    <Card withBorder>
+    <SectionCard h="auto" title="Search" description={<>Keyword search always works. Turn this on to also find records by meaning ("airline seat" finds "aisle"). The hub sends each record's title and notes (never references, amounts, addresses or raw lifelog lines) to the address below, so use a local model server for private data.</>}>
       <Stack>
-        <Title order={5}>Search</Title>
-        <Text size="sm" c="dimmed">Keyword search always works. Turn this on to also find records by meaning ("airline seat" finds "aisle"). The hub sends each record's title and notes (never references, amounts, addresses or raw lifelog lines) to the address below, so use a local model server for private data.</Text>
         <Switch label="Semantic search" checked={enabled} onChange={(e) => setEnabled(e.currentTarget.checked)} />
         <TextInput label="Embeddings address" value={url} onChange={(e) => setUrl(e.currentTarget.value)} autoComplete="off" spellCheck={false}
           placeholder={s.base_url ? `${s.base_url} (saved; type to replace)` : 'http://172.23.0.1:11434/v1'}
@@ -66,16 +65,16 @@ function SearchForm({ data: { settings: s, status: st } }: { data: SearchData })
         <Switch label="Include lifelog episodes" checked={lifelog} onChange={(e) => setLifelog(e.currentTarget.checked)}
           description="Off by default: lifelog is the most sensitive domain. Raw lifelog lines are never embedded." />
         {result && <Alert color={result.ok ? 'green' : 'red'}>{result.text}</Alert>}
-        <Group>
+        <Actions>
           <Button loading={busy === 'save'} onClick={save}>Save</Button>
           <Button variant="default" loading={busy === 'test'} onClick={test}>Test connection</Button>
           <Button variant="default" loading={busy === 'reindex'} onClick={reindex}>Rebuild index</Button>
-        </Group>
+        </Actions>
         <Title order={6}>Index</Title>
         <Text size="sm" c="dimmed">{st.enabled ? `${st.indexed} of ${st.total} records${st.last_run ? `, last run ${new Date(st.last_run).toLocaleString()}` : ''}${st.model ? `, model ${st.model}` : ''}.` : 'Off.'}</Text>
         {st.last_error && <Text size="sm" c="red">Last error: {st.last_error}</Text>}
         {st.domains.map((d) => <Group key={d.title} justify="space-between"><Text size="sm">{d.title}</Text><Text size="sm" c="dimmed">{d.indexed} of {d.total} indexed</Text></Group>)}
       </Stack>
-    </Card>
+    </SectionCard>
   );
 }

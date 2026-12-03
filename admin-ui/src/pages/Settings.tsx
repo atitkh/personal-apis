@@ -1,9 +1,10 @@
-import { Alert, Autocomplete, Button, Card, Group, Skeleton, Stack, Switch, Tabs, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Box, Select, Autocomplete, Button, Group, Skeleton, Stack, Switch, Tabs, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
+import { Actions, PageHeader, SectionCard } from '../components/ui';
 import { Backups, bytes, everyWords } from './SettingsBackups';
 import { SettingsTailscale } from './SettingsTailscale';
 import { About, Account, Appearance, Shortcuts } from './SettingsMisc';
@@ -62,15 +63,11 @@ export function useSave(done: string) {
 
 export function Section({ title, note, onSubmit, children }: { title: string; note: string; onSubmit: () => void; children: ReactNode }) {
   return (
-    <Card withBorder>
-      <form noValidate onSubmit={(e: FormEvent) => { e.preventDefault(); onSubmit(); }}>
-        <Stack>
-          <Title order={5}>{title}</Title>
-          <Text size="sm" c="dimmed">{note}</Text>
-          {children}
-        </Stack>
+    <SectionCard h="auto" title={title} description={note}>
+      <form onSubmit={(e: FormEvent) => { e.preventDefault(); onSubmit(); }} noValidate>
+        <Stack>{children}</Stack>
       </form>
-    </Card>
+    </SectionCard>
   );
 }
 
@@ -96,7 +93,7 @@ function TimeZone({ data }: { data: SettingsData }) {
       <Autocomplete label="Hub time zone" data={ZONES} limit={50} value={value} onChange={(v) => { setDraft(v); setError(null); }} error={error?.message}
         description={`Default is ${data.defaults.timezone}. Pick from the list or type a name.`} />
       {zoneOk(value.trim()) && <Text size="sm" c="dimmed">Now there: {nowIn(value.trim())}.</Text>}
-      <Group><Button type="submit" loading={saving}>Save time zone</Button></Group>
+      <Actions><Button type="submit" loading={saving}>Save time zone</Button></Actions>
     </Section>
   );
 }
@@ -125,7 +122,7 @@ function Gitea({ data }: { data: SettingsData }) {
       <TextInput type="number" min={0} max={168} label="Refresh every (hours)" value={hours} onChange={set('hours')} error={err('gitea_refresh_hours')}
         description="From 1 to 168; 0 switches the automatic refresh off (the Refresh buttons still work). Default 6." />
       {error && !['gitea_base_url', 'gitea_public_url', 'gitea_refresh_hours'].includes(error.field ?? '') && <Alert color="red">{error.message}</Alert>}
-      <Group><Button type="submit" loading={saving}>Save Gitea settings</Button></Group>
+      <Actions><Button type="submit" loading={saving}>Save Gitea settings</Button></Actions>
     </Section>
   );
 }
@@ -177,7 +174,7 @@ function BackupForm({ data }: { data: SettingsData }) {
       <Switch label="Make backups automatically" checked={enabled} onChange={(e) => set({ enabled: e.currentTarget.checked })} />
       <TextInput label="Backup folder" placeholder={dirDefault || '/backups'} value={dir} onChange={(e) => set({ dir: e.currentTarget.value })} error={err('backup.dir')}
         description={`A path inside the container. Leave empty for the default${dirDefault ? ` (${dirDefault})` : ''}. To keep copies off this machine, mount a host folder into the container and enter its path here.`} />
-      <Group><Button variant="default" loading={location.testing} onClick={() => location.test(dir.trim() || dirDefault || '')}>Test location</Button></Group>
+      <Actions><Button variant="default" loading={location.testing} onClick={() => location.test(dir.trim() || dirDefault || '')}>Test location</Button></Actions>
       {location.result && <Alert color={location.result.ok ? 'green' : 'red'}>{location.result.text}</Alert>}
       <TextInput type="number" min={1} max={168} label="Back up every (hours)" value={every} onChange={(e) => set({ every: e.currentTarget.value })} error={err('backup.every_hours')}
         description="From 1 to 168. 24 is daily. Below 24 the file names carry the time of day." />
@@ -187,7 +184,7 @@ function BackupForm({ data }: { data: SettingsData }) {
       <Switch label="Check each new backup" checked={verify} onChange={(e) => set({ verify: e.currentTarget.checked })}
         description="Opens the fresh copy and runs SQLite's integrity check right after it is written. A failure shows up on the Overview." />
       {error && !['backup.dir', 'backup.every_hours', 'backup.keep'].includes(error.field ?? '') && <Alert color="red">{error.message}</Alert>}
-      <Group><Button type="submit" loading={saving}>Save backups</Button></Group>
+      <Actions><Button type="submit" loading={saving}>Save backups</Button></Actions>
     </Section>
   );
 }
@@ -205,9 +202,9 @@ function Papers({ data }: { data: SettingsData }) {
     <Section title="Papers" onSubmit={submit} note="The hub keeps a working clone of Papers-Hub. A new folder applies at the next Papers git call, no restart. Nothing is moved or deleted: files in the old folder stay where they are, and a missing clone is made in the new one at the next sync.">
       <TextInput label="Clone folder" placeholder="/papers/repo" value={dir} onChange={(e) => setDraft(e.currentTarget.value)} error={error?.message}
         description="A path inside the container, under /papers. Leave empty for the default (/papers/repo). The HOST folder behind /papers is set by PAPERS_DATA_DIR in .env and takes a container recreate (docker compose up -d --force-recreate)." />
-      <Group><Button variant="default" loading={location.testing} onClick={() => location.test(dir.trim() || null)}>Test location</Button></Group>
+      <Actions><Button variant="default" loading={location.testing} onClick={() => location.test(dir.trim() || null)}>Test location</Button></Actions>
       {location.result && <Alert color={location.result.ok ? 'green' : 'red'}>{location.result.text}</Alert>}
-      <Group><Button type="submit" loading={saving}>Save Papers folder</Button></Group>
+      <Actions><Button type="submit" loading={saving}>Save Papers folder</Button></Actions>
     </Section>
   );
 }
@@ -235,12 +232,17 @@ export function Settings() {
 
   return (
     <Stack>
-      <Tabs value={active} onChange={(v) => navigate(`/settings/${v}`)}>
-        <Tabs.List>
-          {SECTIONS.map((s) => <Tabs.Tab key={s.id} value={s.id}>{s.label}</Tabs.Tab>)}
-        </Tabs.List>
-      </Tabs>
-      {body}
+      <PageHeader title="Settings" description="How the hub behaves, what it connects to and how this browser shows it." />
+      <Select hiddenFrom="sm" aria-label="Settings section" value={active} allowDeselect={false}
+        data={SECTIONS.map((s) => ({ value: s.id, label: s.label }))} onChange={(v) => v && navigate(`/settings/${v}`)} />
+      <Group align="flex-start" wrap="nowrap" gap="lg">
+        <Tabs orientation="vertical" variant="pills" value={active} onChange={(v) => navigate(`/settings/${v}`)} visibleFrom="sm" w={180} style={{ flexShrink: 0 }}>
+          <Tabs.List w="100%">
+            {SECTIONS.map((s) => <Tabs.Tab key={s.id} value={s.id}>{s.label}</Tabs.Tab>)}
+          </Tabs.List>
+        </Tabs>
+        <Box style={{ flex: 1, minWidth: 0 }} maw={860}>{body}</Box>
+      </Group>
     </Stack>
   );
 }

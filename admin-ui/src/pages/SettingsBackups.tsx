@@ -1,7 +1,8 @@
-import { Alert, Badge, Button, Card, Code, CopyButton, Group, List, Skeleton, Stack, Table, Text, Title } from '@mantine/core';
+import { Alert, Badge, Button, Code, CopyButton, Group, List, Skeleton, Stack, Table, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
+import { Actions, SectionCard } from '../components/ui';
 
 interface Copy { name: string; kind: string; modifiedAt: string; bytes: number }
 interface BackupData {
@@ -44,10 +45,8 @@ function Restore({ example }: { example: string }) {
     ['Start the hub and check this page and the overview.', 'docker start personal-hub'],
   ];
   return (
-    <Card withBorder>
+    <SectionCard h="auto" title="Restoring a copy" description={<>There is no restore button on purpose: the live database must not change under a running hub. On the server, in the personal-apis folder:</>}>
       <Stack>
-        <Title order={5}>Restoring a copy</Title>
-        <Text size="sm" c="dimmed">There is no restore button on purpose: the live database must not change under a running hub. On the server, in the personal-apis folder:</Text>
         <List type="ordered" spacing="xs">
           {steps.map(([text, command]) => (
             <List.Item key={command}>
@@ -61,7 +60,7 @@ function Restore({ example }: { example: string }) {
         </List>
         <Text size="sm" c="dimmed">Anything written after the copy was made (digest edits, new keys, the activity log) is not in it. Keys created since then stop working.</Text>
       </Stack>
-    </Card>
+    </SectionCard>
   );
 }
 
@@ -88,15 +87,8 @@ export function Backups() {
 
   return (
     <Stack>
-      <Card withBorder>
+      <SectionCard h="auto" title="Copies">
         <Stack gap="xs">
-          <Group justify="space-between">
-            <Title order={5}>Copies</Title>
-            <Group>
-              <Button variant="default" loading={verify.isPending} onClick={() => verify.mutate()}>Verify newest</Button>
-              <Button loading={run.isPending} onClick={() => run.mutate()}>Back up now</Button>
-            </Group>
-          </Group>
           {status.lastError && <Alert color="red">Backups failing: {status.lastError.message} ({when(status.lastError.at)})</Alert>}
           <Alert color={status.lastError || stale ? 'yellow' : 'green'}>
             {newest ? `Newest scheduled copy ${ago(newest.modifiedAt)}. ${list.length} ${list.length === 1 ? 'file' : 'files'}, ${bytes(total)} in total.` : status.enabled ? 'No scheduled copy yet. The first one is made shortly after the service starts, or use Back up now.' : 'Automatic backups are off.'}
@@ -132,8 +124,12 @@ export function Backups() {
               </Table>
             </Table.ScrollContainer>
           ) : <Text size="sm" c="dimmed">No copies yet.</Text>}
+          <Actions>
+              <Button variant="default" loading={verify.isPending} onClick={() => verify.mutate()}>Verify newest</Button>
+              <Button loading={run.isPending} onClick={() => run.mutate()}>Back up now</Button>
+          </Actions>
         </Stack>
-      </Card>
+      </SectionCard>
       <Restore example={`${folder}/${newest ? newest.name : 'hub-2026-11-08.db'}`} />
     </Stack>
   );

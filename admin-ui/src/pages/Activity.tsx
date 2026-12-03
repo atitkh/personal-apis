@@ -1,14 +1,36 @@
-import { Alert, Button, Chip, Group, Skeleton, Stack, Text, Title } from '@mantine/core';
+import { Alert, Badge, Button, Card, Chip, Group, Skeleton, Stack, Text, ThemeIcon, Timeline } from '@mantine/core';
+import { Icon, IconActivity, IconAlertTriangle, IconBook2, IconCalendarDue, IconDatabase, IconFolders, IconKey, IconLogin2, IconNotebook, IconPlane, IconRobot, IconSettings, IconToggleRight } from '@tabler/icons-react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Fragment } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
+import { EmptyState, PageHeader, SectionCard } from '../components/ui';
 import { ActivityEvent, NONE, sentence, TYPES } from './activityText';
 
 const PAGE = 50;
 const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const failed = (e: ActivityEvent) => e.action === 'login_failed' || (e.action === 'mcp_call' && e.detail?.ok === false);
+
+const LOOKS: [RegExp, Icon, string][] = [
+  [/^login|^logout/, IconLogin2, 'blue'],
+  [/^(key|oauth)_/, IconKey, 'yellow'],
+  [/^mcp_/, IconRobot, 'violet'],
+  [/^backup/, IconDatabase, 'teal'],
+  [/^domain_/, IconToggleRight, 'orange'],
+  [/^digest_/, IconNotebook, 'cyan'],
+  [/^paper/, IconBook2, 'indigo'],
+  [/^project/, IconFolders, 'grape'],
+  [/^(flight|trip)/, IconPlane, 'blue'],
+  [/^deadline/, IconCalendarDue, 'red'],
+  [/^(setting|search|webhook)/, IconSettings, 'gray'],
+];
+
+function look(e: ActivityEvent) {
+  if (failed(e) || /_failed$/.test(e.action)) return { icon: IconAlertTriangle, color: 'red' };
+  const hit = LOOKS.find(([re]) => re.test(e.action));
+  return hit ? { icon: hit[1], color: hit[2] } : { icon: IconActivity, color: 'gray' };
+}
 
 function dayHeading(day: string) {
   const now = new Date();
@@ -47,28 +69,34 @@ export function Activity() {
 
   return (
     <Stack>
-      <Text size="sm" c="dimmed">What happened on the hub, newest first: sign-ins, keys, domain switches, digest edits, backups and agent calls.</Text>
-      <Chip.Group value={type} onChange={(v) => setParams(v === 'all' ? {} : { type: v as string })}>
-        <Group gap="xs">{TYPES.map(([id, text]) => <Chip key={id} value={id} size="xs">{text}</Chip>)}</Group>
-      </Chip.Group>
+      <PageHeader title="Activity" description="What happened on the hub, newest first: sign-ins, keys, domain switches, digest edits, backups and agent calls." />
+      <Card padding="sm">
+        <Chip.Group value={type} onChange={(v) => setParams(v === 'all' ? {} : { type: v as string })}>
+          <Group gap="xs" role="toolbar" aria-label="Filter events">{TYPES.map(([id, text]) => <Chip key={id} value={id} size="xs">{text}</Chip>)}</Group>
+        </Chip.Group>
+      </Card>
       {query.isLoading && <Skeleton h={300} />}
       {query.error && <Alert color="red">{query.error.message}</Alert>}
-      {query.data && !events.length && <Text c="dimmed">{type === 'all' ? 'Nothing has happened yet.' : NONE[type] || `No ${label} events yet.`}</Text>}
+      {query.data && !events.length && <Card><EmptyState icon={IconActivity}>{type === 'all' ? 'Nothing has happened yet.' : NONE[type] || `No ${label} events yet.`}</EmptyState></Card>}
       {groups(events).map((g) => (
-        <Stack key={g.day} gap={6}>
-          <Title order={5}>{dayHeading(g.day)} <Text span size="sm" c="dimmed">{g.events.length}</Text></Title>
-          {g.events.map((e) => (
-            <Group key={e.id} wrap="nowrap" align="flex-start" gap="sm">
-              <Text size="sm" c="dimmed" w={72} style={{ flexShrink: 0 }}><time dateTime={e.at}>{time.format(new Date(e.at))}</time></Text>
-              <Text size="sm" c={failed(e) ? 'red' : undefined} style={{ overflowWrap: 'anywhere' }}>
-                {failed(e) && 'Failed: '}
-                {sentence(e).map((part, i) => <Fragment key={i}>{part}</Fragment>)}
-              </Text>
-            </Group>
-          ))}
-        </Stack>
+        <SectionCard key={g.day} h="auto" title={dayHeading(g.day)} action={<Badge variant="light" color="gray">{g.events.length}</Badge>}>
+          <Timeline bulletSize={28} lineWidth={1}>
+            {g.events.map((e) => {
+              const { icon: EventIcon, color } = look(e);
+              return (
+                <Timeline.Item key={e.id} bullet={<ThemeIcon variant="light" color={color} size={28} radius="xl"><EventIcon size={16} stroke={1.7} /></ThemeIcon>}>
+                  <Text size="sm" c={failed(e) ? 'red' : undefined} style={{ overflowWrap: 'anywhere' }}>
+                    {failed(e) && 'Failed: '}
+                    {sentence(e).map((part, i) => <Fragment key={i}>{part}</Fragment>)}
+                  </Text>
+                  <Text size="xs" c="dimmed"><time dateTime={e.at}>{time.format(new Date(e.at))}</time></Text>
+                </Timeline.Item>
+              );
+            })}
+          </Timeline>
+        </SectionCard>
       ))}
-      {query.hasNextPage && <Group><Button variant="default" loading={query.isFetchingNextPage} onClick={() => query.fetchNextPage()}>Show older events</Button></Group>}
+      {query.hasNextPage && <Group justify="center"><Button variant="default" loading={query.isFetchingNextPage} onClick={() => query.fetchNextPage()}>Show older events</Button></Group>}
     </Stack>
   );
 }

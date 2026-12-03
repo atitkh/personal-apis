@@ -69,3 +69,8 @@ export function EmptyState({ children, icon: IconType = IconInbox, color = 'gray
     </Center>
   );
 }
+
+// The save/test button row at the foot of a settings card.
+export function Actions({ children }: { children: ReactNode }) {
+  return <Group justify="flex-end" gap="sm" pt="sm" style={{ borderTop: '1px solid var(--app-border)' }}>{children}</Group>;
+}

@@ -1,8 +1,9 @@
-import { Alert, Button, Card, Group, Skeleton, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Button, Group, Skeleton, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../api';
+import { Actions, SectionCard } from '../components/ui';
 import { Section, useSave } from './Settings';
 import { ago, when } from './SettingsBackups';
 
@@ -60,7 +61,7 @@ function Form({ s }: { s: Values }) {
         description="Only a device the sync matched, with no links and no project using it, and only after a successful read. At most 5 per sync; the last state is kept so it can be put back by hand." />
       <TextInput label="Socket path" {...text('socket')} description="Where tailscaled listens. Default /var/run/tailscale/tailscaled.sock." />
       {error && !error.field?.startsWith('tailscale_') && <Alert color="red">{error.message}</Alert>}
-      <Group><Button type="submit" loading={saving}>Save Tailscale settings</Button></Group>
+      <Actions><Button type="submit" loading={saving}>Save Tailscale settings</Button></Actions>
     </Section>
   );
 }
@@ -80,21 +81,18 @@ export function SettingsTailscale() {
   if (!ts) return <Alert color="red">{query.error?.message ?? 'Could not load Tailscale.'}</Alert>;
   return (
     <Stack>
-      <Card withBorder>
+      <SectionCard h="auto" title="Tailscale">
         <Stack gap="xs">
-          <Title order={5}>Tailscale</Title>
           <Text size="sm">State: {STATE_WORD[ts.state] || ts.state}{ts.reason ? `: ${ts.reason}` : ''}</Text>
           {ts.synced_at && <Text size="sm" title={when(ts.synced_at)}>Last sync: {ago(ts.synced_at)}</Text>}
           {ts.state === 'available' && <Text size="sm">Devices: {ts.counts.matched} matched, {ts.counts.suggested} suggested{ts.counts.ambiguous ? `, ${ts.counts.ambiguous} ambiguous` : ''}{ts.counts.pruned ? `, ${ts.counts.pruned} pruned last time` : ''}</Text>}
-          <Group><Button variant="default" loading={act.isPending} onClick={() => act.mutate({ path: 'sync', done: 'Synced' })}>Sync now</Button></Group>
+          <Actions><Button variant="default" loading={act.isPending} onClick={() => act.mutate({ path: 'sync', done: 'Synced' })}>Sync now</Button></Actions>
         </Stack>
-      </Card>
+      </SectionCard>
       <Form s={ts.settings} />
       {ts.suggestions.length > 0 && (
-        <Card withBorder>
+        <SectionCard h="auto" title={`On your tailnet, not in the registry (${ts.suggestions.length})`} description={<>Machines Tailscale knows that no device claims yet. Add makes a device entity for it; Dismiss keeps it out for good.</>}>
           <Stack gap="xs">
-            <Title order={5}>On your tailnet, not in the registry ({ts.suggestions.length})</Title>
-            <Text size="sm" c="dimmed">Machines Tailscale knows that no device claims yet. Add makes a device entity for it; Dismiss keeps it out for good.</Text>
             {ts.suggestions.map((p) => (
               <Group key={p.id} justify="space-between">
                 <Text size="sm">{[p.hostname, p.os ? OS[p.os.toLowerCase()] || p.os : '', p.online ? 'online' : p.last_seen ? `last seen ${ago(p.last_seen)}` : ''].filter(Boolean).join(', ')}</Text>
@@ -105,7 +103,7 @@ export function SettingsTailscale() {
               </Group>
             ))}
           </Stack>
-        </Card>
+        </SectionCard>
       )}
     </Stack>
   );

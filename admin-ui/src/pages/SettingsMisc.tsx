@@ -1,7 +1,8 @@
-import { Alert, Button, Card, Group, Kbd, SegmentedControl, Skeleton, Stack, Table, Text, Title, useMantineColorScheme } from '@mantine/core';
+import { Alert, Button, Group, Kbd, SegmentedControl, Skeleton, Stack, Table, useMantineColorScheme } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { SectionCard } from '../components/ui';
 import { bytes, everyWords } from './SettingsBackups';
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -13,14 +14,12 @@ const span = (s: number) => {
 export function Appearance() {
   const { colorScheme, setColorScheme } = useMantineColorScheme();
   return (
-    <Card withBorder>
+    <SectionCard h="auto" title="Theme" description={<>System follows your device. The choice is kept in this browser.</>}>
       <Stack align="flex-start">
-        <Title order={5}>Theme</Title>
-        <Text size="sm" c="dimmed">System follows your device. The choice is kept in this browser.</Text>
         <SegmentedControl value={colorScheme} onChange={(v) => setColorScheme(v as 'auto' | 'light' | 'dark')}
           data={[{ value: 'auto', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} />
       </Stack>
-    </Card>
+    </SectionCard>
   );
 }
 
@@ -37,29 +36,25 @@ export function Account() {
     window.location.assign('/admin/');
   };
   return (
-    <Card withBorder>
-      <Stack align="flex-start">
-        <Title order={5}>Session</Title>
-        <Text size="sm" c="dimmed">
+    <SectionCard h="auto" title="Session" description={<>
           {expires ? `Signed in until ${when(expires)} (${left > 0 ? `${span(left)} left` : 'ended'}). Sessions last 12 hours; signing in again starts a new one.` : 'Signed in.'}
-        </Text>
+        </>}>
+      <Stack align="flex-start">
         <Button variant="default" loading={leaving} onClick={signOut}>Sign out</Button>
       </Stack>
-    </Card>
+    </SectionCard>
   );
 }
 
 export function Shortcuts() {
   return (
-    <Card withBorder>
-      <Stack align="flex-start">
-        <Title order={5}>Keyboard shortcuts</Title>
-        <Text size="sm" c="dimmed">
+    <SectionCard h="auto" title="Keyboard shortcuts" description={<>
           This new app has no keyboard shortcuts of its own yet. The letter shortcuts (<Kbd>G</Kbd> then a letter, <Kbd>/</Kbd>, <Kbd>?</Kbd>) and the command palette work in the current admin.
-        </Text>
+        </>}>
+      <Stack align="flex-start">
         <Button component="a" href="/admin/#/settings/shortcuts" variant="default">See the list in the current admin</Button>
       </Stack>
-    </Card>
+    </SectionCard>
   );
 }
 
@@ -86,15 +81,14 @@ export function About() {
     ['Backups', `${o.backups.newest ? `${copies}, newest ${when(o.backups.newest.modifiedAt)}` : 'None yet'}${status.enabled ? ` (${everyWords(status.everyHours)})` : ' (automatic backups are off)'}`],
   ];
   return (
-    <Card withBorder>
+    <SectionCard h="auto" title="This hub">
       <Stack>
-        <Title order={5}>This hub</Title>
         <Group>
           <Table withRowBorders={false}>
             <Table.Tbody>{facts.map(([k, v]) => <Table.Tr key={k}><Table.Th w={130}>{k}</Table.Th><Table.Td>{v}</Table.Td></Table.Tr>)}</Table.Tbody>
           </Table>
         </Group>
       </Stack>
-    </Card>
+    </SectionCard>
   );
 }

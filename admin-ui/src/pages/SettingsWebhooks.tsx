@@ -1,8 +1,9 @@
-import { Alert, Button, Card, Checkbox, Group, Modal, PasswordInput, Select, Skeleton, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Button, Card, Checkbox, Group, Modal, PasswordInput, Select, Skeleton, Stack, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { api, ApiError } from '../api';
+import { Actions, SectionCard } from '../components/ui';
 
 interface Webhook {
   id: number; name: string; host: string; auth_mode: string; has_secret: boolean; min_severity: string; domains: string[] | null;
@@ -77,7 +78,7 @@ function WebhookForm({ existing: w, onDone }: { existing: Webhook | null; onDone
           ? <Checkbox label="On" checked={f.enabled} onChange={(e) => set({ enabled: e.currentTarget.checked })} />
           : <Select label="First check" allowDeselect={false} data={START} value={f.start} onChange={(v) => set({ start: v! })} />}
         {error && !['name', 'url', 'auth_mode', 'secret', 'min_severity', 'domains'].includes(error.field ?? '') && <Alert color="red">{error.message}</Alert>}
-        <Group justify="flex-end"><Button type="submit" loading={busy}>{w ? 'Save' : 'Add webhook'}</Button></Group>
+        <Actions><Button type="submit" loading={busy}>{w ? 'Save' : 'Add webhook'}</Button></Actions>
       </Stack>
     </form>
   );
@@ -118,9 +119,8 @@ export function SettingsWebhooks() {
   if (!query.data) return <Alert color="red">{query.error?.message ?? 'Could not load the webhooks.'}</Alert>;
   const hooks = query.data.webhooks;
   return (
-    <Stack>
-      <Title order={5}>Webhooks</Title>
-      <Text size="sm" c="dimmed">Push the briefing's changes to another system, such as the VorteX Axis inbox. Each message says what changed and carries no booking references, addresses or document numbers. Setting these up is for people at this dashboard only: agents cannot see or change them.</Text>
+    <SectionCard h="auto" title="Webhooks" description={<>Push the briefing's changes to another system, such as the VorteX Axis inbox. Each message says what changed and carries no booking references, addresses or document numbers. Setting these up is for people at this dashboard only: agents cannot see or change them.</>}>
+      <Stack>
       {!hooks.length && <Text size="sm">No webhooks yet.</Text>}
       {hooks.map((w) => (
         <Card key={w.id} withBorder>
@@ -137,7 +137,7 @@ export function SettingsWebhooks() {
           </Stack>
         </Card>
       ))}
-      <Group><Button onClick={() => setEditing('new')}>Add webhook</Button></Group>
+      <Actions><Button onClick={() => setEditing('new')}>Add webhook</Button></Actions>
       <Modal opened={editing !== null} onClose={() => setEditing(null)} title={editing && editing !== 'new' ? `Edit ${editing.name}` : 'Add a webhook'}>
         {editing !== null && <WebhookForm existing={editing === 'new' ? null : editing} onDone={() => { setEditing(null); reload(); }} />}
       </Modal>
@@ -150,6 +150,7 @@ export function SettingsWebhooks() {
           </Group>
         </Stack>
       </Modal>
-    </Stack>
+      </Stack>
+    </SectionCard>
   );
 }
