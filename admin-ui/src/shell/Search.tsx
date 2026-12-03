@@ -19,6 +19,8 @@ export function Search() {
 
   const trips = useQuery({ queryKey: ['trips', 'list'], queryFn: () => api<{ trips: { id: number; title: string; start_date?: string | null }[] }>('/trips?limit=200'), enabled: used });
 
+  const notes = useQuery({ queryKey: ['notes', 'search'], queryFn: () => api<{ notes: { id: number; title: string; kind: string }[] }>('/notes?limit=200'), enabled: used });
+
   const records = (base: string, list: Named[] | undefined, Icon: typeof IconFolder): SpotlightActionData[] =>
     (list ?? []).map((r) => ({
       id: `${base}-${r.slug}`,
@@ -34,7 +36,8 @@ export function Search() {
     { group: 'Papers', actions: records('papers', papers.data?.papers, IconBook2) },
     { group: 'Deadlines', actions: (deadlines.data?.deadlines ?? []).map((d) => ({ id: `deadline-${d.id}`, label: d.title, description: `due ${d.due_date}`, leftSection: <IconCalendarDue size={18} />, onClick: () => navigate(`/deadlines?id=${d.id}`) })) },
     { group: 'Trips', actions: (trips.data?.trips ?? []).map((t) => ({ id: `trip-${t.id}`, label: t.title, description: t.start_date ?? '', onClick: () => navigate(`/trips?id=${t.id}`) })) },
-    { group: 'Add', actions: [['/flights', 'Add flight'], ['/trips', 'New trip'], ['/deadlines', 'Add deadline'], ['/preferences', 'Add preference'], ['/places', 'New place'], ['/lifelog', 'New episode']].map(([to, label]) => ({ id: `new-${to}`, label, leftSection: <IconPlus size={18} />, onClick: () => navigate(`${to}?new=1`) })) },
+    { group: 'Notes', actions: (notes.data?.notes ?? []).map((n) => ({ id: `note-${n.id}`, label: n.title, description: n.kind, onClick: () => navigate(`/notes/${n.id}`) })) },
+    { group: 'Add', actions: [['/flights', 'Add flight'], ['/trips', 'New trip'], ['/deadlines', 'Add deadline'], ['/preferences', 'Add preference'], ['/places', 'New place'], ['/lifelog', 'New episode'], ['/notes/new', 'New note']].map(([to, label]) => ({ id: `new-${to}`, label, leftSection: <IconPlus size={18} />, onClick: () => navigate(`${to}?new=1`) })) },
   ];
 
   return (
