@@ -180,6 +180,8 @@ function checkIncoming(cfg, base, files) {
 /* ---------- pull ---------- */
 
 async function run(db, cfg, slug, id, key, url) {
+    // A paper added in the hub has no folder yet: its first pull makes it (the slug is a validated paper record here).
+    if (/^[a-z0-9][a-z0-9-]{0,39}$/.test(slug)) fs.mkdirSync(path.join(cfg.repo, 'papers', slug), { recursive: true });
     const base = pg.paperDir(cfg, slug);
     const tmpRoot = path.join(cfg.dir, 'overleaf-tmp');
     fs.mkdirSync(tmpRoot, { recursive: true });
