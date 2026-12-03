@@ -1,6 +1,6 @@
 import { Spotlight, SpotlightActionData, SpotlightActionGroupData } from '@mantine/spotlight';
 import { useQuery } from '@tanstack/react-query';
-import { IconBook2, IconFolder, IconSearch } from '@tabler/icons-react';
+import { IconBook2, IconCalendarDue, IconFolder, IconPlus, IconSearch } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
@@ -15,6 +15,8 @@ export function Search() {
   const projects = useQuery({ queryKey: ['projects', 'list'], queryFn: () => api<{ projects: Named[] }>('/projects?limit=200'), enabled: used });
   const papers = useQuery({ queryKey: ['papers', 'list'], queryFn: () => api<{ papers: Named[] }>('/papers?limit=200'), enabled: used });
 
+  const deadlines = useQuery({ queryKey: ['deadlines', 'list', 'active'], queryFn: () => api<{ deadlines: { id: number; title: string; due_date: string }[] }>('/deadlines?status=active&limit=200'), enabled: used });
+
   const records = (base: string, list: Named[] | undefined, Icon: typeof IconFolder): SpotlightActionData[] =>
     (list ?? []).map((r) => ({
       id: `${base}-${r.slug}`,
@@ -28,6 +30,8 @@ export function Search() {
     { group: 'Pages', actions: NAV.map((n) => ({ id: n.to, label: n.label, leftSection: <n.icon size={18} />, onClick: () => navigate(n.to) })) },
     { group: 'Projects', actions: records('projects', projects.data?.projects, IconFolder) },
     { group: 'Papers', actions: records('papers', papers.data?.papers, IconBook2) },
+    { group: 'Deadlines', actions: (deadlines.data?.deadlines ?? []).map((d) => ({ id: `deadline-${d.id}`, label: d.title, description: `due ${d.due_date}`, leftSection: <IconCalendarDue size={18} />, onClick: () => navigate(`/deadlines?id=${d.id}`) })) },
+    { group: 'Add', actions: [['/deadlines', 'Add deadline'], ['/preferences', 'Add preference']].map(([to, label]) => ({ id: `new-${to}`, label, leftSection: <IconPlus size={18} />, onClick: () => navigate(`${to}?new=1`) })) },
   ];
 
   return (
@@ -40,7 +44,7 @@ export function Search() {
       maxHeight={420}
       nothingFound={projects.isFetching || papers.isFetching ? 'Loading…' : 'Nothing found'}
       highlightQuery
-      searchProps={{ leftSection: <IconSearch size={18} />, placeholder: 'Search pages, projects, papers…' }}
+      searchProps={{ leftSection: <IconSearch size={18} />, placeholder: 'Search pages, projects, papers, deadlines…' }}
     />
   );
 }
