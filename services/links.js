@@ -29,6 +29,8 @@ const DESCRIBE = {
     entities: (db, id) => { const r = db.prepare('SELECT name, kind FROM entities WHERE id = ?').get(id); return r && { title: r.name, kind: r.kind }; },
     // A project is linked by its slug, which never changes. Title and first category only.
     projects: (db, id) => { const r = db.prepare('SELECT slug, title, (SELECT value FROM json_each(categories) LIMIT 1) AS kind, date_sort FROM projects WHERE slug = ? COLLATE NOCASE').get(id); return r && { id: r.slug, title: r.title, kind: r.kind || undefined, date: r.date_sort || undefined }; },
+    // A paper is linked by its slug, which never changes. Title and status only.
+    papers: (db, id) => { const r = db.prepare('SELECT slug, title, status, deadline FROM papers WHERE slug = ? COLLATE NOCASE').get(id); return r && { id: r.slug, title: r.title, kind: r.status, date: r.deadline || undefined }; },
     // A machine is linked by its device or network entity's id (the two are one node). Name and kind only.
     machines: (db, id) => { const r = db.prepare(`SELECT e.id, e.name, e.kind FROM machines m JOIN entities e ON e.id = m.entity_id WHERE e.id = ? AND e.kind IN ('device', 'network')`).get(id); return r && { id: String(r.id), title: r.name, kind: r.kind }; },
     // Titles only, never the body. A note in the trash does not exist for links.

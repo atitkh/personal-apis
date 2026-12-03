@@ -2,10 +2,13 @@
 // with a small `action` enum.
 // Each domain declares its tool in services/mcp/domains/<domain>.js:
 //   domain     the name in services/domains.js (must exist there)
+//   tool       the MCP tool name (default: the domain). A second tool of one domain (paper_files next to papers) sets `tool` and
+//              `secondary: true`; it shares the domain's mode and scopes and is not listed again in hub_overview
 //   readScope  needed to see the tool at all
 //   actions    { name: { scope, write?, describe } }; write actions also need the domain's mcp_mode = write
 //   input(z, actions)  zod fields besides `action` (actions = what this key may use)
 //   run(action, args, { db, key })  returns a plain object
+//   maxResultChars  optional bigger cap for a tool that returns whole files (default util.MAX_RESULT_CHARS)
 //   untrusted  results carry outside text: prefix them with util.DATA_NOTE
 //   brief(db)  optional, short items for hub_overview
 // What a key sees is worked out per request; a tool or action the key cannot use is not listed, and every
@@ -53,13 +56,14 @@ function visibleTools(conn, key) {
     return TOOLS.map((def) => ({ def, actions: visibleActions(conn, def, key) })).filter((t) => t.actions.length > 0);
 }
 
-function capResult(text) {
-    if (text.length <= MAX_RESULT_CHARS) return text;
-    return `${text.slice(0, MAX_RESULT_CHARS)}\n${truncMarker(MAX_RESULT_CHARS, text.length)}`;
+function capResult(text, max = MAX_RESULT_CHARS) {
+    if (text.length <= max) return text;
+    return `${text.slice(0, max)}\n${truncMarker(max, text.length)}`;
 }
 
-const textResult = (data, untrusted) => ({
-    content: [{ type: 'text', text: capResult(`${untrusted ? `${DATA_NOTE}\n` : ''}${JSON.stringify(data, null, 1)}`) }],
+// `max`: a tool that returns whole files (papers) declares its own cap (def.maxResultChars); the others keep MAX_RESULT_CHARS.
+const textResult = (data, untrusted, max) => ({
+    content: [{ type: 'text', text: capResult(`${untrusted ? `${DATA_NOTE}\n` : ''}${JSON.stringify(data, null, 1)}`, max) }],
 });
 
 const errorResult = (code, message) => ({
@@ -80,7 +84,7 @@ function overview(conn, key) {
     const tools = visibleTools(conn, key);
     const out = {
         key: key.name,
-        domains: tools.map(({ def, actions }) => {
+        domains: tools.filter(({ def }) => !def.secondary).map(({ def, actions }) => {
             const decl = domains.REGISTRY[def.domain];
             let stats = {};
             try { stats = decl.stats(conn) || {}; } catch (err) { stats = {}; }
@@ -98,7 +102,7 @@ function overview(conn, key) {
     };
     let untrusted = false;
     for (const { def } of tools) {
-        if (!def.brief) continue;
+        if (!def.brief || def.secondary) continue;
         const items = def.brief(conn);
         if (items.length && def.untrusted) untrusted = true;
         out.brief.push(...items.map((i) => ({ domain: def.domain, ...i })));
@@ -184,8 +188,8 @@ function buildServer(conn, key, report = () => {}) {
 
     for (const { def, actions } of visibleTools(conn, key)) {
         const writes = actions.some((a) => def.actions[a].write);
-        server.registerTool(def.domain, {
-            title: domains.REGISTRY[def.domain].title,
+        server.registerTool(def.tool || def.domain, {
+            title: def.title || domains.REGISTRY[def.domain].title,
             description: describe(def, actions),
             inputSchema: { action: z.enum(actions).describe('What to do'), ...def.input(z, actions) },
             annotations: { readOnlyHint: !writes, destructiveHint: false, idempotentHint: !writes, openWorldHint: false },
@@ -198,7 +202,7 @@ function buildServer(conn, key, report = () => {}) {
                 }
                 const data = await def.run(args.action, args, { db: live, key });
                 report(extra.requestId, { ok: true });
-                return textResult(data, def.untrusted);
+                return textResult(data, def.untrusted, def.maxResultChars);
             } catch (err) {
                 const result = toError(err);
                 report(extra.requestId, { ok: false, error: JSON.parse(result.content[0].text).error });

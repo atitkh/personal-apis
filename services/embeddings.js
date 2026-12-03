@@ -159,6 +159,12 @@ const SOURCES = {
         try { tech = JSON.parse(r.tech); } catch (e) { tech = []; }
         return { id: r.slug, title: r.title, text: [r.title, r.kind, r.status, r.summary, tech.join(', '), r.next_step, r.stack_notes, r.notes_md].filter(Boolean).join('. '), snippet: r.summary || r.next_step || r.kind, date: r.date_sort || undefined, kind: r.kind || undefined };
     }),
+    // Title, venue, status, tags, brief and next step. Never the log, the Overleaf link or file text.
+    papers: (db) => db.prepare('SELECT slug, title, venue, status, tags, brief, next_step, deadline FROM papers').all().map((r) => {
+        let tags = [];
+        try { tags = JSON.parse(r.tags); } catch (e) { tags = []; }
+        return { id: r.slug, title: r.title, text: [r.title, r.venue, r.status, tags.join(', '), r.brief, r.next_step].filter(Boolean).join('. '), snippet: r.brief || r.next_step || r.venue || r.status, date: r.deadline || undefined, kind: r.status };
+    }),
     // Name, aliases, role, specs, site and owner. Never the access notes or the vault name. Keyed by the entity id.
     machines: (db) => db.prepare(`SELECT e.id, e.name, e.kind, e.aliases, m.role, m.os, m.cpu, m.ram, m.gpu, m.storage, m.site, m.owner FROM machines m JOIN entities e ON e.id = m.entity_id WHERE e.kind IN ('device', 'network')`).all().map((r) => {
         let al = [];

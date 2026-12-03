@@ -20,9 +20,9 @@ function tools() {
         { tool: 'hub_briefing', domain: null, general: true, title: 'Hub briefing', scope: registry.GENERAL.hub_briefing, actions: [] },
         { tool: 'hub_search', domain: null, general: true, title: 'Hub search', scope: registry.GENERAL.hub_search, actions: [] },
         ...registry.TOOLS.map((def) => ({
-            tool: def.domain,
+            tool: def.tool || def.domain,
             domain: def.domain,
-            title: domains.REGISTRY[def.domain].title,
+            title: def.title || domains.REGISTRY[def.domain].title,
             readScope: def.readScope,
             actions: Object.entries(def.actions).map(([name, a]) => ({ name, scope: a.scope, write: Boolean(a.write) })),
         })),
@@ -33,7 +33,7 @@ function tools() {
 function visibleFor(conn, key) {
     if (key.revoked_at) return [];
     return registry.visibleTools(conn, key).map(({ def, actions }) => ({
-        tool: def.domain,
+        tool: def.tool || def.domain,
         actions,
         writes: actions.some((a) => def.actions[a].write),
     }));

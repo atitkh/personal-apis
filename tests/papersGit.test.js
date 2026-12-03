@@ -269,3 +269,28 @@ describe('author', () => {
         expect(pg.authorEnv('').GIT_AUTHOR_EMAIL).toBe('hub@papers.hub.invalid');
     });
 });
+
+describe('check (citations and references)', () => {
+    const { check } = require('../services/papersCheck');
+    test('missing, unused, placeholder, duplicate, undefined refs, comments ignored', () => {
+        const r = check([
+            { path: 'paper/main.tex', text: '\\cite{a,b} \\citep[p.~3]{c} \\cite{TODO} % \\cite{commented}\nSee \\ref{fig:x} and \\autoref{sec:y}. \\label{sec:y}\n\\label{fig:z} \\label{fig:z}\n' },
+            { path: 'paper/r.bib', text: '@article{a, title={A}}\n@inproceedings{c,\n}\n@misc{d, x={1}}\n@article{a, title={dup}}\n@comment{zzz}\n' },
+        ]);
+        expect(r.ok).toBe(false);
+        expect(r.missing_keys.map((m) => m.key)).toEqual(['b']);
+        expect(r.placeholder_keys.map((m) => m.key)).toEqual(['TODO']);
+        expect(r.unused_bib_entries.map((m) => m.key)).toEqual(['d']);
+        expect(r.undefined_refs.map((m) => m.key)).toEqual(['fig:x']);
+        expect(r.duplicate_bib_keys.map((m) => m.key)).toEqual(['a']);
+        expect(r.duplicate_labels.map((m) => m.key)).toEqual(['fig:z']);
+        expect(r.missing_keys[0]).toMatchObject({ path: 'paper/main.tex', line: 1 });
+        expect(r.counts).toMatchObject({ tex_files: 1, bib_entries: 3 });
+    });
+
+    test('a clean paper is ok; nocite{*} hides unused', () => {
+        const r = check([{ path: 'a.tex', text: '\\cite{k} \\nocite{*}\n\\label{l}\\ref{l}' }, { path: 'a.bib', text: '@book{k,\n}\n@book{z,\n}' }]);
+        expect(r.ok).toBe(true);
+        expect(r.unused_bib_entries).toEqual([]);
+    });
+});

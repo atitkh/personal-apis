@@ -287,6 +287,7 @@ function choices(conn) {
     const registry = require('./mcp/registry');
     const read = Object.values(registry.GENERAL).map((scope) => ({ scope, label: GENERAL_LABELS[scope] || scope, domain: null, checked: true }));
     const write = [];
+    const offered = new Set(read.map((r) => r.scope));
     for (const def of registry.TOOLS) {
         if (!domains.isEnabled(conn, def.domain) || domains.mcpMode(conn, def.domain) === 'off') continue;
         const title = domains.REGISTRY[def.domain].title;
@@ -294,8 +295,8 @@ function choices(conn) {
         const reads = new Set([def.readScope]);
         const writes = new Set();
         for (const a of Object.values(def.actions)) (a.write ? writes : reads).add(apiKeys.normaliseScope(a.scope));
-        for (const scope of reads) read.push({ scope, label: `${title}: ${scope.split(':')[1]}`, domain: def.domain, checked: !sensitive });
-        for (const scope of writes) if (!reads.has(scope)) write.push({ scope, label: `${title}: ${scope.split(':')[1]}`, domain: def.domain, checked: false });
+        for (const scope of reads) if (!offered.has(scope)) { offered.add(scope); read.push({ scope, label: `${title}: ${scope.split(':')[1]}`, domain: def.domain, checked: !sensitive }); }
+        for (const scope of writes) if (!reads.has(scope) && !offered.has(scope)) { offered.add(scope); write.push({ scope, label: `${title}: ${scope.split(':')[1]}`, domain: def.domain, checked: false }); }
     }
     return { read, write };
 }

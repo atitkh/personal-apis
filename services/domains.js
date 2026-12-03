@@ -89,6 +89,18 @@ const REGISTRY = {
         defaultEnabled: true,
         stats: (db) => require('./machines').stats(db),
     },
+    // Papers Atit writes (services/papers.js): the index card per paper (status, venue, deadline, brief, log, linked projects); the files live in the
+    // Papers-Hub git clone (services/papersGit.js) and are reached with the MCP tool paper_files. SENSITIVE: a "*" key does not reach it
+    // (services/apiKeys.js) and the OAuth consent page leaves it unticked. Agent tools services/mcp/domains/papers.js and paperFiles.js.
+    // Briefing hook: a deadline within 30 days.
+    papers: {
+        title: 'Papers',
+        sensitivity: 'private',   // unpublished research text, co-authors, deadlines
+        storage: 'db',
+        defaultEnabled: true,
+        stats: (db) => require('./papers').stats(db),
+        briefing: (db, o) => require('./briefingHooks').papers(db, o),
+    },
     // Links between records of any two domains (services/links.js). Agent tool services/mcp/domains/links.js; no briefing hook.
     links: {
         title: 'Links',

@@ -30,6 +30,11 @@ function canon(db, domain, id) {
     if (domain === 'entities' && /^\d+$/.test(String(id)) && domains.exists('machines') && domains.isEnabled(db, 'machines')) {
         if (db.prepare(`SELECT 1 FROM machines m JOIN entities e ON e.id = m.entity_id WHERE e.id = ? AND e.kind IN ('device', 'network')`).get(Number(id))) return ['machines', String(id)];
     }
+    // And a paper entity and its paper record (migration 035): the node is the record, id = the slug.
+    if (domain === 'entities' && /^\d+$/.test(String(id)) && domains.exists('papers') && domains.isEnabled(db, 'papers')) {
+        const r = db.prepare('SELECT slug FROM papers WHERE entity_id = ?').get(Number(id));
+        if (r) return ['papers', r.slug];
+    }
     return [domain, String(id)];
 }
 // Every (domain, id) a node's links may be stored under.
@@ -40,6 +45,10 @@ function identities(db, domain, id) {
         if (r && r.entity_id != null) out.push(['entities', String(r.entity_id)]);
     }
     if (domain === 'machines') out.push(['entities', String(id)]);
+    if (domain === 'papers') {
+        const r = db.prepare('SELECT entity_id FROM papers WHERE slug = ? COLLATE NOCASE').get(String(id));
+        if (r && r.entity_id != null) out.push(['entities', String(r.entity_id)]);
+    }
     return out;
 }
 const idClause = (ids) => ids.map(() => '(from_domain = ? AND from_id = ?) OR (to_domain = ? AND to_id = ?)').join(' OR ');
@@ -213,10 +222,11 @@ function hubs(db, { limit = 12 } = {}) {
 
 // Listers for the domains that live in the database (portfolio is a file, digests are linked by the nightly job).
 const LISTERS = {
-    entities: (db) => db.prepare(`SELECT id, name AS title, kind FROM entities WHERE id NOT IN (SELECT entity_id FROM projects WHERE entity_id IS NOT NULL)
+    entities: (db) => db.prepare(`SELECT id, name AS title, kind FROM entities WHERE id NOT IN (SELECT entity_id FROM projects WHERE entity_id IS NOT NULL) AND id NOT IN (SELECT entity_id FROM papers WHERE entity_id IS NOT NULL)
         ${domains.isEnabled(db, 'machines') ? "AND id NOT IN (SELECT entity_id FROM machines)" : ''} ORDER BY kind, name`).all(),
     machines: (db) => db.prepare(`SELECT e.id, e.name AS title, e.kind FROM machines m JOIN entities e ON e.id = m.entity_id WHERE e.kind IN ('device', 'network') ORDER BY e.kind, e.name`).all(),
     projects: (db) => db.prepare('SELECT slug AS id, title, (SELECT value FROM json_each(categories) LIMIT 1) AS kind, date_sort AS date FROM projects ORDER BY title COLLATE NOCASE').all(),
+    papers: (db) => db.prepare('SELECT slug AS id, title, status AS kind, deadline AS date FROM papers ORDER BY title COLLATE NOCASE').all(),
     notes: (db) => db.prepare('SELECT id, title, kind, substr(updated_at, 1, 10) AS date FROM notes WHERE removed_at IS NULL ORDER BY updated_at DESC').all(),
     trips: (db) => db.prepare('SELECT id, title, kind, start_date AS date FROM trips ORDER BY start_date DESC').all(),
     places: (db) => db.prepare('SELECT id, label AS title, kind FROM places ORDER BY label').all(),
@@ -235,6 +245,9 @@ function unlinked(db, { domain, limit = 50 } = {}) {
     // a record and its entity are one node: linked at either end counts as linked
     for (const p of db.prepare('SELECT slug, entity_id FROM projects WHERE entity_id IS NOT NULL').all()) {
         if (linked.entities && linked.entities.has(String(p.entity_id))) (linked.projects || (linked.projects = new Set())).add(p.slug);
+    }
+    for (const p of db.prepare('SELECT slug, entity_id FROM papers WHERE entity_id IS NOT NULL').all()) {
+        if (linked.entities && linked.entities.has(String(p.entity_id))) (linked.papers || (linked.papers = new Set())).add(p.slug);
     }
     for (const m of db.prepare(`SELECT e.id FROM machines m JOIN entities e ON e.id = m.entity_id WHERE e.kind IN ('device', 'network')`).all()) {
         if (linked.entities && linked.entities.has(String(m.id))) (linked.machines || (linked.machines = new Set())).add(String(m.id));

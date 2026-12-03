@@ -92,11 +92,11 @@ const ADAPTERS = {
     // Name, aliases, kind and notes: what a person types to find someone. Names are content, so only this safe text.
     entities(db, terms, limit) {
         const w = where(['kind', 'name', 'aliases', 'notes'], terms);
-        return db.prepare(`SELECT id, kind, name, aliases, notes, (SELECT slug FROM projects p WHERE p.entity_id = entities.id) AS project_slug FROM entities WHERE ${w.sql} ORDER BY kind, name COLLATE NOCASE LIMIT ?`)
+        return db.prepare(`SELECT id, kind, name, aliases, notes, (SELECT slug FROM projects p WHERE p.entity_id = entities.id) AS project_slug, (SELECT slug FROM papers pp WHERE pp.entity_id = entities.id) AS paper_slug FROM entities WHERE ${w.sql} ORDER BY kind, name COLLATE NOCASE LIMIT ?`)
             .all(...w.args, limit).map((r) => {
                 let al = [];
                 try { al = JSON.parse(r.aliases); } catch (e) { al = []; }
-                return { id: r.id, title: clip(r.name, TITLE_CHARS), snippet: snippetOf([al.join(', '), r.notes].filter(Boolean).join(' · ') || r.kind, terms), kind: r.kind, ...(r.project_slug ? { project_slug: r.project_slug } : {}) };
+                return { id: r.id, title: clip(r.name, TITLE_CHARS), snippet: snippetOf([al.join(', '), r.notes].filter(Boolean).join(' · ') || r.kind, terms), kind: r.kind, ...(r.project_slug ? { project_slug: r.project_slug } : {}), ...(r.paper_slug ? { paper_slug: r.paper_slug } : {}) };
             });
     },
 
@@ -111,6 +111,17 @@ const ADAPTERS = {
             date: r.date_sort || undefined,
             kind: r.kind || undefined,
         }));
+    },
+
+    // Title, slug, venue, status, tags, brief, next step and co-authors of a paper. Never the log, the Overleaf link or any file text.
+    papers(db, terms, limit) {
+        const w = where(['title', 'slug', 'venue', 'status', 'tags', 'co_authors', 'brief', 'next_step'], terms);
+        return db.prepare(`SELECT slug, title, venue, status, brief, next_step, deadline FROM papers WHERE ${w.sql} ORDER BY title COLLATE NOCASE LIMIT ?`)
+            .all(...w.args, limit).map((r) => ({
+                id: r.slug, title: clip(r.title, TITLE_CHARS),
+                snippet: snippetOf([r.brief, r.next_step, r.venue].filter(Boolean).join(' · '), terms) || clip(r.status, 40),
+                date: r.deadline || undefined, kind: r.status,
+            }));
     },
 
     // Name, aliases, role, specs, site and owner of a device or network. Never the access notes, the vault name or anything about hosts or Tailscale.
@@ -247,7 +258,7 @@ function search(db, q, { domains: only, visible = null, perDomain } = {}) {
         if (!results.length) continue;
         groups.push({ domain: name, title: domains.REGISTRY[name].title, count: results.length, results });
     }
-    return { query: String(q).slice(0, MAX_Q), terms, ...oneNodePerMachine(db, oneNodePerProject(db, groups, visible, asked).groups, visible, asked) };
+    return { query: String(q).slice(0, MAX_Q), terms, ...oneNodePerPaper(db, oneNodePerMachine(db, oneNodePerProject(db, groups, visible, asked).groups, visible, asked).groups, visible, asked) };
 }
 
 // A project entity that has a project record is that record (migration 030): its hit is shown once, as the record. When the
@@ -266,6 +277,31 @@ function oneNodePerProject(db, groups, visible, asked) {
         if (!p) { keep.push(r); continue; }
         if (!pg) { pg = { domain: 'projects', title: domains.REGISTRY.projects.title, count: 0, results: [] }; groups.splice(groups.indexOf(eg) + 1, 0, pg); }
         pg.results.push({ domain: 'projects', id: p.slug, title: clip(p.title, TITLE_CHARS), snippet: r.snippet, kind: p.kind || undefined, entity_id: r.id });
+    }
+    eg.results = keep;
+    eg.count = keep.length;
+    for (const g of groups) g.count = g.results.length;
+    const out = groups.filter((g) => g.count);
+    return { groups: out, total: out.reduce((n, g) => n + g.count, 0) };
+}
+
+// A paper entity that has a paper record is that record (migration 035): its entity hit is shown once, as the paper (when the papers group is
+// searched, visible and on); otherwise the entity hit stays as it is.
+function oneNodePerPaper(db, groups, visible, asked) {
+    const done = () => ({ groups, total: groups.reduce((n, g) => n + g.count, 0) });
+    const eg = groups.find((g) => g.domain === 'entities');
+    if (!eg || !eg.results.some((r) => r.paper_slug)) return done();
+    if ((visible && !visible.includes('papers')) || (asked && !asked.has('papers')) || !domains.isEnabled(db, 'papers')) return done();
+    let pg = groups.find((g) => g.domain === 'papers');
+    const keep = [];
+    for (const r of eg.results) {
+        if (!r.paper_slug) { keep.push(r); continue; }
+        const hit = pg && pg.results.find((x) => String(x.id).toLowerCase() === r.paper_slug.toLowerCase());
+        if (hit) { hit.entity_id = r.id; continue; }
+        const p = db.prepare('SELECT slug, title, status FROM papers WHERE slug = ? COLLATE NOCASE').get(r.paper_slug);
+        if (!p) { keep.push(r); continue; }
+        if (!pg) { pg = { domain: 'papers', title: domains.REGISTRY.papers.title, count: 0, results: [] }; groups.splice(groups.indexOf(eg) + 1, 0, pg); }
+        pg.results.push({ domain: 'papers', id: p.slug, title: clip(p.title, TITLE_CHARS), snippet: r.snippet, kind: p.status, entity_id: r.id });
     }
     eg.results = keep;
     eg.count = keep.length;

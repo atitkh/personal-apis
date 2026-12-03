@@ -15,7 +15,7 @@
 // leaves this module passes redact().
 //
 // PATH GUARD: no empty path, no absolute path, no `..`, no `.git` part, no backslash or NUL, no symlink on the way (read or write).
-// CAPS: read 200 KB by default (an explicit larger max_bytes up to 1 MB), write 2 MB, a binary file is listed with its size and hash
+// CAPS: read 200 KB by default (an explicit larger max_bytes up to 512 KB), write 2 MB, a binary file is listed with its size and hash
 // but never returned as text. Writes refuse on a sha256 mismatch ("file changed, read again").
 const fs = require('fs');
 const path = require('path');
@@ -26,7 +26,7 @@ const settings = require('./settings');
 const gitea = require('./adapters/gitea');
 
 const READ_DEFAULT = 200 * 1024;
-const READ_MAX = 1024 * 1024;
+const READ_MAX = 512 * 1024;
 const WRITE_MAX = 2 * 1024 * 1024;
 const HASH_MAX = 64 * 1024 * 1024;
 const TREE_MAX = 3000;
@@ -588,12 +588,20 @@ function diffFile(cfg, base, sub, { from, to }) {
             await needCommit(cfg, from, 'from');
             if (to) await needCommit(cfg, to, 'to');
             args = ['diff', '--no-color', '--no-ext-diff', '-U3', from, ...(to ? [to] : []), '--', g.rel];
-        } else args = ['diff', '--no-color', '--no-ext-diff', '-U3', 'HEAD~1', 'HEAD', '--', g.rel];
+        } else {
+            // the last commit that touched the file, against its parent
+            const last = (await git(cfg, ['log', '-1', '--format=%H', '--', g.rel])).stdout.trim();
+            if (!last) throw bad('not_found', `No commit touched ${g.rel}.`, 404);
+            const hasParent = (await git(cfg, ['rev-parse', '--verify', '--quiet', `${last}^`])).code === 0;
+            args = hasParent ? ['diff', '--no-color', '--no-ext-diff', '-U3', `${last}^`, last, '--', g.rel] : ['show', '--format=', '--no-color', last, '--', g.rel];
+            from = hasParent ? `${last.slice(0, 12)}^` : last.slice(0, 12);
+            to = last.slice(0, 12);
+        }
         const r = await git(cfg, args, { maxOut: 400 * 1024 });
         let diff = r.stdout;
         let truncated = false;
         if (diff.length > 60000) { diff = diff.slice(0, 60000); truncated = true; }
-        return { path: g.sub, from: from || 'HEAD~1', to: to || (from ? 'working tree' : 'HEAD'), diff, truncated };
+        return { path: g.sub, from, to: to || 'working tree', diff, truncated };
     });
 }
 

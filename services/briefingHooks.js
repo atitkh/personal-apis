@@ -197,4 +197,23 @@ function projects(db, { now }) {
     return { attention: [], upcoming: [...stale, ...hosts] };
 }
 
-module.exports = { flights, places, digests, deadlines, trips, entities, projects };
+// Papers still being written (idea, drafting, revision) with a deadline within 30 days (or passed in the last 7): one item per paper with a
+// stable id (papers:<slug>:deadline-<date>, so a moved deadline is a new item). Urgent within 3 days or passed, attention within 14, info
+// (upcoming) up to 30. Text: the title and the date only, never a brief, log or co-author.
+const PAPER_HORIZON = 30;
+function papers(db, { now }) {
+    const attention = [];
+    const upcoming = [];
+    const todayLocal = today(now, hubTz(db));
+    const rows = db.prepare("SELECT slug, title, deadline FROM papers WHERE status IN ('idea', 'drafting', 'revision') AND deadline IS NOT NULL ORDER BY deadline, slug").all();
+    for (const r of rows) {
+        const left = dayDiff(todayLocal, r.deadline);
+        if (left > PAPER_HORIZON || left < -7) continue;
+        const text = left < 0 ? `${r.title}: deadline passed ${plural(-left, 'day')} ago (${r.deadline})` : `${r.title}: deadline ${left === 0 ? 'today' : `in ${plural(left, 'day')}`} (${r.deadline})`;
+        const item = { id: `papers:${r.slug}:deadline-${r.deadline}`, severity: left <= 3 ? 'urgent' : left <= 14 ? 'attention' : 'info', text, date: r.deadline, ref: { domain: 'papers', id: r.slug } };
+        (left <= 14 ? attention : upcoming).push(item);
+    }
+    return { attention, upcoming };
+}
+
+module.exports = { flights, places, digests, deadlines, trips, entities, projects, papers };

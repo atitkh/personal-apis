@@ -11,7 +11,9 @@ const LEGACY_HUB_DELETES = [];
 // Agent actions that take a part out of a record (not a record): trip items are a trip's itinerary lines, which an
 // agent with trips:agent-write may add, change and take out again (plan decision 9). The trip itself stays and
 // deleting it remains dashboard-only. Anything added here is a decision, not a convenience.
-const MCP_PART_REMOVALS = ['trips.remove_item'];
+// paper_files delete (domain papers): removes a FILE inside a paper's git clone as a recoverable commit (confirm: true, history and restore bring it
+// back); the paper record itself cannot be deleted over MCP or /hub (stage 1 plan).
+const MCP_PART_REMOVALS = ['trips.remove_item', 'papers.delete'];
 
 describe('no delete over /hub or MCP', () => {
     test('/hub has no DELETE route at all', () => {

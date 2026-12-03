@@ -88,6 +88,7 @@ router.use('/deadlines', require('./deadlines')(handle));
 router.use('/trips', require('./trips')(handle));
 router.use('/projects', require('./projects')(handle));
 router.use('/machines', require('./machines')(handle));
+router.use('/papers', require('./papers')(handle));
 router.use('/links', require('./links')(handle));
 router.use('/preferences', require('./preferences')(handle));
 router.use('/entities', require('./entities')(handle));

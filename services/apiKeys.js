@@ -38,9 +38,9 @@ function parseScopes(scopes) {
     return normaliseList(clean);
 }
 
-// Domains so private that "*" does not reach them: a key needs `lifelog:*` or the named scopes, granted on purpose.
-// So every key that held "*" before lifelog existed keeps exactly what it had.
-const SENSITIVE_DOMAINS = ['lifelog'];
+// Domains so private that "*" does not reach them: a key needs `lifelog:*` / `papers:*` or the named scopes, granted on purpose (papers: the
+// paper files and the sync, edited by agents). So every key that held "*" before they existed keeps exactly what it had.
+const SENSITIVE_DOMAINS = ['lifelog', 'papers'];
 
 // granted: array of scopes on the key. required: "domain:action" (an old name is read as its new name).
 function hasScope(granted, required) {

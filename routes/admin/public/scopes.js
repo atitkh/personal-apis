@@ -137,6 +137,16 @@ export const CATALOGUE = [
         ],
     },
     {
+        domain: 'papers',
+        title: 'Papers',
+        note: 'Unpublished research: a key with "*" (everything) does not get it. Grant Papers: everything or the scopes below on purpose.',
+        scopes: [
+            { scope: 'papers:read', label: 'Read', text: 'Read your papers (status, venue, deadline, co-authors, brief, log, linked projects) and their files (the paper text, context, notes: tree, read, search, history, citation check) through the agent endpoint and /hub.' },
+            { scope: 'papers:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). Lets an agent change a paper\'s facts and brief, add log entries, and edit, create, move, delete and restore paper files. Every file change is a git commit by the key, so nothing is lost. It cannot delete a paper or change its Overleaf link.', write: true },
+            { scope: 'papers:api-write', label: 'API write', text: 'Write through the API (jobs and scripts). Add and change papers and restore older versions through the /hub REST API. It needs Read as well. No file access and no delete (the dashboard deletes records).', write: true },
+        ],
+    },
+    {
         domain: 'lifelog',
         title: 'Lifelog',
         note: 'The most private domain: a key with "*" (everything) does not get it. Grant Lifelog: everything or the scopes below on purpose.',
