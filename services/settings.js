@@ -18,6 +18,9 @@
 //   tailscale_stale_days      integer 1..3650, default 180: peers offline longer are not suggested; unlinked devices offline longer are pruned
 //   tailscale_offline_alert_hours integer 0..8760, default 24 (0 = off): a linked device offline this long raises a briefing item
 //   tailscale_auto_prune      bool, default true: delete unlinked, unreferenced devices that left the tailnet or went stale
+//   papers_repo               owner/name of the Papers-Hub repo on Gitea (default atitkh/Papers-Hub); cloned to <PAPERS_DIR>/repo (services/papersGit.js)
+//   papers_fetch_minutes      integer 0..1440, default 5 (0 = off): how often the hub fetches the Papers-Hub remote
+//   papers_push               bool, default false: push the hub's commits to Gitea after each edit (off until Atit turns it on)
 //   tailscale_socket          absolute path of tailscaled's socket (default /var/run/tailscale/tailscaled.sock)
 const path = require('path');
 
@@ -115,6 +118,16 @@ DEFS.tailscale_socket = {
         return path.resolve(v.trim());
     },
     def: () => TS_SOCKET,
+};
+DEFS.papers_fetch_minutes = { parse: int('papers_fetch_minutes', 0, 1440), def: () => 5 };
+DEFS.papers_push = { parse: bool('papers_push'), def: () => false };
+DEFS.papers_repo = {
+    parse: (v) => {
+        const s = typeof v === 'string' ? v.trim().replace(/\.git$/, '') : '';
+        if (!/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(s) || s.includes('..')) throw new SettingError('papers_repo must be owner/name on Gitea, such as atitkh/Papers-Hub.', 'papers_repo');
+        return s;
+    },
+    def: () => 'atitkh/Papers-Hub',
 };
 const KEYS = Object.keys(DEFS);
 const INTERNAL = ['last_backup_error'];
