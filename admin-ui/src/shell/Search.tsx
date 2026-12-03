@@ -37,7 +37,7 @@ export function Search() {
     { group: 'Deadlines', actions: (deadlines.data?.deadlines ?? []).map((d) => ({ id: `deadline-${d.id}`, label: d.title, description: `due ${d.due_date}`, leftSection: <IconCalendarDue size={18} />, onClick: () => navigate(`/deadlines?id=${d.id}`) })) },
     { group: 'Trips', actions: (trips.data?.trips ?? []).map((t) => ({ id: `trip-${t.id}`, label: t.title, description: t.start_date ?? '', onClick: () => navigate(`/trips?id=${t.id}`) })) },
     { group: 'Notes', actions: (notes.data?.notes ?? []).map((n) => ({ id: `note-${n.id}`, label: n.title, description: n.kind, onClick: () => navigate(`/notes/${n.id}`) })) },
-    { group: 'Add', actions: [['/flights', 'Add flight'], ['/trips', 'New trip'], ['/deadlines', 'Add deadline'], ['/preferences', 'Add preference'], ['/places', 'New place'], ['/lifelog', 'New episode'], ['/notes/new', 'New note']].map(([to, label]) => ({ id: `new-${to}`, label, leftSection: <IconPlus size={18} />, onClick: () => navigate(`${to}?new=1`) })) },
+    { group: 'Add', actions: [['/flights', 'Add flight'], ['/trips', 'New trip'], ['/deadlines', 'Add deadline'], ['/preferences', 'Add preference'], ['/places', 'New place'], ['/lifelog', 'New episode'], ['/notes/new', 'New note'], ['/entities', 'New entity']].map(([to, label]) => ({ id: `new-${to}`, label, leftSection: <IconPlus size={18} />, onClick: () => navigate(`${to}?new=1`) })) },
   ];
 
   return (

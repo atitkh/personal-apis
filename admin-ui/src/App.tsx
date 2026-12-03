@@ -17,6 +17,8 @@ const Lifelog = lazy(() => import('./pages/Lifelog').then((m) => ({ default: m.L
 const Digests = lazy(() => import('./pages/Digests').then((m) => ({ default: m.Digests })));
 const Notes = lazy(() => import('./pages/Notes').then((m) => ({ default: m.Notes })));
 const NoteEditor = lazy(() => import('./pages/NoteEditor').then((m) => ({ default: m.NoteEditor })));
+const Entities = lazy(() => import('./pages/Entities').then((m) => ({ default: m.Entities })));
+const Graph = lazy(() => import('./pages/Graph').then((m) => ({ default: m.Graph })));
 const Activity = lazy(() => import('./pages/Activity').then((m) => ({ default: m.Activity })));
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
 
@@ -39,6 +41,8 @@ export function App() {
         <Route path="/Digests" element={<Digests />} />
         <Route path="/notes" element={<Notes />} />
         <Route path="/notes/:id" element={<NoteEditor />} />
+        <Route path="/entities/:id?" element={<Entities />} />
+        <Route path="/graph" element={<Graph />} />
         <Route path="/activity" element={<Activity />} />
         <Route path="/settings/:section?" element={<Settings />} />
         <Route path="*" element={<Navigate to="/overview" replace />} />
