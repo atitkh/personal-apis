@@ -21,7 +21,7 @@ services:
       # NAS folder for hub backups (Settings > Backups folder = /backups-nas)
       - /media/voltex/nasbackups/personal-hub:/backups-nas
       # Papers working clone (TrueNAS-backed; the hub clones Papers-Hub into /papers/repo). Create the host folder before deploying.
-      - /media/voltex/VS1/papers-hub-data:/papers
+      - ${PAPERS_DATA_DIR:-/media/voltex/VS1/papers-hub-data}:/papers
       # Tailscale's local status socket (read only, folder mount so it works with or without Tailscale on the host: a missing folder is created empty and the hub just shows Tailscale as unavailable)
       - /var/run/tailscale:/var/run/tailscale:ro
     # Hides the host's own node_modules folder: the container uses the packages baked into the image (/opt/deps).

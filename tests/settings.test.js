@@ -49,9 +49,12 @@ describe('settings service', () => {
         expect(() => settings.set(conn, 'backup.enabled', 'yes')).toThrow(/true or false/);
         expect(() => settings.set(conn, 'backup.dir', 'rel/dir')).toThrow(/absolute/);
         expect(settings.set(conn, 'backup.dir', '/mnt/nas/../nas/hub/').new).toBe('/mnt/nas/hub');
+        expect(settings.get(conn, 'papers.dir')).toBeNull();
+        for (const v of ['rel/x', '/etc/x', '/papers', '/papers/../etc']) expect(() => settings.set(conn, 'papers.dir', v)).toThrow(/papers\.dir/);
+        expect(settings.set(conn, 'papers.dir', '/papers/a/../clone/').new).toBe('/papers/clone');
         expect(() => settings.set(conn, 'nope', 1)).toThrow(/Unknown setting/);
         expect(() => settings.set(conn, 'last_backup_error', 'x')).toThrow(/Unknown setting/);
-        expect(settings.all(conn).custom.sort()).toEqual(['backup.dir', 'backup.enabled', 'backup.every_hours', 'backup.keep', 'backup.verify_after', 'timezone']);
+        expect(settings.all(conn).custom.sort()).toEqual(['backup.dir', 'backup.enabled', 'backup.every_hours', 'backup.keep', 'backup.verify_after', 'papers.dir', 'timezone']);
     });
 
     test('a bad stored value falls back to the default', () => {

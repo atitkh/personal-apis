@@ -8,6 +8,7 @@
 //   backup.verify_after bool, default true: check each scheduled backup after writing it
 //   lifelog.retention_days  integer 1..36500 or null (default null = keep forever). Stored only: no job deletes
 //                       anything yet, and the Settings page does not show it.
+//   papers.dir          absolute path inside /papers, default null = <PAPERS_DIR>/repo (the Papers-Hub clone)
 //   gitea_base_url      http(s) URL the hub reaches Gitea at, no credentials (default http://host.docker.internal:9999).
 //                       The API token is NOT a setting: it is read from the GITEA_ACCESS_TOKEN environment variable.
 //   gitea_public_url    http(s) URL people open Gitea links at, no credentials (default https://git.atitkharel.com.np); every link the hub shows or stores uses it.
@@ -120,6 +121,21 @@ DEFS.tailscale_socket = {
     def: () => TS_SOCKET,
 };
 DEFS.papers_fetch_minutes = { parse: int('papers_fetch_minutes', 0, 1440), def: () => 5 };
+// papers.dir: folder of the Papers-Hub clone inside the container; null = default <PAPERS_DIR>/repo (/papers/repo). Must be inside /papers.
+// Changing it only points the next papers git call elsewhere; no file is moved or deleted.
+DEFS['papers.dir'] = {
+    parse: (v) => {
+        const bad = (m) => new SettingError(m, 'papers.dir');
+        if (typeof v !== 'string' || !v.trim()) throw bad('papers.dir must be a folder path.');
+        const s = v.trim();
+        if (s.length > 500 || s.includes('\0')) throw bad('papers.dir is not a usable path.');
+        if (!path.isAbsolute(s)) throw bad('papers.dir must be an absolute path (it starts with /).');
+        const r = path.resolve(s);
+        if (r === '/papers' || !r.startsWith('/papers/')) throw bad('papers.dir must be a folder inside /papers.');
+        return r;
+    },
+    def: () => null,
+};
 DEFS.papers_push = { parse: bool('papers_push'), def: () => false };
 DEFS.papers_repo = {
     parse: (v) => {
@@ -173,7 +189,7 @@ function all(conn) {
 function set(conn, key, value) {
     if (!DEFS[key]) throw new SettingError(`Unknown setting ${String(key).slice(0, 40)}.`, key);
     const old = get(conn, key);
-    if (value === null || (typeof value === 'string' && !value.trim() && key === 'backup.dir')) {
+    if (value === null || (typeof value === 'string' && !value.trim() && (key === 'backup.dir' || key === 'papers.dir'))) {
         conn.prepare('DELETE FROM hub_settings WHERE key = ?').run(key);
         const now = get(conn, key);
         return { key, old, new: now, changed: old !== now };
@@ -199,4 +215,9 @@ function setInternal(conn, key, value) {
     }
 }
 
-module.exports = { get, set, all, getInternal, setInternal, defaultBackupDir, validTz, SettingError, KEYS, FALLBACK_TZ };
+// Checks one value against its rules without storing it; returns the clean value or throws SettingError.
+function validate(key, value) {
+    if (!DEFS[key]) throw new SettingError(`Unknown setting ${String(key).slice(0, 40)}.`, key);
+    return DEFS[key].parse(value);
+}
+module.exports = { validate, get, set, all, getInternal, setInternal, defaultBackupDir, validTz, SettingError, KEYS, FALLBACK_TZ };

@@ -6,7 +6,7 @@ import * as router from '../router.js';
 import { SETTINGS_SECTIONS, DEFAULT_SETTINGS_SECTION } from '../settingsNav.js';
 import { shortcutList } from '../shortcuts.js';
 import { THEMES, preference, setPreference, onThemeChange } from '../theme.js';
-import { timezoneSection, giteaSection, backupSection, everyWords } from './settingsForms.js';
+import { timezoneSection, giteaSection, backupSection, papersSection, everyWords } from './settingsForms.js';
 import { webhooksSection } from './webhooksSection.js';
 import { searchSection } from './searchSection.js';
 import { tailscaleSection, suggestionsPanel } from './tailscaleUi.js';
@@ -46,6 +46,7 @@ export async function render(ctx) {
                 h('p', { class: 'note' }, session.expiresAt ? [`Signed in until ${when(session.expiresAt)} (`, left, '). Sessions last 12 hours; signing in again starts a new one.'] : 'Signed in.')),
             button({ text: 'Sign out', variant: 'quiet', iconName: 'signout', onClick: ctx.signOut }))],
         backups: () => [backupSection(ctx, conf)],
+        papers: () => [papersSection(ctx, conf)],
         search: () => [searchSection(ctx, sem)],
         webhooks: () => [webhooksSection(ctx, hooks)],
         shortcuts: () => [

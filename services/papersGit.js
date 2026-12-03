@@ -60,7 +60,7 @@ function config(conn, opts = {}) {
     }
     const only = (k, def) => (conn ? settings.get(conn, k) : def);
     return {
-        dir, repo: path.join(dir, 'repo'), remote, token: /^https?:\/\//i.test(remote || '') ? token : null,
+        dir, repo: (conn && !opts.dir && settings.get(conn, 'papers.dir')) || path.join(dir, 'repo'), remote, token: /^https?:\/\//i.test(remote || '') ? token : null,
         push: opts.push !== undefined ? !!opts.push : only('papers_push', false),
         fetchMinutes: opts.fetchMinutes !== undefined ? opts.fetchMinutes : only('papers_fetch_minutes', 5), repoPath,
     };
@@ -141,9 +141,9 @@ const hasRepo = (cfg) => fs.existsSync(path.join(cfg.repo, '.git'));
 async function ensureRepo(cfg) {
     if (hasRepo(cfg)) return { state: 'ready' };
     if (!cfg.remote) return { state: 'no_repo', idle: true };
-    fs.mkdirSync(cfg.dir, { recursive: true });
+    fs.mkdirSync(path.dirname(cfg.repo), { recursive: true });
     if (fs.existsSync(cfg.repo) && fs.readdirSync(cfg.repo).length) return { state: 'not_a_repo', idle: false };
-    const r = await git(cfg, ['clone', '--quiet', cfg.remote, cfg.repo], { cwd: cfg.dir, timeoutMs: CLONE_TIMEOUT_MS });
+    const r = await git(cfg, ['clone', '--quiet', cfg.remote, cfg.repo], { cwd: path.dirname(cfg.repo), timeoutMs: CLONE_TIMEOUT_MS });
     if (r.code !== 0) { state(cfg).lastError = netError(r); return { state: 'clone_failed', error: netError(r) }; }
     return { state: 'ready', cloned: true };
 }

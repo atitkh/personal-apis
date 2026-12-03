@@ -194,3 +194,54 @@ export function backupSection(ctx, data) {
         h('div', { class: 'form-actions' }, save),
         hidden('Backup settings'));
 }
+
+export function papersSection(ctx, data) {
+    const s = data.settings.papers;
+    const err = h('p', { class: 'error', role: 'alert', id: 's-pp-err' });
+    const test = h('p', { class: 'note', 'aria-live': 'polite', id: 's-pp-test' });
+    const dir = h('input', { type: 'text', id: 's-pp-dir', name: 'papers.dir', value: s.dir || '', placeholder: '/papers/repo', autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 's-pp-dir-help s-pp-test' });
+    const save = button({ text: 'Save Papers folder', iconName: 'good', 'data-key': 'save-papers' });
+    const testBtn = button({ text: 'Test location', variant: 'quiet', iconName: 'papers', 'data-key': 'test-papers-dir' });
+    testBtn.addEventListener('click', async () => {
+        test.className = 'note';
+        test.textContent = 'Testing…';
+        testBtn.disabled = true;
+        try {
+            const r = await ctx.api('/settings/papers-dir/test', { method: 'POST', body: { dir: dir.value.trim() || null } });
+            if (r.ok) {
+                test.className = 'note good-text';
+                test.textContent = r.exists ? `${r.resolved}: ${r.is_repo ? 'a git clone is there' : 'a folder without a git clone'}, writable.` : `${r.resolved}: ${r.note}`;
+            } else {
+                test.className = 'error';
+                test.textContent = r.error || `Cannot use ${r.resolved}.`;
+            }
+        } catch (e) {
+            test.className = 'error';
+            test.textContent = e.message;
+        } finally { testBtn.disabled = false; }
+    });
+    save.addEventListener('click', async () => {
+        err.textContent = '';
+        dir.removeAttribute('aria-invalid');
+        save.disabled = true;
+        try {
+            await ctx.api('/settings', { method: 'PUT', body: { papers: { dir: dir.value.trim() || null } } });
+            toast('Papers folder saved');
+            ctx.rerender();
+        } catch (e) {
+            err.textContent = e.message;
+            dir.setAttribute('aria-invalid', 'true');
+            dir.focus();
+        } finally { save.disabled = false; }
+    });
+    return h('section', { class: 'panel settings-form', 'aria-labelledby': 's-pp' },
+        h('h2', { id: 's-pp', text: 'Papers' }),
+        h('p', { class: 'note', text: 'The hub keeps a working clone of Papers-Hub. A new folder applies at the next Papers git call, no restart. Nothing is moved or deleted: files in the old folder stay where they are, and a missing clone is made in the new one at the next sync.' }),
+        field('s-pp-dir', 'Clone folder', dir,
+            'A path inside the container, under /papers. Leave empty for the default (/papers/repo). The HOST folder behind /papers is set by PAPERS_DATA_DIR in .env and takes a container recreate (docker compose up -d --force-recreate).', null),
+        h('div', { class: 'form-actions' }, testBtn),
+        test,
+        err,
+        h('div', { class: 'form-actions' }, save),
+        hidden('Papers settings'));
+}

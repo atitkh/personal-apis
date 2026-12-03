@@ -45,7 +45,7 @@ describe('settings API: access', () => {
 describe('settings API: read and write', () => {
     test('GET gives the defaults, the status and the schedule in words', async () => {
         const r = (await agent.get('/admin/api/settings').expect(200)).body;
-        expect(r.settings).toEqual({ timezone: 'America/Chicago', backup: { enabled: true, dir: null, every_hours: 24, keep: 7, verify_after: true }, gitea: { base_url: 'http://host.docker.internal:9999', public_url: 'https://git.atitkharel.com.np', refresh_hours: 6 },
+        expect(r.settings).toEqual({ timezone: 'America/Chicago', backup: { enabled: true, dir: null, every_hours: 24, keep: 7, verify_after: true }, gitea: { base_url: 'http://host.docker.internal:9999', public_url: 'https://git.atitkharel.com.np', refresh_hours: 6 }, papers: { dir: null },
         tailscale: { sync: true, refresh_minutes: 15, ignore_mobile: false, stale_days: 180, offline_alert_hours: 24, auto_prune: true, socket: '/var/run/tailscale/tailscaled.sock' } });
         expect(r.status.schedule).toBe('every 24 h, keep 7');
         expect(r.custom).toEqual([]);
@@ -102,6 +102,20 @@ describe('settings API: read and write', () => {
         }
         const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'mcp', 'registry.js'), 'utf8');
         expect(src).not.toMatch(/settings/);
+    });
+});
+
+describe('papers dir', () => {
+    test('saves, validates, and the test endpoint never creates the folder', async () => {
+        await agent.put('/admin/api/settings').set(H).send({ papers: { dir: '/etc/x' } }).expect(400);
+        const r = (await agent.put('/admin/api/settings').set(H).send({ papers: { dir: '/papers/zz-missing' } }).expect(200)).body;
+        expect(r.settings.papers.dir).toBe('/papers/zz-missing');
+        const t = (await agent.post('/admin/api/settings/papers-dir/test').set(H).send({ dir: '/papers/zz-missing' }).expect(200)).body;
+        expect(t).toMatchObject({ ok: true, exists: false });
+        expect(fs.existsSync('/papers/zz-missing')).toBe(false);
+        await agent.post('/admin/api/settings/papers-dir/test').set(H).send({ dir: '/tmp/x' }).expect(400);
+        const back = (await agent.put('/admin/api/settings').set(H).send({ papers: { dir: null } }).expect(200)).body;
+        expect(back.settings.papers.dir).toBeNull();
     });
 });
 

@@ -3,8 +3,11 @@
 // keys sent change; every one is checked before any is saved. backup.dir null (or empty) goes back to the default folder.
 const settings = require('../../../services/settings');
 const backup = require('../../../services/backup');
+const fs = require('fs');
+const path = require('path');
 
 const BACKUP_KEYS = ['enabled', 'dir', 'every_hours', 'keep', 'verify_after'];
+const PAPERS_KEYS = ['dir'];
 const GITEA_KEYS = ['base_url', 'public_url', 'refresh_hours'];
 const TS_KEYS = ['sync', 'refresh_minutes', 'ignore_mobile', 'stale_days', 'offline_alert_hours', 'auto_prune', 'socket'];
 
@@ -13,6 +16,7 @@ const shape = (conn) => {
     const pick = (v) => ({
         timezone: v.timezone,
         backup: Object.fromEntries(BACKUP_KEYS.map((k) => [k, v[`backup.${k}`]])),
+        papers: Object.fromEntries(PAPERS_KEYS.map((k) => [k, v[`papers.${k}`]])),
         gitea: Object.fromEntries(GITEA_KEYS.map((k) => [k, v[`gitea_${k}`]])),
         tailscale: Object.fromEntries(TS_KEYS.map((k) => [k, v[`tailscale_${k}`]])),
     });
@@ -30,6 +34,11 @@ function flatten(body) {
             for (const [bk, bv] of Object.entries(v)) {
                 if (!BACKUP_KEYS.includes(bk)) throw new settings.SettingError(`Unknown backup setting ${String(bk).slice(0, 40)}.`, `backup.${bk}`);
                 out.push([`backup.${bk}`, bv]);
+            }
+        } else if (k === 'papers' && v && typeof v === 'object' && !Array.isArray(v)) {
+            for (const [pk, pv] of Object.entries(v)) {
+                if (!PAPERS_KEYS.includes(pk)) throw new settings.SettingError(`Unknown papers setting ${String(pk).slice(0, 40)}.`, `papers.${pk}`);
+                out.push([`papers.${pk}`, pv]);
             }
         } else if (k === 'gitea' && v && typeof v === 'object' && !Array.isArray(v)) {
             for (const [gk, gv] of Object.entries(v)) {
@@ -67,6 +76,7 @@ module.exports = (api, ctx) => {
         const pairs = flatten(req.body);
         // check everything first, so a bad field saves nothing
         const clean = pairs.map(([k, v]) => {
+            if (k === 'papers.dir' && v !== null && !(typeof v === 'string' && !v.trim())) settings.validate('papers.dir', v);
             if (k === 'backup.dir' && v !== null && !(typeof v === 'string' && !v.trim())) backup.allowedDir(v);
             return [k, v];
         });
@@ -82,6 +92,23 @@ module.exports = (api, ctx) => {
     }));
 
     // Writes and deletes a small file in the folder (made if missing) and says how much room is left.
+    // Read-only look at the clone folder: never creates, moves or deletes anything.
+    api.post('/settings/papers-dir/test', handler((req, res, conn) => {
+        const input = req.body && typeof req.body.dir === 'string' && req.body.dir.trim() ? req.body.dir : null;
+        const resolved = input ? settings.validate('papers.dir', input) : path.join(process.env.PAPERS_DIR || '/papers', 'repo');
+        const out = { ok: false, resolved, exists: false, is_repo: false, writable: false };
+        try {
+            const st = fs.statSync(resolved);
+            out.exists = true;
+            if (!st.isDirectory()) { out.error = `${resolved} exists but is not a folder.`; return res.json(out); }
+            out.is_repo = fs.existsSync(path.join(resolved, '.git'));
+            try { fs.accessSync(resolved, fs.constants.W_OK); out.writable = true; } catch (e) { /* reported below */ }
+            out.ok = out.writable;
+            if (!out.writable) out.error = `Cannot write in ${resolved}.`;
+        } catch (e) { out.ok = true; out.note = 'The folder does not exist yet; the clone is made there at the next sync.'; out.writable = null; }
+        res.json(out);
+    }));
+
     api.post('/settings/backup-dir/test', handler((req, res) => {
         res.json(backup.checkDir(req.body && req.body.dir));
     }));
