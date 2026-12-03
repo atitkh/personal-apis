@@ -1,7 +1,7 @@
 export class ApiError extends Error {
   status: number;
-  data: { code?: string; findings?: unknown };
-  constructor(status: number, message: string, data: { code?: string; findings?: unknown } = {}) {
+  data: { code?: string; findings?: unknown; field?: string };
+  constructor(status: number, message: string, data: { code?: string; findings?: unknown; field?: string } = {}) {
     super(message);
     this.status = status;
     this.data = data;

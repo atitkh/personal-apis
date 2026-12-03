@@ -3,7 +3,7 @@ import { useDisclosure } from '@mantine/hooks';
 import { NavLink as RouterLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { IconBook2, IconDashboard, IconFolders, IconSettings } from '@tabler/icons-react';
 import { Overview } from './pages/Overview';
-import { Placeholder } from './pages/Placeholder';
+import { Settings } from './pages/Settings';
 import { Projects } from './pages/Projects';
 import { ProjectDetail } from './pages/ProjectDetail';
 import { Papers } from './pages/Papers';
@@ -49,7 +49,7 @@ export function App() {
           <Route path="/projects/:slug" element={<ProjectDetail />} />
           <Route path="/papers" element={<Papers />} />
           <Route path="/papers/:slug" element={<PaperDetail />} />
-          <Route path="/settings" element={<Placeholder name="Settings" />} />
+          <Route path="/settings/:section?" element={<Settings />} />
           <Route path="*" element={<Navigate to="/overview" replace />} />
         </Routes>
       </AppShell.Main>

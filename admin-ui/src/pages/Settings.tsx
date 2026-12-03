@@ -1,0 +1,231 @@
+import { Alert, Autocomplete, Button, Card, Group, Skeleton, Stack, Switch, Tabs, Text, TextInput, Title } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { FormEvent, ReactNode, useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { api, ApiError } from '../api';
+import { Backups, bytes, everyWords } from './SettingsBackups';
+import { SettingsTailscale } from './SettingsTailscale';
+
+interface SettingsValues {
+  timezone: string;
+  backup: { enabled: boolean; dir: string | null; every_hours: number; keep: number; verify_after: boolean };
+  papers: { dir: string | null };
+  gitea: { base_url: string | null; public_url: string | null; refresh_hours: number };
+}
+interface SettingsData {
+  settings: SettingsValues;
+  defaults: SettingsValues;
+  status: { dir: string | null; dirIsDefault: boolean };
+  gitea_token_set: boolean;
+}
+
+const SECTIONS = [
+  { id: 'timezone', label: 'Time zone' },
+  { id: 'gitea', label: 'Gitea' },
+  { id: 'backups', label: 'Backups' },
+  { id: 'papers', label: 'Papers' },
+  { id: 'tailscale', label: 'Tailscale' },
+];
+
+// One section's form: PUT /settings with only its own keys; the hub's error shows next to its field.
+export function useSave(done: string) {
+  const client = useQueryClient();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<{ message: string; field?: string } | null>(null);
+  const save = async (body: object) => {
+    setSaving(true);
+    setError(null);
+    try {
+      await api('/settings', { method: 'PUT', body: JSON.stringify(body) });
+      await Promise.all(['settings', 'backups', 'tailscale'].map((k) => client.invalidateQueries({ queryKey: [k] })));
+      notifications.show({ color: 'green', message: done });
+      return true;
+    } catch (e) {
+      setError({ message: (e as Error).message, field: (e as ApiError).data?.field });
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+  return { save, saving, error, setError };
+}
+
+export function Section({ title, note, onSubmit, children }: { title: string; note: string; onSubmit: () => void; children: ReactNode }) {
+  return (
+    <Card withBorder>
+      <form noValidate onSubmit={(e: FormEvent) => { e.preventDefault(); onSubmit(); }}>
+        <Stack>
+          <Title order={5}>{title}</Title>
+          <Text size="sm" c="dimmed">{note}</Text>
+          {children}
+        </Stack>
+      </form>
+    </Card>
+  );
+}
+
+const zoneOk = (tz: string) => {
+  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return Boolean(tz.trim()); } catch { return false; }
+};
+const nowIn = (tz: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date());
+const ZONES: string[] = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? [];
+
+function TimeZone({ data }: { data: SettingsData }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const value = draft ?? data.settings.timezone;
+  const { save, saving, error, setError } = useSave('Time zone saved');
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 30000); return () => clearInterval(t); }, []);
+  const submit = async () => {
+    const v = value.trim();
+    if (!zoneOk(v)) return setError({ message: 'That is not a time zone name. Use one like America/Chicago or Asia/Kathmandu.' });
+    if (await save({ timezone: v })) setDraft(null);
+  };
+  return (
+    <Section title="Time zone" onSubmit={submit} note={'The hub decides what "today" is in this zone: deadlines (days left, overdue), the briefing, and the check that yesterday\'s digest arrived.'}>
+      <Autocomplete label="Hub time zone" data={ZONES} limit={50} value={value} onChange={(v) => { setDraft(v); setError(null); }} error={error?.message}
+        description={`Default is ${data.defaults.timezone}. Pick from the list or type a name.`} />
+      {zoneOk(value.trim()) && <Text size="sm" c="dimmed">Now there: {nowIn(value.trim())}.</Text>}
+      <Group><Button type="submit" loading={saving}>Save time zone</Button></Group>
+    </Section>
+  );
+}
+
+function Gitea({ data }: { data: SettingsData }) {
+  const s = data.settings.gitea;
+  const d = data.defaults.gitea;
+  const [draft, setDraft] = useState<{ url?: string; pub?: string; hours?: string }>({});
+  const url = draft.url ?? s.base_url ?? '';
+  const pub = draft.pub ?? s.public_url ?? '';
+  const hours = draft.hours ?? String(s.refresh_hours);
+  const { save, saving, error, setError } = useSave('Gitea settings saved');
+  const set = (key: 'url' | 'pub' | 'hours') => (e: { currentTarget: { value: string } }) => { const v = e.currentTarget.value; setDraft((x) => ({ ...x, [key]: v })); };
+  const err = (field: string) => (error?.field === field ? error.message : undefined);
+  const submit = async () => {
+    if (hours.trim() === '') return setError({ message: 'Fill in the number of hours (0 is off).', field: 'gitea_refresh_hours' });
+    if (await save({ gitea: { base_url: url.trim() || null, public_url: pub.trim() || null, refresh_hours: Number(hours) } })) setDraft({});
+  };
+  return (
+    <Section title="Gitea" onSubmit={submit} note="Projects that list a Gitea repo show its recent commits, branches and open pull requests. The hub only reads from Gitea.">
+      <Text size="sm" c="dimmed">{data.gitea_token_set ? 'The access token is set (environment variable GITEA_ACCESS_TOKEN).' : 'No access token: set the environment variable GITEA_ACCESS_TOKEN on the hub, then restart it. Until then nothing is read from Gitea.'}</Text>
+      <TextInput label="Gitea address" placeholder={d.base_url ?? ''} value={url} onChange={set('url')} error={err('gitea_base_url')}
+        description={`How the hub container reaches Gitea. Default ${d.base_url}. Leave empty for the default.`} />
+      <TextInput label="Gitea public address" placeholder={d.public_url ?? ''} value={pub} onChange={set('pub')} error={err('gitea_public_url')}
+        description={`Where Gitea links open in your browser; every Gitea link the hub shows or stores uses it. Default ${d.public_url}. Leave empty for the default.`} />
+      <TextInput type="number" min={0} max={168} label="Refresh every (hours)" value={hours} onChange={set('hours')} error={err('gitea_refresh_hours')}
+        description="From 1 to 168; 0 switches the automatic refresh off (the Refresh buttons still work). Default 6." />
+      {error && !['gitea_base_url', 'gitea_public_url', 'gitea_refresh_hours'].includes(error.field ?? '') && <Alert color="red">{error.message}</Alert>}
+      <Group><Button type="submit" loading={saving}>Save Gitea settings</Button></Group>
+    </Section>
+  );
+}
+
+type TestResult = { ok: boolean; text: string } | null;
+// "Test location": POSTs the folder in the field, saves nothing.
+function useDirTest<T extends { ok: boolean; error?: string; resolved: string }>(path: string, words: (r: T) => string) {
+  const [result, setResult] = useState<TestResult>(null);
+  const [testing, setTesting] = useState(false);
+  const test = async (dir: string | null) => {
+    setTesting(true);
+    setResult(null);
+    try {
+      const r = await api<T>(path, { method: 'POST', body: JSON.stringify({ dir }) });
+      setResult({ ok: r.ok, text: r.ok ? words(r) : r.error || `Cannot write in ${r.resolved}.` });
+    } catch (e) {
+      setResult({ ok: false, text: (e as Error).message });
+    } finally {
+      setTesting(false);
+    }
+  };
+  return { result, testing, test };
+}
+
+function BackupForm({ data }: { data: SettingsData }) {
+  const s = data.settings.backup;
+  const dirDefault = data.status.dirIsDefault ? data.status.dir : null;
+  const [draft, setDraft] = useState<{ enabled?: boolean; dir?: string; every?: string; keep?: string; verify?: boolean }>({});
+  const enabled = draft.enabled ?? s.enabled;
+  const verify = draft.verify ?? s.verify_after;
+  const dir = draft.dir ?? s.dir ?? '';
+  const every = draft.every ?? String(s.every_hours);
+  const keep = draft.keep ?? String(s.keep);
+  const { save, saving, error, setError } = useSave('Backup settings saved');
+  const location = useDirTest<{ ok: boolean; error?: string; resolved: string; created?: boolean; free_bytes: number | null }>(
+    '/settings/backup-dir/test',
+    (r) => `Writable: ${r.resolved}${r.created ? ' (the folder did not exist and was created)' : ''}. ${r.free_bytes == null ? '' : `${bytes(r.free_bytes)} free.`}`,
+  );
+  const set = (patch: typeof draft) => setDraft((x) => ({ ...x, ...patch }));
+  const err = (field: string) => (error?.field === field ? error.message : undefined);
+  const n = Number(every);
+  const k = Number(keep);
+  const submit = async () => {
+    if (every.trim() === '' || keep.trim() === '') return setError({ message: 'Fill in both numbers.' });
+    if (await save({ backup: { enabled, dir: dir.trim() || null, every_hours: Number(every), keep: Number(keep), verify_after: verify } })) setDraft({});
+  };
+  return (
+    <Section title="Backup settings" onSubmit={submit} note="The hub copies its database by itself. Changes apply at the next check (every five minutes), no restart needed.">
+      <Switch label="Make backups automatically" checked={enabled} onChange={(e) => set({ enabled: e.currentTarget.checked })} />
+      <TextInput label="Backup folder" placeholder={dirDefault || '/backups'} value={dir} onChange={(e) => set({ dir: e.currentTarget.value })} error={err('backup.dir')}
+        description={`A path inside the container. Leave empty for the default${dirDefault ? ` (${dirDefault})` : ''}. To keep copies off this machine, mount a host folder into the container and enter its path here.`} />
+      <Group><Button variant="default" loading={location.testing} onClick={() => location.test(dir.trim() || dirDefault || '')}>Test location</Button></Group>
+      {location.result && <Alert color={location.result.ok ? 'green' : 'red'}>{location.result.text}</Alert>}
+      <TextInput type="number" min={1} max={168} label="Back up every (hours)" value={every} onChange={(e) => set({ every: e.currentTarget.value })} error={err('backup.every_hours')}
+        description="From 1 to 168. 24 is daily. Below 24 the file names carry the time of day." />
+      <TextInput type="number" min={1} max={90} label="Keep the newest (copies)" value={keep} onChange={(e) => set({ keep: e.currentTarget.value })} error={err('backup.keep')}
+        description="From 1 to 90. Older scheduled copies are deleted. Copies taken before a delete or a migration are kept separately." />
+      {Number.isInteger(n) && n >= 1 && n <= 168 && Number.isInteger(k) && k >= 1 && k <= 90 && <Text size="sm" c="dimmed">That is {everyWords(n)}, keeping the newest {k} {k === 1 ? 'copy' : 'copies'}.</Text>}
+      <Switch label="Check each new backup" checked={verify} onChange={(e) => set({ verify: e.currentTarget.checked })}
+        description="Opens the fresh copy and runs SQLite's integrity check right after it is written. A failure shows up on the Overview." />
+      {error && !['backup.dir', 'backup.every_hours', 'backup.keep'].includes(error.field ?? '') && <Alert color="red">{error.message}</Alert>}
+      <Group><Button type="submit" loading={saving}>Save backups</Button></Group>
+    </Section>
+  );
+}
+
+function Papers({ data }: { data: SettingsData }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const dir = draft ?? data.settings.papers.dir ?? '';
+  const { save, saving, error } = useSave('Papers folder saved');
+  const location = useDirTest<{ ok: boolean; error?: string; resolved: string; exists: boolean; is_repo: boolean; note?: string }>(
+    '/settings/papers-dir/test',
+    (r) => (r.exists ? `${r.resolved}: ${r.is_repo ? 'a git clone is there' : 'a folder without a git clone'}, writable.` : `${r.resolved}: ${r.note}`),
+  );
+  const submit = async () => { if (await save({ papers: { dir: dir.trim() || null } })) setDraft(null); };
+  return (
+    <Section title="Papers" onSubmit={submit} note="The hub keeps a working clone of Papers-Hub. A new folder applies at the next Papers git call, no restart. Nothing is moved or deleted: files in the old folder stay where they are, and a missing clone is made in the new one at the next sync.">
+      <TextInput label="Clone folder" placeholder="/papers/repo" value={dir} onChange={(e) => setDraft(e.currentTarget.value)} error={error?.message}
+        description="A path inside the container, under /papers. Leave empty for the default (/papers/repo). The HOST folder behind /papers is set by PAPERS_DATA_DIR in .env and takes a container recreate (docker compose up -d --force-recreate)." />
+      <Group><Button variant="default" loading={location.testing} onClick={() => location.test(dir.trim() || null)}>Test location</Button></Group>
+      {location.result && <Alert color={location.result.ok ? 'green' : 'red'}>{location.result.text}</Alert>}
+      <Group><Button type="submit" loading={saving}>Save Papers folder</Button></Group>
+    </Section>
+  );
+}
+
+export function Settings() {
+  const { section } = useParams();
+  const navigate = useNavigate();
+  const active = SECTIONS.some((s) => s.id === section) ? (section as string) : SECTIONS[0].id;
+  const settings = useQuery({ queryKey: ['settings'], queryFn: () => api<SettingsData>('/settings') });
+
+  let body: ReactNode;
+  if (settings.isLoading) body = <Skeleton h={300} />;
+  else if (!settings.data) body = <Alert color="red">{settings.error?.message ?? 'Could not load the settings.'}</Alert>;
+  else if (active === 'timezone') body = <TimeZone data={settings.data} />;
+  else if (active === 'gitea') body = <Gitea data={settings.data} />;
+  else if (active === 'backups') body = <Stack><BackupForm data={settings.data} /><Backups /></Stack>;
+  else if (active === 'papers') body = <Papers data={settings.data} />;
+  else body = <SettingsTailscale />;
+
+  return (
+    <Stack>
+      <Tabs value={active} onChange={(v) => navigate(`/settings/${v}`)}>
+        <Tabs.List>
+          {SECTIONS.map((s) => <Tabs.Tab key={s.id} value={s.id}>{s.label}</Tabs.Tab>)}
+        </Tabs.List>
+      </Tabs>
+      {body}
+    </Stack>
+  );
+}
