@@ -24,7 +24,7 @@ const { limitOrDefault, clampOffset } = require('./lib/listing');
 const { needConfirm, count } = require('./lib/remove');
 const { toId } = validate;
 
-const KINDS = ['person', 'project', 'organization', 'topic', 'device', 'network', 'service', 'other'];
+const KINDS = ['person', 'project', 'organization', 'topic', 'device', 'network', 'service', 'paper', 'other'];
 const FIELDS = ['kind', 'name', 'aliases', 'notes'];
 const LIST_MAX = 200;
 const ALIAS_MAX = 10;

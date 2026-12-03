@@ -321,6 +321,6 @@ describe('migration 028', () => {
         expect(entities.create(conn, { kind: 'network', name: 'Mesh' }, 't').kind).toBe('network');
         expect(entities.list(conn, { kind: 'device' }).entities.map((e) => e.name)).toEqual(['Box']);
         expect(err(() => entities.create(conn, { kind: 'gadget', name: 'x' }, 't')).code).toBe('bad_kind');
-        expect(entities.KINDS).toEqual(['person', 'project', 'organization', 'topic', 'device', 'network', 'service', 'other']);
+        expect(entities.KINDS).toEqual(['person', 'project', 'organization', 'topic', 'device', 'network', 'service', 'paper', 'other']);
     });
 });
