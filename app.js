@@ -59,7 +59,7 @@ const limiter = rateLimit({
     // of them. Only the ORCID lookup (it calls an outside service) stays limited.
     // The admin dashboard has its own limits (a generous one for the page and a strict one for sign-in),
     // because one page view makes several calls.
-    skip: (req) => req.path === '/admin' || req.path.startsWith('/admin/') || req.path.startsWith('/hub/') ||
+    skip: (req) => req.path === '/admin' || req.path.startsWith('/admin/') || req.path === '/admin-next' || req.path.startsWith('/admin-next/') || req.path.startsWith('/hub/') ||
         (req.path.startsWith('/portfolio/') && !req.path.includes('/publications')),
 });
 app.use(limiter);
