@@ -1,0 +1,136 @@
+# Admin UI parity: old (`routes/admin/public`) vs new (`admin-ui/src`)
+
+Features of the old admin that are missing or partial in the new app. Found by grepping labels and API paths,
+not by running either UI: check the new page before building. `(check)` = weak evidence.
+Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a daily user would notice.
+
+## Batch 1: moving around
+- [ ] Shortcuts: `g` then letter, `/`, `?` dialog, `[` side menu; Settings only points to the old list (`shortcuts.js`)
+- [ ] Palette: digest by date, key by name, actions such as theme and sign out (`palette.js`) (check)
+- [ ] Palette: results for projects, papers, places, flights, entities, preferences (`palette.js`) (check)
+- [ ] Full-text hub search with "Nothing found" state (`views/search.js`)
+- [ ] Domain switched off: notice with Turn on and agent access, plus "Switch off" on each page (`domainNotice.js`, `domainState.js`)
+- [ ] Old `#/...` deep links open the same record, incl. drawer forms like `#/flights/12` (`router.js`, `views/recordHref.js`) (check)
+
+## Batch 2: linked records and history
+- [ ] Linked section (list, picker, remove) on deadline, flight and trip drawers (`views/linked.js`)
+- [ ] Linked section on preference, place, digest and lifelog episode drawers (`views/linked.js`)
+- [ ] Linked section and Entity link on machine and paper pages (`views/machinesPage.js`, `views/papersPage.js`)
+- [ ] History Compare (field diff) wherever the new History offers only Restore (`views/deadlines.js`, `views/trips.js`) (check per page)
+
+## Batch 3: unsaved changes and forms
+- [ ] "Discard your changes?" guard on all record drawers (flights, deadlines, trips, places, preferences, entities, lifelog) (`ui.js`)
+- [ ] "Leave without saving?" on project, paper and machine editors (`views/projectsPage.js`, `views/papersPage.js`, `views/machinesPage.js`)
+- [ ] Same guard in the digest editor, and Esc cancels editing (`views/digests.js`)
+- [ ] Booking and document references masked until Show (`views/flights.js`, `views/deadlines.js`, `views/trips.js`) (check)
+
+## Batch 4: flights data entry
+- [ ] Airport autocomplete on From and To (`views/flights.js`, `/flights/airports`)
+- [ ] Home airport setting (`views/flights.js`, `/flights/settings`)
+- [ ] "Check before adding" duplicate warning, and edit a found flight before accepting (`views/flights.js`)
+- [ ] Found flights: show filter (waiting, added, dismissed, all) and bulk accept (`views/flights.js`) (check)
+- [ ] Passport and table filters in the URL (year, airport, airline, status), km/mi unit (`views/flights.js`, `passport.js`)
+
+## Batch 5: live tracking
+- [ ] Refresh a flight from the data source (`views/flights.js`, `/flights/:id/refresh`)
+- [ ] Live details: delay chip, terminals, gates, baggage belt, aircraft (`flightlive.js`)
+- [ ] Locked fields with unlock, and source-says-cancelled hint (`flightlive.js`)
+
+## Batch 6: flight maps
+- [ ] Flat route map with labels (`mapviews.js`, `worldmap.js`)
+- [ ] Heat view and remembered map view choice (`mapviews.js`)
+
+## Batch 7: globe
+- [ ] 3D globe: rotate, zoom, spin (`globe.js`, `globedata.js`, `mapviews.js`)
+
+## Batch 8: projects actions
+- [ ] Publish / unpublish with the public-text leak check results (`views/projectsPage.js`, `/lint`) (check: lint button exists)
+- [ ] Delete project with delete preview, and restore from history (`views/projectsPage.js`)
+- [ ] History drawer with compare on a project (`views/projectsPanels.js`)
+- [ ] Edit working notes and public page markdown with live preview (`views/projectsPanels.js`)
+- [ ] Row editors for repos, locations (machine picker), deployments, commands (`views/projectsPanels.js`) (check)
+
+## Batch 9: Gitea and project tooling
+- [ ] Gitea activity panel, Refresh, and Refresh all (`views/projectsPanels.js`, `views/projectsBoard.js`)
+- [ ] Repo finder / suggestions to add projects (`views/projectsBoard.js`, `/projects/suggest-repos`)
+- [ ] Categories manager: add, rename, reorder, delete (`views/projectsCategories.js`); also from Portfolio
+- [ ] Stats header and "needs details" filters; status strip as filter (`views/projectsBoard.js`) (check)
+
+## Batch 10: papers
+- [ ] Add a paper (`views/papersPage.js`)
+- [ ] Delete a paper record with preview (`views/papersPage.js`)
+- [ ] Paper history: compare and restore (`views/papersPage.js`)
+- [ ] Paper log: view and add entries (`views/papersPage.js`, `${base}/log`)
+- [ ] Edit title, projects and entity; files list parity (`views/papersPage.js`) (check)
+
+## Batch 11: lifelog reading
+- [ ] 24-hour strip and day summary (`views/lifelog.js`)
+- [ ] Charts / lifelog stats (`views/lifelog.js`, `/lifelog/stats`, `charts.js`)
+- [ ] Search raw lines across days, source filter (`views/lifelog.js`, `/lifelog/sources`)
+- [ ] Load more than the first 200 raw lines (`views/lifelog.js`) (check)
+
+## Batch 12: lifelog linking and clean-up
+- [ ] "Link lines from this day" to an episode, Link selected (`views/lifelog.js`; new has unlink only)
+- [ ] Delete all cancelled, with preview (`views/lifelog.js`)
+- [ ] Forget a time range, with preview (`views/lifelog.js`)
+- [ ] Episode history compare (`views/lifelog.js`)
+
+## Batch 13: digests reading
+- [ ] Render markdown, with wikilinks and the Links list (`views/digests.js`, `markdown.js`)
+- [ ] Coverage calendar with arrow, PageUp/Down, Home/End keys (`views/digests.js`; new has a month input)
+- [ ] Previous / next day or week (`views/digests.js`)
+
+## Batch 14: digests editing and history
+- [ ] Compare revisions in a side drawer (`views/digests.js`) (check)
+- [ ] `[[` and `/` menus in the editor, create entity from a link (`views/digests.js`, `views/noteMenus.js`)
+
+## Batch 15: places
+- [ ] "Check a location" tester, with ranked other matches (`views/places.js`, `/places/resolve`)
+- [ ] Needs a name: dismiss all, delete all, per-spot permanent delete, restore to waiting (`views/places.js`)
+- [ ] Copy the importer command (`views/places.js`)
+- [ ] Place history compare and restore after delete (`views/places.js`) (check)
+
+## Batch 16: graph editing
+- [ ] Edit links mode (E): drag from one record to another, relation and note (`views/graphCanvas.js`)
+- [ ] Remove a selected link (`views/graph.js`, `views/graphCanvas.js`) (check)
+- [ ] Drag a node to move it (`views/graphCanvas.js`) (check)
+- [ ] Graph settings: animate, arrows, link labels, reset; hide relations `?hiderel=` (`views/graphCanvas.js`)
+
+## Batch 17: graph timeline and lists
+- [ ] Timeline (T) with undated records (`views/graphTimeline.js`)
+- [ ] Unlinked records by domain, with link action (`views/graph.js`) (check)
+- [ ] Domain toggle chips and search over the canvas (`views/graphCanvas.js`) (check)
+
+## Batch 18: notes smaller items
+- [ ] Ctrl+B, Ctrl+I, Ctrl+K in the editor (`views/noteEditor.js`)
+- [ ] Write | Preview switch on a phone (`views/noteEditor.js`) (check)
+- [ ] Missing wikilink in preview offers to create the page (`views/noteEditor.js`) (check)
+- [ ] `/` block menu parity and "Link to trip/flight/place/deadline" (`views/noteMenus.js`) (check)
+- [ ] Revision compare before restore (`views/noteEditor.js`) (check)
+
+## Batch 19: machines and entities smaller items
+- [ ] Machines figures line: totals, online, per site (`views/machinesPage.js`) (check)
+- [ ] Machine page: projects that live or run on it, with links (`views/machinesPage.js`) (check)
+- [ ] Entity drawer history compare; names queue "back to waiting" (`views/entities.js`, `views/entitySuggestions.js`) (check)
+
+## Batch 20: overview, stats, activity
+- [ ] Stats page: no route or nav entry; ranges and all charts (`views/stats.js`, `charts.js`)
+- [ ] Channel board: domain power switch and Off / Read / Read and write selector (`views/overview.js`) (check)
+- [ ] Overview refetch on tab return and every 60 s (`views/overview.js`) (check)
+- [ ] Activity: sentences by day, type filter in URL, "Create a key" empty state (`views/activity.js`) (check)
+
+## Batch 21: keys, agents, portfolio, settings
+- [ ] Keys: per-domain scope editor, copy-once guard, 30-day calls (`views/keys.js`, `scopeEditor.js`) (check)
+- [ ] Time zone "Test location" and folder tests (`views/settingsForms.js`) (check)
+- [ ] Portfolio `?q=` links from other records and detail view (`views/portfolio.js`) (check)
+
+## Batch 22: sign-in, consent, mobile, PWA (needed before cutover)
+- [ ] Own sign-in screen; a 401 now redirects to the old `/admin/` (`views/signin.js`; `admin-ui/src/api.ts`)
+- [ ] OAuth consent page for `/hub/mcp`, including sign-in then return (`consent.html`, `consent.js`)
+- [ ] PWA manifest, icons, favicon, theme boot without flash (`manifest.webmanifest`, `theme-boot.js`)
+- [ ] Phone bottom tab bar (`shell.js`) (check)
+- [ ] Loading skeletons and empty states with next action per page (`skeletons.js`, `ui.js`) (check)
+- [ ] Self-hosted fonts (`fonts/`) (check)
+
+## Note on toasts and undo
+Neither admin has a general Undo; recovery is trash, restore and history. No separate item.
