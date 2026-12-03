@@ -17,6 +17,8 @@ export function Search() {
 
   const deadlines = useQuery({ queryKey: ['deadlines', 'list', 'active'], queryFn: () => api<{ deadlines: { id: number; title: string; due_date: string }[] }>('/deadlines?status=active&limit=200'), enabled: used });
 
+  const trips = useQuery({ queryKey: ['trips', 'list'], queryFn: () => api<{ trips: { id: number; title: string; start_date?: string | null }[] }>('/trips?limit=200'), enabled: used });
+
   const records = (base: string, list: Named[] | undefined, Icon: typeof IconFolder): SpotlightActionData[] =>
     (list ?? []).map((r) => ({
       id: `${base}-${r.slug}`,
@@ -31,7 +33,8 @@ export function Search() {
     { group: 'Projects', actions: records('projects', projects.data?.projects, IconFolder) },
     { group: 'Papers', actions: records('papers', papers.data?.papers, IconBook2) },
     { group: 'Deadlines', actions: (deadlines.data?.deadlines ?? []).map((d) => ({ id: `deadline-${d.id}`, label: d.title, description: `due ${d.due_date}`, leftSection: <IconCalendarDue size={18} />, onClick: () => navigate(`/deadlines?id=${d.id}`) })) },
-    { group: 'Add', actions: [['/deadlines', 'Add deadline'], ['/preferences', 'Add preference']].map(([to, label]) => ({ id: `new-${to}`, label, leftSection: <IconPlus size={18} />, onClick: () => navigate(`${to}?new=1`) })) },
+    { group: 'Trips', actions: (trips.data?.trips ?? []).map((t) => ({ id: `trip-${t.id}`, label: t.title, description: t.start_date ?? '', onClick: () => navigate(`/trips?id=${t.id}`) })) },
+    { group: 'Add', actions: [['/flights', 'Add flight'], ['/trips', 'New trip'], ['/deadlines', 'Add deadline'], ['/preferences', 'Add preference']].map(([to, label]) => ({ id: `new-${to}`, label, leftSection: <IconPlus size={18} />, onClick: () => navigate(`${to}?new=1`) })) },
   ];
 
   return (

@@ -72,7 +72,7 @@ export function ConfirmModal({ ask, onClose }: { ask: Ask | null; onClose: () =>
   );
 }
 
-export interface Doomed { path: string; title: string; goes: string[]; stays?: string[]; after: () => void }
+export interface Doomed { path: string; title: string; goes: string[]; stays?: string[]; extra?: object; after: () => void }
 
 // Permanent delete: says what goes and offers a backup first. A failure stays in the dialog.
 export function DeleteModal({ doomed, queryKey, onClose }: { doomed: Doomed | null; queryKey: string; onClose: () => void }) {
@@ -86,7 +86,7 @@ export function DeleteModal({ doomed, queryKey, onClose }: { doomed: Doomed | nu
     setBusy(true);
     setError('');
     try {
-      await api(doomed.path, { method: 'DELETE', body: JSON.stringify({ confirm: true, backup }) });
+      await api(doomed.path, { method: 'DELETE', body: JSON.stringify({ confirm: true, backup, ...doomed.extra }) });
       toast('Deleted permanently');
       doomed.after();
       close();

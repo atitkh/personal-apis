@@ -9,6 +9,8 @@ const ProjectDetail = lazy(() => import('./pages/ProjectDetail').then((m) => ({ 
 const Papers = lazy(() => import('./pages/Papers').then((m) => ({ default: m.Papers })));
 const PaperDetail = lazy(() => import('./pages/PaperDetail').then((m) => ({ default: m.PaperDetail })));
 const Deadlines = lazy(() => import('./pages/Deadlines').then((m) => ({ default: m.Deadlines })));
+const Flights = lazy(() => import('./pages/Flights').then((m) => ({ default: m.Flights })));
+const Trips = lazy(() => import('./pages/Trips').then((m) => ({ default: m.Trips })));
 const Preferences = lazy(() => import('./pages/Preferences').then((m) => ({ default: m.Preferences })));
 const Activity = lazy(() => import('./pages/Activity').then((m) => ({ default: m.Activity })));
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
@@ -24,6 +26,8 @@ export function App() {
         <Route path="/papers" element={<Papers />} />
         <Route path="/papers/:slug" element={<PaperDetail />} />
         <Route path="/deadlines" element={<Deadlines />} />
+        <Route path="/flights" element={<Flights />} />
+        <Route path="/trips" element={<Trips />} />
         <Route path="/preferences" element={<Preferences />} />
         <Route path="/activity" element={<Activity />} />
         <Route path="/settings/:section?" element={<Settings />} />

@@ -1,4 +1,4 @@
-import { IconActivity, IconAdjustments, IconBook2, IconCalendarDue, IconFolders, IconLayoutDashboard, IconSettings } from '@tabler/icons-react';
+import { IconActivity, IconAdjustments, IconBook2, IconCalendarDue, IconLuggage, IconPlane, IconFolders, IconLayoutDashboard, IconSettings } from '@tabler/icons-react';
 
 export const NAV_GROUPS = [
   {
@@ -19,6 +19,8 @@ export const NAV_GROUPS = [
     label: 'Life',
     items: [
       { to: '/deadlines', label: 'Deadlines', icon: IconCalendarDue },
+      { to: '/flights', label: 'Flights', icon: IconPlane },
+      { to: '/trips', label: 'Trips', icon: IconLuggage },
       { to: '/preferences', label: 'Preferences', icon: IconAdjustments },
     ],
   },

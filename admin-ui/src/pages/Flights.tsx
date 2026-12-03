@@ -1,0 +1,199 @@
+import { Alert, Badge, Button, Card, Drawer, Group, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Table, Text, TextInput } from '@mantine/core';
+import { IconClockHour4, IconPlane, IconPlaneDeparture, IconPlus, IconRoute, IconSearch, IconWorld } from '@tabler/icons-react';
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { api } from '../api';
+import { Field, RecordForm, valuesOf } from '../components/fields';
+import { Ask, ConfirmModal, DeleteModal, Doomed, History, Revision, useAct } from '../components/records';
+import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui';
+
+export interface Flight {
+  id: number; airline_iata?: string | null; airline_name?: string | null; flight_number?: string | null; origin_iata: string; dest_iata: string;
+  dep_local?: string | null; arr_local?: string | null; dep_local_date: string; status: string; status_override?: string | null; distance_km?: number | null;
+  aircraft_type?: string | null; trip_id?: number | null; history?: Revision[]; rev?: number;
+}
+interface Candidate extends Flight { label: string }
+interface Top { iata?: string; name?: string | null; city?: string | null; route?: string; type?: string; flights?: number; visits?: number }
+interface Stats {
+  flights: number; upcoming: number; distance_km: number; hours: number; airports: number; countries: number; airlines: number; country_list: string[];
+  per_year: { year: string; flights: number }[]; top_routes: Top[]; top_airports: Top[]; top_airlines: Top[]; top_aircraft: Top[];
+  delays?: { measured: number; of: number; on_time_rate: number | null; avg_delay_min: number | null; late_count: number };
+}
+
+export const flightName = (f: Flight) => `${f.airline_iata ?? ''}${f.flight_number ?? ''}` || 'Flight';
+const post = (body?: object) => ({ method: 'POST', body: body ? JSON.stringify(body) : undefined });
+const num = (n: number) => Math.round(n).toLocaleString();
+
+const FIELDS: Field[] = [
+  { name: 'origin_iata', label: 'From', help: 'Airport code', required: true }, { name: 'dest_iata', label: 'To', help: 'Airport code', required: true },
+  { name: 'airline_iata', label: 'Airline code' }, { name: 'airline_name', label: 'Airline name' }, { name: 'flight_number', label: 'Flight number' },
+  { name: 'aircraft_type', label: 'Aircraft' },
+  { name: 'sched_dep', label: 'Scheduled departure', type: 'datetime-local', help: 'Local time', required: true },
+  { name: 'sched_arr', label: 'Scheduled arrival', type: 'datetime-local', help: 'Local time' },
+  { name: 'actual_dep', label: 'Actual departure', type: 'datetime-local' }, { name: 'actual_arr', label: 'Actual arrival', type: 'datetime-local' },
+  { name: 'aircraft_reg', label: 'Registration' }, { name: 'seat', label: 'Seat' }, { name: 'cabin', label: 'Cabin' },
+  { name: 'booking_ref', label: 'Booking reference', type: 'password' },
+  { name: 'status', label: 'Status', type: 'select', options: [['auto', 'Automatic'], ['scheduled', 'Scheduled'], ['completed', 'Completed'], ['cancelled', 'Cancelled']] },
+  { name: 'notes', label: 'Notes', type: 'textarea' },
+];
+// Actual times arrive in UTC; show them as the airport clock reads, which is how the server reads them back.
+const localTime = (iso: unknown, tz: unknown) => (iso ? new Date(String(iso)).toLocaleString('sv-SE', { timeZone: String(tz || 'UTC') }).replace(' ', 'T') : '');
+// The server's names differ from the form's for local times and the status override.
+const formValues = (f: Partial<Flight> & Record<string, unknown>) => valuesOf(FIELDS, {
+  ...f, sched_dep: f.dep_local, sched_arr: f.arr_local, actual_dep: localTime(f.actual_dep, f.dep_tz), actual_arr: localTime(f.actual_arr, f.arr_tz), status: f.status_override || 'auto',
+});
+
+export function FlightTable({ rows, unit, onOpen }: { rows: Flight[]; unit: string; onOpen: (f: Flight) => void }) {
+  return (
+    <Table.ScrollContainer minWidth={640}>
+      <Table highlightOnHover verticalSpacing="sm">
+        <Table.Thead><Table.Tr>{['Date', 'Flight', 'Route', 'Status', 'Aircraft', unit === 'mi' ? 'Miles' : 'Kilometres'].map((h) => <Table.Th key={h}>{h}</Table.Th>)}</Table.Tr></Table.Thead>
+        <Table.Tbody>
+          {rows.map((f) => (
+            <Table.Tr key={f.id} style={{ cursor: 'pointer' }} tabIndex={0} onClick={() => onOpen(f)} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(f); }}>
+              <Table.Td>{f.dep_local_date}</Table.Td><Table.Td>{flightName(f)}</Table.Td><Table.Td fw={600}>{f.origin_iata} → {f.dest_iata}</Table.Td>
+              <Table.Td><Badge variant="light" color={f.status === 'cancelled' ? 'red' : f.status === 'completed' ? 'gray' : 'brand'}>{f.status}</Badge></Table.Td>
+              <Table.Td>{f.aircraft_type}</Table.Td>
+              <Table.Td>{f.distance_km != null ? num(unit === 'mi' ? f.distance_km / 1.609344 : f.distance_km) : ''}</Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+    </Table.ScrollContainer>
+  );
+}
+
+function Passport({ year, unit, onYear }: { year: string; unit: string; onYear: (y: string) => void }) {
+  const q = useQuery({ queryKey: ['flights', 'stats', year], queryFn: () => api<Stats>(`/flights/stats${year ? `?year=${year}` : ''}`) });
+  const all = useQuery({ queryKey: ['flights', 'stats', ''], queryFn: () => api<Stats>('/flights/stats') });
+  if (q.error) return <Alert color="red">{(q.error as Error).message}</Alert>;
+  const s = q.data;
+  if (!s) return <Skeleton h={240} />;
+  const tops: [string, Top[], (t: Top) => string][] = [
+    ['Most-flown routes', s.top_routes, (t) => String(t.route)], ['Airports', s.top_airports, (t) => `${t.iata}${t.city ? `, ${t.city}` : ''}`],
+    ['Airlines', s.top_airlines, (t) => t.name || String(t.iata)], ['Aircraft types', s.top_aircraft, (t) => String(t.type)],
+  ];
+  const d = s.delays;
+  return (
+    <Stack>
+      <Select w={160} aria-label="Year" value={year || 'all'} allowDeselect={false} onChange={(v) => onYear(v && v !== 'all' ? v : '')}
+        data={[{ value: 'all', label: 'All time' }, ...(all.data?.per_year ?? []).map((p) => ({ value: p.year, label: p.year })).reverse()]} />
+      <SimpleGrid cols={{ base: 2, md: 4 }}>
+        <StatCard label="Flights" value={num(s.flights)} detail={s.upcoming ? `${s.upcoming} coming up` : undefined} icon={IconPlane} />
+        <StatCard label={unit === 'mi' ? 'Miles' : 'Kilometres'} value={num(unit === 'mi' ? s.distance_km / 1.609344 : s.distance_km)} detail={`${(s.distance_km / 40075).toFixed(2)} times around the Earth`} icon={IconRoute} />
+        <StatCard label="Hours in the air" value={num(s.hours)} icon={IconClockHour4} />
+        <StatCard label="Countries" value={num(s.countries)} detail={`${s.airports} airports, ${s.airlines} airlines`} icon={IconWorld} />
+      </SimpleGrid>
+      {d && d.measured > 0 && <Alert title="Punctuality">{Math.round((d.on_time_rate ?? 0) * ((d.on_time_rate ?? 0) <= 1 ? 100 : 1))}% on time, average delay {d.avg_delay_min} min, {d.late_count} late ({d.measured} of {d.of} measured).</Alert>}
+      <SimpleGrid cols={{ base: 1, md: 2 }}>
+        {([...tops, ['Per year', s.per_year.map((p) => ({ type: p.year, flights: p.flights })), (t: Top) => String(t.type)]] as typeof tops).map(([title, list, name]) => (
+          <SectionCard key={title} title={title}>
+            {list.slice(0, title === 'Per year' ? 50 : 5).map((t) => <Group key={name(t)} justify="space-between"><Text size="sm">{name(t)}</Text><Text size="sm" c="dimmed">{t.flights ?? t.visits}</Text></Group>)}
+            {!list.length && <Text size="sm" c="dimmed">Nothing yet.</Text>}
+          </SectionCard>
+        ))}
+      </SimpleGrid>
+    </Stack>
+  );
+}
+
+function Found({ show, onShow, setAsk }: { show: string; onShow: (s: string) => void; setAsk: (a: Ask) => void }) {
+  const q = useQuery({ queryKey: ['flights', 'candidates', show], queryFn: () => api<{ candidates: Candidate[]; counts: Record<string, number> }>(`/flights/candidates?status=${show}`) });
+  const act = useAct('flights');
+  if (q.error) return <Alert color="red">{(q.error as Error).message}</Alert>;
+  if (!q.data) return <Skeleton h={160} />;
+  return (
+    <Stack>
+      <SegmentedControl w="fit-content" value={show} onChange={onShow} data={[['pending', 'Waiting'], ['accepted', 'Added'], ['dismissed', 'Dismissed'], ['all', 'All']].map(([value, label]) => ({ value, label }))} />
+      {!q.data.candidates.length && <EmptyState icon={IconPlaneDeparture}>No found flights here.</EmptyState>}
+      {q.data.candidates.map((c) => (
+        <Card key={c.id} withBorder>
+          <Group justify="space-between">
+            <div><Text fw={600}>{flightName(c)} {c.origin_iata} → {c.dest_iata}</Text><Text size="sm" c="dimmed">{c.dep_local_date} · {c.status}</Text></div>
+            {c.status !== 'accepted' && (
+              <Group gap="xs">
+                <Button size="xs" onClick={() => act(() => api(`/flights/candidates/${c.id}/accept`, post({})), `Flight ${c.label} added`)}>Accept</Button>
+                {c.status !== 'dismissed' && <Button size="xs" variant="default" onClick={() => setAsk({ title: `Dismiss ${c.label}?`, body: 'It leaves the queue; if found again it is not filed twice.', confirm: 'Dismiss', run: () => act(() => api(`/flights/candidates/${c.id}/dismiss`, post()), 'Found flight dismissed') })}>Dismiss</Button>}
+              </Group>
+            )}
+          </Group>
+        </Card>
+      ))}
+    </Stack>
+  );
+}
+
+export function Flights() {
+  const [params, setParams] = useSearchParams();
+  const get = (k: string) => params.get(k) ?? '';
+  const adding = get('new') === '1';
+  const openId = /^\d+$/.test(get('id')) ? get('id') : '';
+  const tab = ['flights', 'found'].includes(get('tab')) ? get('tab') : openId || adding ? 'flights' : 'passport';
+  const unit = get('unit') === 'km' ? 'km' : 'mi';
+  const year = /^\d{4}$/.test(get('year')) ? get('year') : '';
+  const set = (patch: Record<string, string>) => {
+    const next = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(patch)) if (v) next.set(k, v); else next.delete(k);
+    setParams(next, { replace: true });
+  };
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const [doomed, setDoomed] = useState<Doomed | null>(null);
+  const act = useAct('flights');
+  const list = useQuery({ queryKey: ['flights', 'list'], queryFn: () => api<{ flights: Flight[]; total: number }>('/flights?limit=500') });
+  const item = useQuery({ queryKey: ['flights', 'item', openId], queryFn: () => api<Flight & Record<string, unknown>>(`/flights/${openId}`), enabled: !!openId });
+  const trips = useQuery({ queryKey: ['flights', 'trips'], queryFn: () => api<{ trips: { id: number; title: string }[] }>('/flights/trips') });
+  const all = list.data?.flights ?? [];
+  const needle = get('q').toLowerCase();
+  const shown = all.filter((f) => (!year || f.dep_local_date.startsWith(year)) && (!get('airline') || f.airline_iata === get('airline'))
+    && (!get('airport') || f.origin_iata === get('airport') || f.dest_iata === get('airport')) && (!get('status') || f.status === get('status'))
+    && (!needle || [flightName(f), f.airline_name, f.origin_iata, f.dest_iata, f.aircraft_type].some((t) => t?.toLowerCase().includes(needle))));
+  const choices = (name: string, label: string, values: (string | null | undefined)[]) => (
+    <Select w={150} clearable placeholder={label} aria-label={label} value={get(name) || null} data={[...new Set(values.filter(Boolean) as string[])].sort()} onChange={(v) => set({ [name]: v ?? '' })} />
+  );
+  const fields: Field[] = [...FIELDS, { name: 'trip_id', label: 'Trip', type: 'select', options: [['', 'No trip'], ...(trips.data?.trips ?? []).map((t) => [String(t.id), t.title] as [string, string])] }];
+  const body = (changed: Record<string, string | null>) => JSON.stringify('trip_id' in changed ? { ...changed, trip_id: changed.trip_id ? Number(changed.trip_id) : null } : changed);
+  const close = () => set({ id: '', new: '' });
+  const f = item.data;
+
+  return (
+    <Stack>
+      <PageHeader title="Flights" description="Every flight, the passport and found flights." actions={<Button leftSection={<IconPlus size={16} />} onClick={() => set({ new: '1', id: '' })}>Add flight</Button>} />
+      <Group justify="space-between">
+        <SegmentedControl value={tab} onChange={(v) => set({ tab: v === 'passport' ? '' : v, ...(v === 'passport' && (openId || adding) ? { id: '', new: '' } : {}) })}
+          data={[{ value: 'passport', label: 'Passport' }, { value: 'flights', label: 'Flights' }, { value: 'found', label: 'Found flights' }]} />
+        <SegmentedControl size="xs" value={unit} onChange={(v) => set({ unit: v === 'km' ? 'km' : '' })} data={['mi', 'km']} />
+      </Group>
+      {tab === 'passport' && <Passport year={year} unit={unit} onYear={(y) => set({ year: y })} />}
+      {tab === 'found' && <Found show={['accepted', 'dismissed', 'all'].includes(get('show')) ? get('show') : 'pending'} onShow={(s) => set({ show: s === 'pending' ? '' : s })} setAsk={setAsk} />}
+      {tab === 'flights' && (
+        <Card withBorder>
+          <Group mb="sm">
+            <TextInput leftSection={<IconSearch size={16} />} placeholder="Search" aria-label="Search flights" value={get('q')} onChange={(e) => set({ q: e.currentTarget.value })} />
+            {choices('year', 'Year', all.map((x) => x.dep_local_date.slice(0, 4)))}
+            {choices('airport', 'Airport', all.flatMap((x) => [x.origin_iata, x.dest_iata]))}
+            {choices('airline', 'Airline', all.map((x) => x.airline_iata))}
+            {choices('status', 'Status', all.map((x) => x.status))}
+          </Group>
+          {list.error ? <Alert color="red">{(list.error as Error).message}</Alert> : !list.data ? <Skeleton h={200} />
+            : shown.length ? <FlightTable rows={shown} unit={unit} onOpen={(x) => set({ id: String(x.id), new: '' })} /> : <EmptyState icon={IconPlane}>No flights match.</EmptyState>}
+          {list.data && list.data.total > all.length && <Text size="xs" c="dimmed">Showing {all.length} of {list.data.total}.</Text>}
+        </Card>
+      )}
+      <Drawer opened={adding || !!openId} onClose={close} position="right" size="lg" title={adding ? 'Add flight' : f ? `${flightName(f)} ${f.origin_iata} → ${f.dest_iata}` : 'Flight'}>
+        {adding ? (
+          <RecordForm key="new" fields={fields} initial={{ status: 'auto' }} submit="Add flight" onSave={(c) => act(async () => { await api('/flights', { method: 'POST', body: body(c) }); close(); }, 'Flight added')} />
+        ) : item.error ? <Alert color="red">{(item.error as Error).message}</Alert> : !f ? <Skeleton h={300} /> : (
+          <Stack>
+            <RecordForm key={`${f.id}-${f.rev}`} fields={fields} initial={{ ...formValues(f), trip_id: String(f.trip_id ?? '') }} submit="Save"
+              onSave={(c) => act(() => api(`/flights/${f.id}`, { method: 'PATCH', body: body(c) }), 'Flight saved')} />
+            <History history={f.history ?? []} onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'The flight goes back to how it was then, as a new revision.', confirm: 'Restore', run: () => act(() => api(`/flights/${f.id}/restore`, post({ rev })), 'Restored') })} />
+            <Button color="red" variant="subtle" onClick={() => setDoomed({ path: `/flights/${f.id}`, title: `Delete ${flightName(f)}?`, goes: ['This flight and its history'], after: close })}>Delete permanently</Button>
+          </Stack>
+        )}
+      </Drawer>
+      <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
+      <DeleteModal doomed={doomed} queryKey="flights" onClose={() => setDoomed(null)} />
+    </Stack>
+  );
+}
