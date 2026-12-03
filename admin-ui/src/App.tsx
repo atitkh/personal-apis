@@ -6,6 +6,8 @@ import { Overview } from './pages/Overview';
 import { Placeholder } from './pages/Placeholder';
 import { Projects } from './pages/Projects';
 import { ProjectDetail } from './pages/ProjectDetail';
+import { Papers } from './pages/Papers';
+import { PaperDetail } from './pages/PaperDetail';
 
 const NAV = [
   { to: '/overview', label: 'Overview', icon: IconDashboard },
@@ -45,7 +47,8 @@ export function App() {
           <Route path="/overview" element={<Overview />} />
           <Route path="/projects" element={<Projects />} />
           <Route path="/projects/:slug" element={<ProjectDetail />} />
-          <Route path="/papers" element={<Placeholder name="Papers" />} />
+          <Route path="/papers" element={<Papers />} />
+          <Route path="/papers/:slug" element={<PaperDetail />} />
           <Route path="/settings" element={<Placeholder name="Settings" />} />
           <Route path="*" element={<Navigate to="/overview" replace />} />
         </Routes>

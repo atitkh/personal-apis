@@ -72,7 +72,7 @@ function Block({ title, empty, children }: { title: string; empty: boolean; chil
 }
 
 // One text field with its own Save, so a save sends only what was edited.
-function EditableText({ title, value, max, save }: { title: string; value: string | null; max: number; save: (v: string) => Promise<boolean> }) {
+export function EditableText({ title, value, max, save }: { title: string; value: string | null; max: number; save: (v: string) => Promise<boolean> }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const commit = async () => {

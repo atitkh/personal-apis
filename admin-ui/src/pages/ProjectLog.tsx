@@ -20,15 +20,15 @@ interface LogPage {
   next_before: number | null;
 }
 
-export function ProjectLog({ slug }: { slug: string }) {
+export function ProjectLog({ slug, domain = 'projects' }: { slug: string; domain?: 'projects' | 'papers' }) {
   const client = useQueryClient();
   const [filter, setFilter] = useState('');
   const [type, setType] = useState('note');
   const [text, setText] = useState('');
-  const base = `/projects/${encodeURIComponent(slug)}/log`;
+  const base = `/${domain}/${encodeURIComponent(slug)}/log`;
 
   const log = useInfiniteQuery({
-    queryKey: ['projects', 'log', slug, filter],
+    queryKey: [domain, 'log', slug, filter],
     initialPageParam: null as number | null,
     queryFn: ({ pageParam }) => api<LogPage>(`${base}?limit=20${filter ? `&type=${filter}` : ''}${pageParam ? `&before=${pageParam}` : ''}`),
     getNextPageParam: (last) => last.next_before,
@@ -38,7 +38,7 @@ export function ProjectLog({ slug }: { slug: string }) {
     mutationFn: (body: { type: string; text: string }) => api(base, { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: () => {
       setText('');
-      client.invalidateQueries({ queryKey: ['projects'] });
+      client.invalidateQueries({ queryKey: [domain] });
       notifications.show({ color: 'green', message: 'Added to the log' });
     },
     onError: (e: Error) => notifications.show({ color: 'red', title: 'Could not add to the log', message: e.message }),
