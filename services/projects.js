@@ -511,7 +511,7 @@ function brief(row, reg) {
         id: row.id, slug: row.slug, public_id: row.public_id == null ? null : row.public_id, published: row.published ? 1 : 0, title: f.title,
         summary: f.summary == null ? null : clip(f.summary, 200), status: f.status, na: naOf(f), next_step: f.next_step, tech: f.tech, categories: f.categories,
         date_text: f.date_text, date_sort: f.date_sort, has_page: row.page_md != null && row.page_md !== '',
-        repo_count: f.repos.length, location_count: f.locations.length, ...(reg ? { unlinked_hosts: countUnlinked(reg, f) } : {}), started_on: f.started_on, last_touched_at: row.last_touched_at || null,
+        repo_count: f.repos.length, location_count: f.locations.length, ...(reg ? { unlinked_hosts: countUnlinked(reg, f) } : {}), started_on: f.started_on, last_touched_at: row.last_touched_at || null, last_log_at: row.last_log_at || null,
         rev: row.current_rev, updated_at: row.updated_at,
     };
 }
@@ -551,7 +551,7 @@ function list(db, { status, published, kind, category, q, limit, offset } = {}) 
     const total = db.prepare(`SELECT COUNT(*) AS n FROM projects ${clause}`).get(args).n;
     const off = clampOffset(offset);
     const lim = cleanLimit(limit, LIST_MAX);
-    const rows = db.prepare(`SELECT * FROM projects ${clause} ORDER BY ${STATUS_ORDER}, title COLLATE NOCASE, id LIMIT @lim OFFSET @off`).all({ ...args, lim, off });
+    const rows = db.prepare(`SELECT projects.*, (SELECT MAX(at) FROM project_log WHERE project_log.project_id = projects.id) AS last_log_at FROM projects ${clause} ORDER BY ${STATUS_ORDER}, title COLLATE NOCASE, id LIMIT @lim OFFSET @off`).all({ ...args, lim, off });
     const reg = registry(db);
     return { total, offset: off, limit: lim, projects: rows.map((r) => brief(r, reg)) };
 }

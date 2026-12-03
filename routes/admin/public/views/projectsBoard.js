@@ -25,7 +25,8 @@ export const closeQuick = () => { quickOpen = false; };
 let side = null; // the Find Gitea repos drawer
 let archivedOpen = false; // the Archived section under the board stays open across re-renders
 
-const stamp = (p) => Date.parse(p.last_touched_at || p.updated_at) || 0;
+// Touched = the newest of the last Gitea commit, the last log note and the last edit of the record.
+const stamp = (p) => Math.max(...[p.last_touched_at, p.last_log_at, p.updated_at].map((t) => Date.parse(t) || 0));
 function sorter(sort) {
     if (sort === 'name') return (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
     if (sort === 'edited') return (a, b) => (Date.parse(b.updated_at) || 0) - (Date.parse(a.updated_at) || 0);
