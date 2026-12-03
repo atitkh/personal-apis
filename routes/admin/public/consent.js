@@ -1,6 +1,6 @@
 // OAuth consent for /hub/mcp (services/oauth.js). An MCP client's /authorize request lands here as ?req=<id>. Without a
 // dashboard session the sign-in screen comes first, then this page again. It shows the app, where it returns to and
-// what it may use: read scopes of the domains agents can see (ticked, except lifelog), writes behind "Allow changes"
+// what it may use: read scopes of the domains agents can see (ticked, except lifelog and papers), writes behind "Allow changes"
 // (never ticked). Approve or Decline sends the browser back to the app.
 import { h, button, icon } from './ui.js';
 import { api } from './api.js';

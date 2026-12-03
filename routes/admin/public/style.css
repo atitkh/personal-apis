@@ -2455,3 +2455,23 @@ textarea.pj-md { width: 100%; min-height: 360px; padding: var(--sp3) var(--sp4);
 .mc-host-line { padding-left: var(--sp4); font-size: var(--fs-sm); }
 .mc-ts-dl { grid-template-columns: minmax(120px, auto) minmax(0, 1fr); }
 .mc-ts-dl dd { overflow-wrap: anywhere; }
+
+/* Papers: status dots, file tree and viewer (stage 1 dashboard) */
+.pj-dot.is-paper-drafting { background: var(--good); }
+.pj-dot.is-paper-revision { background: var(--amber); }
+.pj-dot.is-paper-submitted { background: var(--accent, var(--good)); box-shadow: inset 0 0 0 1.5px var(--surface); }
+.pj-dot.is-paper-accepted, .pj-dot.is-paper-published { background: var(--good); box-shadow: inset 0 0 0 2px var(--surface); outline: 1.5px solid var(--good); }
+.pj-dot.is-paper-idea, .pj-dot.is-paper-archived { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+.pj-dot.is-paper-archived { opacity: .6; }
+.pp-soon { color: var(--warn); font-weight: 600; }
+.pp-tags, .pp-repo { margin: 0; }
+.pp-menuwrap { margin-left: auto; display: inline-flex; align-items: center; }
+.pp-tree { display: grid; gap: 2px; margin: var(--sp3) 0; padding: 0; list-style: none; max-height: 40vh; overflow: auto; font-size: 13px; }
+.pp-dir { color: var(--muted); font-weight: 600; padding-top: var(--sp1); }
+.pp-d1 { padding-left: var(--sp3); } .pp-d2 { padding-left: calc(var(--sp3) * 2); } .pp-d3 { padding-left: calc(var(--sp3) * 3); }
+.pp-d4 { padding-left: calc(var(--sp3) * 4); } .pp-d5 { padding-left: calc(var(--sp3) * 5); } .pp-d6 { padding-left: calc(var(--sp3) * 6); }
+.pp-open { display: inline-flex; gap: var(--sp1); align-items: baseline; min-height: 28px; padding: 0 var(--sp2); background: none; border: 0; border-radius: var(--r-ctl); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.pp-open:hover { background: var(--hover, var(--line)); }
+.pp-file { max-height: 60vh; margin: 0; padding: var(--sp3); overflow: auto; background: var(--surface-2, var(--surface)); border: 1px solid var(--line); border-radius: var(--r-ctl); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pp-file-name { margin: var(--sp3) 0 0; }
+.pp-logtext { white-space: pre-wrap; }

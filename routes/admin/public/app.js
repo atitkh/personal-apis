@@ -22,6 +22,7 @@ router.register('flights', { title: 'Flights', icon: 'flights', nav: true, group
 router.register('trips', { title: 'Trips', icon: 'trips', nav: true, group: 'data', load: () => import('./views/trips.js') });
 router.register('projects', { title: 'Projects', icon: 'projects', nav: true, group: 'data', load: () => import('./views/projects.js') });
 router.register('machines', { title: 'Machines', icon: 'device', nav: true, group: 'data', load: () => import('./views/machines.js') });
+router.register('papers', { title: 'Papers', icon: 'papers', nav: true, group: 'data', load: () => import('./views/papers.js') });
 router.register('lifelog', { title: 'Lifelog', icon: 'lifelog', nav: true, group: 'data', load: () => import('./views/lifelog.js') });
 router.register('deadlines', { title: 'Deadlines', icon: 'deadlines', nav: true, group: 'data', load: () => import('./views/deadlines.js') });
 router.register('preferences', { title: 'Preferences', icon: 'preferences', nav: true, group: 'data', load: () => import('./views/preferences.js') });
@@ -312,7 +313,7 @@ addSource(() => [
 ]);
 
 addSource(async () => {
-    const [daily, weekly, keys, places, flights, due, tripList, entityList, noteList, projectList, machineList] = await Promise.all([
+    const [daily, weekly, keys, places, flights, due, tripList, entityList, noteList, projectList, machineList, paperList] = await Promise.all([
         api('/digests?kind=daily&limit=200').catch(() => ({ digests: [] })),
         api('/digests?kind=weekly&limit=60').catch(() => ({ digests: [] })),
         api('/keys').catch(() => ({ keys: [] })),
@@ -324,6 +325,7 @@ addSource(async () => {
         api('/notes?limit=100').catch(() => ({ notes: [] })),
         api('/projects?limit=200').catch(() => ({ projects: [] })),
         api('/machines?limit=200').catch(() => ({ machines: [] })),
+        api('/papers?limit=200').catch(() => ({ papers: [] })),
     ]);
     return [
         ...daily.digests.map((d, i) => digestCommand(d, 100 + i)),
@@ -360,6 +362,12 @@ addSource(async () => {
             id: `machine:${m.id}`, group: 'Machines', icon: 'device', label: m.name, hint: m.site || m.kind,
             keywords: `machine ${m.kind} ${m.site || ''} ${m.aliases.join(' ')}`, order: 1950 + i,
             run: () => router.navigate(router.href('machines', [String(m.id)])),
+        })),
+        // Title, slug, status and tags only: never the brief, the log or any file text.
+        ...paperList.papers.map((p, i) => ({
+            id: `paper:${p.slug}`, group: 'Papers', icon: 'papers', label: p.title, hint: p.status,
+            keywords: `paper ${p.slug} ${p.status} ${p.tags.join(' ')}`, order: 1960 + i,
+            run: () => router.navigate(router.href('papers', [p.slug])),
         })),
         // Name, kind and aliases only (what a person types to find them): never notes.
         ...entityList.entities.map((e, i) => ({

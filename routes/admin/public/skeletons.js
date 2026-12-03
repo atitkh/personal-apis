@@ -108,6 +108,11 @@ const SHAPES = {
         h('div', { class: 'toolbar' }, h('div', { class: 'row' }, bar('sk-chip'), bar('sk-chip'), bar('sk-chip')), bar('sk-search')),
         h('section', { class: 'skel-stack' }, bar('sk-title w-20'), rows(3, () => bar('sk-block')))),
 
+    papers: () => wrap('view projects',
+        h('div', { class: 'page-header' }, h('div', { class: 'page-header-main lede' }, bar('sk-line w-90'), bar('sk-line w-60')), bar('sk-button')),
+        h('div', { class: 'toolbar' }, h('div', { class: 'row' }, bar('sk-chip'), bar('sk-chip'), bar('sk-chip')), bar('sk-search')),
+        h('section', { class: 'skel-stack' }, bar('sk-title w-20'), rows(3, () => bar('sk-block')))),
+
     lifelog: () => wrap('view lifelog',
         h('div', { class: 'page-header' }, h('div', { class: 'page-header-main lede' }, bar('sk-line w-90'), bar('sk-line w-60')), bar('sk-button')),
         h('div', { class: 'toolbar' }, h('div', { class: 'row' }, bar('sk-chip'), bar('sk-chip'), bar('sk-chip')), bar('sk-search')),

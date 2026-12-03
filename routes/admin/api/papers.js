@@ -1,0 +1,99 @@
+const papers = require('../../../services/papers');
+const papersGit = require('../../../services/papersGit');
+const audit = require('../../../services/audit');
+const { adminHandler } = require('../../lib/handle');
+const { adminChanged } = require('../../lib/changed');
+const { removal } = require('../../lib/remove');
+const { needConfirm } = require('../../../services/lib/remove');
+
+module.exports = (api) => {
+    // ---- papers: the dashboard's API. Works while the domain is switched off. The only place that can set the Overleaf link or delete a paper
+    // RECORD (the files stay in git). The files are read-only here (tree and a viewer); editing them is the agents' job through MCP.
+    // Changes are audited as `admin` with id, rev and field names (papers.auditDetail), never titles, briefs or text. ----
+    const handler = adminHandler(papers.PaperError, 'admin papers error:', { extra: true, async: true });
+    const changed = adminChanged(papers.auditDetail);
+    const ADMIN = { admin: true };
+    const gitHandler = adminHandler(papersGit.PaperGitError, 'admin papers files error:', { extra: true, async: true });
+
+    api.get('/papers', handler((req, res, conn) => {
+        const { status, tag, project, q, limit, offset } = req.query;
+        res.json({ ...papers.list(conn, { status, tag, project, q, limit: limit || 500, offset }), totals: papers.boardStats(conn).totals });
+    }));
+
+    api.get('/papers/stats', handler((req, res, conn) => {
+        res.json(papers.boardStats(conn));
+    }));
+
+    // The state of the Papers-Hub clone (branch, head, ahead and behind, last fetch, push state); never a token.
+    api.get('/papers/repo', handler(async (req, res, conn) => {
+        res.json(await papersGit.status(papersGit.config(conn)));
+    }));
+
+    // Fetch now (and clone when there is no clone yet). Idle and quiet without a remote. Audit: counts only.
+    api.post('/papers/repo/sync', handler(async (req, res, conn) => {
+        const cfg = papersGit.config(conn);
+        const out = await papersGit.sync(cfg);
+        audit.record(conn, 'admin', 'papers_synced', { state: out.state, updated: !!(out.fetch && out.fetch.updated) }, req.ip);
+        res.json({ ...out, status: await papersGit.status(cfg) });
+    }));
+
+    api.post('/papers', handler((req, res, conn) => {
+        changed(req, res, conn, 'paper_created', papers.create(conn, req.body, 'admin', ADMIN), 201);
+    }));
+
+    api.get('/papers/:slug', handler((req, res, conn) => {
+        const one = papers.get(conn, req.params.slug, { rev: req.query.rev });
+        res.json({ ...one, log_total: papers.logList(conn, req.params.slug, { limit: 1 }).total, history: papers.history(conn, req.params.slug) });
+    }));
+
+    api.get('/papers/:slug/history', handler((req, res, conn) => {
+        res.json({ revisions: papers.history(conn, req.params.slug) });
+    }));
+
+    api.patch('/papers/:slug', handler((req, res, conn) => {
+        changed(req, res, conn, 'paper_updated', papers.update(conn, req.params.slug, req.body, 'admin', ADMIN));
+    }));
+
+    api.get('/papers/:slug/log', handler((req, res, conn) => {
+        const { before, limit, type } = req.query;
+        res.json(papers.logList(conn, req.params.slug, { before, limit, type }));
+    }));
+
+    api.post('/papers/:slug/log', handler((req, res, conn) => {
+        changed(req, res, conn, 'paper_logged', papers.logAdd(conn, req.params.slug, req.body, 'admin'), 201);
+    }));
+
+    api.post('/papers/:slug/restore', handler((req, res, conn) => {
+        changed(req, res, conn, 'paper_restored', papers.restore(conn, req.params.slug, (req.body || {}).rev, 'admin', ADMIN));
+    }));
+
+    // Files (read only): the tree of papers/<slug>/ (?path= a subfolder, ?depth=) and one file (?path=). No paths or text go to the audit log.
+    api.get('/papers/:slug/files', gitHandler(async (req, res, conn) => {
+        const cfg = papersGit.config(conn);
+        const warnings = await papersGit.precheck(cfg);
+        const base = papersGit.paperDir(cfg, papers.need(conn, req.params.slug).slug);
+        const depth = req.query.depth ? Math.min(Math.max(parseInt(req.query.depth, 10) || 0, 0), 20) : 0;
+        const t = papersGit.listFiles(cfg, base, { depth, sub: req.query.path || undefined });
+        res.json({ slug: req.params.slug, count: t.files.length, files: t.files.slice(0, 1500), truncated: t.truncated || t.files.length > 1500, warnings });
+    }));
+
+    api.get('/papers/:slug/file', gitHandler(async (req, res, conn) => {
+        const cfg = papersGit.config(conn);
+        await papersGit.precheck(cfg);
+        const base = papersGit.paperDir(cfg, papers.need(conn, req.params.slug).slug);
+        res.json({ slug: req.params.slug, ...papersGit.readFile(cfg, base, req.query.path, { from_line: req.query.from_line, lines: req.query.lines, max_bytes: req.query.max_bytes }) });
+    }));
+
+    // Permanent delete of the RECORD (admin only). Body { confirm: true, backup?: true }. Its log, revisions and links go; the files stay in git.
+    const bad = (code, message, status) => new papers.PaperError(status || 400, code, message);
+
+    api.get('/papers/:slug/delete-preview', handler((req, res, conn) => {
+        res.json(papers.removalPreview(conn, req.params.slug));
+    }));
+
+    api.delete('/papers/:slug', handler((req, res, conn) => removal(req, res, conn, 'paper_deleted', {
+        plan: () => { needConfirm(bad, req.body); papers.removalPreview(conn, req.params.slug); },
+        run: () => papers.remove(conn, req.params.slug, req.body),
+        detail: papers.removedAuditDetail,
+    })));
+};
