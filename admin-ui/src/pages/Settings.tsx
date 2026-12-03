@@ -6,6 +6,9 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { Backups, bytes, everyWords } from './SettingsBackups';
 import { SettingsTailscale } from './SettingsTailscale';
+import { About, Account, Appearance, Shortcuts } from './SettingsMisc';
+import { SettingsSearch } from './SettingsSearch';
+import { SettingsWebhooks } from './SettingsWebhooks';
 
 interface SettingsValues {
   timezone: string;
@@ -26,6 +29,12 @@ const SECTIONS = [
   { id: 'backups', label: 'Backups' },
   { id: 'papers', label: 'Papers' },
   { id: 'tailscale', label: 'Tailscale' },
+  { id: 'appearance', label: 'Appearance' },
+  { id: 'account', label: 'Account' },
+  { id: 'search', label: 'Search' },
+  { id: 'webhooks', label: 'Webhooks' },
+  { id: 'shortcuts', label: 'Shortcuts' },
+  { id: 'about', label: 'About' },
 ];
 
 // One section's form: PUT /settings with only its own keys; the hub's error shows next to its field.
@@ -210,7 +219,13 @@ export function Settings() {
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => api<SettingsData>('/settings') });
 
   let body: ReactNode;
-  if (settings.isLoading) body = <Skeleton h={300} />;
+  if (active === 'appearance') body = <Appearance />;
+  else if (active === 'account') body = <Account />;
+  else if (active === 'search') body = <SettingsSearch />;
+  else if (active === 'webhooks') body = <SettingsWebhooks />;
+  else if (active === 'shortcuts') body = <Shortcuts />;
+  else if (active === 'about') body = <About />;
+  else if (settings.isLoading) body = <Skeleton h={300} />;
   else if (!settings.data) body = <Alert color="red">{settings.error?.message ?? 'Could not load the settings.'}</Alert>;
   else if (active === 'timezone') body = <TimeZone data={settings.data} />;
   else if (active === 'gitea') body = <Gitea data={settings.data} />;
