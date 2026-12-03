@@ -1,0 +1,9 @@
+body { background: var(--app-bg); }
+.mantine-AppShell-main { background: var(--app-bg); }
+.mantine-AppShell-header, .mantine-AppShell-navbar { background: var(--app-surface); border-color: var(--app-border); }
+.mantine-Card-root { background: var(--app-surface); border-color: var(--app-border); }
+
+.nav-link { border-radius: var(--mantine-radius-md); font-weight: 500; margin-bottom: 2px; }
+.nav-link[data-active] { font-weight: 600; box-shadow: inset 3px 0 0 var(--mantine-color-brand-6); }
+.quick-link { border: 1px solid var(--app-border); border-radius: var(--mantine-radius-md); padding: 12px; display: block; }
+.quick-link:hover { border-color: var(--mantine-color-brand-5); background: var(--mantine-color-brand-light); }

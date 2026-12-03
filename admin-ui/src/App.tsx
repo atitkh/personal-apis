@@ -1,61 +1,30 @@
-import { ActionIcon, AppShell, Burger, Group, NavLink, Title, useComputedColorScheme, useMantineColorScheme } from '@mantine/core';
-import { useDisclosure } from '@mantine/hooks';
-import { NavLink as RouterLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { IconActivity, IconBook2, IconDashboard, IconFolders, IconSettings } from '@tabler/icons-react';
-import { Overview } from './pages/Overview';
-import { Settings } from './pages/Settings';
-import { Projects } from './pages/Projects';
-import { ProjectDetail } from './pages/ProjectDetail';
-import { Papers } from './pages/Papers';
-import { PaperDetail } from './pages/PaperDetail';
-import { Activity } from './pages/Activity';
+import { lazy } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { Shell } from './shell/Shell';
 
-const NAV = [
-  { to: '/overview', label: 'Overview', icon: IconDashboard },
-  { to: '/projects', label: 'Projects', icon: IconFolders },
-  { to: '/papers', label: 'Papers', icon: IconBook2 },
-  { to: '/activity', label: 'Activity', icon: IconActivity },
-  { to: '/settings', label: 'Settings', icon: IconSettings },
-];
+// Each page is its own chunk, fetched on first visit.
+const Overview = lazy(() => import('./pages/Overview').then((m) => ({ default: m.Overview })));
+const Projects = lazy(() => import('./pages/Projects').then((m) => ({ default: m.Projects })));
+const ProjectDetail = lazy(() => import('./pages/ProjectDetail').then((m) => ({ default: m.ProjectDetail })));
+const Papers = lazy(() => import('./pages/Papers').then((m) => ({ default: m.Papers })));
+const PaperDetail = lazy(() => import('./pages/PaperDetail').then((m) => ({ default: m.PaperDetail })));
+const Activity = lazy(() => import('./pages/Activity').then((m) => ({ default: m.Activity })));
+const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
 
 export function App() {
-  const [opened, { toggle }] = useDisclosure();
-  const { setColorScheme } = useMantineColorScheme();
-  const scheme = useComputedColorScheme('light');
-  const { pathname } = useLocation();
-  const title = NAV.find((n) => pathname.startsWith(n.to))?.label ?? 'Admin';
-
   return (
-    <AppShell header={{ height: 52 }} navbar={{ width: 220, breakpoint: 'sm', collapsed: { mobile: !opened } }} padding="md">
-      <AppShell.Header>
-        <Group h="100%" px="md" justify="space-between">
-          <Group>
-            <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" />
-            <Title order={4}>{title}</Title>
-          </Group>
-          <ActionIcon variant="default" aria-label="Toggle color scheme" onClick={() => setColorScheme(scheme === 'dark' ? 'light' : 'dark')}>
-            {scheme === 'dark' ? '☀' : '☾'}
-          </ActionIcon>
-        </Group>
-      </AppShell.Header>
-      <AppShell.Navbar p="xs">
-        {NAV.map((n) => (
-          <NavLink key={n.to} component={RouterLink} to={n.to} label={n.label} leftSection={<n.icon size={18} />} />
-        ))}
-      </AppShell.Navbar>
-      <AppShell.Main>
-        <Routes>
-          <Route path="/" element={<Navigate to="/overview" replace />} />
-          <Route path="/overview" element={<Overview />} />
-          <Route path="/projects" element={<Projects />} />
-          <Route path="/projects/:slug" element={<ProjectDetail />} />
-          <Route path="/papers" element={<Papers />} />
-          <Route path="/papers/:slug" element={<PaperDetail />} />
-          <Route path="/activity" element={<Activity />} />
-          <Route path="/settings/:section?" element={<Settings />} />
-          <Route path="*" element={<Navigate to="/overview" replace />} />
-        </Routes>
-      </AppShell.Main>
-    </AppShell>
+    <Shell>
+      <Routes>
+        <Route path="/" element={<Navigate to="/overview" replace />} />
+        <Route path="/overview" element={<Overview />} />
+        <Route path="/projects" element={<Projects />} />
+        <Route path="/projects/:slug" element={<ProjectDetail />} />
+        <Route path="/papers" element={<Papers />} />
+        <Route path="/papers/:slug" element={<PaperDetail />} />
+        <Route path="/activity" element={<Activity />} />
+        <Route path="/settings/:section?" element={<Settings />} />
+        <Route path="*" element={<Navigate to="/overview" replace />} />
+      </Routes>
+    </Shell>
   );
 }
