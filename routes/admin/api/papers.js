@@ -1,5 +1,6 @@
 const papers = require('../../../services/papers');
 const papersGit = require('../../../services/papersGit');
+const papersOverleaf = require('../../../services/papersOverleaf');
 const audit = require('../../../services/audit');
 const { adminHandler } = require('../../lib/handle');
 const { adminChanged } = require('../../lib/changed');
@@ -25,6 +26,10 @@ module.exports = (api) => {
     }));
 
     // The state of the Papers-Hub clone (branch, head, ahead and behind, last fetch, push state); never a token.
+    api.get('/papers/:slug/overleaf', gitHandler(async (req, res, conn) => {
+        res.json(await papersOverleaf.state(papersGit.config(conn), papers.get(conn, req.params.slug).slug, { db: conn }));
+    }));
+
     api.get('/papers/repo', handler(async (req, res, conn) => {
         res.json(await papersGit.status(papersGit.config(conn)));
     }));

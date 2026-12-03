@@ -46,11 +46,11 @@ const files = (args) => call('editor', 'paper_files', args);
 
 describe('scopes and modes', () => {
     test('read key: papers and paper_files read actions; write needs agent-write AND write mode; no key without papers:read', async () => {
-        expect(await actionsOf('reader', 'papers')).toEqual(['get', 'get_context', 'list', 'locate', 'log']);
+        expect(await actionsOf('reader', 'papers')).toEqual(['get', 'get_context', 'list', 'locate', 'log', 'sync_status']);
         expect(await actionsOf('reader', 'paper_files')).toEqual(['check', 'diff', 'history', 'read', 'search', 'status', 'tree']);
         expect(await actionsOf('editor', 'paper_files')).toEqual(['check', 'diff', 'history', 'read', 'search', 'status', 'tree']);
         domains.setMcpMode(db.get(), 'papers', 'write', 'test');
-        expect(await actionsOf('editor', 'papers')).toEqual(['edit', 'get', 'get_context', 'list', 'locate', 'log', 'note']);
+        expect(await actionsOf('editor', 'papers')).toEqual(['edit', 'get', 'get_context', 'list', 'locate', 'log', 'note', 'sync', 'sync_status']);
         expect(await actionsOf('editor', 'paper_files')).toEqual(['check', 'delete', 'diff', 'edit', 'history', 'move', 'read', 'restore', 'search', 'status', 'tree', 'write']);
         expect(await actionsOf('reader', 'paper_files')).toEqual(['check', 'diff', 'history', 'read', 'search', 'status', 'tree']);
         expect(await actionsOf('write-only', 'papers')).toBeNull();

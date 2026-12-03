@@ -4,6 +4,7 @@
 // brief and add log entries. They cannot create or delete a paper or touch its Overleaf link. The audit row (mcp_call) never holds arguments or results.
 const papers = require('../../papers');
 const papersGit = require('../../papersGit');
+const papersOverleaf = require('../../papersOverleaf');
 const { ToolError } = require('../util');
 
 const LIST_MAX = 100;
@@ -36,6 +37,8 @@ module.exports = {
         get_context: { scope: 'papers:read', describe: 'get_context: start here for a paper (slug): the card plus INSTRUCTIONS.md, outline.md and claims.md (12 KB in all, the head of each, with truncation notes), open items (next step, recent blockers), the sync health of the files and a short how-to-work workflow' },
         log: { scope: 'papers:read', describe: `log: the paper's dated log, newest first (slug; limit 1-100, default 20; before = an entry id, next_before from the previous page; type = ${papers.LOG_TYPES.join(', ')}). Entries cannot be changed or removed here` },
         locate: { scope: 'papers:read', describe: 'locate: which paper is it? A title, slug, venue, tag or co-author fragment (q) -> matching papers, best first' },
+        sync_status: { scope: 'papers:read', describe: 'sync_status: the Overleaf pull state of one paper that has an Overleaf link (slug): last pull, Overleaf commit, branch, ahead/behind main, last error' },
+        sync: { scope: 'papers:agent-write', write: true, describe: 'sync: pull from Overleaf into the branch overleaf-pull/<slug> (slug; papers with an Overleaf link only, and only the test project for now). Never changes main, never pushes' },
         note: { scope: 'papers:agent-write', write: true, describe: `note: append an entry to the paper's log (slug, text up to ${papers.LOG_TEXT_MAX} characters, type = ${papers.LOG_TYPES.join(', ')}, default note); stamped now and by this key, never edited or removed. Use it for decisions, what shipped and what is blocked` },
         edit: { scope: 'papers:agent-write', write: true, describe: `edit: change the facts of one paper (slug; only the fields sent change, null clears; optional note = why): ${EDITABLE.filter((k) => k !== 'note').join(', ')}. status is one of ${papers.STATUSES.join(', ')}; deadline is a date like 2027-03-01 and is never guessed; brief is at most ${papers.BRIEF_MAX} characters; projects are project slugs. Earlier versions are kept` },
     },
@@ -50,7 +53,7 @@ module.exports = {
         }
         if (has('list', 'edit')) shape.status = z.enum(papers.STATUSES).optional().describe(`${papers.STATUSES.join(', ')}`);
         if (has('list', 'locate')) shape.q = z.string().max(200).optional().describe('list: words in title, slug, venue, brief, next step or tags; locate: a name, slug, venue, tag or co-author fragment');
-        if (has('get', 'get_context', 'log', 'note', 'edit')) shape.slug = z.string().max(40).optional().describe('the paper slug');
+        if (has('get', 'get_context', 'log', 'note', 'edit', 'sync_status', 'sync')) shape.slug = z.string().max(40).optional().describe('the paper slug');
         if (has('log')) {
             shape.before = z.number().int().min(1).optional().describe('log: only entries older than this entry id (next_before of the previous page)');
             if (!shape.limit) shape.limit = z.number().int().min(1).max(100).optional().describe('log: how many (default 20)');
@@ -87,6 +90,15 @@ module.exports = {
             return papers.logList(db, need(args.slug, 'a slug'), { before: args.before, limit: args.limit, type: args.type });
         case 'locate':
             return papers.locate(db, need(args.q, 'q (a name, slug, venue, tag or co-author fragment)'));
+        case 'sync_status':
+        case 'sync': {
+            const slug = need(args.slug, 'a slug');
+            const link = papersOverleaf.rowProject(db, slug);
+            if (!link.found) throw new ToolError('not_found', 'There is no paper with that slug.');
+            if (!link.id) throw new ToolError('bad_request', 'That paper has no Overleaf link.');
+            const cfg = papersGit.config(db);
+            return action === 'sync' ? papersOverleaf.pull(cfg, slug, { db }) : papersOverleaf.state(cfg, slug, { db });
+        }
         case 'note':
             return papers.logAdd(db, need(args.slug, 'a slug'), { text: need(args.text, 'text'), type: args.type }, key.name);
         case 'edit': {
