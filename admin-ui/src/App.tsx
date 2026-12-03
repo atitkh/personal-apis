@@ -4,6 +4,7 @@ import { NavLink as RouterLink, Navigate, Route, Routes, useLocation } from 'rea
 import { IconBook2, IconDashboard, IconFolders, IconSettings } from '@tabler/icons-react';
 import { Overview } from './pages/Overview';
 import { Placeholder } from './pages/Placeholder';
+import { Projects } from './pages/Projects';
 
 const NAV = [
   { to: '/overview', label: 'Overview', icon: IconDashboard },
@@ -41,7 +42,8 @@ export function App() {
         <Routes>
           <Route path="/" element={<Navigate to="/overview" replace />} />
           <Route path="/overview" element={<Overview />} />
-          <Route path="/projects" element={<Placeholder name="Projects" />} />
+          <Route path="/projects" element={<Projects />} />
+          <Route path="/projects/:slug" element={<Placeholder name="Project" />} />
           <Route path="/papers" element={<Placeholder name="Papers" />} />
           <Route path="/settings" element={<Placeholder name="Settings" />} />
           <Route path="*" element={<Navigate to="/overview" replace />} />
