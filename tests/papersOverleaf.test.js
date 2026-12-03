@@ -27,7 +27,6 @@ const db = {
         run: (k, v) => { rows.set(k, v); },
     }),
 };
-const map = (id) => fs.writeFileSync(path.join(hub.repo, 'overleaf-projects.json'), JSON.stringify({ projects: [{ id, path: 'papers/demo/paper' }] }));
 const pull = (url = remote) => ol.pull(cfg, 'demo', { db, remoteUrl: url });
 
 beforeEach(() => {
@@ -45,8 +44,8 @@ beforeEach(() => {
     git(work, 'add', '-A');
     git(work, 'commit', '-qm', 'ol');
     git(hub.root, 'clone', '-q', '--bare', work, remote);
-    projectId = ol.TEST_PROJECT_ID;
-    map(ol.TEST_PROJECT_ID);
+    projectId = ol.DEFAULT_ALLOWED_IDS;
+    delete process.env.OVERLEAF_ALLOWED_IDS;
 });
 afterEach(async () => { await pg.idle(cfg); delete process.env.OVERLEAF_GIT_KEY; hub.cleanup(); });
 
@@ -64,32 +63,101 @@ test('a failed clone leaves no key in the answer or the stored state', async () 
     expect(all).not.toContain(BASIC);
 });
 
-test('only the test project, and only when row and mapping agree', async () => {
+const P = 'papers/demo/paper';
+const BODY = 'one\ntwo\nthree\nfour\nfive\nsix\nseven\n';
+const read = (ref, file) => git(hub.repo, 'show', `${ref}:${P}/${file}`);
+// A new commit in the stand-in Overleaf project.
+const overleaf = (file, text) => {
+    const work = path.join(hub.root, 'ol-work');
+    fs.writeFileSync(path.join(work, file), text);
+    git(work, 'add', '-A');
+    git(work, 'commit', '-qm', 'edit');
+    git(work, 'push', '-q', remote, 'HEAD');
+};
+const hubEdit = (file, text) => {
+    fs.writeFileSync(path.join(hub.repo, file), text);
+    git(hub.repo, 'add', '-A');
+    git(hub.repo, 'commit', '-qm', 'hub edit');
+};
+const proposals = () => git(hub.repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/proposal');
+const outside = (ref) => git(hub.repo, 'ls-tree', '-r', ref).split('\n').filter((l) => !l.includes(`\t${P}/`) || /claude\.md$/i.test(l)).join('\n');
+
+test('only allowed ids are pulled', async () => {
     const other = '6a5fa53812f5e9354b362376';
     projectId = other;
-    map(other);
     expect(await pull()).toEqual({ state: 'skipped', reason: 'not_enabled' });
-    map(ol.TEST_PROJECT_ID);
-    expect(await pull()).toEqual({ state: 'skipped', reason: 'mapping_mismatch' });
     projectId = null;
     expect(await pull()).toEqual({ state: 'skipped', reason: 'no_overleaf_link' });
-    projectId = ol.TEST_PROJECT_ID;
-    fs.rmSync(path.join(hub.repo, 'overleaf-projects.json'));
-    expect(await pull()).toEqual({ state: 'skipped', reason: 'not_mapped' });
     expect(git(hub.repo, 'branch', '--list', 'overleaf-pull/*')).toBe('');
+    projectId = other;
+    process.env.OVERLEAF_ALLOWED_IDS = `x, ${other}`;
+    expect((await pull()).state).toBe('pulled');
+    projectId = ol.DEFAULT_ALLOWED_IDS;
+    expect(await pull()).toEqual({ state: 'skipped', reason: 'not_enabled' });
 });
 
-test('pull commits paper/ on its own branch, leaves main alone, then is up to date', async () => {
-    const main = git(hub.repo, 'rev-parse', 'main');
-    expect((await pull()).state).toBe('pulled');
+test('first pull: Overleaf wins in main, the old main is parked, nothing outside paper/ changes; then a no-op', async () => {
+    const before = git(hub.repo, 'rev-parse', 'main');
+    const rest = outside('main');
+    const r = await pull();
+    expect(r).toMatchObject({ state: 'pulled', merge: 'conflicts' });
+    expect(read('main', 'main.tex')).toBe('from overleaf');
+    expect(outside('main')).toBe(rest);
+    expect(git(hub.repo, 'status', '--porcelain')).toBe('');
+    expect(proposals()).toBe(r.conflicts[0].branch);
+    expect(git(hub.repo, 'rev-parse', proposals())).toBe(before);
+    expect(r.conflicts[0].files).toContain('paper/main.tex');
     const branch = ol.branchName('demo');
-    const changed = git(hub.repo, 'diff', '--name-only', 'main', branch).split('\n');
-    expect(changed.every((p) => p.startsWith('papers/demo/paper/'))).toBe(true);
-    expect(git(hub.repo, 'show', `${branch}:papers/demo/paper/main.tex`)).toBe('from overleaf');
-    expect(changed).not.toContain('papers/demo/paper/CLAUDE.md');
-    expect(git(hub.repo, 'log', '-1', '--format=%an <%ae>', branch)).toBe('Overleaf <overleaf@papers.hub.invalid>');
+    expect(git(hub.repo, 'ls-tree', '-r', '--name-only', branch)).toBe(`${P}/main.tex`);
+    expect(git(hub.repo, 'log', '-1', '--format=%an <%ae>|%P', branch)).toBe('Overleaf <overleaf@papers.hub.invalid>|');
+
+    const main = git(hub.repo, 'rev-parse', 'main');
+    expect(await pull()).toMatchObject({ state: 'up to date', merge: null });
     expect(git(hub.repo, 'rev-parse', 'main')).toBe(main);
-    expect(git(hub.repo, 'status', '--porcelain', '--untracked-files=no')).toBe('');
-    expect((await pull()).state).toBe('up to date');
-    expect(await ol.state(cfg, 'demo', { db })).toMatchObject({ branch, ahead: 1, behind: 0, last_error: null });
+    expect(await ol.state(cfg, 'demo', { db })).toMatchObject({ branch, ahead: 0, last_error: null });
+});
+
+test('a clean merge keeps hub edits; the mirror is parented on the previous mirror', async () => {
+    overleaf('main.tex', BODY);
+    await pull();
+    const first = git(hub.repo, 'rev-parse', ol.branchName('demo'));
+    const parked = proposals();
+    hubEdit(`${P}/main.tex`, BODY.replace('one', 'ONE hub'));
+    hubEdit(`${P}/hub-only.tex`, 'mine\n');
+    overleaf('main.tex', BODY.replace('seven', 'SEVEN overleaf'));
+    expect(await pull()).toMatchObject({ state: 'pulled', merge: 'merged' });
+    expect(read('main', 'main.tex')).toBe(BODY.replace('one', 'ONE hub').replace('seven', 'SEVEN overleaf').trim());
+    expect(read('main', 'hub-only.tex')).toBe('mine');
+    expect(git(hub.repo, 'rev-parse', `${ol.branchName('demo')}^`)).toBe(first);
+    expect(proposals()).toBe(parked);
+});
+
+test('a clash: Overleaf wins the clashing part, main is parked and flagged, dismiss keeps the branch', async () => {
+    overleaf('main.tex', BODY);
+    const old = (await pull()).conflicts[0].branch;
+    await ol.dismiss(cfg, 'demo', old, { db });
+    hubEdit(`${P}/main.tex`, BODY.replace('one', 'ONE hub').replace('seven', 'SEVEN hub'));
+    const before = git(hub.repo, 'rev-parse', 'main');
+    overleaf('main.tex', BODY.replace('seven', 'SEVEN overleaf'));
+    const r = await pull();
+    expect(r.merge).toBe('conflicts');
+    expect(read('main', 'main.tex')).toBe(BODY.replace('one', 'ONE hub').replace('seven', 'SEVEN overleaf').trim());
+    expect(r.conflicts).toEqual([{ branch: expect.stringMatching(/^proposal\/demo\//), files: ['paper/main.tex'], at: expect.any(String) }]);
+    expect(git(hub.repo, 'rev-parse', r.conflicts[0].branch)).toBe(before);
+    expect((await ol.state(cfg, 'demo', { db })).conflicts).toHaveLength(1);
+    expect(await ol.dismiss(cfg, 'demo', 'proposal/demo/none', { db })).toBeNull();
+    expect(await ol.dismiss(cfg, 'demo', r.conflicts[0].branch, { db })).toEqual([]);
+    expect(git(hub.repo, 'rev-parse', r.conflicts[0].branch)).toBe(before);
+});
+
+test('a dirty tree or another checkout blocks the pull and changes nothing', async () => {
+    const main = git(hub.repo, 'rev-parse', 'main');
+    fs.writeFileSync(path.join(hub.repo, 'stray.txt'), 'x');
+    expect((await pull()).state).toBe('blocked');
+    fs.rmSync(path.join(hub.repo, 'stray.txt'));
+    git(hub.repo, 'checkout', '-qb', 'side');
+    expect((await pull()).state).toBe('blocked');
+    expect(git(hub.repo, 'rev-parse', 'main')).toBe(main);
+    expect(git(hub.repo, 'branch', '--list', 'overleaf-pull/*', 'proposal/*')).toBe('');
+    expect((await ol.state(cfg, 'demo', { db })).status).toBe('blocked');
 });

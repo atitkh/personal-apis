@@ -645,6 +645,6 @@ const resetForTests = () => { states.clear(); queues.clear(); lastRun.clear(); }
 
 module.exports = {
     PaperGitError, config, redact, git, status, sync, ensureRepo, fetchNow, pushNow, precheck, idle, tick, start, paperDir, guard, listFiles, readFile, searchFiles,
-    editFile, writeFile, moveFile, deleteFile, history, diffFile, restoreFile, authorEnv, hasRepo, isBinaryName, looksBinary, sha256, state, locked, resetForTests,
+    editFile, writeFile, moveFile, deleteFile, history, diffFile, restoreFile, authorEnv, hasRepo, isBinaryName, looksBinary, sha256, state, locked, resetForTests, afterCommit,
     READ_DEFAULT, READ_MAX, WRITE_MAX, EMAIL_DOMAIN,
 };

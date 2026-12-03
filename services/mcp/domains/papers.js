@@ -37,8 +37,8 @@ module.exports = {
         get_context: { scope: 'papers:read', describe: 'get_context: start here for a paper (slug): the card plus INSTRUCTIONS.md, outline.md and claims.md (12 KB in all, the head of each, with truncation notes), open items (next step, recent blockers), the sync health of the files and a short how-to-work workflow' },
         log: { scope: 'papers:read', describe: `log: the paper's dated log, newest first (slug; limit 1-100, default 20; before = an entry id, next_before from the previous page; type = ${papers.LOG_TYPES.join(', ')}). Entries cannot be changed or removed here` },
         locate: { scope: 'papers:read', describe: 'locate: which paper is it? A title, slug, venue, tag or co-author fragment (q) -> matching papers, best first' },
-        sync_status: { scope: 'papers:read', describe: 'sync_status: the Overleaf pull state of one paper that has an Overleaf link (slug): last pull, Overleaf commit, branch, ahead/behind main, last error' },
-        sync: { scope: 'papers:agent-write', write: true, describe: 'sync: pull from Overleaf into the branch overleaf-pull/<slug> (slug; papers with an Overleaf link only, and only the test project for now). Never changes main, never pushes' },
+        sync_status: { scope: 'papers:read', describe: 'sync_status: the Overleaf pull state of one paper that has an Overleaf link (slug): last pull, Overleaf commit, branch, ahead/behind main, last error, conflicts (where Overleaf overrode a hub edit, with the branch that keeps the old main)' },
+        sync: { scope: 'papers:agent-write', write: true, describe: 'sync: pull from Overleaf and merge it into main (slug; papers with an allowed Overleaf link only). Hub edits that do not clash are kept; on a clash Overleaf wins, the old main is kept as a proposal/ branch and the paper is flagged. Never pushes to Overleaf' },
         note: { scope: 'papers:agent-write', write: true, describe: `note: append an entry to the paper's log (slug, text up to ${papers.LOG_TEXT_MAX} characters, type = ${papers.LOG_TYPES.join(', ')}, default note); stamped now and by this key, never edited or removed. Use it for decisions, what shipped and what is blocked` },
         edit: { scope: 'papers:agent-write', write: true, describe: `edit: change the facts of one paper (slug; only the fields sent change, null clears; optional note = why): ${EDITABLE.filter((k) => k !== 'note').join(', ')}. status is one of ${papers.STATUSES.join(', ')}; deadline is a date like 2027-03-01 and is never guessed; brief is at most ${papers.BRIEF_MAX} characters; projects are project slugs. Earlier versions are kept` },
     },
@@ -145,5 +145,8 @@ async function context(db, slug) {
         const s = await papersGit.status(cfg);
         out.sync = { state: s.state, branch: s.branch, head: s.head, ahead: s.ahead, behind: s.behind, push: s.push, last_fetch_at: s.last_fetch_at, last_error: s.last_error, needs_merge: s.needs_merge };
     } catch (err) { out.sync = { state: 'unknown' }; }
+    const conflicts = papersOverleaf.conflictsOf(db, card.slug);
+    if (conflicts.length) out.sync.conflicts = conflicts;
+    for (const c of conflicts) out.open_items.push({ kind: 'overleaf_conflict', at: c.at, text: papers.clip(`Overleaf overrode hub edits in ${c.files.join(', ')}; the old version is on branch ${c.branch}`, 300) });
     return out;
 }

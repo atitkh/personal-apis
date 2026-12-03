@@ -1,7 +1,9 @@
-// Overleaf PULL only (stage 2a). Nothing here ever pushes to Overleaf or Gitea, and only the test project is enabled.
-// The project of a paper comes from overleaf-projects.json at the root of the Papers-Hub clone (read only) and must equal the paper row's
-// overleaf.project_id. A pull commits the project's files under papers/<slug>/paper on the branch overleaf-pull/<slug> (never main, and the
-// working tree is not touched). CLAUDE.md files and everything outside paper/ are left alone.
+// Overleaf PULL only. Nothing here ever pushes to Overleaf, and only the ids in OVERLEAF_ALLOWED_IDS (default: the test project) are pulled.
+// The project of a paper is the paper row's overleaf.project_id (admin writes only), nothing else.
+// overleaf-pull/<slug> MIRRORS Overleaf: its commits hold only papers/<slug>/paper and each is parented on the previous mirror commit.
+// After a pull the mirror is merged into main with a merge commit (parents: main, mirror), so git's merge-base is the last merged mirror:
+// hub edits that do not clash are kept; where they clash Overleaf wins, the pre-merge main is kept as proposal/<slug>/<stamp> and the paper
+// is flagged. The first merge of a paper takes Overleaf's paper/ whole. CLAUDE.md files and everything outside paper/ are left alone.
 // THE KEY (OVERLEAF_GIT_KEY) is read at call time and handed to git through the environment only: never in a URL, a config file, a log,
 // an error or an answer. State is one hub_settings row per paper (papers.overleaf.<slug>).
 
@@ -10,10 +12,9 @@ const path = require('path');
 const { spawn } = require('child_process');
 const pg = require('./papersGit');
 
-const TEST_PROJECT_ID = '6b11e378e45b82f6876298a4';
-const ENABLED = new Set([TEST_PROJECT_ID]);
+const DEFAULT_ALLOWED_IDS = '6b11e378e45b82f6876298a4';
 const BASE_URL = 'https://git.overleaf.com/';
-const MAP_FILE = 'overleaf-projects.json';
+const MIRROR_PREFIX = 'Overleaf mirror:';
 const AUTHOR_NAME = 'Overleaf';
 const AUTHOR_EMAIL = `overleaf@${pg.EMAIL_DOMAIN}`;
 const FILE_MAX = 64 * 1024 * 1024; // binary files; text files keep the hub's write limit
@@ -21,6 +22,7 @@ const FILES_MAX = 3000;
 const CLONE_TIMEOUT_MS = 5 * 60 * 1000;
 
 const branchName = (slug) => `overleaf-pull/${slug}`;
+const allowedIds = () => new Set(String(process.env.OVERLEAF_ALLOWED_IDS || DEFAULT_ALLOWED_IDS).split(',').map((x) => x.trim()).filter(Boolean));
 const basicOf = (key) => Buffer.from(`git:${key}`).toString('base64');
 
 // Text with the key, its Basic form and any credential syntax removed.
@@ -43,31 +45,19 @@ function rowProject(db, slug) {
     try { return { found: true, id: (JSON.parse(row.overleaf) || {}).project_id || null }; } catch (e) { return { found: true, id: null }; }
 }
 
-function mappedProject(cfg, slug) {
-    const abs = path.join(cfg.repo, MAP_FILE);
-    try {
-        if (!fs.lstatSync(abs).isFile()) return null;
-        const entry = JSON.parse(fs.readFileSync(abs, 'utf8')).projects.find((p) => p && p.path === `papers/${slug}/paper`);
-        return entry ? String(entry.id) : null;
-    } catch (e) { return null; }
-}
-
 // { id } when this paper may be pulled, else { skip: reason }.
-function target(db, cfg, slug) {
+function target(db, slug) {
     const row = rowProject(db, slug);
     if (!row.found) return { skip: 'no_paper' };
     if (!row.id) return { skip: 'no_overleaf_link' };
-    const mapped = mappedProject(cfg, slug);
-    if (!mapped) return { skip: 'not_mapped' };
-    if (mapped !== row.id) return { skip: 'mapping_mismatch' };
-    if (!ENABLED.has(mapped)) return { skip: 'not_enabled' };
-    return { id: mapped };
+    if (!allowedIds().has(row.id)) return { skip: 'not_enabled' };
+    return { id: row.id };
 }
 
 /* ---------- state ---------- */
 
 const stateKey = (slug) => `papers.overleaf.${slug}`;
-const EMPTY = { last_pull_at: null, last_overleaf_commit: null, status: null, last_error: null };
+const EMPTY = { last_pull_at: null, last_overleaf_commit: null, status: null, last_error: null, conflicts: [] };
 
 function saved(db, slug) {
     const row = db.prepare('SELECT value FROM hub_settings WHERE key = ?').get(stateKey(slug));
@@ -78,6 +68,19 @@ function save(db, slug, patch) {
     const value = { ...saved(db, slug), ...patch };
     db.prepare('INSERT INTO hub_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at')
         .run(stateKey(slug), JSON.stringify(value), new Date().toISOString());
+}
+
+const conflictsOf = (db, slug) => { const c = saved(db, slug).conflicts; return Array.isArray(c) ? c : []; };
+
+// Takes one flag off the paper (admin API only). The proposal branch stays. Queued so it cannot race a merge.
+function dismiss(cfg, slug, branch, { db }) {
+    return pg.locked(cfg, async () => {
+        const all = conflictsOf(db, slug);
+        const left = all.filter((c) => c.branch !== branch);
+        if (left.length === all.length) return null;
+        save(db, slug, { conflicts: left });
+        return left;
+    });
 }
 
 /* ---------- git ---------- */
@@ -146,43 +149,171 @@ async function run(db, cfg, slug, id, key, url) {
         const commit = head.stdout.trim();
         if (head.code !== 0 || !commit) throw new PullError('empty_project', 'The Overleaf project has no commit.');
         const files = checkIncoming(cfg, base, await listTree(cfg, commit));
-
-        const branch = `refs/heads/${branchName(slug)}`;
-        const tip = await revOf(cfg, branch);
-        const parent = tip || await revOf(cfg, 'refs/heads/main');
-        if (!parent) throw new PullError('no_main', 'The hub clone has no main branch.');
-        // A private index: the real index and the working tree are not touched.
-        const env = { GIT_INDEX_FILE: path.join(tmp, 'index') };
-        await local(cfg, ['read-tree', parent], { env });
-        const old = (await listTree(cfg, parent, `${base.rel}/paper`)).filter((f) => !isClaude(f.path));
-        const zero = '0'.repeat(commit.length);
-        const lines = [...old.map((f) => `0 ${zero}\t${f.path}`), ...files.map((f) => `${f.mode} ${f.sha}\t${f.rel}`)];
-        await local(cfg, ['update-index', '-z', '--index-info'], { env, input: lines.map((l) => `${l}\0`).join('') });
-        const tree = (await local(cfg, ['write-tree'], { env })).trim();
-        if (tree === (await revOf(cfg, `${parent}^{tree}`))) return { state: 'up to date', commit };
-
-        const who = { GIT_AUTHOR_NAME: AUTHOR_NAME, GIT_AUTHOR_EMAIL: AUTHOR_EMAIL, GIT_COMMITTER_NAME: AUTHOR_NAME, GIT_COMMITTER_EMAIL: AUTHOR_EMAIL };
-        const made = (await local(cfg, ['commit-tree', tree, '-p', parent, '-m', `Overleaf pull: ${slug} at ${commit}`], { env: who })).trim();
-        // The old value makes this fail rather than overwrite a branch that moved meanwhile.
-        await local(cfg, ['update-ref', branch, made, tip || zero]);
-        return { state: 'pulled', commit };
+        const mirror = await updateMirror(cfg, slug, tmp, commit, files);
+        const merged = await mergeIntoMain(db, cfg, slug, base, tmp, mirror.tip);
+        return { state: mirror.moved || merged ? 'pulled' : 'up to date', commit, merge: merged };
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
     }
 }
 
+const hubIdentity = { GIT_AUTHOR_NAME: AUTHOR_NAME, GIT_AUTHOR_EMAIL: AUTHOR_EMAIL, GIT_COMMITTER_NAME: AUTHOR_NAME, GIT_COMMITTER_EMAIL: AUTHOR_EMAIL };
+
+// A tree made in a private index (the real index and the working tree are not touched): `from` (or nothing) with the index-info lines applied.
+async function makeTree(cfg, tmp, from, lines) {
+    const env = { GIT_INDEX_FILE: path.join(tmp, `index-${from ? 'main' : 'mirror'}`) };
+    await local(cfg, ['read-tree', from || '--empty'], { env });
+    if (lines.length) await local(cfg, ['update-index', '-z', '--index-info'], { env, input: lines.map((l) => `${l}\0`).join('') });
+    return (await local(cfg, ['write-tree'], { env })).trim();
+}
+
+const commitTree = async (cfg, tree, parents, message) => (await local(cfg, ['commit-tree', tree, ...parents.flatMap((p) => ['-p', p]), '-m', message], { env: hubIdentity })).trim();
+
+// Moves the mirror branch to what Overleaf holds now. A branch tip that is not a mirror commit (an older layout) is not built upon.
+async function updateMirror(cfg, slug, tmp, commit, files) {
+    const branch = `refs/heads/${branchName(slug)}`;
+    const old = await revOf(cfg, branch);
+    const isMirror = old && (await local(cfg, ['log', '-1', '--format=%s', old])).startsWith(MIRROR_PREFIX);
+    const parent = isMirror ? old : null;
+    const tree = await makeTree(cfg, tmp, null, files.map((f) => `${f.mode} ${f.sha}\t${f.rel}`));
+    if (parent && tree === (await revOf(cfg, `${parent}^{tree}`))) return { tip: parent, moved: false };
+    const made = await commitTree(cfg, tree, parent ? [parent] : [], `${MIRROR_PREFIX} ${slug} at ${commit}`);
+    // The old value makes this fail rather than overwrite a branch that moved meanwhile.
+    await local(cfg, ['update-ref', branch, made, old || '0'.repeat(commit.length)]);
+    return { tip: made, moved: true };
+}
+
+// Writes a blob's exact bytes to a file (local() decodes and redacts text, so it cannot carry file content).
+function blobToFile(cfg, sha, dest) {
+    const fd = fs.openSync(dest, 'w');
+    return new Promise((resolve, reject) => {
+        const child = spawn('git', ['-c', `safe.directory=${cfg.repo}`, 'cat-file', 'blob', sha], { cwd: cfg.repo, stdio: ['ignore', fd, 'ignore'], timeout: CLONE_TIMEOUT_MS });
+        let failed = false;
+        child.on('error', () => { failed = true; });
+        // 'close' always follows, also after a spawn error.
+        child.once('close', (code) => {
+            fs.closeSync(fd);
+            if (!failed && code === 0) resolve(); else reject(new PullError('git_failed', 'git cat-file failed'));
+        });
+    });
+}
+
+// Three-way merge of one text file. { clash, sha }: where hunks clash, theirs wins. null when it cannot be merged as text.
+async function mergeText(cfg, tmp, p, b, o, t) {
+    if (pg.isBinaryName(p) || [b, o, t].some((f) => f.mode !== '100644' && f.mode !== '100755')) return null;
+    const [fb, fo, ft] = ['base', 'ours', 'theirs'].map((n) => path.join(tmp, `merge-${n}`));
+    await blobToFile(cfg, b.sha, fb);
+    await blobToFile(cfg, o.sha, fo);
+    await blobToFile(cfg, t.sha, ft);
+    const git = { ...cfg, token: null };
+    // The exit code is the number of clashes; 255 means it could not merge (binary content).
+    const plain = await pg.git(git, ['merge-file', '-p', '-q', fo, fb, ft]);
+    if (plain.code > 127) return null;
+    const r = await pg.git(git, ['merge-file', '-q', '--theirs', fo, fb, ft]);
+    if (r.code !== 0) return null;
+    const sha = (await local(cfg, ['hash-object', '-w', '--no-filters', fo])).trim();
+    return { clash: plain.code !== 0, sha };
+}
+
+const same = (a, b) => (!a && !b) || (!!a && !!b && a.sha === b.sha && a.mode === b.mode);
+
+// The paper/ files main should hold: { want: Map path -> {mode, sha}, clashes: [path] }.
+async function threeWay(cfg, tmp, base, ours, theirs) {
+    const want = new Map();
+    const clashes = new Set();
+    for (const p of new Set([...base.keys(), ...ours.keys(), ...theirs.keys()])) {
+        const [b, o, t] = [base.get(p), ours.get(p), theirs.get(p)];
+        let pick;
+        if (same(o, t) || same(b, t)) pick = o;
+        else if (same(b, o)) pick = t;
+        else {
+            const m = b && o && t ? await mergeText(cfg, tmp, p, b, o, t) : null;
+            pick = m ? { mode: t.mode === b.mode ? o.mode : t.mode, sha: m.sha } : t;
+            if (!m || m.clash) clashes.add(p);
+        }
+        if (pick) want.set(p, pick);
+    }
+    // A hub file where Overleaf has a folder (or the other way round): the hub's side gives way.
+    for (const p of [...want.keys()]) {
+        const parts = p.split('/');
+        for (let i = 1; i < parts.length; i += 1) {
+            const dir = parts.slice(0, i).join('/');
+            if (!want.has(dir)) continue;
+            const loser = theirs.has(p) ? dir : p;
+            want.delete(loser);
+            clashes.add(loser);
+        }
+    }
+    return { want, clashes: [...clashes].sort() };
+}
+
+const paperFiles = async (cfg, ref, base) => new Map((await listTree(cfg, ref, `${base.rel}/paper`)).filter((f) => !isClaude(f.path)).map((f) => [f.path, f]));
+
+// Merges the mirror into main (the checkout is clean and on main). null when main already has it, else 'merged' or 'conflicts'.
+async function mergeIntoMain(db, cfg, slug, base, tmp, tip) {
+    const main = await revOf(cfg, 'refs/heads/main');
+    const git = { ...cfg, token: null };
+    if ((await pg.git(git, ['merge-base', '--is-ancestor', tip, main])).code === 0) return null;
+    const found = await pg.git(git, ['merge-base', main, tip]);
+    const ancestor = found.code === 0 ? found.stdout.trim() : null;
+    const ours = await paperFiles(cfg, main, base);
+    const theirs = await paperFiles(cfg, tip, base);
+    let result;
+    if (ancestor) {
+        result = await threeWay(cfg, tmp, await paperFiles(cfg, ancestor, base), ours, theirs);
+    } else {
+        // First merge: Overleaf wins whole; what main had is parked when it differs.
+        const differs = [...new Set([...ours.keys(), ...theirs.keys()])].filter((p) => !same(ours.get(p), theirs.get(p))).sort();
+        result = { want: theirs, clashes: ours.size ? differs : [] };
+    }
+    const { want, clashes } = result;
+    const zero = '0'.repeat(tip.length);
+    const lines = [
+        ...[...ours.keys()].filter((p) => !want.has(p)).map((p) => `0 ${zero}\t${p}`),
+        ...[...want].filter(([p, f]) => !same(ours.get(p), f)).map(([p, f]) => `${f.mode} ${f.sha}\t${p}`),
+    ];
+    const tree = await makeTree(cfg, tmp, main, lines);
+    const made = await commitTree(cfg, tree, [main, tip], `Overleaf merge: ${slug}${clashes.length ? ` (${clashes.length} clash(es), Overleaf wins)` : ''}`);
+    if (clashes.length) {
+        // Parked and flagged before main moves, so a clash can never go unrecorded.
+        const at = new Date().toISOString();
+        const branch = `proposal/${slug}/${at.replace(/[-:.]/g, '')}`;
+        await local(cfg, ['update-ref', `refs/heads/${branch}`, main, zero]);
+        const files = clashes.map((p) => p.slice(base.rel.length + 1));
+        save(db, slug, { conflicts: [...conflictsOf(db, slug), { branch, files, at }] });
+    }
+    // Moves main, the index and the working tree together; refuses rather than overwrite anything uncommitted.
+    await local(cfg, ['merge', '--ff-only', '--quiet', made]);
+    pg.afterCommit(cfg);
+    return clashes.length ? 'conflicts' : 'merged';
+}
+
+// Why main cannot be merged into right now, or null.
+async function blocker(cfg) {
+    const git = { ...cfg, token: null };
+    const head = await pg.git(git, ['symbolic-ref', '--short', '-q', 'HEAD']);
+    if (head.stdout.trim() !== 'main') return 'The hub clone is not on the main branch.';
+    if ((await local(cfg, ['status', '--porcelain'])).trim()) return 'The hub clone has uncommitted changes.';
+    return null;
+}
+
 // Never rejects: answers { state, ... }. `remoteUrl` is for tests only; callers in the app do not pass it.
 function pull(cfg, slug, { db, remoteUrl } = {}) {
     return pg.locked(cfg, async () => {
-        const t = target(db, cfg, slug);
+        const t = target(db, slug);
         if (t.skip) return { state: 'skipped', reason: t.skip };
         const key = String(process.env.OVERLEAF_GIT_KEY || '').trim();
         try {
             if (!key) throw new PullError('no_key', 'OVERLEAF_GIT_KEY is not set.');
             if (!pg.hasRepo(cfg)) throw new PullError('no_repo', 'There is no Papers-Hub clone yet.');
+            const why = await blocker(cfg);
+            if (why) {
+                save(db, slug, { status: 'blocked', last_error: why });
+                return { state: 'blocked', error: why };
+            }
             const r = await run(db, cfg, slug, t.id, key, remoteUrl);
             save(db, slug, { last_pull_at: new Date().toISOString(), last_overleaf_commit: r.commit, status: r.state, last_error: null });
-            return { state: r.state, overleaf_commit: r.commit, branch: branchName(slug) };
+            return { state: r.state, overleaf_commit: r.commit, branch: branchName(slug), merge: r.merge, conflicts: conflictsOf(db, slug) };
         } catch (e) {
             const error = redact(`${e.code || 'error'}: ${e.message}`, key).slice(0, 300);
             save(db, slug, { status: 'error', last_error: error });
@@ -192,9 +323,9 @@ function pull(cfg, slug, { db, remoteUrl } = {}) {
 }
 
 async function state(cfg, slug, { db } = {}) {
-    const t = target(db, cfg, slug);
+    const t = target(db, slug);
     const s = saved(db, slug);
-    const out = { slug, enabled: !t.skip, reason: t.skip || null, status: s.status, last_pull_at: s.last_pull_at, last_overleaf_commit: s.last_overleaf_commit, branch: null, ahead: null, behind: null, last_error: s.last_error && redact(s.last_error) };
+    const out = { slug, enabled: !t.skip, reason: t.skip || null, status: s.status, last_pull_at: s.last_pull_at, last_overleaf_commit: s.last_overleaf_commit, branch: null, ahead: null, behind: null, last_error: s.last_error && redact(s.last_error), conflicts: conflictsOf(db, slug) };
     // No git for a slug that is not a paper.
     if (t.skip === 'no_paper' || !pg.hasRepo(cfg) || !(await revOf(cfg, `refs/heads/${branchName(slug)}`))) return out;
     out.branch = branchName(slug);
@@ -203,4 +334,4 @@ async function state(cfg, slug, { db } = {}) {
     return out;
 }
 
-module.exports = { TEST_PROJECT_ID, pull, state, redact, branchName, rowProject };
+module.exports = { DEFAULT_ALLOWED_IDS, pull, state, dismiss, conflictsOf, redact, branchName, rowProject };

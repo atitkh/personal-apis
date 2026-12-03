@@ -30,6 +30,15 @@ module.exports = (api) => {
         res.json(await papersOverleaf.state(papersGit.config(conn), papers.get(conn, req.params.slug).slug, { db: conn }));
     }));
 
+    // Dismisses one conflict flag; the proposal branch is never deleted.
+    api.post('/papers/:slug/overleaf/dismiss', gitHandler(async (req, res, conn) => {
+        const { slug } = papers.get(conn, req.params.slug);
+        const left = await papersOverleaf.dismiss(papersGit.config(conn), slug, String((req.body || {}).branch || ''), { db: conn });
+        if (!left) return res.status(404).json({ error: 'not_found', message: 'There is no conflict with that branch.' });
+        audit.record(conn, 'admin', 'papers_conflict_dismissed', { left: left.length }, req.ip);
+        res.json({ conflicts: left });
+    }));
+
     api.get('/papers/repo', handler(async (req, res, conn) => {
         res.json(await papersGit.status(papersGit.config(conn)));
     }));
