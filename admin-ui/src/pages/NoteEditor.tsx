@@ -6,7 +6,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { api, ApiError } from '../api';
 import { fillKnown, keyOf, Known, Linked, Markdown, Wikilinks, wikiTargets } from '../components/notes';
 import { Ask, ConfirmModal, DeleteModal, Doomed, History, Revision, toast, when } from '../components/records';
-import { ENTITY_KINDS, Item, itemsFor, Menu, menuAt } from './noteMenus';
+import { createThing, CreateThingModal, useWikiMenus } from '../components/noteEditing';
 import { purgeNote } from './Notes';
 
 interface Draft { title: string; body: string; kind: string; tags: string[]; pinned: boolean }
@@ -67,11 +67,6 @@ function Editor({ note, reload }: { note: Note | null; reload: () => void }) {
   const [known] = useState<Known>(() => { const m: Known = new Map(); fillKnown(m, note?.wikilinks); return m; });
   const [, setResolved] = useState(0);
   const area = useRef<HTMLTextAreaElement>(null);
-  const [menu, setMenu] = useState<Menu | null>(null);
-  const [items, setItems] = useState<Item[]>([]);
-  const [active, setActive] = useState(0);
-  const [entityKind, setEntityKind] = useState('person');
-
   const facets = useQuery({ queryKey: ['notes', 'facets'], queryFn: () => api<{ kinds: { kind: string }[]; tags: { tag: string }[] }>('/notes/facets') });
   const history = useQuery({ queryKey: ['note-history', noteId, status], queryFn: () => api<{ revisions: (Revision & { title: string })[] }>(`/notes/${noteId}/history`), enabled: revsOpen && !!noteId });
   const old = useQuery({ queryKey: ['note-rev', noteId, viewRev], queryFn: () => api<Note>(`/notes/${noteId}?rev=${viewRev}`), enabled: !!viewRev && !!noteId });
@@ -170,22 +165,14 @@ function Editor({ note, reload }: { note: Note | null; reload: () => void }) {
     return () => window.clearTimeout(t);
   }, [previewBody, known]);
 
-  useEffect(() => {
-    if (!menu) { setItems([]); return; }
-    let current = true;
-    const t = window.setTimeout(async () => {
-      const found = await itemsFor(menu, live.current.id).catch(() => []);
-      if (current) { setItems(found); setActive(0); }
-    }, 120);
-    return () => { current = false; window.clearTimeout(t); };
-  }, [menu]);
-
-  // Replaces [from, to) in the text and puts the caret there.
-  const splice = (from: number, to: number, text: string, selectFrom = text.length, selectTo = selectFrom) => {
-    const body = live.current.draft.body;
-    change({ body: body.slice(0, from) + text + body.slice(to) });
-    requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(from + selectFrom, from + selectTo); });
+  const makeThing = async (name: string, kind: string) => {
+    const id = await createThing(name, kind);
+    if (id) known.set(keyOf(name), { domain: 'notes', id, title: name });
+    else known.delete(keyOf(name));
+    setResolved((n) => n + 1);
   };
+  const menus = useWikiMenus({ area, body: () => live.current.draft.body, setBody: (body) => change({ body }), selfId: () => live.current.id, make: makeThing, disabled: removed });
+  const { splice } = menus;
   const surround = (pre: string, post_: string, placeholder: string) => {
     const el = area.current;
     if (!el || removed) return;
@@ -206,40 +193,8 @@ function Editor({ note, reload }: { note: Note | null; reload: () => void }) {
     splice(from, to, out);
   };
 
-  const makeThing = async (name: string, kind: string) => {
-    if (kind === 'note') {
-      const r = await api<{ id: number }>('/notes', post({ title: name, body: '' }));
-      known.set(keyOf(name), { domain: 'notes', id: r.id, title: name });
-    } else {
-      try { await api('/entities', post({ kind, name })); } catch (e) { if (!(e instanceof ApiError && e.status === 409)) throw e; }
-      known.delete(keyOf(name));
-    }
-    toast(`Created ${name}`);
-    setResolved((n) => n + 1);
-  };
-
-  const accept = async (it: Item) => {
-    const el = area.current;
-    if (!menu || !el) return;
-    const from = menu.start;
-    const pos = el.selectionStart;
-    setMenu(null);
-    try {
-      if (it.createNote) await makeThing(it.createNote, 'note');
-      if (it.createEntity) await makeThing(it.createEntity, entityKind);
-    } catch (e) { fail(e); return; }
-    const skip = menu.type === 'link' && el.value.slice(pos, pos + 2) === ']]' ? 2 : 0;
-    splice(from, pos + skip, it.insert, it.caret ?? it.insert.length);
-    // "Link to trip" and friends open the [[ list straight away
-    if (menu.type === 'slash' && it.insert.startsWith('[[')) setMenu({ type: 'link', start: from, query: it.insert.slice(2) });
-  };
-
   const onKeyDown = (e: ReactKey<HTMLTextAreaElement>) => {
-    if (menu && items.length) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setActive((active + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length); return; }
-      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); accept(items[active]); return; }
-      if (e.key === 'Escape') { e.preventDefault(); setMenu(null); return; }
-    }
+    if (menus.key(e)) return;
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
     const k = e.key.toLowerCase();
     if (k === 'b') { e.preventDefault(); surround('**', '**', 'bold'); }
@@ -303,24 +258,9 @@ function Editor({ note, reload }: { note: Note | null; reload: () => void }) {
       <SimpleGrid cols={{ base: 1, md: 2 }}>
         <Stack gap={4}>
           <Textarea ref={area} aria-label="Note text (markdown)" placeholder="Write here. [[ links a note or record, / opens commands." autosize minRows={18} readOnly={removed} value={draft.body}
-            onChange={(e) => { change({ body: e.currentTarget.value }); setMenu(removed ? null : menuAt(e.currentTarget.value, e.currentTarget.selectionStart)); }}
-            onKeyDown={onKeyDown} onBlur={() => window.setTimeout(() => { if (document.activeElement !== area.current) setMenu(null); }, 150)} />
-          {menu && !!items.length && (
-            <Card padding={4} role="listbox" aria-label="Suggestions">
-              {items.map((it, i) => (
-                <UnstyledButton key={`${it.label}-${i}`} role="option" aria-selected={i === active} p={6} bg={i === active ? 'var(--mantine-color-default-hover)' : undefined}
-                  onMouseDown={(e) => { e.preventDefault(); accept(it); }} onMouseEnter={() => setActive(i)}>
-                  <Group justify="space-between" wrap="nowrap"><Text size="sm">{it.label}</Text><Text size="xs" c="dimmed">{it.hint ?? (it.createEntity ? entityKind : '')}</Text></Group>
-                </UnstyledButton>
-              ))}
-              {items.some((it) => it.createEntity) && (
-                <Group gap={4} p={4} onMouseDown={(e) => e.preventDefault()}>
-                  <Text size="xs" c="dimmed">New entity kind:</Text>
-                  {ENTITY_KINDS.map((k) => <Button key={k} size="compact-xs" variant={k === entityKind ? 'light' : 'subtle'} onClick={() => setEntityKind(k)}>{k}</Button>)}
-                </Group>
-              )}
-            </Card>
-          )}
+            onChange={(e) => { change({ body: e.currentTarget.value }); menus.typed(e.currentTarget); }}
+            onKeyDown={onKeyDown} onBlur={menus.blur} />
+          {menus.popup}
         </Stack>
         <Card aria-label="Preview">
           {draft.body.trim()
@@ -345,16 +285,7 @@ function Editor({ note, reload }: { note: Note | null; reload: () => void }) {
           <Text size="xs" c="dimmed">Compare shows how the note read at that revision.</Text>
         </Stack>
       </Drawer>
-      <Modal opened={!!create} onClose={() => setCreate(null)} title={`Create “${create?.target}”?`}>
-        <Stack gap="sm">
-          <Text size="sm">Nothing is called that yet. A note is a page of your own; an entity is something your records can point at.</Text>
-          <Select label="Create as" allowDeselect={false} value={create?.kind ?? 'note'} onChange={(kind) => create && setCreate({ ...create, kind: kind ?? 'note' })}
-            data={[{ value: 'note', label: 'Note' }, ...ENTITY_KINDS.map((k) => ({ value: k, label: `Entity: ${k}` }))]} />
-          <Group justify="flex-end">
-            <Button onClick={async () => { if (!create) return; try { await makeThing(create.target, create.kind); setCreate(null); await save(false, true); } catch (e) { fail(e); } }}>Create</Button>
-          </Group>
-        </Stack>
-      </Modal>
+      <CreateThingModal create={create} onChange={setCreate} onCreate={async (c) => { await makeThing(c.target, c.kind); await save(false, true); }} />
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
       <DeleteModal doomed={doomed} queryKey="notes" onClose={() => setDoomed(null)} />
     </Stack>

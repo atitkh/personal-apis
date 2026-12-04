@@ -76,13 +76,13 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 - [x] Episode history compare (`views/lifelog.js`)
 
 ## Batch 13: digests reading
-- [ ] Render markdown, with wikilinks and the Links list (`views/digests.js`, `markdown.js`)
-- [ ] Coverage calendar with arrow, PageUp/Down, Home/End keys (`views/digests.js`; new has a month input)
-- [ ] Previous / next day or week (`views/digests.js`)
+- [x] Render markdown, with wikilinks and the Links list (`views/digests.js`, `markdown.js`)
+- [x] Coverage calendar with arrow, PageUp/Down, Home/End keys (`views/digests.js`; coverage calendar replaces the month input) (gap: calendar sits above the list, not in the reader)
+- [x] Previous / next day or week (`views/digests.js`)
 
 ## Batch 14: digests editing and history
-- [ ] Compare revisions in a side drawer (`views/digests.js`) (check)
-- [ ] `[[` and `/` menus in the editor, create entity from a link (`views/digests.js`, `views/noteMenus.js`)
+- [x] Compare revisions in a side drawer (`views/digests.js`) (HistoryCompare, body only: whole texts side by side, no line diff)
+- [x] `[[` and `/` menus in the editor, create entity from a link (`views/digests.js`, `views/noteMenus.js`)
 
 ## Batch 15: places
 - [ ] "Check a location" tester, with ranked other matches (`views/places.js`, `/places/resolve`)

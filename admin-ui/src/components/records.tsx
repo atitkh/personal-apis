@@ -119,17 +119,18 @@ export function DeleteModal({ doomed, queryKey, onClose }: { doomed: Doomed | nu
   );
 }
 
+const PRE = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', verticalAlign: 'top' } as const;
 const SKIP = new Set(['history', 'rev', 'current', 'updated_at', 'created_at', 'revisions', 'links', 'days_left', 'days_to_start', 'window', 'overdue']);
 const show = (v: unknown) => (v == null || v === '' ? 'none' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 const label = (k: string) => { const t = k.replace(/_/g, ' '); return t[0].toUpperCase() + t.slice(1); };
 
 // History with a field diff (revision vs current) shown above the list, plus Restore.
-export function HistoryCompare({ path, current, history, onRestore }: { path: string; current: object; history: Revision[]; onRestore: (rev: number) => void }) {
+export function HistoryCompare({ path, current, history, onRestore, only }: { path: string; current: object; history: Revision[]; onRestore: (rev: number) => void; only?: string[] }) {
   const [rev, setRev] = useState(0);
   const older = useQuery({ queryKey: ['history-compare', path, rev], queryFn: () => api<Record<string, unknown>>(`${path}?rev=${rev}`), enabled: rev > 0 });
   const now = current as Record<string, unknown>;
   const rows = older.data ? [...new Set([...Object.keys(older.data), ...Object.keys(now)])]
-    .filter((k) => !SKIP.has(k) && (typeof (older.data![k] ?? now[k]) !== 'object' || Array.isArray(older.data![k] ?? now[k])))
+    .filter((k) => (!only || only.includes(k)) && !SKIP.has(k) && (typeof (older.data![k] ?? now[k]) !== 'object' || Array.isArray(older.data![k] ?? now[k])))
     .map((k) => [k, show(older.data![k]), show(now[k])]).filter(([, a, b]) => a !== b) : [];
   return (
     <Stack gap="xs">
@@ -138,7 +139,7 @@ export function HistoryCompare({ path, current, history, onRestore }: { path: st
           <Group justify="space-between"><Text size="sm" fw={600}>Revision {rev} compared with current</Text><Button size="compact-xs" variant="subtle" onClick={() => setRev(0)}>Close</Button></Group>
           {older.error ? <Text size="sm" c="red">{(older.error as Error).message}</Text> : !older.data ? <Text size="sm" c="dimmed">Loading</Text> : !rows.length ? <Text size="sm" c="dimmed">No visible difference.</Text> : (
             <Table><Table.Thead><Table.Tr><Table.Th>Field</Table.Th><Table.Th>Revision {rev}</Table.Th><Table.Th>Current</Table.Th></Table.Tr></Table.Thead>
-              <Table.Tbody>{rows.map(([k, a, b]) => <Table.Tr key={k}><Table.Td>{label(k)}</Table.Td><Table.Td>{a}</Table.Td><Table.Td>{b}</Table.Td></Table.Tr>)}</Table.Tbody></Table>
+              <Table.Tbody>{rows.map(([k, a, b]) => <Table.Tr key={k}><Table.Td>{label(k)}</Table.Td><Table.Td style={PRE}>{a}</Table.Td><Table.Td style={PRE}>{b}</Table.Td></Table.Tr>)}</Table.Tbody></Table>
           )}
         </Paper>
       )}

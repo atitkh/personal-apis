@@ -1,34 +1,57 @@
-import { Alert, Button, Card, Drawer, Group, SegmentedControl, Skeleton, Stack, Text, Textarea, TextInput, UnstyledButton } from '@mantine/core';
-import { IconNotebook, IconSearch } from '@tabler/icons-react';
+import { Alert, Anchor, Button, Card, Drawer, Group, SegmentedControl, Skeleton, Stack, Text, Textarea, TextInput, UnstyledButton } from '@mantine/core';
+import { IconChevronLeft, IconChevronRight, IconNotebook, IconSearch } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
-import { Ask, ConfirmModal, DeleteModal, Doomed, History, Revision, toast, useAct } from '../components/records';
+import { Ask, ConfirmModal, DeleteModal, Doomed, HistoryCompare, Revision, toast, useAct } from '../components/records';
 import { guard, useDirtyGuard } from '../components/dirty';
-import { Linked } from '../components/notes';
-import { EmptyState, PageHeader } from '../components/ui';
+import { DOMAIN_WORD, fillKnown, Known, Linked, Markdown, recordHref, Wikilinks } from '../components/notes';
+import { createThing, Creating, CreateThingModal, useWikiMenus } from '../components/noteEditing';
+import { addDays, addWeeks, Coverage, today, weekStart } from '../components/coverage';
+import { EmptyState, PageHeader, SectionCard } from '../components/ui';
 
-interface Digest { kind: string; period: string; rev: number; chars?: number; snippet?: string; body?: string; revisions?: number; history?: Revision[] }
+interface Digest { kind: string; period: string; rev: number; chars?: number; snippet?: string; body?: string; revisions?: number; history?: Revision[]; wikilinks?: Wikilinks }
 
 function Editor({ body, onSave, onCancel }: { body: string; onSave: (body: string, note: string) => Promise<boolean>; onCancel: () => void }) {
   const [text, setText] = useState(body);
   const [note, setNote] = useState('');
+  const area = useRef<HTMLTextAreaElement>(null);
+  const live = useRef(text);
+  live.current = text;
+  const menus = useWikiMenus({ area, body: () => live.current, setBody: setText, selfId: () => null, make: async (name, kind) => { await createThing(name, kind); } });
   useDirtyGuard(text !== body);
   const esc = (e: React.KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); guard(onCancel, 'Leave without saving?'); } };
   return (
     <Stack gap="sm" onKeyDown={esc}>
-      <Textarea data-mantine-stop-propagation aria-label="Digest text" autosize minRows={12} maxRows={30} value={text} onChange={(e) => setText(e.currentTarget.value)} />
+      <Textarea ref={area} data-mantine-stop-propagation aria-label="Digest text" description="[[ links a note or record, / opens commands." autosize minRows={12} maxRows={30} value={text}
+        onChange={(e) => { setText(e.currentTarget.value); menus.typed(e.currentTarget); }} onKeyDown={(e) => { menus.key(e); }} onBlur={menus.blur} />
+      {menus.popup}
       <TextInput data-mantine-stop-propagation label="Why (optional)" value={note} onChange={(e) => setNote(e.currentTarget.value)} />
       <Group justify="flex-end"><Button disabled={text === body} onClick={() => onSave(text, note)}>Save</Button></Group>
     </Stack>
   );
 }
 
+// The server's resolved and missing [[targets]], as a list under the text.
+function LinkList({ links, onMissing }: { links?: Wikilinks; onMissing: (target: string) => void }) {
+  const found = links?.resolved ?? [];
+  const missing = links?.unresolved ?? [];
+  if (!found.length && !missing.length) return null;
+  return (
+    <SectionCard title="Links">
+      <Stack gap={4}>
+        {found.map((r) => <Group key={r.target} gap="xs"><Anchor size="sm" href={recordHref(r.domain, r.id)}>{r.title}</Anchor><Text size="xs" c="dimmed">{DOMAIN_WORD[r.domain] ?? r.domain}</Text></Group>)}
+        {missing.map((t) => <Group key={t} gap="xs"><Text size="sm">{t}: missing</Text><Button size="compact-xs" variant="subtle" onClick={() => onMissing(t)}>Create</Button></Group>)}
+      </Stack>
+    </SectionCard>
+  );
+}
+
 export function Digests() {
   const [params, setParams] = useSearchParams();
   const kind = params.get('kind') === 'weekly' ? 'weekly' : 'daily';
-  const month = /^\d{4}-\d\d$/.test(params.get('month') ?? '') ? params.get('month')! : new Date().toLocaleDateString('sv-SE').slice(0, 7);
+  const month = /^\d{4}-\d\d$/.test(params.get('month') ?? '') ? params.get('month')! : today().slice(0, 7);
   const q = (params.get('q') ?? '').slice(0, 200);
   const open = /^[\dW-]+$/.test(params.get('period') ?? '') ? params.get('period')! : '';
   const set = (patch: Record<string, string>) => {
@@ -37,17 +60,25 @@ export function Digests() {
     setParams(next, { replace: true });
   };
   const [editing, setEditing] = useState(false);
-  const [viewRev, setViewRev] = useState(0);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [create, setCreate] = useState<Creating | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [doomed, setDoomed] = useState<Doomed | null>(null);
   const act = useAct('digests');
   const query = q ? `q=${encodeURIComponent(q)}&kind=${kind}&limit=50` : kind === 'daily' ? `kind=daily&from=${month}-01&to=${month}-31&limit=62` : 'kind=weekly&limit=104';
-  const list = useQuery({ queryKey: ['digests', 'list', query], queryFn: () => api<{ digests?: Digest[]; results?: Digest[] }>(`/digests?${query}`) });
+  const list = useQuery({ queryKey: ['digests', 'list', query], queryFn: () => api<{ digests?: Digest[]; results?: Digest[]; bounds?: { first: string | null } }>(`/digests?${query}`) });
   const base = `/digests/${kind}/${open}`;
-  const item = useQuery({ queryKey: ['digests', 'item', kind, open, viewRev], queryFn: () => api<Digest>(`${base}${viewRev ? `?rev=${viewRev}` : ''}`), enabled: !!open });
+  const item = useQuery({ queryKey: ['digests', 'item', kind, open], queryFn: () => api<Digest>(base), enabled: !!open });
   const rows = list.data?.results ?? list.data?.digests ?? [];
   const d = open && item.data?.period === open ? item.data : undefined;
-  const close = () => { set({ period: '' }); setEditing(false); setViewRev(0); };
+  const known = useMemo(() => { const m: Known = new Map(); fillKnown(m, d?.wikilinks); return m; }, [d?.wikilinks]);
+  const reset = () => { setEditing(false); setHistoryOpen(false); };
+  const close = () => { set({ period: '' }); reset(); };
+  useEffect(reset, [kind, open]);
+  const step = (n: number) => (kind === 'daily' ? addDays(open, n) : addWeeks(open, n));
+  const go = (period: string) => guard(() => { reset(); set({ period, month: kind === 'daily' ? period.slice(0, 7) : '' }); });
+  const nextAllowed = !!open && (kind === 'daily' ? step(1) : weekStart(step(1))) <= today();
+  const missing = (target: string) => setCreate({ target, kind: 'person' });
   const send = (method: string, path: string, body: object) => api(path, { method, body: JSON.stringify(body) });
   const destroy = async () => {
     try {
@@ -64,15 +95,15 @@ export function Digests() {
       <Card padding="sm">
         <Group gap="sm">
           <SegmentedControl data={[{ value: 'daily', label: 'Daily' }, { value: 'weekly', label: 'Weekly' }]} value={kind} onChange={(v) => { close(); set({ kind: v, period: '' }); }} />
-          {kind === 'daily' && !q && <TextInput type="month" aria-label="Month" value={month} onChange={(e) => set({ month: e.currentTarget.value })} />}
           <TextInput placeholder="Search digests" aria-label="Search digests" leftSection={<IconSearch size={16} />} value={q} onChange={(e) => set({ q: e.currentTarget.value })} style={{ flex: 1, minWidth: 200 }} />
         </Group>
       </Card>
       {list.error && <Alert color="red">{(list.error as Error).message}</Alert>}
+      {kind === 'daily' && !q && list.data && <Coverage month={month} first={list.data.bounds?.first ?? null} have={new Set(rows.map((r) => r.period))} onMonth={(m) => set({ month: m })} onPick={(period) => set({ period })} />}
       {list.isPending ? <Skeleton h={200} /> : !rows.length ? <Card><EmptyState icon={IconNotebook}>No digests here.</EmptyState></Card> : (
         <Stack gap="xs">
           {rows.map((r) => (
-            <UnstyledButton key={r.period} onClick={() => { setViewRev(0); setEditing(false); set({ period: r.period }); }}>
+            <UnstyledButton key={r.period} onClick={() => set({ period: r.period })}>
               <Card padding="sm">
                 <Text size="sm" fw={500}>{r.period}</Text>
                 <Text size="xs" c="dimmed">{r.snippet ?? (r.chars ? `${Math.max(1, Math.round(r.chars / 6)).toLocaleString()} words` : '')}</Text>
@@ -81,24 +112,34 @@ export function Digests() {
           ))}
         </Stack>
       )}
-      <Drawer opened={!!open} onClose={() => guard(close)} position="right" size="xl" title={`${kind === 'daily' ? 'Daily' : 'Weekly'} digest ${open}`} closeOnClickOutside={false}>
+      <Drawer opened={!!open} onClose={() => guard(close)} position="right" size="xl" title={`${kind === 'daily' ? 'Daily' : 'Weekly'} digest ${open}`} closeOnClickOutside={false} closeOnEscape={!historyOpen && !create}>
+        {open && (
+          <Group justify="space-between" mb="sm">
+            <Button size="compact-sm" variant="subtle" leftSection={<IconChevronLeft size={14} />} onClick={() => go(step(-1))}>Previous {kind === 'daily' ? 'day' : 'week'}</Button>
+            <Button size="compact-sm" variant="subtle" rightSection={<IconChevronRight size={14} />} disabled={!nextAllowed} onClick={() => go(step(1))}>Next {kind === 'daily' ? 'day' : 'week'}</Button>
+          </Group>
+        )}
         {item.error && <Alert color="red">{(item.error as Error).message}</Alert>}
         {open && !d && !item.error && <Skeleton h={200} />}
         {d && (
           <Stack gap="md">
-            {viewRev > 0 && <Alert>Viewing revision {viewRev}. <Button size="compact-xs" variant="subtle" onClick={() => setViewRev(0)}>Back to current</Button></Alert>}
-            {editing ? <Editor body={d.body ?? ''} onSave={async (body, note) => { const ok = await act(() => send('PATCH', base, { body, note }), 'Saved'); if (ok) setEditing(false); return ok; }} onCancel={() => setEditing(false)} />
-              : <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{d.body}</Text>}
+            {editing ? <Editor key={`${kind}/${open}`} body={d.body ?? ''} onSave={async (body, note) => { const ok = await act(() => send('PATCH', base, { body, note }), 'Saved'); if (ok) setEditing(false); return ok; }} onCancel={() => setEditing(false)} />
+              : <Markdown body={d.body ?? ''} known={known} onMissing={missing} />}
             <Group gap="xs">
-              {!viewRev && <Button variant="light" onClick={() => (editing ? guard(() => setEditing(false), 'Leave without saving?') : setEditing(true))}>{editing ? 'Stop editing' : 'Edit'}</Button>}
+              <Button variant="light" onClick={() => (editing ? guard(() => setEditing(false), 'Leave without saving?') : setEditing(true))}>{editing ? 'Stop editing' : 'Edit'}</Button>
+              <Button variant="default" onClick={() => guard(() => { setEditing(false); setHistoryOpen(true); }, 'Leave without saving?')}>History</Button>
               <Button variant="subtle" color="red" onClick={destroy}>Delete</Button>
             </Group>
+            {!editing && <LinkList links={d.wikilinks} onMissing={missing} />}
             <Linked domain="digests" id={`${kind}/${open}`} />
-            <History history={d.history ?? []} onCompare={(rev) => { setEditing(false); setViewRev(rev); }}
-              onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'It becomes a new revision.', confirm: 'Restore', run: async () => { if (await act(() => send('POST', `${base}/restore`, { rev }), 'Restored')) setViewRev(0); } })} />
           </Stack>
         )}
       </Drawer>
+      <Drawer opened={historyOpen && !!d} onClose={() => setHistoryOpen(false)} position="right" size="lg" title={`History of ${open}`}>
+        {d && <HistoryCompare path={base} current={d} only={['body']} history={d.history ?? []}
+          onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'It becomes a new revision.', confirm: 'Restore', run: () => act(() => send('POST', `${base}/restore`, { rev }), 'Restored') })} />}
+      </Drawer>
+      <CreateThingModal create={create} onChange={setCreate} onCreate={async (c) => { await createThing(c.target, c.kind); await item.refetch(); }} />
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
       <DeleteModal doomed={doomed} queryKey="digests" onClose={() => setDoomed(null)} />
     </Stack>
