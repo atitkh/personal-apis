@@ -720,6 +720,22 @@ async function autoPublish(cfg, slug, { db, actor = 'system', log, now = Date.no
     return out;
 }
 
+// For the auto-publish timer. editedAt (ms) and head describe the newest commit on main that touches paper/ and is neither an
+// Overleaf pull/merge nor a publish; tree is main's paper/ as it is now. hold is the tree the timer last gave up on.
+async function autoStatus(cfg, slug, { db } = {}) {
+    if (pushMode(db, slug) !== 'automatic' || target(db, slug).skip) return null;
+    const s = await state(cfg, slug, { db });
+    if (!s.branch || !s.published_pending) return null;
+    const rel = `papers/${slug}/paper`;
+    const log = await local(cfg, ['log', '--format=%H%x09%ct%x09%an <%ae>', 'refs/heads/main', '--', rel, `:(exclude,glob)${rel}/**/CLAUDE.md`]);
+    const ours = [`${AUTHOR_NAME} <${AUTHOR_EMAIL}>`, `${HUB_NAME} <${HUB_EMAIL}>`];
+    const row = log.split('\n').map((l) => l.split('\t')).find((r) => r[2] && !ours.includes(r[2]));
+    if (!row) return null;
+    return { head: row[0], editedAt: Number(row[1]) * 1000, tree: await revOf(cfg, `refs/heads/main:${rel}`), hold: saved(db, slug).auto_hold || null };
+}
+
+const autoHold = (db, slug, tree) => { if (rowProject(db, slug).found) save(db, slug, { auto_hold: tree || null }); };
+
 async function state(cfg, slug, { db } = {}) {
     const t = target(db, slug);
     const s = saved(db, slug);
@@ -737,4 +753,4 @@ async function state(cfg, slug, { db } = {}) {
     return out;
 }
 
-module.exports = { autoPublish, notify, resetNotifyForTests, publishPreview, publish, DEFAULT_ALLOWED_IDS, target, pull, state, dismiss, conflictDetail, resolve, prune, pruneAll, DETAIL_MAX, conflictsOf, redact, branchName, rowProject, testAccess, parseProjectId, setLink };
+module.exports = { autoStatus, autoHold, autoPublish, notify, resetNotifyForTests, publishPreview, publish, DEFAULT_ALLOWED_IDS, target, pull, state, dismiss, conflictDetail, resolve, prune, pruneAll, DETAIL_MAX, conflictsOf, redact, branchName, rowProject, testAccess, parseProjectId, setLink };

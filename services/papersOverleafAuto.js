@@ -1,4 +1,4 @@
-// Automatic Overleaf PULLS (never pushes). A timer pulls every paper with an allowed Overleaf link, one at a time (papersOverleaf.pull takes the git mutex),
+// Automatic Overleaf pulls, and (autoTick) automatic publishes of 'automatic' papers. A timer pulls every paper with an allowed Overleaf link, one at a time (papersOverleaf.pull takes the git mutex),
 // with jitter between papers. 3 errors in a row park a slug (auto_paused) until a manual pull / resume / restart; 'blocked' backs off. A pull that changes
 // nothing writes no commit and no log line (papersOverleaf.pull only saves the state row). freshen() is the best-effort before-read pull for agents.
 const settings = require('./settings');
@@ -68,6 +68,40 @@ async function tick(db, opts = {}) {
     return { ran };
 }
 
+const quietMinutes = (db) => { try { return settings.get(db, 'papers.overleaf_autopublish_minutes'); } catch (e) { return 0; } };
+let publishing = false;
+
+// Publishes 'automatic' papers whose paper/ has hub edits that have been quiet long enough, one at a time, through
+// ol.autoPublish (all the checks live there). Anything but 'published' holds that paper/ tree: no retry until it changes
+// or the user resumes. Never throws. opts: now(), publish(cfg, slug, {...}), remoteUrl.
+async function autoTick(db, opts = {}) {
+    const ran = [];
+    if (publishing) return { ran, skipped: 'busy' };
+    publishing = true;
+    try {
+        const mins = quietMinutes(db);
+        if (!mins) return { ran, skipped: 'off' };
+        const cfg = opts.cfg || pg.config(db);
+        for (const slug of linked(db)) {
+            const m = slot(slug);
+            if (m.paused || m.running) continue;
+            m.running = true; // keeps the pull timer and freshen() off this paper
+            try {
+                const s = await ol.autoStatus(cfg, slug, { db });
+                const now = (opts.now || Date.now)();
+                if (!s || s.hold === s.tree || now - s.editedAt < mins * 60 * 1000) continue;
+                const log = (text) => require('./papers').logAdd(db, slug, { type: 'shipped', text }, 'system');
+                const r = await (opts.publish || ol.autoPublish)(cfg, slug, { db, log, now, remoteUrl: opts.remoteUrl });
+                // The attempt pulls first, so remember the tree as it is afterwards.
+                const after = r.state === 'published' ? null : await ol.autoStatus(cfg, slug, { db });
+                ol.autoHold(db, slug, after && after.tree);
+                ran.push({ slug, state: r.state });
+            } catch (e) { /* best effort: the next tick looks again */ } finally { m.running = false; }
+        }
+    } catch (e) { /* best effort */ } finally { publishing = false; }
+    return { ran };
+}
+
 // A manual pull (admin or agent sync) clears the park.
 function manual(slug, r) { const m = slot(slug); if (m.paused) ol.notify(); m.paused = false; m.reason = null; m.errors = r && r.state === 'error' ? 1 : 0; }
 
@@ -108,9 +142,9 @@ let started = false;
 function start(getDb) {
     if (started) return;
     started = true;
-    setTimeout(() => { setInterval(() => { try { tick(getDb()).catch(() => {}); } catch (e) { /* best effort */ } }, TICK_MS).unref(); }, 45 * 1000).unref();
+    setTimeout(() => { setInterval(() => { try { tick(getDb()).catch(() => {}).then(() => autoTick(getDb())).catch(() => {}); } catch (e) { /* best effort */ } }, TICK_MS).unref(); }, 45 * 1000).unref();
 }
 
-const resetForTests = () => { mem.clear(); lastTick = 0; started = false; };
+const resetForTests = () => { mem.clear(); lastTick = 0; started = false; publishing = false; };
 
-module.exports = { tick, freshen, info, resume, manual, record, start, linked, resetForTests, MAX_ERRORS };
+module.exports = { tick, autoTick, freshen, info, resume, manual, record, start, linked, resetForTests, MAX_ERRORS };

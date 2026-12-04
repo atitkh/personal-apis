@@ -22,6 +22,7 @@
 //   papers_repo               owner/name of the Papers-Hub repo on Gitea (default atitkh/Papers-Hub); cloned to <PAPERS_DIR>/repo (services/papersGit.js)
 //   papers_fetch_minutes      integer 0..1440, default 5 (0 = off): how often the hub fetches the Papers-Hub remote
 //   papers.overleaf_pull_minutes integer 0..1440, default 10 or env OVERLEAF_PULL_MINUTES (0 = off): how often every Overleaf-linked paper is pulled
+//   papers.overleaf_autopublish_minutes integer 0..1440, default 5 (0 = off): quiet time after the last paper/ edit before an 'automatic' paper is published
 //   papers_push               bool, default false: push the hub's commits to Gitea after each edit (off until Atit turns it on)
 //   tailscale_socket          absolute path of tailscaled's socket (default /var/run/tailscale/tailscaled.sock)
 const path = require('path');
@@ -138,6 +139,7 @@ DEFS['papers.dir'] = {
     def: () => null,
 };
 DEFS['papers.overleaf_pull_minutes'] = { parse: int('papers.overleaf_pull_minutes', 0, 1440), def: () => { const e = parseInt(process.env.OVERLEAF_PULL_MINUTES, 10); return Number.isFinite(e) && e >= 0 && e <= 1440 ? e : 10; } };
+DEFS['papers.overleaf_autopublish_minutes'] = { parse: int('papers.overleaf_autopublish_minutes', 0, 1440), def: () => 5 };
 // Full URL of the Papers-Hub remote on any Git host; empty = the default (env PAPERS_REMOTE, else gitea_base_url/papers_repo).
 DEFS['papers.remote_url'] = {
     parse: (v) => {

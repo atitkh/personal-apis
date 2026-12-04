@@ -412,6 +412,70 @@ describe('publish to Overleaf', () => {
         const text = (n) => Array.from({ length: n }, (_, i) => `line ${i}`).join('\n') + '\n';
         beforeEach(async () => { mode = 'automatic'; await settle(); });
 
+        describe('timer', () => {
+            const auto5 = require('../services/papersOverleafAuto');
+            const settings = require('../services/settings');
+            const MIN = 60000;
+            const timerDb = { prepare: (sql) => (sql.includes('SELECT slug FROM papers') ? { all: () => [{ slug: 'demo' }] } : autoDb.prepare(sql)) };
+            let mins; let publish; let t0;
+            const tick = (now) => auto5.autoTick(timerDb, { cfg, remoteUrl: remote, now: () => now, publish });
+            // A hub edit committed at a chosen time (git dates have whole seconds).
+            const editAt = (at, rel, text) => {
+                hubWrite(rel, text);
+                execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--amend', '--no-edit'], { cwd: cfg.repo, env: { ...process.env, GIT_COMMITTER_DATE: `@${Math.floor(at / 1000)} +0000` } });
+            };
+            beforeEach(() => {
+                auto5.resetForTests();
+                ol.autoHold(autoDb, 'demo', null);
+                mins = 5;
+                jest.spyOn(settings, 'get').mockImplementation(() => mins);
+                publish = jest.fn((c, slug, o) => ol.autoPublish(c, slug, { ...o, log: undefined }));
+                t0 = Math.floor(Date.now() / 1000) * 1000;
+            });
+            afterEach(() => jest.restoreAllMocks());
+
+            test('publishes after 5 quiet minutes; a second edit restarts the wait', async () => {
+                editAt(t0, 'papers/demo/paper/main.tex', 'one\n');
+                expect((await tick(t0 + 4 * MIN)).ran).toEqual([]);
+                editAt(t0 + 4 * MIN, 'papers/demo/paper/main.tex', 'two\n');
+                expect((await tick(t0 + 6 * MIN)).ran).toEqual([]);
+                expect((await tick(t0 + 9 * MIN)).ran).toEqual([{ slug: 'demo', state: 'published' }]);
+                expect((await tick(t0 + 20 * MIN)).ran).toEqual([]);
+                expect(publish).toHaveBeenCalledTimes(1);
+            });
+
+            test('context, CLAUDE.md and Overleaf commits never trigger', async () => {
+                editAt(t0, 'papers/demo/context/notes.md', 'n\n');
+                editAt(t0, 'papers/demo/paper/CLAUDE.md', 'c\n');
+                olWork('other.tex', 'from overleaf\n', 'ol edit');
+                await settle();
+                expect((await tick(t0 + 60 * MIN)).ran).toEqual([]);
+                expect(publish).not.toHaveBeenCalled();
+            });
+
+            test('needs_approval is not retried until paper/ changes', async () => {
+                editAt(t0, 'papers/demo/paper/main.tex', text(600));
+                expect((await tick(t0 + 6 * MIN)).ran).toEqual([{ slug: 'demo', state: 'needs_approval' }]);
+                editAt(t0 + 7 * MIN, 'papers/demo/context/notes.md', 'later\n');
+                expect((await tick(t0 + 30 * MIN)).ran).toEqual([]);
+                editAt(t0 + 31 * MIN, 'papers/demo/paper/main.tex', 'small\n');
+                expect((await tick(t0 + 37 * MIN)).ran).toEqual([{ slug: 'demo', state: 'published' }]);
+                expect(publish).toHaveBeenCalledTimes(2);
+            });
+
+            test('approval papers and minutes=0 never publish', async () => {
+                editAt(t0, 'papers/demo/paper/main.tex', 'held back\n');
+                const n = olCount();
+                mode = 'approval';
+                expect((await tick(t0 + 6 * MIN)).ran).toEqual([]);
+                mode = 'automatic';
+                mins = 0;
+                expect((await tick(t0 + 6 * MIN)).skipped).toBe('off');
+                expect(publish).not.toHaveBeenCalled();
+                expect(olCount()).toBe(n);
+            });
+        });
+
         test('an approval paper is not_automatic and nothing is sent', async () => {
             mode = 'approval';
             hubWrite('papers/demo/paper/main.tex', 'hub text\n');
