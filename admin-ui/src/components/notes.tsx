@@ -100,9 +100,9 @@ export const searchRecords = async (q: string): Promise<SearchRow[]> => {
 
 interface LinkRow { link_id: number; rel?: string; note?: string; other: { domain: string; id: string | number; title: string; date?: string } }
 
-export function Linked({ domain, id }: { domain: string; id: number }) {
+export function Linked({ domain, id }: { domain: string; id: number | string }) {
   const act = useAct('links');
-  const links = useQuery({ queryKey: ['links', domain, id], queryFn: () => api<{ links: LinkRow[]; hidden?: number }>(`/links?domain=${domain}&id=${id}`) });
+  const links = useQuery({ queryKey: ['links', domain, id], queryFn: () => api<{ links: LinkRow[]; hidden?: number }>(`/links?domain=${domain}&id=${encodeURIComponent(String(id))}`) });
   const [adding, setAdding] = useState(false);
   const [q, setQ] = useState('');
   const [pick, setPick] = useState('');
@@ -119,9 +119,9 @@ export function Linked({ domain, id }: { domain: string; id: number }) {
   const rows = links.data?.links ?? [];
   const hidden = links.data?.hidden;
   return (
-    <SectionCard title="Linked" h="auto" action={
+    <SectionCard title="Linked records" h="auto" action={
       <Group gap={4} wrap="nowrap">
-        <Button size="compact-xs" variant="subtle" component="a" href={`#/graph?d=${domain}&i=${id}`}>Graph</Button>
+        <Button size="compact-xs" variant="subtle" component="a" href={`#/graph?d=${domain}&i=${encodeURIComponent(String(id))}`}>Graph</Button>
         <Button size="compact-xs" variant="light" onClick={() => setAdding(true)}>Add link</Button>
       </Group>
     }>

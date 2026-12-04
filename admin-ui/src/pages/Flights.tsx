@@ -3,9 +3,10 @@ import { IconClockHour4, IconPlane, IconPlaneDeparture, IconPlus, IconRoute, Ico
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { Linked } from '../components/notes';
 import { api } from '../api';
 import { Field, RecordForm, valuesOf } from '../components/fields';
-import { Ask, ConfirmModal, DeleteModal, Doomed, History, Revision, useAct } from '../components/records';
+import { Ask, ConfirmModal, DeleteModal, Doomed,  Revision, useAct, HistoryCompare } from '../components/records';
 import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui';
 
 export interface Flight {
@@ -187,7 +188,8 @@ export function Flights() {
           <Stack>
             <RecordForm key={`${f.id}-${f.rev}`} fields={fields} initial={{ ...formValues(f), trip_id: String(f.trip_id ?? '') }} submit="Save"
               onSave={(c) => act(() => api(`/flights/${f.id}`, { method: 'PATCH', body: body(c) }), 'Flight saved')} />
-            <History history={f.history ?? []} onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'The flight goes back to how it was then, as a new revision.', confirm: 'Restore', run: () => act(() => api(`/flights/${f.id}/restore`, post({ rev })), 'Restored') })} />
+            <Linked domain="flights" id={f.id} />
+            <HistoryCompare path={`/flights/${f.id}`} current={f} history={f.history ?? []} onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'The flight goes back to how it was then, as a new revision.', confirm: 'Restore', run: () => act(() => api(`/flights/${f.id}/restore`, post({ rev })), 'Restored') })} />
             <Button color="red" variant="subtle" onClick={() => setDoomed({ path: `/flights/${f.id}`, title: `Delete ${flightName(f)}?`, goes: ['This flight and its history'], after: close })}>Delete permanently</Button>
           </Stack>
         )}

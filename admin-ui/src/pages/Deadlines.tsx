@@ -3,6 +3,7 @@ import { IconAlertTriangle, IconCalendarDue, IconClockHour4, IconPlus, IconRecei
 import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { Linked } from '../components/notes';
 import { api, ApiError } from '../api';
 import { Ask, ConfirmModal, DeleteModal, Doomed, History, Revision, toast, useAct } from '../components/records';
 import { EmptyState, PageHeader, StatCard } from '../components/ui';
@@ -368,6 +369,7 @@ export function Deadlines() {
               await api(`/deadlines/${it.id}`, { method: 'PATCH', body: JSON.stringify(body) });
               await act(async () => {}, 'Changes saved');
             }} />
+            <Linked domain="deadlines" id={it.id} />
             {compare > 0 && <Compare current={it} rev={compare} />}
             <History history={it.history ?? []} onCompare={setCompare} onRestore={(rev) => setAsk({
               title: `Restore revision ${rev}?`, body: `The fields of revision ${rev} become current, as a new revision. What you see now stays in the history.`,

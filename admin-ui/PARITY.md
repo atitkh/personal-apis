@@ -13,10 +13,10 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 - [x] Old `#/...` deep links open the same record, incl. drawer forms like `#/flights/12` (`router.js`, `views/recordHref.js`) (check)
 
 ## Batch 2: linked records and history
-- [ ] Linked section (list, picker, remove) on deadline, flight and trip drawers (`views/linked.js`)
-- [ ] Linked section on preference, place, digest and lifelog episode drawers (`views/linked.js`)
-- [ ] Linked section and Entity link on machine and paper pages (`views/machinesPage.js`, `views/papersPage.js`)
-- [ ] History Compare (field diff) wherever the new History offers only Restore (`views/deadlines.js`, `views/trips.js`) (check per page)
+- [x] Linked section (list, picker, remove) on deadline, flight and trip drawers (`views/linked.js`)
+- [x] Linked section on preference, place, digest and lifelog episode drawers (`views/linked.js`)
+- [x] Linked section and Entity link on machine and paper pages (gap: machines/papers use slug as link id, unverified server-side; paper entity link shown only if API returns entity_id) (`views/machinesPage.js`, `views/papersPage.js`)
+- [x] History Compare (field diff, HistoryCompare in records.tsx) on trips, flights, preferences, places, lifelog; deadlines, machines, digests already had it; wherever the new History offers only Restore (`views/deadlines.js`, `views/trips.js`) (check per page)
 
 ## Batch 3: unsaved changes and forms
 - [ ] "Discard your changes?" guard on all record drawers (flights, deadlines, trips, places, preferences, entities, lifelog) (`ui.js`)

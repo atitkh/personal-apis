@@ -3,9 +3,10 @@ import { IconListDetails, IconMoodEmpty, IconPlus, IconSearch } from '@tabler/ic
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { Linked } from '../components/notes';
 import { api } from '../api';
 import { Field, RecordForm, Values } from '../components/fields';
-import { Ask, ConfirmModal, DeleteModal, Doomed, History, Revision, toast, useAct, when } from '../components/records';
+import { Ask, ConfirmModal, DeleteModal, Doomed,  Revision, toast, useAct, when, HistoryCompare } from '../components/records';
 import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui';
 
 interface Episode { id: number; kind: string; title: string; start_at: string; end_at: string | null; local_date: string; place: string | null; detail: string | null; confidence: number | null; status: string; observation_count: number; rev: number; history?: Revision[]; observations?: Line[] }
@@ -132,7 +133,8 @@ export function Lifelog() {
               <Button variant="subtle" color="red" onClick={() => destroy(d)}>Delete</Button>
             </Group>
             {!!d.observations?.length && <Stack gap="xs"><Text fw={600}>Linked lines</Text>{d.observations.map((o) => lineRow(o, () => act(() => send('POST', `/lifelog/episodes/${d.id}/observations/unlink`, { observation_ids: [o.id] }), 'Unlinked')))}</Stack>}
-            <History history={d.history ?? []} onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'It becomes a new revision.', confirm: 'Restore', run: () => act(() => send('POST', `/lifelog/episodes/${d.id}/restore`, { rev }), 'Restored') })} />
+            <Linked domain="lifelog" id={d.id} />
+            <HistoryCompare path={`/lifelog/episodes/${d.id}`} current={d} history={d.history ?? []} onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'It becomes a new revision.', confirm: 'Restore', run: () => act(() => send('POST', `/lifelog/episodes/${d.id}/restore`, { rev }), 'Restored') })} />
           </Stack>
         )}
       </Drawer>

@@ -3,9 +3,10 @@ import { IconLuggage, IconPlus } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { Linked } from '../components/notes';
 import { api } from '../api';
 import { Field, RecordForm, valuesOf } from '../components/fields';
-import { Ask, ConfirmModal, DeleteModal, Doomed, History, Revision, useAct } from '../components/records';
+import { Ask, ConfirmModal, DeleteModal, Doomed,  Revision, useAct, HistoryCompare } from '../components/records';
 import { EmptyState, PageHeader } from '../components/ui';
 import { Flight, flightName } from './Flights';
 
@@ -99,7 +100,8 @@ function TripDetail({ trip, setAsk, onDelete }: { trip: Trip; setAsk: (a: Ask) =
           <Button variant="subtle" size="xs" onClick={() => setEditing(null)}>Cancel</Button>
         </Card>
       )}
-      <History history={trip.history ?? []} onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'The trip goes back to how it was then, as a new revision.', confirm: 'Restore', run: () => act(() => api(`${base}/restore`, post({ rev })), 'Restored') })} />
+      <Linked domain="trips" id={trip.id} />
+      <HistoryCompare path={base} current={trip} history={trip.history ?? []} onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'The trip goes back to how it was then, as a new revision.', confirm: 'Restore', run: () => act(() => api(`${base}/restore`, post({ rev })), 'Restored') })} />
       <Button color="red" variant="subtle" onClick={() => onDelete(mine.length)}>Delete permanently</Button>
     </Stack>
   );

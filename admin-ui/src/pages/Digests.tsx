@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { Ask, ConfirmModal, DeleteModal, Doomed, History, Revision, toast, useAct } from '../components/records';
+import { Linked } from '../components/notes';
 import { EmptyState, PageHeader } from '../components/ui';
 
 interface Digest { kind: string; period: string; rev: number; chars?: number; snippet?: string; body?: string; revisions?: number; history?: Revision[] }
@@ -89,6 +90,7 @@ export function Digests() {
               {!viewRev && <Button variant="light" onClick={() => setEditing(!editing)}>{editing ? 'Stop editing' : 'Edit'}</Button>}
               <Button variant="subtle" color="red" onClick={destroy}>Delete</Button>
             </Group>
+            <Linked domain="digests" id={`${kind}/${open}`} />
             <History history={d.history ?? []} onCompare={(rev) => { setEditing(false); setViewRev(rev); }}
               onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'It becomes a new revision.', confirm: 'Restore', run: async () => { if (await act(() => send('POST', `${base}/restore`, { rev }), 'Restored')) setViewRev(0); } })} />
           </Stack>

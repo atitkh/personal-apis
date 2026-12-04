@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
+import { Linked } from '../components/notes';
 import { PageHeader, SectionCard } from '../components/ui';
 import { PaperFiles } from './PaperFiles';
 import { OverleafLink, PaperOverleaf } from './PaperOverleaf';
@@ -14,6 +15,7 @@ import { ProjectLog } from './ProjectLog';
 
 interface Detail {
   slug: string;
+  entity_id?: number | null;
   title: string;
   status: string;
   venue: string | null;
@@ -118,6 +120,8 @@ function PaperView({ slug }: { slug: string }) {
           </Stack>
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 4 }} style={{ minWidth: 0 }}>
+          {p.entity_id ? <Text size="sm" mb="xs">Entity: <Anchor component={Link} to={`/entities/${p.entity_id}`}>Open the entity link</Anchor></Text> : null}
+          <Linked domain="papers" id={slug} />
           <SectionCard h="auto" title="Facts">
             <Stack gap="sm">
               <Facts p={p} save={save} />

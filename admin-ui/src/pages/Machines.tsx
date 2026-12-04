@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
+import { Linked } from '../components/notes';
 import { Field, RecordForm, valuesOf } from '../components/fields';
 import { Ask, ConfirmModal, History, Revision, toast, useAct, when } from '../components/records';
 import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui';
@@ -231,6 +232,7 @@ export function MachineDetail() {
           <History history={m.history} onRestore={restore} onCompare={compare} />
         </Tabs.Panel>
       </Tabs>
+      <Linked domain="machines" id={m.slug} />
       <Modal opened={!!diff} onClose={() => setDiff(null)} title={diff ? `Revision ${diff.rev} → current` : ''}>
         <Stack gap={4}>
           {diff?.lines.length ? diff.lines.map((l) => <Text key={l} size="sm">{l}</Text>) : <Text size="sm">No field differs.</Text>}

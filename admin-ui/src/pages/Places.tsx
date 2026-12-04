@@ -3,9 +3,10 @@ import { IconMapPin, IconPlus, IconSearch } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { Linked } from '../components/notes';
 import { api } from '../api';
 import { Field, RecordForm, valuesOf } from '../components/fields';
-import { Ask, ConfirmModal, DeleteModal, Doomed, History, Revision, toast, useAct } from '../components/records';
+import { Ask, ConfirmModal, DeleteModal, Doomed,  Revision, toast, useAct, HistoryCompare } from '../components/records';
 import { EmptyState, PageHeader } from '../components/ui';
 
 interface Rule { id: number; type: string; value: string | null; lat: number | null; lon: number | null; radius_m: number | null; exclude: boolean | number; priority: number }
@@ -156,7 +157,8 @@ export function Places() {
               </Card>
             )}
             <Group><Button variant="subtle" color="red" onClick={() => destroy(d)}>Delete place</Button></Group>
-            <History history={past.data?.revisions ?? []} onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'It becomes a new revision.', confirm: 'Restore', run: () => act(() => send('POST', `/places/${d.id}/restore`, { rev }), 'Restored') })} />
+            <Linked domain="places" id={d.id} />
+            <HistoryCompare path={`/places/${d.id}`} current={d} history={past.data?.revisions ?? []} onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'It becomes a new revision.', confirm: 'Restore', run: () => act(() => send('POST', `/places/${d.id}/restore`, { rev }), 'Restored') })} />
           </Stack>
         )}
       </Drawer>

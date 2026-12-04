@@ -3,8 +3,9 @@ import { IconAdjustments, IconCategory, IconPlus, IconSearch, IconTrash } from '
 import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { Linked } from '../components/notes';
 import { api, ApiError } from '../api';
-import { Ask, ConfirmModal, DeleteModal, Doomed, History, Revision, toast, useAct } from '../components/records';
+import { Ask, ConfirmModal, DeleteModal, Doomed,  Revision, toast, useAct, HistoryCompare } from '../components/records';
 import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui';
 
 interface Pref { id: number; area: string; key: string; value: string; notes?: string | null; rev?: number; removed?: boolean; history?: Revision[] }
@@ -181,7 +182,8 @@ export function Preferences() {
                   await act(async () => {}, 'Changes saved');
                 }} />
             )}
-            <History history={d.history ?? []} onRestore={(rev) => setAsk({
+            <Linked domain="preferences" id={d.id} />
+            <HistoryCompare path={`/preferences/${d.id}`} current={d} history={d.history ?? []} onRestore={(rev) => setAsk({
               title: `Restore revision ${rev}?`, body: `The name, value and notes of revision ${rev} become current, as a new revision. What you see now stays in the history.`,
               confirm: 'Restore', run: () => act(() => post(`/preferences/${d.id}/restore`, { rev }), `Revision ${rev} restored`),
             })} />
