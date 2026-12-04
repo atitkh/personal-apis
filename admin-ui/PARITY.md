@@ -70,10 +70,10 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 - [x] Load more than the first 200 raw lines (`views/lifelog.js`) (200 per page)
 
 ## Batch 12: lifelog linking and clean-up
-- [ ] "Link lines from this day" to an episode, Link selected (`views/lifelog.js`; new has unlink only)
-- [ ] Delete all cancelled, with preview (`views/lifelog.js`)
-- [ ] Forget a time range, with preview (`views/lifelog.js`)
-- [ ] Episode history compare (`views/lifelog.js`)
+- [x] "Link lines from this day" to an episode, Link selected (`views/lifelog.js`; new has unlink only)
+- [x] Delete all cancelled, with preview (`views/lifelog.js`)
+- [x] Forget a time range, with preview (`views/lifelog.js`)
+- [x] Episode history compare (`views/lifelog.js`)
 
 ## Batch 13: digests reading
 - [ ] Render markdown, with wikilinks and the Links list (`views/digests.js`, `markdown.js`)

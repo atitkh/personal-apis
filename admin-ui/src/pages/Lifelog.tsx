@@ -1,5 +1,5 @@
-import { Alert, Badge, Button, Card, Drawer, Group, Skeleton, Stack, Text, TextInput, NativeSelect } from '@mantine/core';
-import { IconListDetails, IconMoodEmpty, IconPlus, IconSearch } from '@tabler/icons-react';
+import { Alert, Badge, Button, Card, Checkbox, Drawer, Group, Menu, Modal, Skeleton, Stack, Text, TextInput, NativeSelect } from '@mantine/core';
+import { IconListDetails, IconMoodEmpty, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -47,6 +47,73 @@ const useLines = (params: Record<string, string>, enabled: boolean) => useInfini
   },
 });
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function LinkLines({ episode, tz, onLink }: { episode: Episode; tz: string; onLink: (ids: number[]) => Promise<unknown> }) {
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [busy, setBusy] = useState(false);
+  const list = useLines({ local_date: episode.local_date, order: 'asc' }, open);
+  const close = () => { setOpen(false); setPicked([]); };
+  if (!open) return <Button variant="subtle" size="compact-sm" leftSection={<IconPlus size={14} />} onClick={() => setOpen(true)} style={{ alignSelf: 'flex-start' }}>Link lines from this day</Button>;
+  const have = new Set(episode.observations?.map((o) => o.id));
+  const lines = (list.data?.pages.flatMap((p) => p.observations) ?? []).filter((o) => !have.has(o.id));
+  return (
+    <Stack gap="xs">
+      {list.error && <Alert color="red">{(list.error as Error).message}</Alert>}
+      {list.isLoading && <Skeleton h={80} />}
+      {lines.map((o) => <Checkbox key={o.id} checked={picked.includes(o.id)} label={`${toLocal(o.at, tz).slice(11)} ${o.source}${o.kind ? `, ${o.kind}` : ''}: ${o.text}`}
+        onChange={(e) => { const on = e.currentTarget.checked; setPicked((p) => on ? [...p, o.id] : p.filter((id) => id !== o.id)); }} />)}
+      {list.data && !lines.length && <Text size="sm" c="dimmed">No other lines on this day.</Text>}
+      {list.hasNextPage && <Button variant="default" size="compact-sm" loading={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>Load more</Button>}
+      <Group gap="xs">
+        <Button size="compact-sm" loading={busy} disabled={!picked.length} onClick={async () => { setBusy(true); if (await onLink(picked)) close(); setBusy(false); }}>Link selected</Button>
+        <Button size="compact-sm" variant="subtle" onClick={close}>Cancel</Button>
+      </Group>
+    </Stack>
+  );
+}
+
+interface Forget { from: string; to: string; source?: string }
+interface Counts { observations: number; episodes: number; links: number }
+
+// Pick a range, see what it holds, then confirm in the delete dialog. Nothing is deleted here.
+function ForgetModal({ date, tz, sources, onClose, onPick }: { date: string; tz: string; sources: Source[]; onClose: () => void; onPick: (range: Forget, counts: Counts) => void }) {
+  const [from, setFrom] = useState(`${date}T00:00`);
+  const [to, setTo] = useState(`${date}T23:59`);
+  const [source, setSource] = useState('');
+  let range: Forget | null = null;
+  let problem = '';
+  if (!from || !to) problem = 'Pick both a start and an end.';
+  else {
+    const lo = fromLocal(from, tz);
+    const hi = new Date(Date.parse(fromLocal(to, tz)) + 59999).toISOString(); // the end minute counts in full
+    if (hi < lo) problem = 'The end is before the start.';
+    else range = { from: lo, to: hi, ...(source ? { source } : {}) };
+  }
+  const pre = useQuery({ queryKey: ['lifelog', 'forget-preview', range], enabled: !!range, gcTime: 0, queryFn: () => api<{ counts: Counts }>(`/lifelog/forget-preview?${new URLSearchParams({ ...range! })}`) });
+  const c = range ? pre.data?.counts : undefined;
+  const empty = !!c && !c.observations && !c.episodes;
+  return (
+    <Modal opened onClose={onClose} title="Forget a time range">
+      <Stack gap="sm">
+        <Text size="sm">Pick the range to remove. Nothing is deleted yet: the next step shows what goes and asks you to confirm.</Text>
+        <TextInput type="datetime-local" label="From" description={`Time in ${tz}.`} value={from} onChange={(e) => setFrom(e.currentTarget.value)} />
+        <TextInput type="datetime-local" label="To" description="This minute is included." value={to} onChange={(e) => setTo(e.currentTarget.value)} />
+        <NativeSelect label="Only this source (optional)" value={source} onChange={(e) => setSource(e.currentTarget.value)}
+          data={[{ value: '', label: 'All sources' }, ...sources.filter((x) => x.label).map((x) => ({ value: x.label, label: x.label }))]} />
+        <Text size="sm" role="status" c={problem || pre.error ? 'red' : 'dimmed'}>{problem || (pre.error ? (pre.error as Error).message
+          : !c ? 'Checking what it would remove.' : empty ? 'There is nothing in that range.'
+          : `This range holds ${plural(c.observations, 'raw line')}, ${plural(c.episodes, 'episode')} lying fully inside it and ${plural(c.links, 'link')}.`)}</Text>
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>Cancel</Button>
+          <Button color="red" disabled={!c || empty} onClick={() => onPick(range!, c!)}>Continue</Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
+
 const EPISODE: Field[] = [
   { name: 'title', label: 'Title', required: true, wide: true }, { name: 'kind', label: 'Kind', required: true },
   { name: 'place', label: 'Place' }, { name: 'start_at', label: 'Start', type: 'datetime-local', required: true }, { name: 'end_at', label: 'End', type: 'datetime-local' },
@@ -75,6 +142,7 @@ export function Lifelog() {
   const [ask, setAsk] = useState<Ask | null>(null);
   const [doomed, setDoomed] = useState<Doomed | null>(null);
   const act = useAct('lifelog');
+  const [forgetting, setForgetting] = useState(false);
   const day = useQuery({ queryKey: ['lifelog', 'day', date], queryFn: () => api<Day>(`/lifelog/day/${date}`) });
   const found = useQuery({ queryKey: ['lifelog', 'search', q], queryFn: () => api<{ episodes: Episode[]; total: number }>(`/lifelog/episodes?${new URLSearchParams({ q, limit: '20', status: 'all' })}`), enabled: !!q });
   const lines = useLines({ local_date: date, order: 'asc', ...(source ? { source } : {}) }, raw && !q);
@@ -97,6 +165,31 @@ export function Lifelog() {
     } catch (x) {
       toast(`Could not check what a delete would take. ${(x as Error).message}`, 'red');
     }
+  };
+  const deleteCancelled = async () => {
+    try {
+      const { counts: c } = await api<{ counts: { episodes: number; revisions: number; observation_links: number; links: number } }>('/lifelog/cancelled/delete-preview');
+      if (!c.episodes) { toast('There are no cancelled episodes to delete.', 'blue'); return; }
+      setDoomed({
+        path: '/lifelog/cancelled', title: `Delete ${plural(c.episodes, 'cancelled episode')}?`, backup: true,
+        goes: [plural(c.episodes, 'cancelled episode'), plural(c.revisions, 'revision'), `${plural(c.observation_links, 'link')} to raw lines`, `${plural(c.links, 'link')} to other records`, 'Their entries in search'],
+        stays: ['Every active episode', 'The raw lines the episodes were made from', 'Anything the episodes were linked to'],
+        warn: 'Cancelled episodes can be restored; after this they cannot.',
+        done: (out) => `Deleted ${plural(out.counts.episodes, 'cancelled episode')}`, after: () => set({ id: '' }),
+      });
+    } catch (x) {
+      toast(`Could not check what a clean-up would take. ${(x as Error).message}`, 'red');
+    }
+  };
+  const forget = (range: Forget, c: Counts) => {
+    setForgetting(false);
+    setDoomed({
+      path: '/lifelog/observations', extra: range, title: 'Forget this time range?', backup: true,
+      goes: [plural(c.observations, 'raw line'), `${plural(c.episodes, 'episode')} lying fully inside the range`, `${plural(c.links, 'link')} between lines and episodes`, 'Their entries in search'],
+      stays: ['Episodes that only overlap the range (they stay, without the links to lines that go)', 'Anything outside the range or, when a source is chosen, from other sources'],
+      warn: `Range: ${when(range.from)} to ${when(range.to)}${range.source ? `, only lines from ${range.source}` : ''}.`,
+      done: (out) => `Forgot ${plural(out.counts.observations, 'raw line')}, ${plural(out.counts.episodes, 'episode')} and ${plural(out.counts.links, 'link')}`, after: () => set({ id: '' }),
+    });
   };
   const row = (e: Episode, showDate = false) => (
     <Group key={e.id} justify="space-between" wrap="nowrap" align="flex-start">
@@ -136,7 +229,10 @@ export function Lifelog() {
   return (
     <Stack gap="md">
       <PageHeader title="Lifelog" description="What happened, day by day."
-        actions={<Group gap="xs"><Button variant="default" onClick={() => set({ new: 'note', id: '' })}>Add note</Button><Button leftSection={<IconPlus size={16} />} onClick={() => set({ new: '1', id: '' })}>New episode</Button></Group>} />
+        actions={<Group gap="xs"><Menu position="bottom-end"><Menu.Target><Button variant="default">Manage</Button></Menu.Target><Menu.Dropdown>
+          <Menu.Item color="red" leftSection={<IconTrash size={14} />} disabled={!day.data} onClick={() => setForgetting(true)}>Forget a time range…</Menu.Item>
+          <Menu.Item color="red" leftSection={<IconTrash size={14} />} onClick={deleteCancelled}>Delete all cancelled…</Menu.Item>
+        </Menu.Dropdown></Menu><Button variant="default" onClick={() => set({ new: 'note', id: '' })}>Add note</Button><Button leftSection={<IconPlus size={16} />} onClick={() => set({ new: '1', id: '' })}>New episode</Button></Group>} />
       <Card padding="sm">
         <Group gap="sm">
           <Button variant="default" onClick={() => set({ date: shift(date, -1) })}>Previous</Button>
@@ -207,11 +303,13 @@ export function Lifelog() {
               <Button variant="subtle" color="red" onClick={() => destroy(d)}>Delete</Button>
             </Group>
             {!!d.observations?.length && <Stack gap="xs"><Text fw={600}>Linked lines</Text>{d.observations.map((o) => lineRow(o, () => act(() => send('POST', `/lifelog/episodes/${d.id}/observations/unlink`, { observation_ids: [o.id] }), 'Unlinked')))}</Stack>}
+            <LinkLines key={d.id} episode={d} tz={tz} onLink={(ids) => act(() => send('POST', `/lifelog/episodes/${d.id}/observations`, { observation_ids: ids }), `${plural(ids.length, 'line')} linked`)} />
             <Linked domain="lifelog" id={d.id} />
             <HistoryCompare path={`/lifelog/episodes/${d.id}`} current={d} history={d.history ?? []} onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'It becomes a new revision.', confirm: 'Restore', run: () => act(() => send('POST', `/lifelog/episodes/${d.id}/restore`, { rev }), 'Restored') })} />
           </Stack>
         )}
       </Drawer>
+      {forgetting && <ForgetModal date={date} tz={tz} sources={sources.data?.sources ?? []} onClose={() => setForgetting(false)} onPick={forget} />}
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
       <DeleteModal doomed={doomed} queryKey="lifelog" onClose={() => setDoomed(null)} />
     </Stack>

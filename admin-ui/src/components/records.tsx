@@ -72,22 +72,23 @@ export function ConfirmModal({ ask, onClose }: { ask: Ask | null; onClose: () =>
   );
 }
 
-export interface Doomed { path: string; title: string; goes: string[]; stays?: string[]; extra?: object; after: () => void }
+export interface Doomed { path: string; title: string; goes: string[]; stays?: string[]; extra?: object; warn?: string; backup?: boolean; done?: (result: any) => string; after: () => void }
 
 // Permanent delete: says what goes and offers a backup first. A failure stays in the dialog.
 export function DeleteModal({ doomed, queryKey, onClose }: { doomed: Doomed | null; queryKey: string; onClose: () => void }) {
   const client = useQueryClient();
-  const [backup, setBackup] = useState(false);
+  const [chosen, setBackup] = useState<boolean | null>(null);
+  const backup = chosen ?? !!doomed?.backup;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const close = () => { setBackup(false); setError(''); onClose(); };
+  const close = () => { setBackup(null); setError(''); onClose(); };
   const run = async () => {
     if (!doomed) return;
     setBusy(true);
     setError('');
     try {
-      await api(doomed.path, { method: 'DELETE', body: JSON.stringify({ confirm: true, backup, ...doomed.extra }) });
-      toast('Deleted permanently');
+      const result = await api(doomed.path, { method: 'DELETE', body: JSON.stringify({ confirm: true, backup, ...doomed.extra }) });
+      toast(doomed.done?.(result) ?? 'Deleted permanently');
       doomed.after();
       close();
       await client.invalidateQueries({ queryKey: [queryKey] });
@@ -104,6 +105,7 @@ export function DeleteModal({ doomed, queryKey, onClose }: { doomed: Doomed | nu
         <Text size="sm" fw={600}>This deletes</Text>
         {items(doomed?.goes ?? [])}
         {doomed?.stays && <><Text size="sm" fw={600}>This does not delete</Text>{items(doomed.stays)}</>}
+        {doomed?.warn && <Text size="sm">{doomed.warn}</Text>}
         <Text size="sm" fw={600}>This cannot be undone.</Text>
         <Checkbox label="Back up the database first" description="Saves a copy named hub-pre-delete-<time>.db next to the daily backups."
           checked={backup} onChange={(e) => setBackup(e.currentTarget.checked)} />
