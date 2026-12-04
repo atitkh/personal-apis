@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const pg = require('./papersGit');
+const audit = require('./audit');
 const tokens = require('./overleafToken');
 const paperFolder = require('./papersScaffold');
 
@@ -510,8 +511,8 @@ function pull(cfg, slug, { db, remoteUrl } = {}) {
 }
 
 /* ---------- publish (hub -> Overleaf) ---------- */
-// Admin only. Nothing in the MCP tools calls publish or publishPreview. push_mode 'automatic' is not implemented yet: such a paper
-// still needs the explicit admin call. A publish is ONE fast-forward commit on top of the Overleaf commit just pulled; never forced.
+// Manual publish is admin only. The one other way in is autoPublish (push_mode 'automatic' papers, with limits), which the MCP
+// publish_now action uses; no MCP action calls publish or publishPreview directly. A publish is ONE fast-forward commit on top of the Overleaf commit just pulled; never forced.
 const DIFF_TOTAL_MAX = 200 * 1024;
 const DIFF_FILE_MAX = 20 * 1024;
 const HUB_NAME = 'Personal Hub';
@@ -659,6 +660,66 @@ function publish(cfg, slug, { db, approvedBase, approvedHead, allowDeletes = fal
     })();
 }
 
+/* ---------- automatic publish ---------- */
+
+const AUTO_FILES_MAX = 10;
+const AUTO_LINES_MAX = 500;
+
+function pushMode(db, slug) {
+    const row = db.prepare('SELECT overleaf FROM papers WHERE slug = ?').get(slug);
+    try { return (row && JSON.parse(row.overleaf).push_mode) || null; } catch (e) { return null; }
+}
+
+// Added plus removed lines of the text files that differ between the mirror and the previewed head.
+async function changedLines(cfg, slug, head, files) {
+    const rel = `${pg.paperDir(cfg, slug).rel}/paper/`;
+    const text = new Set(files.filter((f) => !f.binary).map((f) => `${rel}${f.path}`));
+    // --text: a .gitattributes entry must not hide lines from the limit.
+    const out = await local(cfg, ['diff', '--numstat', '-z', '--text', '--no-renames', '--no-textconv', '--no-ext-diff', `refs/heads/${branchName(slug)}`, head, '--', rel]);
+    return out.split('\0').reduce((sum, row) => {
+        const [added, removed, ...name] = row.split('\t');
+        return text.has(name.join('\t')) ? sum + (Number(added) || 0) + (Number(removed) || 0) : sum;
+    }, 0);
+}
+
+// One preview, the limits, then publish exactly what was previewed. Never allows deletes.
+async function autoAttempt(cfg, slug, { db, log, remoteUrl, beforePublish }) {
+    const p = await publishPreview(cfg, slug, { db, remoteUrl });
+    if (p.state === 'nothing') return { state: 'nothing' };
+    if (p.state !== 'ready') return { state: p.state, reason: p.error };
+    const files = p.files.length;
+    if (p.deletions) return { state: 'needs_approval', reason: 'deletes', files };
+    if (files > AUTO_FILES_MAX) return { state: 'needs_approval', reason: 'too_large', files };
+    const lines = await changedLines(cfg, slug, p.head, p.files);
+    if (lines > AUTO_LINES_MAX) return { state: 'needs_approval', reason: 'too_large', files, lines };
+    if (beforePublish) await beforePublish();
+    const r = await publish(cfg, slug, { db, remoteUrl, log, approvedBase: p.base, approvedHead: p.head });
+    if (r.state === 'published') return { state: 'published', commit: r.commit, files: r.files, lines };
+    if (r.state === 'nothing') return { state: 'nothing' };
+    return { state: r.state, reason: r.error };
+}
+
+// The shared checks of every publish nobody previewed (MCP publish_now, the timer). beforePublish is for tests.
+async function autoPublish(cfg, slug, { db, actor = 'system', log, now = Date.now(), remoteUrl, beforePublish } = {}) {
+    let out;
+    try {
+        if (pushMode(db, slug) !== 'automatic') {
+            out = { state: 'not_automatic' };
+        } else {
+            const opts = { db, log, remoteUrl, beforePublish };
+            out = await autoAttempt(cfg, slug, opts);
+            if (out.state === 'stale') out = await autoAttempt(cfg, slug, opts); // Overleaf moved: once more, then give up
+        }
+    } catch (e) {
+        out = { state: 'error', reason: redact(`${e.code || 'error'}: ${e.message}`).slice(0, 300) };
+    }
+    if (rowProject(db, slug).found) {
+        save(db, slug, { last_auto: { state: out.state, reason: out.reason || null, at: new Date(now).toISOString() } });
+        safeLog(() => audit.record(db, actor, 'papers_overleaf_auto_publish', { slug, state: out.state, files: out.files || 0 }));
+    }
+    return out;
+}
+
 async function state(cfg, slug, { db } = {}) {
     const t = target(db, slug);
     const s = saved(db, slug);
@@ -676,4 +737,4 @@ async function state(cfg, slug, { db } = {}) {
     return out;
 }
 
-module.exports = { notify, resetNotifyForTests, publishPreview, publish, DEFAULT_ALLOWED_IDS, target, pull, state, dismiss, conflictDetail, resolve, prune, pruneAll, DETAIL_MAX, conflictsOf, redact, branchName, rowProject, testAccess, parseProjectId, setLink };
+module.exports = { autoPublish, notify, resetNotifyForTests, publishPreview, publish, DEFAULT_ALLOWED_IDS, target, pull, state, dismiss, conflictDetail, resolve, prune, pruneAll, DETAIL_MAX, conflictsOf, redact, branchName, rowProject, testAccess, parseProjectId, setLink };

@@ -403,9 +403,94 @@ describe('publish to Overleaf', () => {
         expect((await publish({ base: 'a'.repeat(40), head: 'b'.repeat(40) })).state).toBe('conflicts');
     });
 
-    test('the MCP papers tool has no publish action and the token never leaks', async () => {
+    describe('automatic publish', () => {
+        // The stand-in db answers every papers query with this row.
+        let mode;
+        const auto = (o = {}) => ol.autoPublish(cfg, 'demo', { db: autoDb, remoteUrl: remote, ...o });
+        const autoDb = { prepare: (sql) => (sql.includes('FROM papers') ? { get: () => ({ overleaf: JSON.stringify({ project_id: projectId, push_mode: mode }) }) } : db.prepare(sql)) };
+        const lastAuto = () => JSON.parse(rows.get('papers.overleaf.demo')).last_auto;
+        const text = (n) => Array.from({ length: n }, (_, i) => `line ${i}`).join('\n') + '\n';
+        beforeEach(async () => { mode = 'automatic'; await settle(); });
+
+        test('an approval paper is not_automatic and nothing is sent', async () => {
+            mode = 'approval';
+            hubWrite('papers/demo/paper/main.tex', 'hub text\n');
+            const n = olCount();
+            expect(await auto()).toEqual({ state: 'not_automatic' });
+            expect(olCount()).toBe(n);
+        });
+
+        test('a clean change is published once, with one log line', async () => {
+            hubWrite('papers/demo/paper/main.tex', 'hub text\n');
+            const n = olCount(); const log = jest.fn();
+            expect(await auto({ log })).toMatchObject({ state: 'published', files: 1 });
+            expect(await auto({ log })).toEqual({ state: 'nothing' });
+            expect(olCount()).toBe(n + 1);
+            expect(log).toHaveBeenCalledTimes(1);
+            expect(lastAuto()).toMatchObject({ state: 'nothing', reason: null });
+        });
+
+        test('a delete needs approval and nothing is sent', async () => {
+            hubWrite('papers/demo/paper/extra.tex', 'x\n');
+            expect((await auto()).state).toBe('published');
+            git(cfg.repo, 'rm', '-q', 'papers/demo/paper/extra.tex'); git(cfg.repo, 'commit', '-qm', 'rm');
+            const n = olCount();
+            expect(await auto()).toMatchObject({ state: 'needs_approval', reason: 'deletes' });
+            expect(olCount()).toBe(n);
+            expect(lastAuto()).toMatchObject({ state: 'needs_approval', reason: 'deletes' });
+        });
+
+        test('more than 10 files needs approval', async () => {
+            for (let i = 0; i < 11; i += 1) hubWrite(`papers/demo/paper/f${i}.tex`, 'x\n');
+            const n = olCount();
+            expect(await auto()).toMatchObject({ state: 'needs_approval', reason: 'too_large', files: 11 });
+            expect(olCount()).toBe(n);
+        });
+
+        test('more than 500 changed lines needs approval', async () => {
+            hubWrite('papers/demo/paper/long.tex', text(501));
+            const n = olCount();
+            expect(await auto()).toMatchObject({ state: 'needs_approval', reason: 'too_large', lines: 501 });
+            expect(olCount()).toBe(n);
+        });
+
+        test('open conflicts and paused pulls are refused', async () => {
+            hubWrite('papers/demo/paper/main.tex', 'hub text\n');
+            const k = 'papers.overleaf.demo';
+            rows.set(k, JSON.stringify({ ...JSON.parse(rows.get(k)), conflicts: [{ branch: 'proposal/demo/x', files: [] }] }));
+            const n = olCount();
+            expect((await auto()).state).toBe('conflicts');
+            const spy = jest.spyOn(require('../services/papersOverleafAuto'), 'info').mockReturnValue({ auto_paused: true, auto_paused_reason: 'errors' });
+            expect((await auto()).state).toBe('blocked');
+            spy.mockRestore();
+            expect((await auto({ remoteUrl: path.join(hub.root, 'missing') })).state).not.toBe('published');
+            expect(olCount()).toBe(n);
+        });
+
+        test('Overleaf moving during the check is retried once, then stale', async () => {
+            hubWrite('papers/demo/paper/main.tex', 'hub text\n');
+            let calls = 0;
+            expect(await auto({ beforePublish: () => { calls += 1; if (calls === 1) olWork('other.tex', 'a\n', 'ol a'); } })).toMatchObject({ state: 'published' });
+            expect(calls).toBe(2);
+            hubWrite('papers/demo/paper/main.tex', 'hub text again\n');
+            calls = 0;
+            const git2 = path.join(hub.root, 'ol2');
+            const r = await auto({ beforePublish: () => { calls += 1; git(git2, 'pull', '-q', '--rebase'); olWork('other.tex', `b${calls}\n`, 'ol b'); } });
+            expect(r.state).toBe('stale');
+            expect(calls).toBe(2);
+            expect(git(remote, 'show', 'HEAD:main.tex').trim()).toBe('hub text');
+        });
+    });
+
+    test('the only MCP publish action is publish_now, without preview, force or delete options; the token never leaks', async () => {
+        const tool = require('../services/mcp/domains/papers');
+        expect(Object.keys(tool.actions).filter((a) => /publish|push|preview|force/i.test(a))).toEqual(['publish_now']);
+        expect(tool.actions.publish_now).toMatchObject({ scope: 'papers:agent-write', write: true });
         const src = fs.readFileSync(path.join(__dirname, '../services/mcp/domains/papers.js'), 'utf8');
-        expect(src).not.toMatch(/publish/i);
+        expect(src).not.toMatch(/allowDeletes|allow_deletes|publishPreview|papersOverleaf\.publish\(|approvedBase|force:|shape\.(force|preview)/);
+        // A paper that is not automatic is refused by the tool itself.
+        const out = await tool.run('publish_now', { slug: 'demo' }, { db, key: { name: 'agent', id: 1 } });
+        expect(out).toMatchObject({ state: 'not_automatic', message: expect.stringContaining('ask Atit') });
         await settle();
         hubWrite('papers/demo/paper/main.tex', 'hub text\n');
         const p = await preview();

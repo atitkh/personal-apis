@@ -1,7 +1,7 @@
 // MCP tool `papers`: the index card of each paper Atit is writing (status, venue, deadline, co-authors, brief, next step, linked projects, the
 // dated log) and get_context, the one call an agent starts a paper with. Files are the other tool, paper_files. Reuses services/papers.js, so
 // validation and revisions behave exactly as through /hub/papers. Agents may read and, in write mode with papers:agent-write, edit the facts and
-// brief and add log entries. They cannot create or delete a paper or touch its Overleaf link. The audit row (mcp_call) never holds arguments or results.
+// brief and add log entries. They cannot create or delete a paper or touch its Overleaf link; publish_now works only on papers set to automatic. The audit row (mcp_call) never holds arguments or results.
 const papers = require('../../papers');
 const papersGit = require('../../papersGit');
 const auto = require('../../papersOverleafAuto');
@@ -40,6 +40,7 @@ module.exports = {
         locate: { scope: 'papers:read', describe: 'locate: which paper is it? A title, slug, venue, tag or co-author fragment (q) -> matching papers, best first' },
         sync_status: { scope: 'papers:read', describe: 'sync_status: the Overleaf pull state of one paper that has an Overleaf link (slug): last pull, Overleaf commit, branch, ahead/behind main, last error, conflicts (where Overleaf overrode a hub edit, with the branch that keeps the old main)' },
         sync: { scope: 'papers:agent-write', write: true, describe: 'sync: pull from Overleaf and merge it into main (slug; papers with an allowed Overleaf link only). Hub edits that do not clash are kept; on a clash Overleaf wins, the old main is kept as a proposal/ branch and the paper is flagged. Never pushes to Overleaf' },
+        publish_now: { scope: 'papers:agent-write', write: true, describe: 'publish_now: send the hub\'s paper/ changes to Overleaf now (slug). Only for papers Atit set to automatic publishing (others answer not_automatic: ask Atit). It pulls first and sends nothing when there are open conflicts, pulls are paused or fail, the change deletes a file, or it is more than 10 files or 500 changed lines (needs_approval: Atit publishes those himself). There is no preview, force or delete option' },
         note: { scope: 'papers:agent-write', write: true, describe: `note: append an entry to the paper's log (slug, text up to ${papers.LOG_TEXT_MAX} characters, type = ${papers.LOG_TYPES.join(', ')}, default note); stamped now and by this key, never edited or removed. Use it for decisions, what shipped and what is blocked` },
         edit: { scope: 'papers:agent-write', write: true, describe: `edit: change the facts of one paper (slug; only the fields sent change, null clears; optional note = why): ${EDITABLE.filter((k) => k !== 'note').join(', ')}. status is one of ${papers.STATUSES.join(', ')}; deadline is a date like 2027-03-01 and is never guessed; brief is at most ${papers.BRIEF_MAX} characters; projects are project slugs. Earlier versions are kept` },
     },
@@ -54,7 +55,7 @@ module.exports = {
         }
         if (has('list', 'edit')) shape.status = z.enum(papers.STATUSES).optional().describe(`${papers.STATUSES.join(', ')}`);
         if (has('list', 'locate')) shape.q = z.string().max(200).optional().describe('list: words in title, slug, venue, brief, next step or tags; locate: a name, slug, venue, tag or co-author fragment');
-        if (has('get', 'get_context', 'log', 'note', 'edit', 'sync_status', 'sync')) shape.slug = z.string().max(40).optional().describe('the paper slug');
+        if (has('get', 'get_context', 'log', 'note', 'edit', 'sync_status', 'sync', 'publish_now')) shape.slug = z.string().max(40).optional().describe('the paper slug');
         if (has('log')) {
             shape.before = z.number().int().min(1).optional().describe('log: only entries older than this entry id (next_before of the previous page)');
             if (!shape.limit) shape.limit = z.number().int().min(1).max(100).optional().describe('log: how many (default 20)');
@@ -92,13 +93,19 @@ module.exports = {
         case 'locate':
             return papers.locate(db, need(args.q, 'q (a name, slug, venue, tag or co-author fragment)'));
         case 'sync_status':
-        case 'sync': {
+        case 'sync':
+        case 'publish_now': {
             const slug = need(args.slug, 'a slug');
             const link = papersOverleaf.rowProject(db, slug);
             if (!link.found) throw new ToolError('not_found', 'There is no paper with that slug.');
             if (!link.id) throw new ToolError('bad_request', 'That paper has no Overleaf link.');
             const cfg = papersGit.config(db);
             if (action === 'sync') { const r = await papersOverleaf.pull(cfg, slug, { db }); auto.manual(slug, r); return r; }
+            if (action === 'publish_now') {
+                const r = await papersOverleaf.autoPublish(cfg, slug, { db, actor: key.name, log: (text) => papers.logAdd(db, slug, { type: 'shipped', text }, key.name) });
+                if (r.state === 'not_automatic') r.message = 'This paper is not set to automatic publishing; ask Atit to publish it or to change the setting.';
+                return r;
+            }
             return papersOverleaf.state(cfg, slug, { db });
         }
         case 'note':
