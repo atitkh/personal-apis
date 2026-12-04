@@ -4,6 +4,7 @@ import { useQuery, UseQueryResult } from '@tanstack/react-query';
 import {
   IconActivity, IconAlertTriangle, IconBook2, IconCircleCheck, IconDatabase, IconFolders, IconKey, IconRobot, IconSettings, IconShieldCheck,
 } from '@tabler/icons-react';
+import { ChannelBoard } from '../components/channels';
 import { Fragment, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
@@ -25,13 +26,13 @@ interface BriefingItem { id: string; domain: string; severity: Severity; text: s
 interface Series { days: { day: string; calls: number; failed: number }[] }
 interface ProjectStats { totals: { projects: number; by_status: Record<string, number>; published: number; stale: number } }
 
-const REFRESH = 30_000;
+const REFRESH = 60_000;
 const SEVERITY_COLOR: Record<Severity, string> = { urgent: 'red', attention: 'yellow', info: 'blue' };
 const PALETTE = ['brand.5', 'teal.5', 'grape.5', 'orange.5', 'cyan.5', 'pink.5', 'lime.6', 'gray.5'];
 const PROJECT_STATUSES: [string, string][] = [['active', 'Active'], ['paused', 'Paused'], ['idea', 'Idea'], ['shipped', 'Shipped'], ['archived', 'Archived']];
 
 function useLive<T>(key: string, path: string) {
-  return useQuery({ queryKey: [key], queryFn: () => api<T>(path), refetchInterval: REFRESH });
+  return useQuery({ queryKey: [key], queryFn: () => api<T>(path), refetchInterval: REFRESH, refetchOnWindowFocus: true });
 }
 
 // Loading and error states shared by every panel.
@@ -267,6 +268,7 @@ export function Overview() {
   return (
     <Stack gap="lg">
       <PageHeader title="Overview" description={today} />
+      <ChannelBoard />
       <Stats q={overview} projects={projects} />
       <Grid gutter="md">
         <Grid.Col span={{ base: 12, lg: 8 }}><Calls /></Grid.Col>

@@ -27,6 +27,7 @@ const Machines = lazy(() => import('./pages/Machines').then((m) => ({ default: m
 const MachineDetail = lazy(() => import('./pages/Machines').then((m) => ({ default: m.MachineDetail })));
 const Graph = lazy(() => import('./pages/Graph').then((m) => ({ default: m.Graph })));
 const Activity = lazy(() => import('./pages/Activity').then((m) => ({ default: m.Activity })));
+const Stats = lazy(() => import('./pages/Stats').then((m) => ({ default: m.Stats })));
 const HubSearch = lazy(() => import('./pages/HubSearch').then((m) => ({ default: m.HubSearch })));
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
 
@@ -62,6 +63,7 @@ export function App() {
         <Route path="/entities/:id?" element={<Entities />} />
         <Route path="/graph" element={<Graph />} />
         <Route path="/activity" element={<Activity />} />
+        <Route path="/stats" element={<Stats />} />
         <Route path="/settings/:section?" element={<Settings />} />
         <Route path="*" element={<Navigate to="/overview" replace />} />
       </Routes>

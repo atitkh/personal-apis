@@ -17,6 +17,8 @@ export const Chips = ({ scopes }: { scopes: string[] }) => (
 );
 
 /** Scope checkboxes; `only` limits them to one domain. Unknown scopes are kept and editable as text. */
+interface Use { id: Key['id']; calls30d?: number; lastCallAt?: string | null; visibleTools: { tool: string; actions: string[] }[] }
+
 export function ScopePicker({ value, onChange, only }: { value: string[]; onChange: (v: string[]) => void; only?: string }) {
   const [other, setOther] = useState(() => value.filter((s) => s !== '*' && !KNOWN.has(s)).join(', '));
   const star = value.includes('*');
@@ -134,6 +136,9 @@ export function Keys() {
   const act = useAct('keys');
   const q = useQuery({ queryKey: ['keys'], queryFn: () => api<{ keys: Key[] }>('/keys') });
   const open = q.data?.keys.find((k) => String(k.id) === params.get('id'));
+  const agents = useQuery({ queryKey: ['keys', 'agents'], queryFn: () => api<{ keys: Use[] }>('/agents') });
+  const useOf = (id: Key['id']) => agents.data?.keys.find((u) => u.id === id);
+  const openUse = open && !open.revoked_at ? useOf(open.id) : undefined;
   const close = () => setParams({});
   const revoke = (k: Key) => setAsk({ title: `Revoke ${k.name}?`, body: 'Anything using this key loses access at once. This cannot be undone. To give access again, create a new key.', confirm: 'Revoke key', danger: true,
     run: async () => { if (await act(() => api(`/keys/${k.id}`, { method: 'DELETE' }), `Key ${k.name} revoked`)) close(); } });
@@ -145,13 +150,14 @@ export function Keys() {
         {!q.data ? <Skeleton h={160} /> : !q.data.keys.length ? <EmptyState icon={IconKey}>No keys yet.</EmptyState> : (
           <Table.ScrollContainer minWidth={640}>
             <Table highlightOnHover>
-              <Table.Thead><Table.Tr>{['Name', 'Access', 'Starts with', 'Last used', 'Status'].map((h) => <Table.Th key={h}>{h}</Table.Th>)}</Table.Tr></Table.Thead>
+              <Table.Thead><Table.Tr>{['Name', 'Access', 'Starts with', 'Last used', 'Agent calls, 30 days', 'Status'].map((h) => <Table.Th key={h}>{h}</Table.Th>)}</Table.Tr></Table.Thead>
               <Table.Tbody>{q.data.keys.map((k) => (
                 <Table.Tr key={k.id}>
                   <Table.Td><Button variant="subtle" size="compact-sm" onClick={() => setParams({ id: String(k.id) })}>{k.name}</Button></Table.Td>
                   <Table.Td><Chips scopes={k.scopes} /></Table.Td>
                   <Table.Td><Code>{k.key_prefix}…</Code></Table.Td>
                   <Table.Td>{k.last_used_at ? when(k.last_used_at) : 'Never'}</Table.Td>
+                  <Table.Td>{agents.data ? (useOf(k.id)?.calls30d ?? 0) : '—'}</Table.Td>
                   <Table.Td><Badge color={k.revoked_at ? 'red' : 'teal'} variant="light">{k.revoked_at ? 'Revoked' : 'Active'}</Badge></Table.Td>
                 </Table.Tr>
               ))}</Table.Tbody>
@@ -167,6 +173,13 @@ export function Keys() {
               <Alert color="red">Revoked {when(open.revoked_at)}. A revoked key cannot be edited.</Alert>
               <Chips scopes={open.scopes} />
             </> : <KeyEditor k={open} onSaved={() => {}} />}
+            {openUse && (
+              <>
+                <Text size="sm">{openUse.calls30d ?? 0} agent calls in 30 days{openUse.lastCallAt ? `, last ${when(openUse.lastCallAt)}` : ''}</Text>
+                <Text fw={600}>Through the agent endpoint, right now</Text>
+                {openUse.visibleTools.length ? <Stack gap={4}>{openUse.visibleTools.map((t) => <Text key={t.tool} size="sm"><Code>{t.tool}</Code> {t.actions.join(', ')}</Text>)}</Stack> : <Text size="sm" c="dimmed">This key reaches no agent tools.</Text>}
+              </>
+            )}
             <Text fw={600}>Recent agent calls</Text>
             <Calls id={open.id} />
             {!open.revoked_at && <Button color="red" variant="light" onClick={() => revoke(open)}>Revoke key</Button>}

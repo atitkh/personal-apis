@@ -116,15 +116,15 @@ Gaps: no fade animation or Space to play; the "new links are dated today" note i
 - [x] Entity drawer history compare; names queue "back to waiting" (`views/entities.js`, `views/entitySuggestions.js`)
 
 ## Batch 20: overview, stats, activity
-- [ ] Stats page: no route or nav entry; ranges and all charts (`views/stats.js`, `charts.js`)
-- [ ] Channel board: domain power switch and Off / Read / Read and write selector (`views/overview.js`) (check)
-- [ ] Overview refetch on tab return and every 60 s (`views/overview.js`) (check)
-- [ ] Activity: sentences by day, type filter in URL, "Create a key" empty state (`views/activity.js`) (check)
+- [x] Stats page: no route or nav entry; ranges and all charts (`views/stats.js`, `charts.js`). Gap: simpler charts (no per-card takeaway sentences on several cards, no masonry; recurring costs one chart per currency); not seen in a browser
+- [x] Channel board: domain power switch and Off / Read / Read and write selector (`views/overview.js`). Gap: plain list, no cable drawing; the page notice (DomainNotice) still has no write warning
+- [x] Overview refetch on tab return and every 60 s (`views/overview.js`)
+- [x] Activity: sentences by day, type filter in URL, "Create a key" empty state (`views/activity.js`)
 
 ## Batch 21: keys, agents, portfolio, settings
-- [ ] Keys: per-domain scope editor, copy-once guard, 30-day calls (`views/keys.js`, `scopeEditor.js`) (check)
-- [ ] Time zone "Test location" and folder tests (`views/settingsForms.js`) (check)
-- [ ] Portfolio `?q=` links from other records and detail view (`views/portfolio.js`) (check)
+- [x] Keys: per-domain scope editor, copy-once guard, 30-day calls (`views/keys.js`, `scopeEditor.js`). Scope editor and copy-once guard were already there; added 30-day calls and agent reach
+- [x] Time zone "Test location" and folder tests (`views/settingsForms.js`). Already there
+- [x] Portfolio `?q=` links from other records and detail view (`views/portfolio.js`). Already there (`?q=` filter; the old app has no per-entry view)
 
 ## Batch 22: sign-in, consent, mobile, PWA (needed before cutover)
 - [ ] Own sign-in screen; a 401 now redirects to the old `/admin/` (`views/signin.js`; `admin-ui/src/api.ts`)

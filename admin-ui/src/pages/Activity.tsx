@@ -2,7 +2,7 @@ import { Alert, Badge, Button, Card, Chip, Group, Skeleton, Stack, Text, ThemeIc
 import { Icon, IconActivity, IconAlertTriangle, IconBook2, IconCalendarDue, IconDatabase, IconFolders, IconKey, IconLogin2, IconNotebook, IconPlane, IconRobot, IconSettings, IconToggleRight } from '@tabler/icons-react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Fragment } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { EmptyState, PageHeader, SectionCard } from '../components/ui';
 import { ActivityEvent, NONE, sentence, TYPES } from './activityText';
@@ -77,7 +77,8 @@ export function Activity() {
       </Card>
       {query.isLoading && <Skeleton h={300} />}
       {query.error && <Alert color="red">{query.error.message}</Alert>}
-      {query.data && !events.length && <Card><EmptyState icon={IconActivity}>{type === 'all' ? 'Nothing has happened yet.' : NONE[type] || `No ${label} events yet.`}</EmptyState></Card>}
+      {query.data && !events.length && <Card><EmptyState icon={IconActivity}>{type === 'all' ? 'Nothing has happened yet.' : NONE[type] || `No ${label} events yet.`}
+        <Group justify="center" mt="xs">{type === 'all' ? <Button component={Link} to="/keys?new=1" variant="default" size="xs">Create a key</Button> : <Button variant="default" size="xs" onClick={() => setParams({})}>Show all events</Button>}</Group></EmptyState></Card>}
       {groups(events).map((g) => (
         <SectionCard key={g.day} h="auto" title={dayHeading(g.day)} action={<Badge variant="light" color="gray">{g.events.length}</Badge>}>
           <Timeline bulletSize={28} lineWidth={1}>

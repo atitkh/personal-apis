@@ -1,10 +1,11 @@
-import { IconDeviceDesktop, IconTopologyStar3, IconUsers, IconActivity, IconBriefcase, IconKey, IconPlugConnected, IconRobot, IconAdjustments, IconBook2, IconCalendarDue, IconLuggage, IconPlane, IconMapPin, IconListDetails, IconNotebook, IconNotes, IconFolders, IconLayoutDashboard, IconSettings } from '@tabler/icons-react';
+import { IconDeviceDesktop, IconTopologyStar3, IconUsers, IconActivity, IconChartBar, IconBriefcase, IconKey, IconPlugConnected, IconRobot, IconAdjustments, IconBook2, IconCalendarDue, IconLuggage, IconPlane, IconMapPin, IconListDetails, IconNotebook, IconNotes, IconFolders, IconLayoutDashboard, IconSettings } from '@tabler/icons-react';
 
 export const NAV_GROUPS = [
   {
     label: 'Dashboard',
     items: [
       { to: '/overview', label: 'Overview', icon: IconLayoutDashboard },
+      { to: '/stats', label: 'Stats', icon: IconChartBar },
       { to: '/activity', label: 'Activity', icon: IconActivity },
     ],
   },
