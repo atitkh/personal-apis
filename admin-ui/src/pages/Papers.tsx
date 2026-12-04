@@ -159,7 +159,7 @@ function PaperTable({ items }: { items: Paper[] }) {
 }
 
 export function Papers() {
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(/[?&]new=1/.test(window.location.hash));
   const [params, setParams] = useSearchParams();
   const status = PAPER_STATUSES.some(([k]) => k === params.get('status')) ? params.get('status')! : '';
   const view = params.get('view') === 'table' ? 'table' : 'board';

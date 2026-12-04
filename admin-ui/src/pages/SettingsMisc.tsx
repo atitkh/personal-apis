@@ -2,6 +2,7 @@ import { Alert, Button, Group, Kbd, SegmentedControl, Skeleton, Stack, Table, us
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { ShortcutList } from '../shell/shortcuts';
 import { SectionCard } from '../components/ui';
 import { bytes, everyWords } from './SettingsBackups';
 
@@ -48,12 +49,8 @@ export function Account() {
 
 export function Shortcuts() {
   return (
-    <SectionCard h="auto" title="Keyboard shortcuts" description={<>
-          This new app has no keyboard shortcuts of its own yet. The letter shortcuts (<Kbd>G</Kbd> then a letter, <Kbd>/</Kbd>, <Kbd>?</Kbd>) and the command palette work in the current admin.
-        </>}>
-      <Stack align="flex-start">
-        <Button component="a" href="/admin/#/settings/shortcuts" variant="default">See the list in the current admin</Button>
-      </Stack>
+    <SectionCard h="auto" title="Keyboard shortcuts" description="Letter keys work anywhere except while you type in a field. Press ? anywhere to see this list.">
+      <ShortcutList />
     </SectionCard>
   );
 }

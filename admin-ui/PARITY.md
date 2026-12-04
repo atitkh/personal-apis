@@ -5,12 +5,12 @@ not by running either UI: check the new page before building. `(check)` = weak e
 Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a daily user would notice.
 
 ## Batch 1: moving around
-- [ ] Shortcuts: `g` then letter, `/`, `?` dialog, `[` side menu; Settings only points to the old list (`shortcuts.js`)
-- [ ] Palette: digest by date, key by name, actions such as theme and sign out (`palette.js`) (check)
-- [ ] Palette: results for projects, papers, places, flights, entities, preferences (`palette.js`) (check)
-- [ ] Full-text hub search with "Nothing found" state (`views/search.js`)
-- [ ] Domain switched off: notice with Turn on and agent access, plus "Switch off" on each page (`domainNotice.js`, `domainState.js`)
-- [ ] Old `#/...` deep links open the same record, incl. drawer forms like `#/flights/12` (`router.js`, `views/recordHref.js`) (check)
+- [x] Shortcuts: `g` then letter, `/`, `?` dialog, `[` side menu; Settings only points to the old list (`shortcuts.js`)
+- [x] Palette: digest by date, key by name, actions such as theme and sign out (`palette.js`) (check)
+- [x] Palette: results for projects, papers, places, flights, entities, preferences (`palette.js`) (check) Gap: no "New project" action (Projects has no create flow); keys open the Keys page, not one key.
+- [x] Full-text hub search with "Nothing found" state (`views/search.js`)
+- [x] Domain switched off: notice with Turn on and agent access, plus "Switch off" on each page (`domainNotice.js`, `domainState.js`) Note: Turn on + agent access + Switch off on 13 domain pages via shell/DomainNotice.
+- [x] Old `#/...` deep links open the same record, incl. drawer forms like `#/flights/12` (`router.js`, `views/recordHref.js`) (check)
 
 ## Batch 2: linked records and history
 - [ ] Linked section (list, picker, remove) on deadline, flight and trip drawers (`views/linked.js`)

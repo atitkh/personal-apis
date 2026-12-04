@@ -14,6 +14,8 @@ import { Link, NavLink as RouterLink, useLocation } from 'react-router-dom';
 import { api } from '../api';
 import { NAV, NAV_GROUPS } from './nav';
 import { Search } from './Search';
+import { Shortcuts } from './shortcuts';
+import { DomainNotice } from './DomainNotice';
 
 function Crumbs() {
   const { pathname } = useLocation();
@@ -142,10 +144,12 @@ export function Shell({ children }: { children: ReactNode }) {
 
       <AppShell.Main>
         <Box maw={1500} mx="auto">
+          <DomainNotice />
           <Suspense fallback={<Center h={240}><Loader /></Center>}>{children}</Suspense>
         </Box>
       </AppShell.Main>
       <Search />
+      <Shortcuts toggleMenu={() => (window.matchMedia('(min-width: 48em)').matches ? setMini(!mini) : toggle())} />
     </AppShell>
   );
 }

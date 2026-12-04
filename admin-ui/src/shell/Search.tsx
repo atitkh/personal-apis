@@ -1,7 +1,8 @@
 import { Spotlight, SpotlightActionData, SpotlightActionGroupData } from '@mantine/spotlight';
 import { useQuery } from '@tanstack/react-query';
-import { IconBook2, IconCalendarDue, IconDeviceDesktop, IconFolder, IconPlus, IconSearch } from '@tabler/icons-react';
+import { IconBook2, IconFlag, IconKey, IconLogout, IconMapPin, IconPlane, IconSettings, IconSun, IconUsers, IconWorldSearch, IconCalendarDue, IconDeviceDesktop, IconFolder, IconPlus, IconSearch } from '@tabler/icons-react';
 import { useState } from 'react';
+import { useMantineColorScheme, useComputedColorScheme } from '@mantine/core';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { NAV } from './nav';
@@ -23,6 +24,15 @@ export function Search() {
   const notes = useQuery({ queryKey: ['notes', 'search'], queryFn: () => api<{ notes: { id: number; title: string; kind: string }[] }>('/notes?limit=200'), enabled: used });
 
   const machines = useMachines(used);
+  const flights = useQuery({ queryKey: ['flights', 'list'], queryFn: () => api<{ flights: { id: number; origin_iata: string; dest_iata: string; flight_number?: string | null; airline_iata?: string | null; dep_local_date: string }[]; total: number }>('/flights?limit=500'), enabled: used });
+  const places = useQuery({ queryKey: ['palette', 'places'], queryFn: () => api<{ places: { id: number; label: string; kind: string }[] }>('/places?limit=200'), enabled: used });
+  const entities = useQuery({ queryKey: ['entities', 'list'], queryFn: () => api<{ entities: { id: number; kind: string; name: string; aliases: string[] }[] }>('/entities?limit=200'), enabled: used });
+  const prefs = useQuery({ queryKey: ['preferences', 'live'], queryFn: () => api<{ preferences: { id: number; area: string; key: string; value: string }[] }>('/preferences?limit=200'), enabled: used });
+  const keys = useQuery({ queryKey: ['keys'], queryFn: () => api<{ keys: { id: number; name: string; revoked?: boolean }[] }>('/keys'), enabled: used });
+  const [query, setQuery] = useState('');
+  const { setColorScheme } = useMantineColorScheme();
+  const scheme = useComputedColorScheme('dark');
+  const q = query.trim();
 
   const records = (base: string, list: Named[] | undefined, Icon: typeof IconFolder): SpotlightActionData[] =>
     (list ?? []).map((r) => ({
@@ -33,7 +43,23 @@ export function Search() {
       onClick: () => navigate(`/${base}/${encodeURIComponent(r.slug)}`),
     }));
 
+  const signOut = async () => { await api('/logout', { method: 'POST' }); window.location.assign('/admin/'); };
   const actions: SpotlightActionGroupData[] = [
+    { group: 'Search', actions: [
+      ...(q ? [{ id: 'hub-search', label: `Search every domain for "${q}"`, keywords: [q], leftSection: <IconWorldSearch size={18} />, onClick: () => navigate(`/search?q=${encodeURIComponent(q)}`) }] : []),
+      ...(/^\d{4}-\d\d-\d\d$/.test(q) ? [{ id: 'digest-date', label: `Open digest for ${q}`, keywords: [q], leftSection: <IconSearch size={18} />, onClick: () => navigate(`/digests?kind=daily&period=${q}`) }] : []),
+    ] },
+    { group: 'Actions', actions: [
+      { id: 'act-theme', label: scheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme', keywords: ['theme', 'dark', 'light', 'colour'], leftSection: <IconSun size={18} />, onClick: () => setColorScheme(scheme === 'dark' ? 'light' : 'dark') },
+      { id: 'act-signout', label: 'Sign out', leftSection: <IconLogout size={18} />, onClick: signOut },
+      { id: 'act-paper', label: 'New paper', leftSection: <IconPlus size={18} />, onClick: () => navigate('/papers?new=1') },
+      { id: 'act-shortcuts', label: 'Keyboard shortcuts', keywords: ['help', '?'], leftSection: <IconSettings size={18} />, onClick: () => navigate('/settings/shortcuts') },
+    ] },
+    { group: 'Flights', actions: (flights.data?.flights ?? []).map((f) => ({ id: `flight-${f.id}`, label: `${f.origin_iata} → ${f.dest_iata}`, description: `${f.dep_local_date} ${f.airline_iata ?? ''}${f.flight_number ?? ''}`, leftSection: <IconPlane size={18} />, onClick: () => navigate(`/flights?id=${f.id}`) })) },
+    { group: 'Places', actions: (places.data?.places ?? []).map((p) => ({ id: `place-${p.id}`, label: p.label, description: p.kind, leftSection: <IconMapPin size={18} />, onClick: () => navigate(`/places?id=${p.id}`) })) },
+    { group: 'Entities', actions: (entities.data?.entities ?? []).map((e) => ({ id: `entity-${e.id}`, label: e.name, description: e.kind, keywords: e.aliases, leftSection: <IconUsers size={18} />, onClick: () => navigate(`/entities/${e.id}`) })) },
+    { group: 'Preferences', actions: (prefs.data?.preferences ?? []).map((p) => ({ id: `pref-${p.id}`, label: `${p.area}: ${p.key}`, description: p.value, leftSection: <IconFlag size={18} />, onClick: () => navigate(`/preferences?id=${p.id}`) })) },
+    { group: 'API keys', actions: (keys.data?.keys ?? []).filter((k) => !k.revoked).map((k) => ({ id: `key-${k.id}`, label: k.name, leftSection: <IconKey size={18} />, onClick: () => navigate('/keys') })) },
     { group: 'Pages', actions: NAV.map((n) => ({ id: n.to, label: n.label, leftSection: <n.icon size={18} />, onClick: () => navigate(n.to) })) },
     { group: 'Projects', actions: records('projects', projects.data?.projects, IconFolder) },
     { group: 'Papers', actions: records('papers', papers.data?.papers, IconBook2) },
@@ -49,6 +75,7 @@ export function Search() {
       actions={actions}
       shortcut={['mod + K']}
       onSpotlightOpen={() => setUsed(true)}
+      onQueryChange={setQuery}
       limit={12}
       scrollable
       maxHeight={420}

@@ -1,6 +1,7 @@
 import { lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Shell } from './shell/Shell';
+import { LegacyRecord } from './shell/Legacy';
 
 // Each page is its own chunk, fetched on first visit.
 const Overview = lazy(() => import('./pages/Overview').then((m) => ({ default: m.Overview })));
@@ -26,6 +27,7 @@ const Machines = lazy(() => import('./pages/Machines').then((m) => ({ default: m
 const MachineDetail = lazy(() => import('./pages/Machines').then((m) => ({ default: m.MachineDetail })));
 const Graph = lazy(() => import('./pages/Graph').then((m) => ({ default: m.Graph })));
 const Activity = lazy(() => import('./pages/Activity').then((m) => ({ default: m.Activity })));
+const HubSearch = lazy(() => import('./pages/HubSearch').then((m) => ({ default: m.HubSearch })));
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
 
 export function App() {
@@ -40,6 +42,10 @@ export function App() {
         <Route path="/papers/:slug" element={<PaperDetail />} />
         <Route path="/machines" element={<Machines />} />
         <Route path="/machines/:ref" element={<MachineDetail />} />
+        <Route path="/search" element={<HubSearch />} />
+        {['deadlines', 'flights', 'trips', 'preferences', 'places'].map((d) => <Route key={d} path={`/${d}/:a`} element={<LegacyRecord domain={d} />} />)}
+        <Route path="/digests/:a/:b" element={<LegacyRecord domain="digests" />} />
+        <Route path="/lifelog/:a/:b?" element={<LegacyRecord domain="lifelog" />} />
         <Route path="/deadlines" element={<Deadlines />} />
         <Route path="/flights" element={<Flights />} />
         <Route path="/trips" element={<Trips />} />
