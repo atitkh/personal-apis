@@ -1,10 +1,11 @@
-import { Alert, Button, Select, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Badge, Button, Select, Stack, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { api } from '../api';
 import { Actions, SectionCard } from '../components/ui';
 import { ConflictPanel } from './ConflictPanel';
+import { PublishModal } from './PublishModal';
 import { Fact } from './ProjectDetail';
 
 // The paper record says approval|automatic; the link route takes approve|auto.
@@ -20,6 +21,8 @@ interface State {
   last_error: string | null;
   conflicts: Conflict[];
   published_pending?: boolean;
+  published_at?: string | null;
+  published_commit?: string | null;
   auto_paused?: boolean;
   auto_paused_reason?: string | null;
   pull_minutes?: number;
@@ -48,6 +51,7 @@ export function PaperOverleaf({ slug, link }: { slug: string; link?: OverleafLin
   const [idDraft, setId] = useState<string | null>(null);
   const [modeDraft, setMode] = useState<Mode | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [pubOpen, setPubOpen] = useState(false);
   const [test, setTest] = useState<{ ok: boolean; text: string } | null>(null);
   const saved = link?.project_id ?? '';
   const id = idDraft ?? saved;
@@ -104,12 +108,13 @@ export function PaperOverleaf({ slug, link }: { slug: string; link?: OverleafLin
             <TextInput label="Project URL or id" placeholder="https://www.overleaf.com/project/…" value={id}
               onChange={(e) => setId(e.currentTarget.value)} description="Leave empty and save to remove the link." />
             <Select label="Push mode" allowDeselect={false} value={mode} onChange={(v) => v && setMode(v as Mode)}
-              description="Publishing to Overleaf is not built yet; this only records the choice."
+              description="Records the choice; publishing always goes through the Publish to Overleaf button."
               data={[{ value: 'approve', label: 'Ask for approval' }, { value: 'auto', label: 'Automatic' }]} />
             {test && <Alert color={test.ok ? 'green' : 'red'}>{test.text}</Alert>}
             <Actions>
               <Button variant="default" loading={busy === 'test'} disabled={!saved || dirty || !!busy} onClick={check}>Test</Button>
               <Button variant="default" loading={busy === 'pull'} disabled={!saved || dirty || !!busy} onClick={pull}>Pull now</Button>
+              <Button variant="default" disabled={!saved || dirty || !!busy || !!s?.conflicts.length || (!!s && !s.published_pending)} onClick={() => setPubOpen(true)}>Publish to Overleaf</Button>
               <Button type="submit" loading={busy === 'save'} disabled={!dirty || !!busy}>Save</Button>
             </Actions>
           </Stack>
@@ -128,13 +133,15 @@ export function PaperOverleaf({ slug, link }: { slug: string; link?: OverleafLin
             <Fact label="Last pull"><Text size="sm">{s.last_pull_at ? `${new Date(s.last_pull_at).toLocaleString()}${s.status ? ` · ${s.status}` : ''}` : 'Never'}</Text></Fact>
             <Fact label="Overleaf commit"><Text size="sm">{s.last_overleaf_commit?.slice(0, 8) || 'None'}</Text></Fact>
             {s.last_error && <Alert color="red" title="Last error">{s.last_error}</Alert>}
-            {s.published_pending && <Alert color="blue">Resolved hub text is in the hub only; publishing to Overleaf is not built yet.</Alert>}
+            {s.published_pending && <Badge color="blue" variant="light" w="fit-content">Hub changes not yet published</Badge>}
+            {s.published_at && <Text size="sm" c="dimmed">Last published {mins(Date.now() - Date.parse(s.published_at))} ago{s.published_commit ? ` (${s.published_commit.slice(0, 8)})` : ''}</Text>}
             {s.conflicts.map((c) => (
               <ConflictPanel key={c.branch} base={base} branch={c.branch} at={c.at} busy={busy} onResolved={refresh} onDiscard={() => dismiss(c.branch)} />
             ))}
           </Stack>
         )}
       </Stack>
+    <PublishModal base={base} opened={pubOpen} onClose={() => setPubOpen(false)} onPublished={refresh} />
     </SectionCard>
   );
 }

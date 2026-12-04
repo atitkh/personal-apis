@@ -93,7 +93,7 @@ export function ConflictPanel({ base, branch, at, busy, onResolved, onDiscard }:
         ))}
         {files.length > 0 && (
           <Text size="sm">{files.filter((f) => choice[f.path]).length} of {files.length} files decided
-            {hubPicked ? '. Hub text you choose stays in the hub: publishing to Overleaf is not built yet.' : '.'}</Text>
+            {hubPicked ? '. Hub text you choose stays in the hub until you use the Publish to Overleaf button.' : '.'}</Text>
         )}
         <Group justify="space-between">
           <Button size="xs" variant="subtle" color="red" disabled={!!busy || saving} loading={busy === branch} onClick={discard}>Discard hub version</Button>
