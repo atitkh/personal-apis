@@ -21,6 +21,7 @@
 //   tailscale_auto_prune      bool, default true: delete unlinked, unreferenced devices that left the tailnet or went stale
 //   papers_repo               owner/name of the Papers-Hub repo on Gitea (default atitkh/Papers-Hub); cloned to <PAPERS_DIR>/repo (services/papersGit.js)
 //   papers_fetch_minutes      integer 0..1440, default 5 (0 = off): how often the hub fetches the Papers-Hub remote
+//   papers.overleaf_pull_minutes integer 0..1440, default 10 or env OVERLEAF_PULL_MINUTES (0 = off): how often every Overleaf-linked paper is pulled
 //   papers_push               bool, default false: push the hub's commits to Gitea after each edit (off until Atit turns it on)
 //   tailscale_socket          absolute path of tailscaled's socket (default /var/run/tailscale/tailscaled.sock)
 const path = require('path');
@@ -136,6 +137,7 @@ DEFS['papers.dir'] = {
     },
     def: () => null,
 };
+DEFS['papers.overleaf_pull_minutes'] = { parse: int('papers.overleaf_pull_minutes', 0, 1440), def: () => { const e = parseInt(process.env.OVERLEAF_PULL_MINUTES, 10); return Number.isFinite(e) && e >= 0 && e <= 1440 ? e : 10; } };
 DEFS.papers_push = { parse: bool('papers_push'), def: () => false };
 DEFS.papers_repo = {
     parse: (v) => {

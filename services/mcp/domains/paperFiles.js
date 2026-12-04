@@ -5,6 +5,7 @@
 // for changes. The audit row (mcp_call) never holds paths, arguments or content.
 const papers = require('../../papers');
 const papersGit = require('../../papersGit');
+const auto = require('../../papersOverleafAuto');
 const papersCheck = require('../../papersCheck');
 const { ToolError } = require('../util');
 
@@ -91,6 +92,9 @@ module.exports = {
         const cfg = papersGit.config(db);
         try {
             if (action === 'status') return await papersGit.status(cfg);
+            if (['tree', 'read', 'search'].includes(action) && args.paper && String(args.paper).toLowerCase() !== '_shared') {
+                try { await auto.freshen(db, papers.need(db, args.paper).slug); } catch (e) { /* the read goes on */ }
+            }
             const warnings = await papersGit.precheck(cfg);
             const withWarnings = (o) => (warnings.length ? { ...o, warnings } : o);
             const baseOf = (slug) => {

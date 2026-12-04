@@ -1,4 +1,4 @@
-import { Alert, Box, Select, Autocomplete, Button, Group, Skeleton, Stack, Switch, Tabs, Text, TextInput } from '@mantine/core';
+import { Alert, Box, NumberInput, Select, Autocomplete, Button, Group, Skeleton, Stack, Switch, Tabs, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
@@ -15,7 +15,7 @@ import { OverleafToken } from './SettingsOverleaf';
 interface SettingsValues {
   timezone: string;
   backup: { enabled: boolean; dir: string | null; every_hours: number; keep: number; verify_after: boolean };
-  papers: { dir: string | null };
+  papers: { dir: string | null; overleaf_pull_minutes: number };
   gitea: { base_url: string | null; public_url: string | null; refresh_hours: number };
 }
 interface SettingsData {
@@ -193,17 +193,21 @@ function BackupForm({ data }: { data: SettingsData }) {
 function Papers({ data }: { data: SettingsData }) {
   const [draft, setDraft] = useState<string | null>(null);
   const dir = draft ?? data.settings.papers.dir ?? '';
+  const [minDraft, setMin] = useState<number | string | null>(null);
+  const minutes = minDraft ?? data.settings.papers.overleaf_pull_minutes;
   const { save, saving, error } = useSave('Papers folder saved');
   const location = useDirTest<{ ok: boolean; error?: string; resolved: string; exists: boolean; is_repo: boolean; note?: string }>(
     '/settings/papers-dir/test',
     (r) => (r.exists ? `${r.resolved}: ${r.is_repo ? 'a git clone is there' : 'a folder without a git clone'}, writable.` : `${r.resolved}: ${r.note}`),
   );
-  const submit = async () => { if (await save({ papers: { dir: dir.trim() || null } })) setDraft(null); };
+  const submit = async () => { if (await save({ papers: { dir: dir.trim() || null, overleaf_pull_minutes: Number(minutes) || 0 } })) { setDraft(null); setMin(null); } };
   return (
     <Section title="Papers" onSubmit={submit} note="The hub keeps a working clone of Papers-Hub. A new folder applies at the next Papers git call, no restart. Nothing is moved or deleted: files in the old folder stay where they are, and a missing clone is made in the new one at the next sync.">
       <TextInput label="Clone folder" placeholder="/papers/repo" value={dir} onChange={(e) => setDraft(e.currentTarget.value)} error={error?.message}
         description="A path inside the container, under /papers. Leave empty for the default (/papers/repo). The HOST folder behind /papers is set by PAPERS_DATA_DIR in .env and takes a container recreate (docker compose up -d --force-recreate)." />
       <Actions><Button variant="default" loading={location.testing} onClick={() => location.test(dir.trim() || null)}>Test location</Button></Actions>
+      <NumberInput label="Overleaf pull interval (minutes)" min={0} max={1440} allowDecimal={false} value={minutes} onChange={setMin}
+        description="How often every Overleaf-linked paper is pulled automatically. 0 turns automatic pulls off; the default is 10." />
       {location.result && <Alert color={location.result.ok ? 'green' : 'red'}>{location.result.text}</Alert>}
       <Actions><Button type="submit" loading={saving}>Save Papers folder</Button></Actions>
     </Section>

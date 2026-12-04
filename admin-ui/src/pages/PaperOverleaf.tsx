@@ -20,6 +20,17 @@ interface State {
   last_error: string | null;
   conflicts: Conflict[];
   published_pending?: boolean;
+  auto_paused?: boolean;
+  auto_paused_reason?: string | null;
+  pull_minutes?: number;
+  next_pull_at?: string | null;
+}
+
+const mins = (ms: number) => { const m = Math.round(ms / 60000); return m < 1 ? 'less than a minute' : `${m} min`; };
+export function pullTiming(s: { last_pull_at: string | null; next_pull_at?: string | null; pull_minutes?: number }, now = Date.now()): string {
+  const last = s.last_pull_at ? `Last pull ${mins(now - Date.parse(s.last_pull_at))} ago` : 'Never pulled';
+  if (!s.pull_minutes) return `${last}, automatic pulls are off`;
+  return s.next_pull_at ? `${last}, next in ${mins(Math.max(0, Date.parse(s.next_pull_at) - now))}` : last;
 }
 export interface Pulled { state: 'pulled' | 'up to date' | 'skipped' | 'blocked' | 'error'; reason?: string; error?: string; overleaf_commit?: string; merge?: string | null; changed_files?: number }
 export function pullSentence(r: Pulled): string {
@@ -107,6 +118,13 @@ export function PaperOverleaf({ slug, link }: { slug: string; link?: OverleafLin
         {s && (
           <Stack gap="xs">
             {saved && !s.enabled && <Alert color="yellow">Pulling is not enabled for this link ({s.reason}). Save the link again to enable it.</Alert>}
+            <Text size="sm" c="dimmed">{pullTiming(s)}</Text>
+            {s.auto_paused && (
+              <Alert color="orange" title="Automatic pulls paused">
+                {s.auto_paused_reason}
+                <Actions><Button variant="default" loading={busy === 'resume'} disabled={!!busy} onClick={() => run('resume', 'Could not resume', async () => { await api(`${base}/resume`, { method: 'POST', body: '{}' }); await refresh(); })}>Resume</Button></Actions>
+              </Alert>
+            )}
             <Fact label="Last pull"><Text size="sm">{s.last_pull_at ? `${new Date(s.last_pull_at).toLocaleString()}${s.status ? ` · ${s.status}` : ''}` : 'Never'}</Text></Fact>
             <Fact label="Overleaf commit"><Text size="sm">{s.last_overleaf_commit?.slice(0, 8) || 'None'}</Text></Fact>
             {s.last_error && <Alert color="red" title="Last error">{s.last_error}</Alert>}

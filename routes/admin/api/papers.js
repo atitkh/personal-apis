@@ -1,5 +1,6 @@
 const papers = require('../../../services/papers');
 const papersGit = require('../../../services/papersGit');
+const auto = require('../../../services/papersOverleafAuto');
 const papersOverleaf = require('../../../services/papersOverleaf');
 const paperFolder = require('../../../services/papersScaffold');
 const audit = require('../../../services/audit');
@@ -120,8 +121,16 @@ module.exports = (api) => {
     api.post('/papers/:slug/overleaf/pull', gitHandler(async (req, res, conn) => {
         const { slug } = papers.get(conn, req.params.slug);
         const out = await papersOverleaf.pull(papersGit.config(conn), slug, { db: conn });
+        auto.manual(slug, out);
         audit.record(conn, 'admin', 'papers_overleaf_pull', { state: out.state }, req.ip);
         res.json(out);
+    }));
+
+    // Lets the automatic pulls try again after they parked a paper (3 errors in a row).
+    api.post('/papers/:slug/overleaf/resume', gitHandler(async (req, res, conn) => {
+        const { slug } = papers.get(conn, req.params.slug);
+        auto.resume(slug);
+        res.json(await papersOverleaf.state(papersGit.config(conn), slug, { db: conn }));
     }));
 
     api.get('/papers/:slug/history', handler((req, res, conn) => {

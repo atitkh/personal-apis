@@ -483,6 +483,7 @@ async function state(cfg, slug, { db } = {}) {
     const t = target(db, slug);
     const s = saved(db, slug);
     const out = { slug, enabled: !t.skip, reason: t.skip || null, status: s.status, last_pull_at: s.last_pull_at, last_overleaf_commit: s.last_overleaf_commit, branch: null, ahead: null, behind: null, last_error: s.last_error && redact(s.last_error), conflicts: conflictsOf(db, slug), published_pending: !!s.published_pending };
+    if (!t.skip) Object.assign(out, require('./papersOverleafAuto').info(db, slug));
     // No git for a slug that is not a paper.
     if (t.skip === 'no_paper' || !pg.hasRepo(cfg) || !(await revOf(cfg, `refs/heads/${branchName(slug)}`))) return out;
     out.branch = branchName(slug);
@@ -491,4 +492,4 @@ async function state(cfg, slug, { db } = {}) {
     return out;
 }
 
-module.exports = { DEFAULT_ALLOWED_IDS, pull, state, dismiss, conflictDetail, resolve, prune, pruneAll, DETAIL_MAX, conflictsOf, redact, branchName, rowProject, testAccess, parseProjectId, setLink };
+module.exports = { DEFAULT_ALLOWED_IDS, target, pull, state, dismiss, conflictDetail, resolve, prune, pruneAll, DETAIL_MAX, conflictsOf, redact, branchName, rowProject, testAccess, parseProjectId, setLink };

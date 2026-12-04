@@ -4,6 +4,7 @@
 // brief and add log entries. They cannot create or delete a paper or touch its Overleaf link. The audit row (mcp_call) never holds arguments or results.
 const papers = require('../../papers');
 const papersGit = require('../../papersGit');
+const auto = require('../../papersOverleafAuto');
 const papersOverleaf = require('../../papersOverleaf');
 const { ToolError } = require('../util');
 
@@ -97,7 +98,8 @@ module.exports = {
             if (!link.found) throw new ToolError('not_found', 'There is no paper with that slug.');
             if (!link.id) throw new ToolError('bad_request', 'That paper has no Overleaf link.');
             const cfg = papersGit.config(db);
-            return action === 'sync' ? papersOverleaf.pull(cfg, slug, { db }) : papersOverleaf.state(cfg, slug, { db });
+            if (action === 'sync') { const r = await papersOverleaf.pull(cfg, slug, { db }); auto.manual(slug, r); return r; }
+            return papersOverleaf.state(cfg, slug, { db });
         }
         case 'note':
             return papers.logAdd(db, need(args.slug, 'a slug'), { text: need(args.text, 'text'), type: args.type }, key.name);
@@ -116,6 +118,7 @@ module.exports = {
 async function context(db, slug) {
     const card = papers.getCard(db, slug);
     const cfg = papersGit.config(db);
+    const fresh = await auto.freshen(db, card.slug); // best effort, before the files are read
     const out = { ...card, workflow: WORKFLOW, files: {}, open_items: [] };
     if (card.next_step) out.open_items.push({ kind: 'next_step', text: card.next_step });
     for (const e of papers.logList(db, slug, { type: 'blocker', limit: 3 }).entries) out.open_items.push({ kind: 'blocker', at: e.at, text: papers.clip(e.text, 300) });
@@ -145,6 +148,7 @@ async function context(db, slug) {
         const s = await papersGit.status(cfg);
         out.sync = { state: s.state, branch: s.branch, head: s.head, ahead: s.ahead, behind: s.behind, push: s.push, last_fetch_at: s.last_fetch_at, last_error: s.last_error, needs_merge: s.needs_merge };
     } catch (err) { out.sync = { state: 'unknown' }; }
+    if (fresh) { out.sync.overleaf = fresh.sync; out.sync.last_pull_at = fresh.last_pull_at; }
     const conflicts = papersOverleaf.conflictsOf(db, card.slug);
     if (conflicts.length) out.sync.conflicts = conflicts;
     for (const c of conflicts) out.open_items.push({ kind: 'overleaf_conflict', at: c.at, text: papers.clip(`Overleaf overrode hub edits in ${c.files.join(', ')}; the old version is on branch ${c.branch}`, 300) });
