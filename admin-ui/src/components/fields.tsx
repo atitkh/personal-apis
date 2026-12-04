@@ -1,8 +1,29 @@
-import { Button, Group, PasswordInput, Select, SimpleGrid, Stack, Textarea, TextInput } from '@mantine/core';
-import { FormEvent, useState } from 'react';
+import { Autocomplete, Button, Group, PasswordInput, Select, SimpleGrid, Stack, Textarea, TextInput } from '@mantine/core';
+import { FormEvent, useEffect, useState } from 'react';
+import { api } from '../api';
 import { useDirtyGuard } from './dirty';
 
-export interface Field { name: string; label: string; type?: 'date' | 'datetime-local' | 'password' | 'textarea' | 'select'; options?: [string, string][]; help?: string; required?: boolean; wide?: boolean }
+export interface Field { name: string; label: string; type?: 'date' | 'datetime-local' | 'password' | 'textarea' | 'select' | 'airport'; options?: [string, string][]; help?: string; required?: boolean; wide?: boolean }
+interface Airport { iata: string; name: string; city?: string | null; country?: string | null }
+
+// Airport code box: after a short pause it asks the airport search and offers code, name and city.
+export function AirportInput({ value, onChange, ...rest }: { value: string; onChange: (v: string) => void; label?: string; description?: string; required?: boolean; 'aria-label'?: string; placeholder?: string; w?: number | string }) {
+  const [found, setFound] = useState<Airport[]>([]);
+  useEffect(() => {
+    const q = value.trim();
+    if (!q) { setFound([]); return; }
+    let live = true;
+    const t = setTimeout(() => { api<{ airports: Airport[] }>(`/flights/airports?q=${encodeURIComponent(q)}`).then((r) => { if (live) setFound(r.airports); }).catch(() => { if (live) setFound([]); }); }, 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [value]);
+  const by = new Map(found.map((a) => [a.iata, a]));
+  return (
+    <Autocomplete {...rest} value={value} onChange={(v) => onChange(v.toUpperCase())} autoComplete="off" filter={({ options }) => options}
+      data={found.map((a) => ({ value: a.iata, label: a.iata }))}
+      renderOption={({ option }) => { const a = by.get(option.value); return <div><b>{option.value}</b> {a?.name}<div style={{ fontSize: 12, opacity: 0.7 }}>{[a?.city, a?.country].filter(Boolean).join(', ')}</div></div>; }} />
+  );
+}
+
 export type Values = Record<string, string>;
 
 export const valuesOf = (fields: Field[], source: object): Values => Object.fromEntries(fields.map((f) => {
@@ -30,7 +51,9 @@ export function RecordForm({ fields, initial, submit, onSave }: { fields: Field[
           {fields.map((f) => {
             const common = { label: f.label, description: f.help, required: f.required, value: values[f.name] ?? '' };
             const change = (v: string) => setValues((old) => ({ ...old, [f.name]: v }));
-            const input = f.type === 'select'
+            const input = f.type === 'airport'
+              ? <AirportInput {...common} onChange={change} />
+              : f.type === 'select'
               ? <Select {...common} allowDeselect={false} data={(f.options ?? []).map(([value, label]) => ({ value, label }))} onChange={(v) => change(v ?? '')} />
               : f.type === 'textarea' ? <Textarea {...common} autosize minRows={3} onChange={(e) => change(e.currentTarget.value)} />
               : f.type === 'password' ? <PasswordInput {...common} autoComplete="off" onChange={(e) => change(e.currentTarget.value)} />

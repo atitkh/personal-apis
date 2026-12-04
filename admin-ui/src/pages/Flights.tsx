@@ -4,7 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Linked } from '../components/notes';
-import { api } from '../api';
+import { api, ApiError } from '../api';
+import { AirportInput } from '../components/fields';
 import { Field, RecordForm, valuesOf } from '../components/fields';
 import { Ask, ConfirmModal, DeleteModal, Doomed,  Revision, useAct, HistoryCompare } from '../components/records';
 import { guard } from '../components/dirty';
@@ -28,7 +29,7 @@ const post = (body?: object) => ({ method: 'POST', body: body ? JSON.stringify(b
 const num = (n: number) => Math.round(n).toLocaleString();
 
 const FIELDS: Field[] = [
-  { name: 'origin_iata', label: 'From', help: 'Airport code', required: true }, { name: 'dest_iata', label: 'To', help: 'Airport code', required: true },
+  { name: 'origin_iata', label: 'From', type: 'airport', help: 'Airport code or city', required: true }, { name: 'dest_iata', label: 'To', type: 'airport', help: 'Airport code or city', required: true },
   { name: 'airline_iata', label: 'Airline code' }, { name: 'airline_name', label: 'Airline name' }, { name: 'flight_number', label: 'Flight number' },
   { name: 'aircraft_type', label: 'Aircraft' },
   { name: 'sched_dep', label: 'Scheduled departure', type: 'datetime-local', help: 'Local time', required: true },
@@ -45,6 +46,12 @@ const localTime = (iso: unknown, tz: unknown) => (iso ? new Date(String(iso)).to
 const formValues = (f: Partial<Flight> & Record<string, unknown>) => valuesOf(FIELDS, {
   ...f, sched_dep: f.dep_local, sched_arr: f.arr_local, actual_dep: localTime(f.actual_dep, f.dep_tz), actual_arr: localTime(f.actual_arr, f.arr_tz), status: f.status_override || 'auto',
 });
+
+// A duplicate answer from the server carries the id of the flight already held.
+const dupOf = (e: unknown) => (e instanceof ApiError && e.data.code === 'duplicate' ? Number((e.data as { id?: number }).id) || 0 : 0);
+function DupNotice({ id, onOpen }: { id: number; onOpen: (id: number) => void }) {
+  return <Alert color="yellow" title="Already in your flights">This flight matches one you already have. <Button variant="subtle" size="compact-sm" onClick={() => onOpen(id)}>Open it</Button></Alert>;
+}
 
 export function FlightTable({ rows, unit, onOpen }: { rows: Flight[]; unit: string; onOpen: (f: Flight) => void }) {
   return (
@@ -100,7 +107,7 @@ function Passport({ year, unit, onYear }: { year: string; unit: string; onYear: 
   );
 }
 
-function Found({ show, onShow, setAsk }: { show: string; onShow: (s: string) => void; setAsk: (a: Ask) => void }) {
+function Found({ show, onShow, setAsk, onEdit }: { show: string; onShow: (s: string) => void; setAsk: (a: Ask) => void; onEdit: (c: Candidate) => void }) {
   const q = useQuery({ queryKey: ['flights', 'candidates', show], queryFn: () => api<{ candidates: Candidate[]; counts: Record<string, number> }>(`/flights/candidates?status=${show}`) });
   const act = useAct('flights');
   if (q.error) return <Alert color="red">{(q.error as Error).message}</Alert>;
@@ -108,6 +115,15 @@ function Found({ show, onShow, setAsk }: { show: string; onShow: (s: string) => 
   return (
     <Stack>
       <SegmentedControl w="fit-content" value={show} onChange={onShow} data={[['pending', 'Waiting'], ['accepted', 'Added'], ['dismissed', 'Dismissed'], ['all', 'All']].map(([value, label]) => ({ value, label }))} />
+      {(() => {
+        const waiting = q.data.candidates.filter((c) => c.status === 'pending' || c.status === 'new').slice(0, 100);
+        return waiting.length > 1 ? <Group><Button size="xs" variant="light" onClick={() => setAsk({ title: `Accept ${waiting.length} found flights?`, body: 'Adds them exactly as found. Each is checked on its own; one already in your flights is skipped and stays in the queue.', confirm: `Accept ${waiting.length}`,
+          run: () => act(async () => {
+            const res = await api<{ accepted: number; results: { id: number; status: string; message?: string }[] }>('/flights/candidates/accept-all', post({ ids: waiting.map((c) => c.id) }));
+            const failed = res.results.filter((r) => r.status !== 'accepted');
+            if (failed.length) throw new Error(`${res.accepted} added, ${failed.length} not added: ${failed[0].message ?? 'skipped'}`);
+          }, 'Found flights added') })}>Accept all shown ({waiting.length})</Button></Group> : null;
+      })()}
       {!q.data.candidates.length && <EmptyState icon={IconPlaneDeparture}>No found flights here.</EmptyState>}
       {q.data.candidates.map((c) => (
         <Card key={c.id} withBorder>
@@ -116,6 +132,7 @@ function Found({ show, onShow, setAsk }: { show: string; onShow: (s: string) => 
             {c.status !== 'accepted' && (
               <Group gap="xs">
                 <Button size="xs" onClick={() => act(() => api(`/flights/candidates/${c.id}/accept`, post({})), `Flight ${c.label} added`)}>Accept</Button>
+                <Button size="xs" variant="light" onClick={() => onEdit(c)}>Edit and accept</Button>
                 {c.status !== 'dismissed' && <Button size="xs" variant="default" onClick={() => setAsk({ title: `Dismiss ${c.label}?`, body: 'It leaves the queue; if found again it is not filed twice.', confirm: 'Dismiss', run: () => act(() => api(`/flights/candidates/${c.id}/dismiss`, post()), 'Found flight dismissed') })}>Dismiss</Button>}
               </Group>
             )}
@@ -142,6 +159,11 @@ export function Flights() {
   const [ask, setAsk] = useState<Ask | null>(null);
   const [doomed, setDoomed] = useState<Doomed | null>(null);
   const act = useAct('flights');
+  const [dup, setDup] = useState(0);
+  const [cand, setCand] = useState<Candidate | null>(null);
+  const settings = useQuery({ queryKey: ['flights', 'settings'], queryFn: () => api<{ home_airport?: string | { iata?: string } | null }>('/flights/settings') });
+  const homeNow = (() => { const h = settings.data?.home_airport; return (typeof h === 'object' && h ? h.iata : h) ?? ''; })();
+  const [home, setHome] = useState<string | null>(null);
   const list = useQuery({ queryKey: ['flights', 'list'], queryFn: () => api<{ flights: Flight[]; total: number }>('/flights?limit=500') });
   const item = useQuery({ queryKey: ['flights', 'item', openId], queryFn: () => api<Flight & Record<string, unknown>>(`/flights/${openId}`), enabled: !!openId });
   const trips = useQuery({ queryKey: ['flights', 'trips'], queryFn: () => api<{ trips: { id: number; title: string }[] }>('/flights/trips') });
@@ -155,7 +177,9 @@ export function Flights() {
   );
   const fields: Field[] = [...FIELDS, { name: 'trip_id', label: 'Trip', type: 'select', options: [['', 'No trip'], ...(trips.data?.trips ?? []).map((t) => [String(t.id), t.title] as [string, string])] }];
   const body = (changed: Record<string, string | null>) => JSON.stringify('trip_id' in changed ? { ...changed, trip_id: changed.trip_id ? Number(changed.trip_id) : null } : changed);
-  const close = () => set({ id: '', new: '' });
+  const close = () => { setDup(0); setCand(null); set({ id: '', new: '' }); };
+  const openDup = (id: number) => { setDup(0); setCand(null); set({ id: String(id), new: '' }); };
+  const guarded = async (go: () => Promise<unknown>) => { setDup(0); try { await go(); } catch (e) { const d = dupOf(e); if (d) setDup(d); throw e; } };
   const f = item.data;
 
   return (
@@ -167,9 +191,13 @@ export function Flights() {
         <SegmentedControl size="xs" value={unit} onChange={(v) => set({ unit: v === 'km' ? 'km' : '' })} data={['mi', 'km']} />
       </Group>
       {tab === 'passport' && <Passport year={year} unit={unit} onYear={(y) => set({ year: y })} />}
-      {tab === 'found' && <Found show={['accepted', 'dismissed', 'all'].includes(get('show')) ? get('show') : 'pending'} onShow={(s) => set({ show: s === 'pending' ? '' : s })} setAsk={setAsk} />}
+      {tab === 'found' && <Found show={['accepted', 'dismissed', 'all'].includes(get('show')) ? get('show') : 'pending'} onShow={(s) => set({ show: s === 'pending' ? '' : s })} setAsk={setAsk} onEdit={setCand} />}
       {tab === 'flights' && (
         <Card withBorder>
+          <Group mb="sm" align="flex-end">
+            <AirportInput label="Home airport" w={170} value={home ?? homeNow} onChange={setHome} />
+            <Button variant="default" disabled={home === null || home === homeNow} onClick={() => act(async () => { await api('/flights/settings', { method: 'PUT', body: JSON.stringify({ home_airport: (home ?? '').trim() || null }) }); setHome(null); }, 'Home airport saved')}>Save home</Button>
+          </Group>
           <Group mb="sm">
             <TextInput leftSection={<IconSearch size={16} />} placeholder="Search" aria-label="Search flights" value={get('q')} onChange={(e) => set({ q: e.currentTarget.value })} />
             {choices('year', 'Year', all.map((x) => x.dep_local_date.slice(0, 4)))}
@@ -182,9 +210,19 @@ export function Flights() {
           {list.data && list.data.total > all.length && <Text size="xs" c="dimmed">Showing {all.length} of {list.data.total}.</Text>}
         </Card>
       )}
-      <Drawer opened={adding || !!openId} onClose={() => guard(close)} position="right" size="lg" title={adding ? 'Add flight' : f ? `${flightName(f)} ${f.origin_iata} → ${f.dest_iata}` : 'Flight'}>
-        {adding ? (
-          <RecordForm key="new" fields={fields} initial={{ status: 'auto' }} submit="Add flight" onSave={(c) => act(async () => { await api('/flights', { method: 'POST', body: body(c) }); close(); }, 'Flight added')} />
+      <Drawer opened={adding || !!openId || !!cand} onClose={() => guard(close)} position="right" size="lg" title={cand ? `Check before adding: ${cand.label}` : adding ? 'Add flight' : f ? `${flightName(f)} ${f.origin_iata} → ${f.dest_iata}` : 'Flight'}>
+        {cand ? (
+          <Stack>
+            {dup > 0 && <DupNotice id={dup} onOpen={openDup} />}
+            <Text size="sm" c="dimmed">Change anything that is wrong, then add it to your flights.</Text>
+            <RecordForm key={`c${cand.id}`} fields={fields} initial={{ ...formValues(cand as unknown as Flight & Record<string, unknown>), trip_id: '' }} submit="Add to my flights"
+              onSave={(c) => act(() => guarded(async () => { await api(`/flights/candidates/${cand.id}/accept`, { method: 'POST', body: body(c) }); close(); }), `Flight ${cand.label} added`)} />
+          </Stack>
+        ) : adding ? (
+          <Stack>
+            {dup > 0 && <DupNotice id={dup} onOpen={openDup} />}
+            <RecordForm key="new" fields={fields} initial={{ status: 'auto' }} submit="Add flight" onSave={(c) => act(() => guarded(async () => { await api('/flights', { method: 'POST', body: body(c) }); close(); }), 'Flight added')} />
+          </Stack>
         ) : item.error ? <Alert color="red">{(item.error as Error).message}</Alert> : !f ? <Skeleton h={300} /> : (
           <Stack>
             <RecordForm key={`${f.id}-${f.rev}`} fields={fields} initial={{ ...formValues(f), trip_id: String(f.trip_id ?? '') }} submit="Save"

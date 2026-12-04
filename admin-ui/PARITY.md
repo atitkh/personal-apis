@@ -25,11 +25,11 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 - [x] Booking and document references masked until Show (`views/flights.js`, `views/deadlines.js`, `views/trips.js`) (masked with Show toggle as in the old admin; the value arrives with the record, not fetched on click. In-app link clicks are guarded; browser back and programmatic navigation are not)
 
 ## Batch 4: flights data entry
-- [ ] Airport autocomplete on From and To (`views/flights.js`, `/flights/airports`)
-- [ ] Home airport setting (`views/flights.js`, `/flights/settings`)
-- [ ] "Check before adding" duplicate warning, and edit a found flight before accepting (`views/flights.js`)
-- [ ] Found flights: show filter (waiting, added, dismissed, all) and bulk accept (`views/flights.js`) (check)
-- [ ] Passport and table filters in the URL (year, airport, airline, status), km/mi unit (`views/flights.js`, `passport.js`)
+- [x] Airport autocomplete on From and To (`views/flights.js`, `/flights/airports`)
+- [x] Home airport setting (`views/flights.js`, `/flights/settings`) (on the Flights tab; the old Settings page has none)
+- [x] "Check before adding" duplicate warning, and edit a found flight before accepting (`views/flights.js`)
+- [x] Found flights: show filter (waiting, added, dismissed, all) and bulk accept (`views/flights.js`) (check)
+- [x] Passport and table filters in the URL (year, airport, airline, status), km/mi unit (`views/flights.js`, `passport.js`)
 
 ## Batch 5: live tracking
 - [ ] Refresh a flight from the data source (`views/flights.js`, `/flights/:id/refresh`)
