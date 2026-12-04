@@ -244,12 +244,11 @@ describe('the token never leaks', () => {
         await new Promise((r) => srv.listen(0, '127.0.0.1', r));
         try {
             const url = `http://127.0.0.1:${srv.address().port}/atitkh/Papers-Hub.git`;
-            const c = pg.config(null, { dir: hub.dir, remote: url, env: { GITEA_ACCESS_TOKEN: TOKEN }, push: true });
+            const c = pg.config(null, { dir: hub.dir, remote: url, env: { PAPERS_GIT_TOKEN: TOKEN }, push: true });
             expect(c.token).toBe(TOKEN);
             expect(c.remote).not.toMatch(/tok_/);
             const r = await pg.sync(c);
-            expect(seen).toBe(`token ${TOKEN}`.replace(/^/, '') && seen); // header was sent
-            expect(String(seen)).toContain(TOKEN);
+            expect(seen).toBe(`Basic ${Buffer.from(`x-access-token:${TOKEN}`).toString('base64')}`);
             expect(JSON.stringify(r)).not.toMatch(/SECRET/);
             expect(fs.readFileSync(path.join(hub.repo, '.git', 'config'), 'utf8')).not.toMatch(/SECRET/);
             const s = await pg.status(c);

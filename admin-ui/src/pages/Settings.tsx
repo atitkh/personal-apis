@@ -11,6 +11,7 @@ import { About, Account, Appearance, Shortcuts } from './SettingsMisc';
 import { SettingsSearch } from './SettingsSearch';
 import { SettingsWebhooks } from './SettingsWebhooks';
 import { OverleafToken } from './SettingsOverleaf';
+import { PapersGit } from './SettingsPapersGit';
 
 interface SettingsValues {
   timezone: string;
@@ -232,7 +233,7 @@ export function Settings() {
   else if (active === 'timezone') body = <TimeZone data={settings.data} />;
   else if (active === 'gitea') body = <Gitea data={settings.data} />;
   else if (active === 'backups') body = <Stack><BackupForm data={settings.data} /><Backups /></Stack>;
-  else if (active === 'papers') body = <Stack><Papers data={settings.data} /><OverleafToken /></Stack>;
+  else if (active === 'papers') body = <Stack><Papers data={settings.data} /><PapersGit /><OverleafToken /></Stack>;
   else body = <SettingsTailscale />;
 
   return (

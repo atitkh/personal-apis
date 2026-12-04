@@ -4,6 +4,8 @@
 const settings = require('../../../services/settings');
 const backup = require('../../../services/backup');
 const overleafToken = require('../../../services/overleafToken');
+const papersGit = require('../../../services/papersGit');
+const papersGitToken = require('../../../services/papersGitToken');
 const papersOverleaf = require('../../../services/papersOverleaf');
 const fs = require('fs');
 const path = require('path');
@@ -75,7 +77,7 @@ module.exports = (api, ctx) => {
     // The error object is not logged: it could hold what was sent.
     const asyncHandler = (fn) => async (req, res) => {
         try { await fn(req, res, db.get()); } catch (err) {
-            console.error('admin settings overleaf error:', err.code || err.name);
+            console.error('admin settings async error:', err.code || err.name);
             res.status(500).json({ error: 'Something went wrong.' });
         }
     };
@@ -117,6 +119,59 @@ module.exports = (api, ctx) => {
             if (!out.writable) out.error = `Cannot write in ${resolved}.`;
         } catch (e) { out.ok = true; out.note = 'The folder does not exist yet; the clone is made there at the next sync.'; out.writable = null; }
         res.json(out);
+    }));
+
+    // Papers git sync: remote, push, fetch interval and the write-only Git access token.
+    const gitShape = (conn) => {
+        const cfg = papersGit.config(conn);
+        return {
+            remote_url: settings.get(conn, 'papers.remote_url'),
+            effective_remote: cfg.remote ? papersGit.redact(cfg.remote, cfg) : null,
+            token: { source: papersGitToken.resolve(conn, { remote: cfg.remote, giteaBase: settings.get(conn, 'gitea_base_url') }).source, ...papersGitToken.info(conn) },
+            push: cfg.push,
+            fetch_minutes: cfg.fetchMinutes,
+        };
+    };
+    const GIT_FIELDS = { remote_url: 'papers.remote_url', push: 'papers_push', fetch_minutes: 'papers_fetch_minutes' };
+
+    api.get('/settings/papers-git', handler((req, res, conn) => res.json(gitShape(conn))));
+
+    api.put('/settings/papers-git', asyncHandler(async (req, res, conn) => {
+        const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+        const unknown = Object.keys(body).find((k) => k !== 'token' && !Object.prototype.hasOwnProperty.call(GIT_FIELDS, k));
+        if (unknown !== undefined) return res.status(400).json({ error: `Unknown field ${unknown.slice(0, 40)}.` });
+        const changes = [];
+        const hasToken = body.token !== undefined;
+        try {
+            conn.transaction(() => {
+                for (const [field, key] of Object.entries(GIT_FIELDS)) {
+                    if (body[field] === undefined) continue;
+                    const r = settings.set(conn, key, field === 'remote_url' && body[field] === '' ? null : body[field]);
+                    if (r.changed) changes.push(r);
+                }
+                if (hasToken) papersGitToken.set(conn, body.token);
+            })();
+        } catch (e) {
+            if (e instanceof settings.SettingError) return res.status(400).json({ error: e.message, field: e.key === 'papers.remote_url' ? 'remote_url' : e.key });
+            if (e instanceof papersGitToken.TokenError) return res.status(e.status).json({ error: e.message, field: 'token' });
+            throw e;
+        }
+        for (const c of changes) audit.record(conn, 'admin', 'setting_changed', { key: c.key, from: c.old, to: c.new }, req.ip);
+        if (hasToken) audit.record(conn, 'admin', 'papers_git_token_saved', {}, req.ip);
+        if (hasToken || changes.some((c) => c.key === 'papers.remote_url')) await papersGit.remoteChanged(papersGit.config(conn));
+        res.json(gitShape(conn));
+    }));
+
+    api.delete('/settings/papers-git/token', asyncHandler(async (req, res, conn) => {
+        if (papersGitToken.clear(conn)) {
+            audit.record(conn, 'admin', 'papers_git_token_removed', {}, req.ip);
+            await papersGit.remoteChanged(papersGit.config(conn));
+        }
+        res.json(gitShape(conn));
+    }));
+
+    api.post('/settings/papers-git/test', asyncHandler(async (req, res, conn) => {
+        res.json(await papersGit.testRemote(papersGit.config(conn)));
     }));
 
     // The Overleaf token: write-only. No answer, audit row or log line ever carries it.

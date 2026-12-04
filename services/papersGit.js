@@ -10,7 +10,7 @@
 // `needs_merge`, never an automatic overwrite. Push (setting papers_push) after commits; a token that cannot push is the state
 // `push_denied`, not an error.
 //
-// CREDENTIALS: the token (env GITEA_ACCESS_TOKEN) is handed to git as an http.extraheader through GIT_CONFIG_* environment variables built
+// CREDENTIALS: the token (services/papersGitToken.js) is handed to git as an http.<origin>.extraheader through GIT_CONFIG_* environment variables built
 // at call time. It is not in the remote URL, the repo config, an argument, the database, a log line or an API answer; every text that
 // leaves this module passes redact().
 //
@@ -23,7 +23,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { HubError } = require('./errors');
 const settings = require('./settings');
-const gitea = require('./adapters/gitea');
+const tokens = require('./papersGitToken');
 
 const READ_DEFAULT = 200 * 1024;
 const READ_MAX = 512 * 1024;
@@ -47,30 +47,37 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 /* ---------- configuration ---------- */
 
-// { dir, repo, remote (url or path, never with credentials, or null), token (or null), push, fetchMinutes, repoPath }
+// { dir, repo, remote (url or path, never with credentials, or null), token (or null), tokenSource, push, fetchMinutes, repoPath }
+// The remote: the papers.remote_url setting, else env PAPERS_REMOTE, else gitea_base_url/papers_repo when there is a token for it.
 function config(conn, opts = {}) {
     const env = opts.env || process.env;
     const dir = path.resolve(opts.dir || env.PAPERS_DIR || '/papers');
-    const token = gitea.configured(env) ? env.GITEA_ACCESS_TOKEN.trim() : null;
-    let remote = opts.remote !== undefined ? opts.remote : env.PAPERS_REMOTE || null;
+    const giteaBase = conn ? settings.get(conn, 'gitea_base_url') : null;
+    const tokenFor = (remote) => tokens.resolve(conn, { env, remote, giteaBase });
+    let remote = opts.remote !== undefined ? opts.remote : (conn && settings.get(conn, 'papers.remote_url')) || env.PAPERS_REMOTE || null;
     let repoPath = null;
-    if (!remote && conn && token) {
-        repoPath = settings.get(conn, 'papers_repo');
-        remote = `${settings.get(conn, 'gitea_base_url')}/${repoPath}.git`;
+    if (!remote && conn && opts.remote === undefined) {
+        const path_ = settings.get(conn, 'papers_repo');
+        const fallback = `${giteaBase}/${path_}.git`;
+        if (tokenFor(fallback).token) { repoPath = path_; remote = fallback; }
     }
+    const found = /^https?:\/\//i.test(remote || '') ? tokenFor(remote) : { token: '', source: 'none' };
     const only = (k, def) => (conn ? settings.get(conn, k) : def);
     return {
-        dir, repo: (conn && !opts.dir && settings.get(conn, 'papers.dir')) || path.join(dir, 'repo'), remote, token: /^https?:\/\//i.test(remote || '') ? token : null,
+        dir, repo: (conn && !opts.dir && settings.get(conn, 'papers.dir')) || path.join(dir, 'repo'), remote, token: found.token || null,
+        tokenSource: found.source,
         push: opts.push !== undefined ? !!opts.push : only('papers_push', false),
         fetchMinutes: opts.fetchMinutes !== undefined ? opts.fetchMinutes : only('papers_fetch_minutes', 5), repoPath,
     };
 }
 
-// Text that may carry the token (a git message, an error) with it removed.
+const basicOf = (token) => Buffer.from(`x-access-token:${token}`).toString('base64');
+
+// Text that may carry the token (a git message, an error) with it removed, raw and as sent.
 function redact(text, cfg) {
     let t = String(text == null ? '' : text);
-    const secrets = [cfg && cfg.token, process.env.GITEA_ACCESS_TOKEN].filter((s) => s && s.length >= 4);
-    for (const s of secrets) t = t.split(s).join('***');
+    const secrets = [cfg && cfg.token, process.env.PAPERS_GIT_TOKEN, process.env.GITEA_ACCESS_TOKEN].map((s) => String(s || '').trim()).filter((s) => s.length >= 4);
+    for (const s of secrets) t = t.split(basicOf(s)).join('***').split(s).join('***');
     return t.replace(/(https?:\/\/)[^\s/@]+@/g, '$1***@').replace(/(authorization:\s*)\S+(\s+\S+)?/gi, '$1***');
 }
 
@@ -93,7 +100,9 @@ const idle = (cfg) => queues.get(cfg.repo) || Promise.resolve();
 
 function gitEnv(cfg, extra = {}) {
     const entries = [['safe.directory', '*'], ['core.hooksPath', '/dev/null'], ['core.quotepath', 'false'], ['commit.gpgsign', 'false'], ['gc.auto', '0']];
-    if (cfg.token) entries.push(['http.extraheader', `Authorization: token ${cfg.token}`]);
+    // Scoped to the remote's origin, and no redirects, so the header cannot reach another host.
+    const origin = cfg.token && tokens.originOf(cfg.remote);
+    if (origin) entries.push([`http.${origin}/.extraheader`, `Authorization: Basic ${basicOf(cfg.token)}`], ['http.followRedirects', 'false']);
     const env = {
         PATH: process.env.PATH, HOME: process.env.HOME || '/tmp', LANG: 'C', LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: 'true', GIT_CONFIG_NOSYSTEM: '1',
         GIT_CONFIG_COUNT: String(entries.length), ...extra,
@@ -137,9 +146,39 @@ const hasRepo = (cfg) => fs.existsSync(path.join(cfg.repo, '.git'));
 
 /* ---------- repo lifecycle ---------- */
 
+// The clone's origin follows the configured remote (a plain url: the token is never written to the repo config).
+async function useRemote(cfg) {
+    if (!hasRepo(cfg) || !cfg.remote || /\/\/[^/]*@/.test(cfg.remote)) return;
+    const now = await git(cfg, ['config', '--get', 'remote.origin.url']);
+    if (now.stdout.trim() === cfg.remote) return;
+    await git(cfg, ['remote', now.code === 0 ? 'set-url' : 'add', 'origin', cfg.remote]);
+}
+
+// Called after the remote or token was changed: what was known about the old one is dropped and the next tick is due at once.
+function remoteChanged(cfg) {
+    states.delete(cfg.repo);
+    lastRun.delete(cfg.repo);
+    return locked(cfg, () => useRemote(cfg));
+}
+
+// Can the remote be read and written? The push is a dry run: nothing changes on the remote.
+function testRemote(cfg) {
+    return locked(cfg, async () => {
+        if (!cfg.remote) return { read: 'not_configured', write: 'not_configured' };
+        const at = { cwd: hasRepo(cfg) ? cfg.repo : require('os').tmpdir(), timeoutMs: 30000 };
+        const r = await git(cfg, ['ls-remote', '--heads', cfg.remote], at);
+        const read = r.code === 0 ? 'ok' : netError(r);
+        const branch = hasRepo(cfg) ? await branchOf(cfg) : null;
+        if (!branch) return { read, write: hasRepo(cfg) ? 'detached' : 'no_clone' };
+        const w = await git(cfg, ['push', '--dry-run', '--quiet', cfg.remote, `HEAD:refs/heads/${branch}`], at);
+        const code = w.code === 0 ? 'ok' : netError(w);
+        return { read, write: code === 'unauthorized' ? 'push_denied' : code };
+    });
+}
+
 // Clones the repo when there is none and a remote is known. Idle (never an error) without a remote.
 async function ensureRepo(cfg) {
-    if (hasRepo(cfg)) return { state: 'ready' };
+    if (hasRepo(cfg)) { await useRemote(cfg); return { state: 'ready' }; }
     if (!cfg.remote) return { state: 'no_repo', idle: true };
     fs.mkdirSync(path.dirname(cfg.repo), { recursive: true });
     if (fs.existsSync(cfg.repo) && fs.readdirSync(cfg.repo).length) return { state: 'not_a_repo', idle: false };
@@ -647,7 +686,7 @@ const resetForTests = () => { states.clear(); queues.clear(); lastRun.clear(); }
 
 module.exports = {
     commitPaths, revertPaths,
-    PaperGitError, config, redact, git, status, sync, ensureRepo, fetchNow, pushNow, precheck, idle, tick, start, paperDir, guard, listFiles, readFile, searchFiles,
+    PaperGitError, config, remoteChanged, testRemote, redact, git, status, sync, ensureRepo, fetchNow, pushNow, precheck, idle, tick, start, paperDir, guard, listFiles, readFile, searchFiles,
     editFile, writeFile, moveFile, deleteFile, history, diffFile, restoreFile, authorEnv, hasRepo, isBinaryName, looksBinary, sha256, state, locked, resetForTests, afterCommit,
     READ_DEFAULT, READ_MAX, WRITE_MAX, EMAIL_DOMAIN,
 };

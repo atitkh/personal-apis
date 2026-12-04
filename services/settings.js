@@ -138,6 +138,20 @@ DEFS['papers.dir'] = {
     def: () => null,
 };
 DEFS['papers.overleaf_pull_minutes'] = { parse: int('papers.overleaf_pull_minutes', 0, 1440), def: () => { const e = parseInt(process.env.OVERLEAF_PULL_MINUTES, 10); return Number.isFinite(e) && e >= 0 && e <= 1440 ? e : 10; } };
+// Full URL of the Papers-Hub remote on any Git host; empty = the default (env PAPERS_REMOTE, else gitea_base_url/papers_repo).
+DEFS['papers.remote_url'] = {
+    parse: (v) => {
+        // the value is never put in the message: it could hold a credential
+        const bad = () => new SettingError('Repository URL must be a full http or https git address such as https://github.com/owner/repo.git (no user name, password, token or query).', 'papers.remote_url');
+        if (typeof v !== 'string' || v.trim().length > 500) throw bad();
+        const s = v.trim();
+        let u;
+        try { u = new URL(s); } catch (e) { throw bad(); }
+        if (!/^https?:\/\/[^/\\@]+\/[^\\\s]+$/i.test(s) || u.username || u.password || u.search || u.hash || u.pathname === '/') throw bad();
+        return `${u.origin}${u.pathname.replace(/\/+$/, '')}`;
+    },
+    def: () => '',
+};
 DEFS.papers_push = { parse: bool('papers_push'), def: () => false };
 DEFS.papers_repo = {
     parse: (v) => {
@@ -191,7 +205,7 @@ function all(conn) {
 function set(conn, key, value) {
     if (!DEFS[key]) throw new SettingError(`Unknown setting ${String(key).slice(0, 40)}.`, key);
     const old = get(conn, key);
-    if (value === null || (typeof value === 'string' && !value.trim() && (key === 'backup.dir' || key === 'papers.dir'))) {
+    if (value === null || (typeof value === 'string' && !value.trim() && ['backup.dir', 'papers.dir', 'papers.remote_url'].includes(key))) {
         conn.prepare('DELETE FROM hub_settings WHERE key = ?').run(key);
         const now = get(conn, key);
         return { key, old, new: now, changed: old !== now };
