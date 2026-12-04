@@ -1,9 +1,10 @@
-import { Alert, Anchor, Badge, Group, SimpleGrid, Skeleton, Stack, Table, Text, TextInput } from '@mantine/core';
+import { Alert, Badge, Group, SimpleGrid, Skeleton, Stack, Table, Text, TextInput } from '@mantine/core';
 import { IconChecklist, IconFileText, IconFileTypePdf, IconList, IconPhoto, IconSearch } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { when } from '../components/records';
+import { ManageCategoriesLink } from './ProjectTools';
 import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui';
 
 interface Files { count: number; bytes: number }
@@ -39,7 +40,7 @@ export function Portfolio() {
           <StatCard icon={IconChecklist} label="To do" value={todo.length} detail={todo.length ? 'see below' : 'nothing to fix'} />
         </SimpleGrid>
         <SectionCard title="To do">{todo.length ? <Stack gap={4}>{todo.map((t) => <Text key={t} size="sm">{t}</Text>)}</Stack> : <EmptyState h={80}>Nothing to fix.</EmptyState>}</SectionCard>
-        <SectionCard title="Categories" description="The public filter bar follows this list, edited on the Projects page." action={<Anchor component={Link} to="/projects" size="sm">Manage categories</Anchor>}>
+        <SectionCard title="Categories" description="The public filter bar follows this list, edited on the Projects page." action={<ManageCategoriesLink />}>
           {!p.catalog?.length ? <Text size="sm" c="dimmed">No categories yet.</Text> : <Stack gap={4}>{p.catalog.map((c) => (
             <Group key={c.name} justify="space-between">
               <Text size="sm"><b>{c.name}</b> · {c.published} published projects, {c.highlights} entries in the file{c.projects > c.published ? `, ${c.projects - c.published} private` : ''}</Text>

@@ -51,10 +51,10 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 - [x] Row editors for repos, locations (machine picker), deployments, commands (`views/projectsPanels.js`) (check)
 
 ## Batch 9: Gitea and project tooling
-- [ ] Gitea activity panel, Refresh, and Refresh all (`views/projectsPanels.js`, `views/projectsBoard.js`)
-- [ ] Repo finder / suggestions to add projects (`views/projectsBoard.js`, `/projects/suggest-repos`)
-- [ ] Categories manager: add, rename, reorder, delete (`views/projectsCategories.js`); also from Portfolio
-- [ ] Stats header and "needs details" filters; status strip as filter (`views/projectsBoard.js`) (check)
+- [x] Gitea activity panel, Refresh, and Refresh all (`views/projectsPanels.js`, `views/projectsBoard.js`)
+- [x] Repo finder / suggestions to add projects (`views/projectsBoard.js`, `/projects/suggest-repos`)
+- [x] Categories manager: add, rename, reorder, delete (`views/projectsCategories.js`); also from Portfolio
+- [x] Stats header and "needs details" filters; status strip as filter (`views/projectsBoard.js`) (check) (stats header, status strip and needs-details already existed; added nothing; unlinked-machines filter not in reference board, skipped)
 
 ## Batch 10: papers
 - [ ] Add a paper (`views/papersPage.js`)

@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui';
+import { BoardMenu } from './ProjectTools';
 import { QuickAdd } from './QuickAdd';
 
 interface Project {
@@ -217,6 +218,7 @@ export function Projects() {
           <Group gap="sm">
             <SegmentedControl aria-label="View" value={view} onChange={(v) => set({ view: v === 'table' ? v : '' })}
             data={[{ value: 'board', label: 'Board' }, { value: 'table', label: 'Table' }]} />
+            <BoardMenu />
             <QuickAdd categories={catList.map((c) => c.name)} />
           </Group>
         } />

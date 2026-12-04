@@ -12,6 +12,7 @@ import { ListEditors, MarkdownEditor, ProjectAdmin, PublishControl } from './Pro
 import { Revision } from '../components/records';
 import { useNavigate } from 'react-router-dom';
 import { STATUSES } from './Projects';
+import { ActivityPanel, Activity } from './ProjectTools';
 
 interface Detail {
   slug: string;
@@ -33,6 +34,7 @@ interface Detail {
   commands: { label: string; command: string }[];
   categories: string[] | null;
   tech: string[] | null;
+  activity?: Activity;
 }
 type Field = 'status' | 'brief' | 'next_step' | 'summary' | 'gotchas' | 'notes_md' | 'page_md';
 type Patch = Record<string, unknown>;
@@ -219,6 +221,7 @@ function ProjectView({ slug }: { slug: string }) {
                 </Fact>
               </Stack>
             </SectionCard>
+            <ActivityPanel slug={slug} activity={p.activity} />
             <Block title="Repos" empty={!p.repos.length}>
               {p.repos.map((r, i) => (
                 <Row key={i} copy={r.url}>
