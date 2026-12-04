@@ -64,10 +64,10 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 - [x] Edit title, co-authors, tags, projects; files list parity (`views/papersPage.js`). GAP: entity link not editable (no admin route for it)
 
 ## Batch 11: lifelog reading
-- [ ] 24-hour strip and day summary (`views/lifelog.js`)
-- [ ] Charts / lifelog stats (`views/lifelog.js`, `/lifelog/stats`, `charts.js`)
-- [ ] Search raw lines across days, source filter (`views/lifelog.js`, `/lifelog/sources`)
-- [ ] Load more than the first 200 raw lines (`views/lifelog.js`) (check)
+- [x] 24-hour strip and day summary (`views/lifelog.js`) (gap: blocks and bars are not colored by kind; strip positions use wall-clock time, so DST days can be off by an hour)
+- [x] Charts / lifelog stats (`views/lifelog.js`, `/lifelog/stats`, `charts.js`) (stats totals plus lines-per-source and per-hour bar charts)
+- [x] Search raw lines across days, source filter (`views/lifelog.js`, `/lifelog/sources`) (gap: no kind filter, as the old per-day panel had)
+- [x] Load more than the first 200 raw lines (`views/lifelog.js`) (200 per page)
 
 ## Batch 12: lifelog linking and clean-up
 - [ ] "Link lines from this day" to an episode, Link selected (`views/lifelog.js`; new has unlink only)
