@@ -85,10 +85,10 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 - [x] `[[` and `/` menus in the editor, create entity from a link (`views/digests.js`, `views/noteMenus.js`)
 
 ## Batch 15: places
-- [ ] "Check a location" tester, with ranked other matches (`views/places.js`, `/places/resolve`)
-- [ ] Needs a name: dismiss all, delete all, per-spot permanent delete, restore to waiting (`views/places.js`)
-- [ ] Copy the importer command (`views/places.js`)
-- [ ] Place history compare and restore after delete (`views/places.js`) (check)
+- [x] "Check a location" tester, with ranked other matches (`views/places.js`, `/places/resolve`) (reads only)
+- [x] Needs a name: dismiss all, delete all, per-spot permanent delete, restore to waiting (`views/places.js`) (gap: no restore to waiting; neither the old page nor the API has it. Dismissed spots can be named instead)
+- [x] Copy the importer command (`views/places.js`) (shown when there are no places yet, as before)
+- [x] Place history compare and restore after delete (`views/places.js`) (check) Compare and revision restore exist (batch 2). Gap: no restore after delete; a delete removes the history too
 
 ## Batch 16: graph editing
 - [ ] Edit links mode (E): drag from one record to another, relation and note (`views/graphCanvas.js`)

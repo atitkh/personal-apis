@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Card, Drawer, Group, Select, SimpleGrid, Skeleton, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Card, Code, CopyButton, Drawer, Group, Select, SimpleGrid, Skeleton, Stack, Text, TextInput } from '@mantine/core';
 import { IconMapPin, IconPlus, IconSearch } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -12,7 +12,10 @@ import { EmptyState, PageHeader } from '../components/ui';
 
 interface Rule { id: number; type: string; value: string | null; lat: number | null; lon: number | null; radius_m: number | null; exclude: boolean | number; priority: number }
 interface Place { id: number; label: string; kind: string; notes: string | null; rev: number; rules: Rule[] }
-interface Suggestion { id: number; geocode?: string | null; zone?: string | null; lat?: number | null; lon?: number | null; count: number }
+interface Suggestion { id: number; street: string; status: string; count: number; first_seen: string; last_seen: string }
+interface Queue { suggestions: Suggestion[]; counts: Record<'pending' | 'accepted' | 'dismissed', number> }
+interface Hit { id: number; label: string; kind: string; matched_rule: Rule & { distance_m?: number } }
+interface Resolved { match: Omit<Hit, 'matched_rule'> | null; matched_rule?: Hit['matched_rule']; confidence?: string; alternatives?: Hit[]; excluded?: Hit[] }
 
 const KINDS = ['home', 'campus', 'family', 'friend', 'store', 'transit', 'other'];
 const placeFields: Field[] = [
@@ -29,14 +32,66 @@ const ruleFields: Field[] = [
 const ruleText = (r: Rule) => `${r.exclude ? 'Not: ' : ''}${r.type} ${r.type === 'radius' ? `${r.lat}, ${r.lon} within ${r.radius_m} m` : r.value}${r.priority ? `, priority ${r.priority}` : ''}`;
 const ruleBody = (changed: Record<string, string | null>) => Object.fromEntries(Object.entries(changed).map(([k, v]) => [k,
   k === 'exclude' ? v === 'yes' : v && ['lat', 'lon', 'radius_m', 'priority'].includes(k) ? Number(v) : v]));
-const seenAt = (s: Suggestion) => s.geocode || s.zone || `${s.lat}, ${s.lon}`;
+const WORD: Record<string, string> = { pending: 'waiting ', accepted: 'named ', dismissed: 'dismissed ', all: '' };
+const IMPORT_CMD = 'docker exec -i personal-hub node scripts/places-import.js - --dry-run < known-places.md';
+const matched = (r: Hit['matched_rule']) => `${r.type === 'radius' ? 'circle' : r.type} rule, ${r.type === 'street' ? `“${r.value}” in the address` : r.type === 'zone' ? r.value : `${r.radius_m} m around ${r.lat}, ${r.lon}`}${r.distance_m != null ? `, ${Math.round(r.distance_m)} m away` : ''}`;
+
+// Which place does an address, point or zone resolve to? Reads only: it never files a suggestion.
+function CheckLocation({ onOpen, onNew }: { onOpen: (id: number) => void; onNew: () => void }) {
+  const [v, setV] = useState({ geocode: '', lat: '', lon: '', zone: '' });
+  const [res, setRes] = useState<Resolved | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const input = (name: keyof typeof v, label: string, placeholder?: string) => (
+    <TextInput label={label} placeholder={placeholder} value={v[name]} autoComplete="off" onChange={(e) => setV({ ...v, [name]: e.currentTarget.value })} />
+  );
+  const check = async () => {
+    setError('');
+    const body = Object.fromEntries(Object.entries(v).filter(([, x]) => x.trim()).map(([k, x]) => [k, k === 'lat' || k === 'lon' ? Number(x) : x.trim()]));
+    if (!Object.keys(body).length) return setError('Type an address, a latitude and longitude, or a zone.');
+    setBusy(true);
+    setRes(null);
+    try { setRes(await api<Resolved>('/places/resolve', { method: 'POST', body: JSON.stringify(body) })); } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  };
+  const link = (p: { id: number; label: string }) => <Anchor component="button" type="button" size="sm" onClick={() => onOpen(p.id)}>{p.label}</Anchor>;
+  const others = (title: string, hits: Hit[] | undefined, why: string) => !!hits?.length && (
+    <div><Text size="sm" fw={600}>{title}</Text>{hits.map((h) => <Text key={h.id} size="sm">{link(h)}: {why}{matched(h.matched_rule)}</Text>)}</div>
+  );
+  return (
+    <Card padding="sm" component="details">
+      <Text component="summary" size="sm" fw={500} style={{ cursor: 'pointer' }}>Check a location</Text>
+      <form noValidate onSubmit={(e) => { e.preventDefault(); check(); }}>
+        <Stack gap="xs" mt="xs">
+          {input('geocode', 'Address', 'As the phone reports it: 12 Example Ave, Springfield')}
+          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="xs">{input('lat', 'Latitude')}{input('lon', 'Longitude')}{input('zone', 'Zone', 'home')}</SimpleGrid>
+          <Group><Button type="submit" size="compact-sm" loading={busy}>Check</Button></Group>
+          {error && <Text size="sm" c="red" role="alert">{error}</Text>}
+          {res && (
+            <Stack gap="xs" aria-live="polite">
+              {res.match ? (
+                <div>
+                  <Text size="sm">Resolves to {link(res.match)} <Badge size="xs" variant="light">{res.match.kind}</Badge></Text>
+                  {res.matched_rule && <Text size="sm">Why: its {matched(res.matched_rule)}.</Text>}
+                  <Text size="sm">Confidence: {res.confidence === 'exact' ? 'Exact: a zone or a circle matched.' : 'Street: the address contains the text of a street rule.'}</Text>
+                </div>
+              ) : <Group gap="xs"><Text size="sm">No place matches this location.</Text><Button size="compact-xs" variant="light" onClick={onNew}>New place</Button></Group>}
+              {others('Also matched, ranked lower', res.alternatives, '')}
+              {others('Ruled out', res.excluded, 'its Not this place rule matched, ')}
+            </Stack>
+          )}
+        </Stack>
+      </form>
+    </Card>
+  );
+}
 
 export function Places() {
   const [params, setParams] = useSearchParams();
   const kind = KINDS.includes(params.get('kind') ?? '') ? params.get('kind')! : '';
   const q = (params.get('q') ?? '').slice(0, 80);
   const queue = params.get('tab') === 'queue';
-  const status = ['accepted', 'dismissed'].includes(params.get('status') ?? '') ? params.get('status')! : 'pending';
+  const status = ['accepted', 'dismissed', 'all'].includes(params.get('status') ?? '') ? params.get('status')! : 'pending';
   const openId = /^\d+$/.test(params.get('id') ?? '') ? params.get('id')! : '';
   const adding = params.get('new') === '1';
   const set = (patch: Record<string, string>) => {
@@ -50,7 +105,7 @@ export function Places() {
   const [doomed, setDoomed] = useState<Doomed | null>(null);
   const act = useAct('places');
   const list = useQuery({ queryKey: ['places', 'list'], queryFn: () => api<{ places: Place[] }>('/places') });
-  const sugg = useQuery({ queryKey: ['places', 'queue', status], queryFn: () => api<{ suggestions: Suggestion[] }>(`/places/suggestions?status=${status}&limit=200`), enabled: queue });
+  const sugg = useQuery({ queryKey: ['places', 'queue', status], queryFn: () => api<Queue>(`/places/suggestions?status=${status}&limit=200`), enabled: queue });
   const item = useQuery({ queryKey: ['places', 'item', openId], queryFn: () => api<Place>(`/places/${openId}`), enabled: !!openId });
   const past = useQuery({ queryKey: ['places', 'history', openId], queryFn: () => api<{ revisions: Revision[] }>(`/places/${openId}/history`), enabled: !!openId });
   const all = list.data?.places ?? [];
@@ -60,6 +115,19 @@ export function Places() {
   const rule = d?.rules.find((r) => r.id === ruleId);
   const send = (method: string, path: string, body: object = {}) => api(path, { method, body: JSON.stringify(body) });
   const close = () => { setRuleId(null); set({ id: '' }); };
+  const counts = sugg.data?.counts;
+  const inStatus = counts ? (status === 'all' ? counts.pending + counts.accepted + counts.dismissed : counts[status as keyof Queue['counts']]) : 0;
+  const spots = (n: number, word: string) => `${n} ${word}${n === 1 ? 'spot' : 'spots'}`;
+  const dismiss = (s: Suggestion) => setAsk({ title: 'Dismiss this spot?', body: 'It leaves the queue and stays dismissed: later sightings only raise its count. You can still name it from Dismissed.', confirm: 'Dismiss',
+    run: () => act(() => send('POST', `/places/suggestions/${s.id}/dismiss`), 'Dismissed') });
+  const dismissAll = (n: number) => setAsk({ title: `Dismiss all ${spots(n, 'waiting ')}?`, body: 'They leave the queue and stay dismissed: later sightings only raise their counts. You can still name any of them from Dismissed.', confirm: 'Dismiss all',
+    run: () => act(() => send('POST', '/places/suggestions/dismiss-all'), 'Dismissed') });
+  const deleteSpot = (s: Suggestion) => setDoomed({ path: `/places/suggestions/${s.id}`, title: 'Delete this spot?', after: () => {}, done: () => 'Deleted the spot',
+    goes: ['The spot from the Needs a name queue', ...(s.status === 'accepted' ? ['Only the queue entry: the place it became stays'] : [])], stays: ['Your places and their rules'] });
+  const deleteAll = () => setDoomed({ path: '/places/suggestions', extra: { status }, title: `Delete all ${spots(inStatus, WORD[status])}?`, after: () => {},
+    done: (r: { count: number }) => `Deleted ${spots(r.count, WORD[status])}`,
+    goes: [spots(inStatus, WORD[status]), 'A street seen again after this is filed as a new spot'],
+    stays: ['Your places and their rules', status === 'all' ? 'Nothing else in the queue' : 'Spots with another status'] });
   const destroy = async (p: Place) => {
     try {
       await api(`/places/${p.id}/delete-preview`);
@@ -79,30 +147,36 @@ export function Places() {
       </Group>
       <Card padding="sm">
         <Group gap="sm">
-          {queue ? <Select aria-label="Status" data={['pending', 'accepted', 'dismissed']} value={status} allowDeselect={false} onChange={(x) => set({ status: x ?? '' })} /> : (
+          {queue ? <Select aria-label="Status" data={[{ value: 'pending', label: 'Waiting' }, { value: 'accepted', label: 'Named' }, { value: 'dismissed', label: 'Dismissed' }, { value: 'all', label: 'All' }]} value={status} allowDeselect={false} onChange={(x) => set({ status: x ?? '' })} /> : (
             <>
               <TextInput placeholder="Search places" aria-label="Search places" leftSection={<IconSearch size={16} />} value={q} maxLength={80} onChange={(e) => set({ q: e.currentTarget.value })} style={{ flex: 1, minWidth: 200 }} />
               <Select aria-label="Kind" placeholder="All kinds" clearable data={KINDS} value={kind || null} onChange={(x) => set({ kind: x ?? '' })} />
             </>
           )}
+          {queue && (status === 'pending' || status === 'all') && !!counts?.pending && <Button size="compact-sm" variant="default" onClick={() => dismissAll(counts.pending)}>Dismiss all waiting ({counts.pending})</Button>}
+          {queue && inStatus > 0 && <Button size="compact-sm" variant="subtle" color="red" onClick={deleteAll}>Delete all {WORD[status]}({inStatus})</Button>}
         </Group>
       </Card>
+      {!queue && <CheckLocation onOpen={(id) => set({ id: String(id), new: '' })} onNew={() => set({ new: '1', id: '' })} />}
       {(list.error || sugg.error) && <Alert color="red">{((list.error || sugg.error) as Error).message}</Alert>}
       {(queue ? sugg.isPending : list.isPending) ? <Skeleton h={200} /> : queue ? (
         <Stack gap="xs">
-          {!sugg.data?.suggestions.length && <Card><EmptyState icon={IconMapPin}>No {status} suggestions.</EmptyState></Card>}
+          {!sugg.data?.suggestions.length && <Card><EmptyState icon={IconMapPin}>No {WORD[status]}spots.</EmptyState></Card>}
           {sugg.data?.suggestions.map((s) => (
             <Card key={s.id} padding="sm">
               <Group justify="space-between">
-                <div><Text size="sm" fw={500}>{seenAt(s)}</Text><Text size="xs" c="dimmed">Seen {s.count} time(s)</Text></div>
-                {status === 'pending' && (
-                  <Group gap="xs">
-                    <Button size="compact-sm" onClick={() => setNames(s)}>Name it</Button>
-                    <Select aria-label="Add to a place" placeholder="Add to place" searchable data={all.map((p) => ({ value: String(p.id), label: p.label }))} value={null}
-                      onChange={(x) => x && act(() => send('POST', `/places/suggestions/${s.id}/accept`, { place_id: Number(x) }), 'Added')} />
-                    <Button size="compact-sm" variant="subtle" onClick={() => act(() => send('POST', `/places/suggestions/${s.id}/dismiss`), 'Dismissed')}>Dismiss</Button>
-                  </Group>
-                )}
+                <div><Text size="sm" fw={500}>{s.street}</Text><Text size="xs" c="dimmed">{status === 'all' ? `${WORD[s.status]}· ` : ''}Seen {s.count} time(s), first {new Date(s.first_seen).toLocaleDateString()}, last {new Date(s.last_seen).toLocaleDateString()}</Text></div>
+                <Group gap="xs">
+                  {s.status !== 'accepted' && (
+                    <>
+                      <Button size="compact-sm" onClick={() => setNames(s)}>Name it</Button>
+                      <Select aria-label="Add to a place" placeholder="Add to place" searchable data={all.map((p) => ({ value: String(p.id), label: p.label }))} value={null}
+                        onChange={(x) => x && act(() => send('POST', `/places/suggestions/${s.id}/accept`, { place_id: Number(x) }), 'Added')} />
+                    </>
+                  )}
+                  {s.status === 'pending' && <Button size="compact-sm" variant="subtle" onClick={() => dismiss(s)}>Dismiss</Button>}
+                  <Button size="compact-sm" variant="subtle" color="red" onClick={() => deleteSpot(s)}>Delete</Button>
+                </Group>
               </Group>
             </Card>
           ))}
@@ -123,7 +197,17 @@ export function Places() {
         </SimpleGrid>
       )}
 
-      <Drawer opened={adding || !!names} onClose={() => guard(() => { setNames(null); set({ new: '' }); })} position="right" size="md" title={names ? `Name ${seenAt(names)}` : 'New place'} closeOnClickOutside={false}>
+      {!queue && !list.isPending && !all.length && (
+        <Card padding="sm">
+          <Stack gap="xs">
+            <Text size="sm">Or import the known-places table (Match, Label, Notes). Run it on the server; --dry-run shows what would happen, drop it to import.</Text>
+            <Group gap="xs"><Code style={{ overflowWrap: 'anywhere' }}>{IMPORT_CMD}</Code>
+              <CopyButton value={IMPORT_CMD}>{({ copied, copy }) => <Button size="compact-xs" variant="default" onClick={copy} aria-label="Copy the importer command">{copied ? 'Copied' : 'Copy'}</Button>}</CopyButton></Group>
+          </Stack>
+        </Card>
+      )}
+
+      <Drawer opened={adding || !!names} onClose={() => guard(() => { setNames(null); set({ new: '' }); })} position="right" size="md" title={names ? `Name ${names.street}` : 'New place'} closeOnClickOutside={false}>
         {(adding || names) && <RecordForm key={names?.id ?? 'new'} fields={placeFields} initial={{ label: '', kind: 'other', notes: '' }} submit={names ? 'Name it' : 'Add place'}
           onSave={async (changed) => {
             const body = { kind: 'other', ...changed };
