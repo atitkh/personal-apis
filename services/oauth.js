@@ -50,6 +50,17 @@ const isEnabled = () => publicUrl() !== null && adminAuth.isEnabled();
 const resourceUrl = () => `${publicUrl()}/hub/mcp`;
 const resourceMetadataUrl = () => `${publicUrl()}/.well-known/oauth-protected-resource/hub/mcp`;
 
+// Where /authorize sends the browser to answer. OAUTH_CONSENT_UI=classic keeps the old page (/admin/consent.html);
+// anything else uses the React admin (/admin-next, #/consent), unless that has not been built. Read on every call.
+function consentUiChoice() {
+    if (String(process.env.OAUTH_CONSENT_UI || '').trim().toLowerCase() === 'classic') return 'classic';
+    return require('../routes/admin/nextUi').isBuilt() ? 'next' : 'classic';
+}
+function consentUrl(id) {
+    const req = encodeURIComponent(id);
+    return consentUiChoice() === 'classic' ? `${publicUrl()}/admin/consent.html?req=${req}` : `${publicUrl()}/admin-next/#/consent?req=${req}`;
+}
+
 function redirectUriAllowed(uri) {
     let u;
     try { u = new URL(uri); } catch (err) { return false; }
@@ -176,7 +187,7 @@ function createProvider(getDb) {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, client.client_id, params.redirectUri, params.codeChallenge,
                 params.state == null ? null : String(params.state), JSON.stringify((params.scopes || []).slice(0, 50)),
                 params.resource ? params.resource.href : null, iso(now), iso(now + PENDING_MS));
-            res.redirect(302, `${publicUrl()}/admin/consent.html?req=${encodeURIComponent(id)}`);
+            res.redirect(302, consentUrl(id));
         },
 
         async challengeForAuthorizationCode(client, code) {
@@ -393,6 +404,6 @@ function revokeGrant(conn, id, ip) {
 }
 
 module.exports = {
-    isEnabled, publicUrl, resourceUrl, resourceMetadataUrl, redirectUriAllowed, createProvider, keyForAccessToken, choices,
+    isEnabled, publicUrl, resourceUrl, resourceMetadataUrl, consentUrl, consentUiChoice, redirectUriAllowed, createProvider, keyForAccessToken, choices,
     pending, approve, deny, apps, revokeGrant, purge, ConsentError, ACCESS_PREFIX, REFRESH_PREFIX, MAX_CLIENTS,
 };

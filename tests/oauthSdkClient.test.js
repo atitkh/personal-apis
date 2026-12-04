@@ -73,7 +73,8 @@ test('the SDK client connects through discovery, registration, consent and PKCE,
 
     // The "browser": /authorize -> consent page -> approve -> back to the app with a code.
     const consent = await request(app).get(`${authUrl.pathname}${authUrl.search}`).expect(302);
-    const reqId = new URL(consent.headers.location).searchParams.get('req');
+    const loc = new URL(consent.headers.location);
+    const reqId = loc.searchParams.get('req') || new URLSearchParams(loc.hash.split('?')[1] || '').get('req');
     const out = (await admin.post(`/admin/api/oauth/pending/${reqId}/approve`).set(H).send({ scopes: ['digests:read', 'overview:read'] }).expect(200)).body;
     const code = new URL(out.redirect).searchParams.get('code');
 

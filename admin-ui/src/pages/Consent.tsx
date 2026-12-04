@@ -8,8 +8,14 @@ import { api } from '../api';
 interface Choice { scope: string; label: string; checked: boolean }
 interface Pending { id: string; client: { name: string }; redirect: { host: string; uri: string }; choices: { read: Choice[]; write: Choice[] } }
 
-// OAuth consent for /hub/mcp, same calls and wording as routes/admin/public/consent.js. The server still sends
-// /authorize to the old page; this one opens at #/consent?req=<id>.
+// OAuth consent for /hub/mcp, same calls and wording as routes/admin/public/consent.js (the classic page, kept for
+// OAUTH_CONSENT_UI=classic). /authorize sends the browser here, #/consent?req=<id>; AuthGate signs in first and keeps
+// the route. The server decides what is offered and checks the answer; this view also drops `*` and never pre-ticks
+// a write scope, whatever the server sends.
+const offered = (p: Pending) => ({
+  read: p.choices.read.filter((c) => c.scope !== '*'),
+  write: p.choices.write.filter((c) => c.scope !== '*').map((c) => ({ ...c, checked: false })),
+});
 export function Consent() {
   const reqId = useSearchParams()[0].get('req') || '';
   const q = useQuery({ queryKey: ['consent', reqId], queryFn: () => api<Pending>(`/oauth/pending/${encodeURIComponent(reqId)}`), enabled: !!reqId, staleTime: Infinity });
@@ -25,7 +31,8 @@ export function Consent() {
 }
 
 function Ask({ p }: { p: Pending }) {
-  const [picked, setPicked] = useState(() => [...p.choices.read, ...p.choices.write].filter((c) => c.checked).map((c) => c.scope));
+  const [choices] = useState(() => offered(p));
+  const [picked, setPicked] = useState(() => [...choices.read, ...choices.write].filter((c) => c.checked).map((c) => c.scope));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => { document.title = `Connect ${p.client.name} - Personal hub`; }, [p.client.name]);
@@ -48,12 +55,12 @@ function Ask({ p }: { p: Pending }) {
       <Text size="sm">Return address: <Code style={{ wordBreak: 'break-all' }}>{p.redirect.uri}</Code></Text>
       <Checkbox.Group value={picked} onChange={setPicked}>
         <Stack>
-          <Fieldset legend="It may read">{boxes(p.choices.read)}</Fieldset>
-          {p.choices.write.length > 0 && (
+          <Fieldset legend="It may read">{boxes(choices.read)}</Fieldset>
+          {choices.write.length > 0 && (
             <details>
               <summary>Allow changes (not ticked by default)</summary>
               <Text size="sm" c="dimmed" my="xs">Changes also need the domain's agent access set to Read and write on the overview.</Text>
-              {boxes(p.choices.write)}
+              {boxes(choices.write)}
             </details>
           )}
         </Stack>

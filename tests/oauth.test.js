@@ -52,7 +52,8 @@ function authorize(clientId, { challenge, state = 'st-1', resource = RESOURCE, e
     return request(app).get('/authorize').query(q);
 }
 
-const reqIdOf = (location) => new URL(location).searchParams.get('req');
+// The consent page takes ?req=<id> in the query (classic) or in the hash route (#/consent?req=, the React admin).
+const reqIdOf = (location) => { const u = new URL(location); return u.searchParams.get('req') || new URLSearchParams(u.hash.split('?')[1] || '').get('req'); };
 
 const token = (form) => request(app).post('/token').type('form').send(form);
 
@@ -188,9 +189,33 @@ describe('oauth: authorize and consent', () => {
     let client;
     beforeAll(async () => { client = (await register().expect(201)).body; });
 
-    test('authorize sends the browser to the consent page', async () => {
+    test('authorize sends the browser to the new consent view by default', async () => {
+        delete process.env.OAUTH_CONSENT_UI;
         const res = await authorize(client.client_id, { challenge: pkce().challenge }).expect(302);
-        expect(res.headers.location).toMatch(new RegExp(`^${BASE}/admin/consent\\.html\\?req=`));
+        expect(res.headers.location).toMatch(new RegExp(`^${BASE}/admin-next/#/consent\\?req=[^&]+$`));
+        expect(reqIdOf(res.headers.location)).toBeTruthy();
+    });
+
+    test('OAUTH_CONSENT_UI=classic sends it to the old consent page', async () => {
+        process.env.OAUTH_CONSENT_UI = 'classic';
+        try {
+            const res = await authorize(client.client_id, { challenge: pkce().challenge }).expect(302);
+            expect(res.headers.location).toMatch(new RegExp(`^${BASE}/admin/consent\\.html\\?req=`));
+        } finally {
+            delete process.env.OAUTH_CONSENT_UI;
+        }
+    });
+
+    test('the new admin is served with framing and content-type protection', async () => {
+        for (const path of ['/admin-next/', '/admin-next/index.html']) {
+            const res = await request(app).get(path).expect(200);
+            expect(res.headers['content-security-policy']).toMatch(/frame-ancestors 'none'/);
+            expect(res.headers['content-security-policy']).toMatch(/frame-src 'self'/);
+            expect(res.headers['content-security-policy']).not.toMatch(/unsafe-eval|https?:/);
+            expect(res.headers['x-frame-options']).toBe('DENY');
+            expect(res.headers['x-content-type-options']).toBe('nosniff');
+            expect(res.headers['referrer-policy']).toBe('no-referrer');
+        }
     });
 
     test('the consent page itself is served by the dashboard', async () => {
