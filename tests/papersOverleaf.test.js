@@ -374,3 +374,11 @@ describe('publish to Overleaf', () => {
         expect(JSON.stringify(r)).not.toContain(BASIC);
     });
 });
+
+test('published_pending follows the files: a hub edit sets it, matching files clear it', async () => {
+    await clash().then((b) => ol.resolve(cfg, 'demo', b, [{ path: 'paper/main.tex', choice: 'overleaf' }], { db }));
+    // (cleared-after-publish is asserted by the publish test above)
+    fs.appendFileSync(path.join(cfg.repo, 'papers/demo/paper/main.tex'), '% hub only\n');
+    git(cfg.repo, 'commit', '-qam', 'hub edit');
+    expect((await ol.state(cfg, 'demo', { db })).published_pending).toBe(true);
+});

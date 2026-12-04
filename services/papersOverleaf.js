@@ -641,6 +641,10 @@ async function state(cfg, slug, { db } = {}) {
     out.branch = branchName(slug);
     const r = await pg.git({ ...cfg, token: null }, ['rev-list', '--left-right', '--count', `refs/heads/main...refs/heads/${out.branch}`]);
     if (r.code === 0) [out.behind, out.ahead] = r.stdout.trim().split(/\s+/).map(Number);
+    // "Not yet published" is what the files say, not a flag: main's paper/ differs from what Overleaf last had (the mirror).
+    // CLAUDE.md is never sent, so it never counts.
+    const d = await pg.git({ ...cfg, token: null }, ['diff', '--name-only', '--no-renames', `refs/heads/${out.branch}`, 'refs/heads/main', '--', `papers/${slug}/paper`]);
+    if (d.code === 0) out.published_pending = d.stdout.split('\n').some((f) => f && f.split('/').pop() !== 'CLAUDE.md');
     return out;
 }
 
