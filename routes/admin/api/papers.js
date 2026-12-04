@@ -1,3 +1,4 @@
+const fs = require('fs');
 const papers = require('../../../services/papers');
 const papersGit = require('../../../services/papersGit');
 const papersChanges = require('../../../services/papersChanges');
@@ -66,6 +67,19 @@ module.exports = (api) => {
         const { slug } = papers.get(conn, req.params.slug);
         const cfg = papersGit.config(conn);
         res.json(await papersDocs.list(cfg, papersGit.paperDir(cfg, slug)));
+    }));
+
+    // Preview bytes of an image or PDF under context/docs only (no SVG or HTML). The admin pages may frame it.
+    api.get('/papers/:slug/raw', gitHandler(async (req, res, conn) => {
+        const { slug } = papers.get(conn, req.params.slug);
+        const cfg = papersGit.config(conn);
+        const file = papersDocs.raw(cfg, papersGit.paperDir(cfg, slug), req.query.path);
+        res.setHeader('Content-Type', file.type);
+        res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.name)}`);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+        res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+        res.send(fs.readFileSync(file.abs));
     }));
 
     // base64 of 25 MB is about 34 MB.

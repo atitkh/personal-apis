@@ -15,6 +15,7 @@ const CSP = [
     "script-src 'self'",
     "style-src 'self'",
     "img-src 'self' data:",
+    "frame-src 'self'", // the PDF preview of a paper's context documents
     "font-src 'self'",
     "manifest-src 'self'",
     "connect-src 'self'",

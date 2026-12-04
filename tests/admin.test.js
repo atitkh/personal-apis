@@ -122,11 +122,11 @@ describe('dashboard API', () => {
         }
     });
 
-    test('the CSP adds only manifest-src for the web app manifest', async () => {
+    test('the CSP allows only the expected directives', async () => {
         const csp = (await request(app).get('/admin/').expect(200)).headers['content-security-policy'];
         expect(csp).toMatch(/manifest-src 'self'(;|$)/);
         const sources = csp.split(';').map((d) => d.trim().split(/\s+/)[0]).sort();
-        expect(sources).toEqual(['base-uri', 'connect-src', 'default-src', 'font-src', 'form-action', 'frame-ancestors',
+        expect(sources).toEqual(['base-uri', 'connect-src', 'default-src', 'font-src', 'form-action', 'frame-ancestors', 'frame-src',
             'img-src', 'manifest-src', 'script-src', 'style-src']);
         expect(csp).toMatch(/script-src 'self'(;|$)/);
         expect(csp).toMatch(/style-src 'self'(;|$)/);

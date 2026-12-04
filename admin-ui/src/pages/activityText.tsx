@@ -105,6 +105,7 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'paper_logged': return [who, ' added a ', d.type || 'note', ' to a paper log'];
     case 'paper_restored': return [who, ' restored an earlier version of a paper'];
     case 'paper_deleted': return [who, ' deleted a paper record (the files stay in git)'];
+    case 'papers_doc_uploaded': return [who, d.replaced ? ' replaced a context document of a paper' : ' uploaded a context document to a paper'];
     case 'papers_synced': return [who, d.updated ? ' fetched new commits into the Papers-Hub clone' : ' checked the Papers-Hub clone against Gitea'];
     case 'machine_updated': return [who, ' changed a machine', d.fields && d.fields.length ? `: ${d.fields.join(', ')}` : ''];
     case 'machine_restored': return [who, ' restored an earlier version of a machine'];

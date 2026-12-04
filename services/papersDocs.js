@@ -139,4 +139,15 @@ async function list(cfg, base) {
     });
 }
 
-module.exports = { upload, list, cleanName, FILE_MAX, TOTAL_MAX };
+const RAW_TYPES = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+
+// An existing image or PDF under context/docs, as { abs, name, type }.
+function raw(cfg, base, sub) {
+    const g = pg.guard(cfg, base, sub, { mustExist: true });
+    if (!g.sub.startsWith(`${DIR}/`)) throw bad('bad_path', `path must be inside ${DIR}/.`);
+    const type = RAW_TYPES[path.extname(g.abs).slice(1).toLowerCase()];
+    if (!type || !fs.statSync(g.abs).isFile()) throw bad('bad_type', 'Only images and PDFs can be shown.');
+    return { abs: g.abs, name: path.basename(g.abs), type };
+}
+
+module.exports = { raw, upload, list, cleanName, FILE_MAX, TOTAL_MAX };

@@ -1,6 +1,6 @@
 import { Alert, Badge, Button, Card, Code, Grid, Group, ScrollArea, SegmentedControl, Select, Skeleton, Stack, Switch, Text, Title, Tooltip } from '@mantine/core';
 import { IconFile, IconFileOff, IconFileText, IconFolder } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
+import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
@@ -36,7 +36,7 @@ interface File {
 const sizeWords = (n?: number | null) => (n == null ? '' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 function DiffView({ base, path, cmp }: { base: string; path: string; cmp: string }) {
-  const d = useQuery({ queryKey: ['papers', 'diff', base, cmp, path], queryFn: () => api<DiffRes>(`${base}/diff?against=${encodeURIComponent(cmp)}&path=${encodeURIComponent(path)}`) });
+  const d = useQuery({ queryKey: ['papers', 'diff', base, cmp, path], staleTime: STALE, queryFn: () => api<DiffRes>(`${base}/diff?against=${encodeURIComponent(cmp)}&path=${encodeURIComponent(path)}`) });
   if (d.isLoading) return <Skeleton h={160} />;
   if (!d.data) return <Alert color="red" title="Could not load the diff">{d.error?.message}</Alert>;
   if (d.data.binary) return <Text size="sm" c="dimmed">binary file, {sizeWords(d.data.size)}</Text>;
@@ -71,7 +71,7 @@ function DiffView({ base, path, cmp }: { base: string; path: string; cmp: string
 
 function Viewer({ base, path, cmp, changed }: { base: string; path: string; cmp: string | null; changed?: Changed }) {
   const [mode, setMode] = useState<'diff' | 'text'>(changed ? 'diff' : 'text');
-  const file = useQuery({ queryKey: ['papers', 'file', base, path], queryFn: () => api<File>(`${base}/file?path=${encodeURIComponent(path)}`), enabled: mode === 'text' || changed?.status !== 'deleted' });
+  const file = useQuery({ queryKey: ['papers', 'file', base, path], staleTime: STALE, queryFn: () => api<File>(`${base}/file?path=${encodeURIComponent(path)}`), enabled: mode === 'text' || changed?.status !== 'deleted' });
   const showDiff = mode === 'diff' && !!cmp && !!changed;
   if (showDiff) {
     return (
@@ -97,21 +97,28 @@ function Viewer({ base, path, cmp, changed }: { base: string; path: string; cmp:
   );
 }
 
+const STALE = 30_000;
+const FILE_QUERIES = ['changes', 'diff', 'file', 'commits', 'files', 'docs'];
+
 export function PaperFiles({ slug, linked }: { slug: string; linked?: boolean }) {
   const base = `/papers/${encodeURIComponent(slug)}`;
   const [open, setOpen] = useState<string | null>(null);
   const [params, setParams] = useSearchParams();
   const [onlyChanged, setOnlyChanged] = useState(false);
   const explicit = params.get('cmp');
-  const unpub = useQuery({ queryKey: ['papers', 'changes', slug, 'unpublished'], enabled: !!linked, retry: false,
+  const client = useQueryClient();
+  const fetching = useIsFetching({ predicate: (q) => q.queryKey[0] === 'papers' && FILE_QUERIES.includes(String(q.queryKey[1])) });
+  const reload = () => client.invalidateQueries({ predicate: (q) => q.queryKey[0] === 'papers' && FILE_QUERIES.includes(String(q.queryKey[1])) });
+  const unpub = useQuery({ queryKey: ['papers', 'changes', slug, 'unpublished'], enabled: !!linked, retry: false, staleTime: STALE,
     queryFn: () => api<Changes>(`${base}/changes?against=unpublished`) });
   const noMirror = unpub.error instanceof ApiError && (unpub.error.data.code === 'no_mirror' || unpub.error.status === 400);
   const unpubOk = !!linked && !noMirror;
   const waiting = !explicit && unpubOk && unpub.isLoading;
   const cmp = explicit ?? (waiting ? null : unpubOk && unpub.data?.files.length ? 'unpublished' : 'last');
   const chg = useQuery({ queryKey: ['papers', 'changes', slug, cmp], enabled: !!cmp, retry: false,
-    queryFn: () => (cmp === 'unpublished' && unpub.data ? Promise.resolve(unpub.data) : api<Changes>(`${base}/changes?against=${encodeURIComponent(cmp!)}`)) });
-  const commits = useQuery({ queryKey: ['papers', 'commits', slug], queryFn: () => api<Commits>(`${base}/commits?limit=30`) });
+    staleTime: STALE,
+    queryFn: () => api<Changes>(`${base}/changes?against=${encodeURIComponent(cmp!)}`) });
+  const commits = useQuery({ queryKey: ['papers', 'commits', slug], staleTime: STALE, queryFn: () => api<Commits>(`${base}/commits?limit=30`) });
   const changedMap = new Map((chg.data?.files ?? []).map((f) => [f.path, f]));
   const sum = chg.data?.files ?? [];
   const latest = [...sum].filter((f) => f.last_at).sort((x, y) => (y.last_at! > x.last_at! ? 1 : -1))[0];
@@ -120,7 +127,7 @@ export function PaperFiles({ slug, linked }: { slug: string; linked?: boolean })
     { value: 'last', label: 'Last change' },
     ...(commits.data?.commits ?? []).map((c) => ({ value: `commit:${c.sha}`, label: `Since ${c.short} · ${c.author} · ${ago(c.at)} · ${c.subject}`.slice(0, 90) })),
   ];
-  const tree = useQuery({ queryKey: ['papers', 'files', slug], queryFn: () => api<Tree>(`${base}/files`) });
+  const tree = useQuery({ queryKey: ['papers', 'files', slug], staleTime: STALE, queryFn: () => api<Tree>(`${base}/files`) });
   return (
     <SectionCard h="auto" title="Files" description="Read only here: agents change files through the paper_files tool."
       action={tree.data && <Badge variant="light" color="gray">{tree.data.count}</Badge>}>
@@ -133,6 +140,7 @@ export function PaperFiles({ slug, linked }: { slug: string; linked?: boolean })
           <Group gap="sm" align="flex-end">
             <Select label="Compare" size="xs" w={{ base: '100%', sm: 420 }} allowDeselect={false} data={options} value={cmp ?? 'last'}
               onChange={(v) => { const n = new URLSearchParams(params); if (v) n.set('cmp', v); setParams(n, { replace: true }); }} />
+            <Button size="xs" variant="default" loading={fetching > 0} onClick={reload}>Refresh</Button>
             <Switch size="sm" label="Changed only" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.currentTarget.checked)} />
           </Group>
           {chg.isLoading || waiting ? <Skeleton h={18} /> : chg.error ? <Alert color="yellow">Could not compare: {chg.error.message}</Alert> : (

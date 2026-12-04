@@ -77,3 +77,19 @@ test('a PDF is stored; a missing text tool is reported, not fatal', async () => 
     expect(['ok', 'unavailable', 'failed', 'empty']).toContain(r.body.text_status);
     expect(read(`${DOCS}/paper.pdf`)).toContain('%PDF');
 });
+
+test('raw serves images and PDFs from context/docs only, to a signed-in admin', async () => {
+    await post({ name: 'dot.png', data: b64('png-bytes') }).expect(201);
+    const raw = (p) => agent.get('/admin/api/papers/demo/raw').query({ path: p });
+    const r = await raw('context/docs/dot.png').expect(200);
+    expect(r.headers['content-type']).toBe('image/png');
+    expect(r.headers['content-disposition']).toMatch(/^inline/);
+    expect(r.headers['x-content-type-options']).toBe('nosniff');
+    expect(r.headers['x-frame-options']).toBe('SAMEORIGIN');
+    expect(r.body.toString()).toBe('png-bytes');
+    await raw('context/docs/INDEX.md').expect(400);
+    await raw('paper/main.tex').expect(400);
+    await raw('context/docs/../../paper/main.tex').expect(400);
+    await raw('context/docs/missing.png').expect(404);
+    await request(app).get('/admin/api/papers/demo/raw').query({ path: 'context/docs/dot.png' }).expect(401);
+});

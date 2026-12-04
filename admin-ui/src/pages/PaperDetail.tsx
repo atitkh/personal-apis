@@ -10,6 +10,7 @@ import { Linked } from '../components/notes';
 import { PageHeader, SectionCard } from '../components/ui';
 import { useDirtyGuard } from '../components/dirty';
 import { PaperAdmin, PaperCore } from './PaperEditors';
+import { PaperDocs } from './PaperDocs';
 import { PaperFiles } from './PaperFiles';
 import { OverleafLink, PaperOverleaf } from './PaperOverleaf';
 import { DeadlineBadge, deadlineWords, PAPER_STATUSES } from './Papers';
@@ -153,6 +154,7 @@ function PaperView({ slug }: { slug: string }) {
           </SectionCard>
         </Grid.Col>
       </Grid>
+      <PaperDocs slug={slug} />
       <PaperFiles slug={slug} linked={!!p.overleaf?.project_id} />
     </Stack>
   );
