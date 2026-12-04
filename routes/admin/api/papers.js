@@ -1,5 +1,6 @@
 const papers = require('../../../services/papers');
 const papersGit = require('../../../services/papersGit');
+const papersChanges = require('../../../services/papersChanges');
 const auto = require('../../../services/papersOverleafAuto');
 const papersOverleaf = require('../../../services/papersOverleaf');
 const paperFolder = require('../../../services/papersScaffold');
@@ -184,6 +185,17 @@ module.exports = (api) => {
         const depth = req.query.depth ? Math.min(Math.max(parseInt(req.query.depth, 10) || 0, 0), 20) : 0;
         const t = papersGit.listFiles(cfg, base, { depth, sub: req.query.path || undefined });
         res.json({ slug: req.params.slug, count: t.files.length, files: t.files.slice(0, 1500), truncated: t.truncated || t.files.length > 1500, warnings });
+    }));
+
+    // Changed files and per-file diffs against the Overleaf mirror or a commit; recent commits for the picker. Read only; nothing goes to the audit log.
+    api.get('/papers/:slug/changes', gitHandler(async (req, res, conn) => {
+        res.json(await papersChanges.changes(papersGit.config(conn), conn, papers.need(conn, req.params.slug).slug, { against: req.query.against }));
+    }));
+    api.get('/papers/:slug/diff', gitHandler(async (req, res, conn) => {
+        res.json(await papersChanges.diff(papersGit.config(conn), conn, papers.need(conn, req.params.slug).slug, { against: req.query.against, path: req.query.path }));
+    }));
+    api.get('/papers/:slug/commits', gitHandler(async (req, res, conn) => {
+        res.json(await papersChanges.commits(papersGit.config(conn), papers.need(conn, req.params.slug).slug, { limit: req.query.limit }));
     }));
 
     api.get('/papers/:slug/file', gitHandler(async (req, res, conn) => {

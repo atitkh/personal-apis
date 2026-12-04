@@ -7,6 +7,7 @@ const papers = require('../../papers');
 const papersGit = require('../../papersGit');
 const auto = require('../../papersOverleafAuto');
 const papersCheck = require('../../papersCheck');
+const papersChanges = require('../../papersChanges');
 const { ToolError } = require('../util');
 
 const ANY = 'The paper is a slug from papers list (or _shared for the shared skills and phrase bank).';
@@ -39,8 +40,9 @@ module.exports = {
         read: { scope: 'papers:read', describe: 'read: one file (paper, path): content and sha256 of the whole file; optional from_line and lines for a window, max_bytes (default 200 KB, at most 1 MB). Binary files return size and hash only' },
         search: { scope: 'papers:read', describe: 'search: find text in one paper (paper) or in all papers (no paper): query literal or regex = true, optional path (a folder or file inside the paper), context (0-5 lines), max_results (default 50, at most 200), ignore_case (default true)' },
         check: { scope: 'papers:read', describe: 'check: citation and reference check of a paper\'s paper/ folder (paper): \\cite keys vs .bib entries (missing, unused, placeholder TODO/FIXME/XXX, duplicates), \\ref vs \\label (undefined, unused, duplicate). No TeX needed' },
+        changes: { scope: 'papers:read', describe: 'changes: the files of a paper that differ (paper, against = unpublished (hub vs the Overleaf mirror) | commit:<sha> | last, default last): path, status added/modified/deleted, binary, size, additions, deletions, last_author, last_at' },
         history: { scope: 'papers:read', describe: 'history: the git commits that touched a file (paper, path; limit 1-100, default 20): commit, author, time, subject' },
-        diff: { scope: 'papers:read', describe: 'diff: what changed in a file (paper, path) between two commits (from, to; to defaults to the working version) or, with neither, in the last commit that touched it' },
+        diff: { scope: 'papers:read', describe: 'diff: with against (unpublished | commit:<sha> | last) the unified diff of one file (paper, path) against the Overleaf mirror or a commit; otherwise what changed in a file (paper, path) between two commits (from, to; to defaults to the working version) or, with neither, in the last commit that touched it' },
         edit: { scope: 'papers:agent-write', write: true, describe: 'edit: change a text file with exact replacements (paper, path, expected_sha256 from read, replacements [{old, new}], optional message = the commit message). Each old text must match exactly once or nothing is written (the error lists candidates); one commit by your key' },
         write: { scope: 'papers:agent-write', write: true, describe: 'write: create a file (create = true) or replace a whole file (expected_sha256 from read) with content (text, at most 2 MB); optional message. One commit by your key' },
         move: { scope: 'papers:agent-write', write: true, describe: 'move: rename or move a file inside the paper folder (paper, path, to); git mv, one commit' },
@@ -51,7 +53,7 @@ module.exports = {
     input(z, actions) {
         const shape = {};
         const has = (...names) => names.some((n) => actions.includes(n));
-        const files = ['tree', 'read', 'search', 'check', 'history', 'diff', 'edit', 'write', 'move', 'delete', 'restore'];
+        const files = ['tree', 'read', 'search', 'check', 'changes', 'history', 'diff', 'edit', 'write', 'move', 'delete', 'restore'];
         if (has(...files)) shape.paper = z.string().max(40).optional().describe('the paper slug (or _shared); search without it covers all papers');
         if (has(...files)) shape.slug = z.string().max(40).optional().describe('same as paper (the name the papers tool uses)');
         if (has('tree', 'read', 'search', 'history', 'diff', 'edit', 'write', 'move', 'delete', 'restore')) shape.path = z.string().max(400).optional().describe('path relative to the paper folder, like paper/main.tex (tree/search: a folder or file inside it)');
@@ -68,6 +70,7 @@ module.exports = {
             shape.max_results = z.number().int().min(1).max(200).optional().describe('search: at most this many hits (default 50)');
             shape.ignore_case = z.boolean().optional().describe('search: ignore case (default true)');
         }
+        if (has('changes', 'diff')) shape.against = z.string().max(60).optional().describe('changes/diff: unpublished, commit:<sha> or last (default last)');
         if (has('history')) shape.limit = z.number().int().min(1).max(100).optional().describe('history: how many commits (default 20)');
         if (has('diff')) {
             shape.from = z.string().max(40).optional().describe('diff: the older commit (hash from history)');
@@ -124,9 +127,12 @@ module.exports = {
                 const files = targets.map((f) => ({ path: f.path, text: papersGit.readFile(cfg, base, f.path, { max_bytes: papersGit.READ_MAX }).content || '' }));
                 return withWarnings({ paper: args.paper, ...papersCheck.check(files) });
             }
+            case 'changes':
+                return withWarnings({ paper: args.paper, ...(await papersChanges.changes(cfg, db, papers.need(db, need(args.paper, 'a paper (slug)')).slug, { against: args.against })) });
             case 'history':
                 return withWarnings({ paper: args.paper, ...(await papersGit.history(cfg, baseOf(args.paper), need(args.path, 'a path'), { limit: args.limit })) });
             case 'diff':
+                if (args.against) return withWarnings({ paper: args.paper, ...(await papersChanges.diff(cfg, db, papers.need(db, need(args.paper, 'a paper (slug)')).slug, { against: args.against, path: need(args.path, 'a path') })) });
                 return withWarnings({ paper: args.paper, ...(await papersGit.diffFile(cfg, baseOf(args.paper), need(args.path, 'a path'), { from: args.from, to: args.to })) });
             case 'edit':
                 return withWarnings({ paper: args.paper, ...(await papersGit.editFile(cfg, baseOf(args.paper), need(args.path, 'a path'), { expected_sha256: args.expected_sha256, replacements: args.replacements, message: args.message }, author)) });
