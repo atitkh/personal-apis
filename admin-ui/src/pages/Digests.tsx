@@ -1,6 +1,6 @@
-import { Alert, Anchor, Button, Card, Drawer, Group, SegmentedControl, Skeleton, Stack, Text, Textarea, TextInput, UnstyledButton } from '@mantine/core';
+import { Alert, Anchor, Box, Button, Card, Drawer, Group, SegmentedControl, Skeleton, Stack, Text, Textarea, TextInput, UnstyledButton } from '@mantine/core';
 import { IconChevronLeft, IconChevronRight, IconNotebook, IconSearch } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
@@ -70,11 +70,18 @@ export function Digests() {
   const base = `/digests/${kind}/${open}`;
   const item = useQuery({ queryKey: ['digests', 'item', kind, open], queryFn: () => api<Digest>(base), enabled: !!open });
   const rows = list.data?.results ?? list.data?.digests ?? [];
+  // The reader's calendar starts on the open day's month and can be paged without moving the list.
+  const [paged, setPaged] = useState('');
+  const calMonth = paged || open.slice(0, 7);
+  const cal = useQuery({
+    queryKey: ['digests', 'list', `kind=daily&from=${calMonth}-01&to=${calMonth}-31&limit=62`], enabled: !!open && kind === 'daily', placeholderData: keepPreviousData,
+    queryFn: () => api<{ digests?: Digest[]; bounds?: { first: string | null } }>(`/digests?kind=daily&from=${calMonth}-01&to=${calMonth}-31&limit=62`),
+  });
   const d = open && item.data?.period === open ? item.data : undefined;
   const known = useMemo(() => { const m: Known = new Map(); fillKnown(m, d?.wikilinks); return m; }, [d?.wikilinks]);
   const reset = () => { setEditing(false); setHistoryOpen(false); };
   const close = () => { set({ period: '' }); reset(); };
-  useEffect(reset, [kind, open]);
+  useEffect(() => { reset(); setPaged(''); }, [kind, open]);
   const step = (n: number) => (kind === 'daily' ? addDays(open, n) : addWeeks(open, n));
   const go = (period: string) => guard(() => { reset(); set({ period, month: kind === 'daily' ? period.slice(0, 7) : '' }); });
   const nextAllowed = !!open && (kind === 'daily' ? step(1) : weekStart(step(1))) <= today();
@@ -118,6 +125,9 @@ export function Digests() {
             <Button size="compact-sm" variant="subtle" leftSection={<IconChevronLeft size={14} />} onClick={() => go(step(-1))}>Previous {kind === 'daily' ? 'day' : 'week'}</Button>
             <Button size="compact-sm" variant="subtle" rightSection={<IconChevronRight size={14} />} disabled={!nextAllowed} onClick={() => go(step(1))}>Next {kind === 'daily' ? 'day' : 'week'}</Button>
           </Group>
+        )}
+        {open && kind === 'daily' && cal.data && (
+          <Box mb="sm"><Coverage month={calMonth} first={cal.data.bounds?.first ?? null} have={new Set(cal.data.digests?.map((r) => r.period))} selected={open} onMonth={setPaged} onPick={(period) => { if (period !== open) go(period); }} /></Box>
         )}
         {item.error && <Alert color="red">{(item.error as Error).message}</Alert>}
         {open && !d && !item.error && <Skeleton h={200} />}

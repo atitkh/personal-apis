@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Card, Checkbox, Drawer, Group, Menu, Modal, Skeleton, Stack, Text, TextInput, NativeSelect } from '@mantine/core';
+import { Alert, Autocomplete, Badge, Button, Card, Checkbox, Drawer, Group, Menu, Modal, Skeleton, Stack, Text, TextInput, NativeSelect } from '@mantine/core';
 import { IconListDetails, IconMoodEmpty, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useState } from 'react';
@@ -134,6 +134,9 @@ export function Lifelog() {
   const adding = params.get('new') ?? '';
   const raw = params.get('raw') === '1';
   const source = params.get('source') ?? '';
+  // The API refuses anything but a short lowercase word, so only that is sent.
+  const kind = params.get('kind') ?? '';
+  const kindParam: Record<string, string> = /^[a-z0-9_-]{1,40}$/.test(kind) ? { kind } : {};
   const set = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch)) if (v) next.set(k, v); else next.delete(k);
@@ -145,8 +148,8 @@ export function Lifelog() {
   const [forgetting, setForgetting] = useState(false);
   const day = useQuery({ queryKey: ['lifelog', 'day', date], queryFn: () => api<Day>(`/lifelog/day/${date}`) });
   const found = useQuery({ queryKey: ['lifelog', 'search', q], queryFn: () => api<{ episodes: Episode[]; total: number }>(`/lifelog/episodes?${new URLSearchParams({ q, limit: '20', status: 'all' })}`), enabled: !!q });
-  const lines = useLines({ local_date: date, order: 'asc', ...(source ? { source } : {}) }, raw && !q);
-  const matches = useLines({ q, order: 'desc', ...(source ? { source } : {}) }, !!q);
+  const lines = useLines({ local_date: date, order: 'asc', ...(source ? { source } : {}), ...kindParam }, raw && !q);
+  const matches = useLines({ q, order: 'desc', ...(source ? { source } : {}), ...kindParam }, !!q);
   const sources = useQuery({ queryKey: ['lifelog', 'sources'], queryFn: () => api<{ sources: Source[] }>('/lifelog/sources') });
   const stats = useQuery({ queryKey: ['lifelog', 'stats'], queryFn: () => api<Stats>('/lifelog/stats') });
   const count = day.data?.observations.count ?? 0;
@@ -208,9 +211,13 @@ export function Lifelog() {
   );
 
   const by = <T extends { count: number }>(list: T[], name: (x: T) => string | null) => list.map((x) => `${name(x) ?? 'unknown'} ${x.count}`).join(', ');
+  const kinds = [...new Set([...(day.data?.observations.by_kind ?? []), ...(matches.data?.pages.flatMap((p) => p.observations) ?? [])].flatMap((x) => (x.kind ? [x.kind] : [])))].sort();
   const picker = (
-    <NativeSelect aria-label="Filter by source" value={source} onChange={(e) => set({ source: e.currentTarget.value })}
-      data={[{ value: '', label: 'All sources' }, ...(sources.data?.sources.filter((x) => x.label).map((x) => ({ value: x.label, label: x.label })) ?? [])]} />
+    <Group grow>
+      <NativeSelect aria-label="Filter by source" value={source} onChange={(e) => set({ source: e.currentTarget.value })}
+        data={[{ value: '', label: 'All sources' }, ...(sources.data?.sources.filter((x) => x.label).map((x) => ({ value: x.label, label: x.label })) ?? [])]} />
+      <Autocomplete aria-label="Filter by kind" placeholder="All kinds" value={kind} data={kinds} maxLength={40} onChange={(v) => set({ kind: v.trim().toLowerCase() })} />
+    </Group>
   );
   const lineList = (list: typeof lines, showDate: boolean, empty: string) => {
     const all = list.data?.pages.flatMap((p) => p.observations) ?? [];
@@ -258,7 +265,7 @@ export function Lifelog() {
           <SectionCard title="24 hours">
             <Stack gap="sm">
               <Suspense fallback={<Skeleton h={160} />}>
-                <DayStrip date={date} tz={tz} episodes={day.data.episodes} times={hourly.data?.map((o) => o.at) ?? []} total={count} onOpen={(id) => set({ id: String(id), new: '' })} />
+                <DayStrip date={date} tz={tz} episodes={day.data.episodes} lines={hourly.data ?? []} total={count} onOpen={(id) => set({ id: String(id), new: '' })} />
               </Suspense>
               <Text size="sm" c="dimmed">{count
                 ? `${count} raw lines from ${by(day.data.observations.by_source, (x) => x.source)}. Kinds: ${by(day.data.observations.by_kind, (x) => x.kind)}. First ${toLocal(day.data.observations.first_at!, tz).slice(11)}, last ${toLocal(day.data.observations.last_at!, tz).slice(11)}.`

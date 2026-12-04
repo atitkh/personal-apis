@@ -24,12 +24,12 @@ export function addWeeks(week: string, n: number): string {
 
 // Which days of a month have a daily digest. One tab stop: arrows move by day and week, Home/End to the
 // ends of the week, PageUp/PageDown by month, Enter opens the day.
-export function Coverage({ month, first, have, onMonth, onPick }: { month: string; first: string | null; have: Set<string>; onMonth: (m: string) => void; onPick: (day: string) => void }) {
+export function Coverage({ month, first, have, selected, onMonth, onPick }: { month: string; first: string | null; have: Set<string>; selected?: string; onMonth: (m: string) => void; onPick: (day: string) => void }) {
   const now = today();
   const min = first ? first.slice(0, 7) : now.slice(0, 7);
   const days = Array.from({ length: daysIn(month) }, (_, i) => clamp(month, i + 1));
   const [cursor, setCursor] = useState('');
-  const stop = days.includes(cursor) ? cursor : days.includes(now) ? now : days[days.length - 1];
+  const stop = days.includes(cursor) ? cursor : selected && days.includes(selected) ? selected : days.includes(now) ? now : days[days.length - 1];
   const grid = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
   useEffect(() => {
@@ -71,8 +71,8 @@ export function Coverage({ month, first, have, onMonth, onPick }: { month: strin
           const s = status(d);
           const word = s === 'have' ? 'digest' : s === 'gap' ? 'missing' : 'nothing expected';
           return (
-            <Button key={d} data-day={d} size="compact-sm" px={0} tabIndex={d === stop ? 0 : -1} aria-label={`${d}: ${word}`} aria-disabled={s !== 'have'}
-              variant={s === 'have' ? 'light' : s === 'gap' ? 'outline' : 'subtle'} color={s === 'have' ? undefined : s === 'gap' ? 'orange' : 'gray'}
+            <Button key={d} data-day={d} size="compact-sm" px={0} tabIndex={d === stop ? 0 : -1} aria-label={`${d}: ${word}`} aria-disabled={s !== 'have'} aria-current={d === selected ? 'date' : undefined}
+              variant={d === selected ? 'filled' : s === 'have' ? 'light' : s === 'gap' ? 'outline' : 'subtle'} color={s === 'have' ? undefined : s === 'gap' ? 'orange' : 'gray'}
               onFocus={() => setCursor(d)} onClick={() => { if (s === 'have') onPick(d); }}>{Number(d.slice(8))}</Button>
           );
         })}

@@ -64,9 +64,9 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 - [x] Edit title, co-authors, tags, projects; files list parity (`views/papersPage.js`). GAP: entity link not editable (no admin route for it)
 
 ## Batch 11: lifelog reading
-- [x] 24-hour strip and day summary (`views/lifelog.js`) (gap: blocks and bars are not colored by kind; strip positions use wall-clock time, so DST days can be off by an hour)
+- [x] 24-hour strip and day summary (`views/lifelog.js`) (blocks and hourly bars are colored by kind, with a legend; gap: strip positions use wall-clock time, so DST days can be off by an hour)
 - [x] Charts / lifelog stats (`views/lifelog.js`, `/lifelog/stats`, `charts.js`) (stats totals plus lines-per-source and per-hour bar charts)
-- [x] Search raw lines across days, source filter (`views/lifelog.js`, `/lifelog/sources`) (gap: no kind filter, as the old per-day panel had)
+- [x] Search raw lines across days, source and kind filters (`views/lifelog.js`, `/lifelog/sources`) (kind is filtered by the server; suggestions come from the chosen day and loaded matches, any kind can be typed)
 - [x] Load more than the first 200 raw lines (`views/lifelog.js`) (200 per page)
 
 ## Batch 12: lifelog linking and clean-up
@@ -77,7 +77,7 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 
 ## Batch 13: digests reading
 - [x] Render markdown, with wikilinks and the Links list (`views/digests.js`, `markdown.js`)
-- [x] Coverage calendar with arrow, PageUp/Down, Home/End keys (`views/digests.js`; coverage calendar replaces the month input) (gap: calendar sits above the list, not in the reader)
+- [x] Coverage calendar with arrow, PageUp/Down, Home/End keys (`views/digests.js`; coverage calendar replaces the month input) (calendar is above the list and, for daily digests, in the reader with the open day marked)
 - [x] Previous / next day or week (`views/digests.js`)
 
 ## Batch 14: digests editing and history
