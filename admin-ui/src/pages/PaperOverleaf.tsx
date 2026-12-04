@@ -114,7 +114,7 @@ export function PaperOverleaf({ slug, link }: { slug: string; link?: OverleafLin
             <Actions>
               <Button variant="default" loading={busy === 'test'} disabled={!saved || dirty || !!busy} onClick={check}>Test</Button>
               <Button variant="default" loading={busy === 'pull'} disabled={!saved || dirty || !!busy} onClick={pull}>Pull now</Button>
-              <Button variant="default" disabled={!saved || dirty || !!busy || !!s?.conflicts.length || (!!s && !s.published_pending)} onClick={() => setPubOpen(true)}>Publish to Overleaf</Button>
+              <Button variant="default" disabled={!saved || dirty || !!busy || !!s?.conflicts.length} onClick={() => setPubOpen(true)}>Publish to Overleaf</Button>
               <Button type="submit" loading={busy === 'save'} disabled={!dirty || !!busy}>Save</Button>
             </Actions>
           </Stack>
