@@ -11,6 +11,9 @@ FROM node:20
 ENV NODE_ENV=production
 ENV PORT=3000
 
+# pdftotext: the text copy of uploaded PDF context documents, so agents can search them.
+RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils && rm -rf /var/lib/apt/lists/*
+
 # Production dependencies live in the image, outside the app folder, so the compose file can bind-mount the source over
 # /home/node/app (code and dashboard files are served from disk) without hiding them. Rebuild the image only when
 # package.json or package-lock.json change: `docker compose build`. Nothing is installed when the container starts.
