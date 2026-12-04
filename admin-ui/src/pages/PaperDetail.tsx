@@ -7,6 +7,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { Linked } from '../components/notes';
 import { PageHeader, SectionCard } from '../components/ui';
+import { useDirtyGuard } from '../components/dirty';
 import { PaperFiles } from './PaperFiles';
 import { OverleafLink, PaperOverleaf } from './PaperOverleaf';
 import { DeadlineBadge, deadlineWords, PAPER_STATUSES } from './Papers';
@@ -42,6 +43,7 @@ function Facts({ p, save }: { p: Detail; save: (body: Patch) => Promise<boolean>
   if (venue.trim() !== (p.venue ?? '')) changes.venue = venue.trim();
   if (deadline.trim() !== (p.deadline ?? '')) changes.deadline = deadline.trim();
   const dirty = Object.keys(changes).length > 0;
+  useDirtyGuard(dirty);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!dirty) return;

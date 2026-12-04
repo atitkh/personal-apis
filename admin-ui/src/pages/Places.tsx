@@ -7,6 +7,7 @@ import { Linked } from '../components/notes';
 import { api } from '../api';
 import { Field, RecordForm, valuesOf } from '../components/fields';
 import { Ask, ConfirmModal, DeleteModal, Doomed,  Revision, toast, useAct, HistoryCompare } from '../components/records';
+import { guard } from '../components/dirty';
 import { EmptyState, PageHeader } from '../components/ui';
 
 interface Rule { id: number; type: string; value: string | null; lat: number | null; lon: number | null; radius_m: number | null; exclude: boolean | number; priority: number }
@@ -122,14 +123,14 @@ export function Places() {
         </SimpleGrid>
       )}
 
-      <Drawer opened={adding || !!names} onClose={() => { setNames(null); set({ new: '' }); }} position="right" size="md" title={names ? `Name ${seenAt(names)}` : 'New place'} closeOnClickOutside={false}>
+      <Drawer opened={adding || !!names} onClose={() => guard(() => { setNames(null); set({ new: '' }); })} position="right" size="md" title={names ? `Name ${seenAt(names)}` : 'New place'} closeOnClickOutside={false}>
         {(adding || names) && <RecordForm key={names?.id ?? 'new'} fields={placeFields} initial={{ label: '', kind: 'other', notes: '' }} submit={names ? 'Name it' : 'Add place'}
           onSave={async (changed) => {
             const body = { kind: 'other', ...changed };
             if (await act(() => send('POST', names ? `/places/suggestions/${names.id}/accept` : '/places', body), 'Saved')) { setNames(null); set({ new: '' }); }
           }} />}
       </Drawer>
-      <Drawer opened={!!openId} onClose={close} position="right" size="lg" title={d?.label ?? 'Place'} closeOnClickOutside={false}>
+      <Drawer opened={!!openId} onClose={() => guard(close)} position="right" size="lg" title={d?.label ?? 'Place'} closeOnClickOutside={false}>
         {item.error && <Alert color="red">{(item.error as Error).message}</Alert>}
         {openId && !d && !item.error && <Skeleton h={200} />}
         {d && (

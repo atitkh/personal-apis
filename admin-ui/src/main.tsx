@@ -15,6 +15,7 @@ import '@mantine/spotlight/styles.css';
 import './theme.css';
 import { cssVariables, theme } from './theme';
 import { App } from './App';
+import { DirtyHost } from './components/dirty';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
 
@@ -22,6 +23,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <MantineProvider theme={theme} cssVariablesResolver={cssVariables} defaultColorScheme="dark">
       <Notifications />
+      <DirtyHost />
       <QueryClientProvider client={queryClient}>
         <HashRouter>
           <App />

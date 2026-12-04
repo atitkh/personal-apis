@@ -6,6 +6,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Linked } from '../components/notes';
 import { api, ApiError } from '../api';
 import { Ask, ConfirmModal, DeleteModal, Doomed,  Revision, toast, useAct, HistoryCompare } from '../components/records';
+import { guard, useDirtyGuard } from '../components/dirty';
 import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui';
 
 interface Pref { id: number; area: string; key: string; value: string; notes?: string | null; rev?: number; removed?: boolean; history?: Revision[] }
@@ -26,6 +27,7 @@ const clean = (v: Values) => ({ area: v.area, key: slug(v.key), value: v.value.t
 
 function PrefForm({ initial, create, onSave }: { initial: Values; create: boolean; onSave: (body: Record<string, unknown>) => Promise<unknown> }) {
   const [v, setV] = useState(initial);
+  useDirtyGuard(JSON.stringify(v) !== JSON.stringify(initial));
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const put = (k: keyof Values) => (value: string) => setV((old) => ({ ...old, [k]: value }));
@@ -156,7 +158,7 @@ export function Preferences() {
         </SimpleGrid>
       )}
 
-      <Drawer opened={adding} onClose={() => set({ new: '' })} position="right" size="md" title="Add preference" closeOnClickOutside={false}>
+      <Drawer opened={adding} onClose={() => guard(() => set({ new: '' }))} position="right" size="md" title="Add preference" closeOnClickOutside={false}>
         {adding && <PrefForm initial={prefill} create onSave={async (body) => {
           await post('/preferences', body);
           toast('Preference saved');
@@ -166,7 +168,7 @@ export function Preferences() {
         }} />}
       </Drawer>
 
-      <Drawer opened={!!openId} onClose={() => set({ id: '' })} position="right" size="md" title={d ? words(d.key) : 'Preference'} closeOnClickOutside={false}>
+      <Drawer opened={!!openId} onClose={() => guard(() => set({ id: '' }))} position="right" size="md" title={d ? words(d.key) : 'Preference'} closeOnClickOutside={false}>
         {item.error ? <Alert color="red">{(item.error as Error).message}</Alert> : !d ? <Skeleton h={200} /> : (
           <Stack gap="lg">
             {d.removed ? (

@@ -7,6 +7,7 @@ import { Linked } from '../components/notes';
 import { api } from '../api';
 import { Field, RecordForm, Values } from '../components/fields';
 import { Ask, ConfirmModal, DeleteModal, Doomed,  Revision, toast, useAct, when, HistoryCompare } from '../components/records';
+import { guard } from '../components/dirty';
 import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui';
 
 interface Episode { id: number; kind: string; title: string; start_at: string; end_at: string | null; local_date: string; place: string | null; detail: string | null; confidence: number | null; status: string; observation_count: number; rev: number; history?: Revision[]; observations?: Line[] }
@@ -112,14 +113,14 @@ export function Lifelog() {
         </>
       )}
 
-      <Drawer opened={!!adding} onClose={() => set({ new: '' })} position="right" size="lg" title={adding === 'note' ? 'Add note' : 'New episode'} closeOnClickOutside={false}>
+      <Drawer opened={!!adding} onClose={() => guard(() => set({ new: '' }))} position="right" size="lg" title={adding === 'note' ? 'Add note' : 'New episode'} closeOnClickOutside={false}>
         {adding && day.data && <RecordForm key={adding} fields={adding === 'note' ? NOTE : EPISODE} initial={first} submit="Add"
           onSave={async (changed) => {
             const body = typed({ ...first, ...changed }, tz);
             if (await act(() => send('POST', adding === 'note' ? '/lifelog/observations' : '/lifelog/episodes', body), 'Added')) set({ new: '' });
           }} />}
       </Drawer>
-      <Drawer opened={!!openId} onClose={() => set({ id: '' })} position="right" size="lg" title={d?.title ?? 'Episode'} closeOnClickOutside={false}>
+      <Drawer opened={!!openId} onClose={() => guard(() => set({ id: '' }))} position="right" size="lg" title={d?.title ?? 'Episode'} closeOnClickOutside={false}>
         {item.error && <Alert color="red">{(item.error as Error).message}</Alert>}
         {openId && !d && !item.error && <Skeleton h={200} />}
         {d && (

@@ -1,22 +1,25 @@
 import { Alert, Button, Card, Drawer, Group, SegmentedControl, Skeleton, Stack, Text, Textarea, TextInput, UnstyledButton } from '@mantine/core';
 import { IconNotebook, IconSearch } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { Ask, ConfirmModal, DeleteModal, Doomed, History, Revision, toast, useAct } from '../components/records';
+import { guard, useDirtyGuard } from '../components/dirty';
 import { Linked } from '../components/notes';
 import { EmptyState, PageHeader } from '../components/ui';
 
 interface Digest { kind: string; period: string; rev: number; chars?: number; snippet?: string; body?: string; revisions?: number; history?: Revision[] }
 
-function Editor({ body, onSave }: { body: string; onSave: (body: string, note: string) => Promise<boolean> }) {
+function Editor({ body, onSave, onCancel }: { body: string; onSave: (body: string, note: string) => Promise<boolean>; onCancel: () => void }) {
   const [text, setText] = useState(body);
   const [note, setNote] = useState('');
+  useDirtyGuard(text !== body);
+  const esc = (e: React.KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); guard(onCancel, 'Leave without saving?'); } };
   return (
-    <Stack gap="sm">
-      <Textarea aria-label="Digest text" autosize minRows={12} maxRows={30} value={text} onChange={(e) => setText(e.currentTarget.value)} />
-      <TextInput label="Why (optional)" value={note} onChange={(e) => setNote(e.currentTarget.value)} />
+    <Stack gap="sm" onKeyDown={esc}>
+      <Textarea data-mantine-stop-propagation aria-label="Digest text" autosize minRows={12} maxRows={30} value={text} onChange={(e) => setText(e.currentTarget.value)} />
+      <TextInput data-mantine-stop-propagation label="Why (optional)" value={note} onChange={(e) => setNote(e.currentTarget.value)} />
       <Group justify="flex-end"><Button disabled={text === body} onClick={() => onSave(text, note)}>Save</Button></Group>
     </Stack>
   );
@@ -78,16 +81,16 @@ export function Digests() {
           ))}
         </Stack>
       )}
-      <Drawer opened={!!open} onClose={close} position="right" size="xl" title={`${kind === 'daily' ? 'Daily' : 'Weekly'} digest ${open}`} closeOnClickOutside={false}>
+      <Drawer opened={!!open} onClose={() => guard(close)} position="right" size="xl" title={`${kind === 'daily' ? 'Daily' : 'Weekly'} digest ${open}`} closeOnClickOutside={false}>
         {item.error && <Alert color="red">{(item.error as Error).message}</Alert>}
         {open && !d && !item.error && <Skeleton h={200} />}
         {d && (
           <Stack gap="md">
             {viewRev > 0 && <Alert>Viewing revision {viewRev}. <Button size="compact-xs" variant="subtle" onClick={() => setViewRev(0)}>Back to current</Button></Alert>}
-            {editing ? <Editor body={d.body ?? ''} onSave={async (body, note) => { const ok = await act(() => send('PATCH', base, { body, note }), 'Saved'); if (ok) setEditing(false); return ok; }} />
+            {editing ? <Editor body={d.body ?? ''} onSave={async (body, note) => { const ok = await act(() => send('PATCH', base, { body, note }), 'Saved'); if (ok) setEditing(false); return ok; }} onCancel={() => setEditing(false)} />
               : <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{d.body}</Text>}
             <Group gap="xs">
-              {!viewRev && <Button variant="light" onClick={() => setEditing(!editing)}>{editing ? 'Stop editing' : 'Edit'}</Button>}
+              {!viewRev && <Button variant="light" onClick={() => (editing ? guard(() => setEditing(false), 'Leave without saving?') : setEditing(true))}>{editing ? 'Stop editing' : 'Edit'}</Button>}
               <Button variant="subtle" color="red" onClick={destroy}>Delete</Button>
             </Group>
             <Linked domain="digests" id={`${kind}/${open}`} />

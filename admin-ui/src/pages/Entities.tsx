@@ -7,6 +7,7 @@ import { api } from '../api';
 import { Field, RecordForm, valuesOf } from '../components/fields';
 import { Linked } from '../components/notes';
 import { Ask, ConfirmModal, DeleteModal, Doomed, History, Revision, toast, useAct, when } from '../components/records';
+import { guard } from '../components/dirty';
 import { EmptyState, PageHeader, SectionCard } from '../components/ui';
 
 const KINDS: [string, string][] = [['person', 'Person'], ['project', 'Project'], ['organization', 'Organization'], ['topic', 'Topic'], ['device', 'Device'], ['network', 'Network'], ['service', 'Service'], ['other', 'Other']];
@@ -196,11 +197,11 @@ export function Entities() {
         </Stack>
       )}
 
-      <Drawer opened={adding} onClose={() => set({ new: '' })} position="right" size="md" title="New entity" closeOnClickOutside={false}>
+      <Drawer opened={adding} onClose={() => guard(() => set({ new: '' }))} position="right" size="md" title="New entity" closeOnClickOutside={false}>
         {adding && <RecordForm fields={FIELDS} initial={{ kind: kind || 'person', name: '', aliases: '', notes: '' }} submit="Add entity"
           onSave={(c) => act(async () => { await send('POST', '/entities', bodyOf({ kind: kind || 'person', ...c })); set({ new: '' }); }, 'Entity added')} />}
       </Drawer>
-      <Drawer opened={!!accepting} onClose={() => setAccepting(null)} position="right" size="md" title="Add as an entity">
+      <Drawer opened={!!accepting} onClose={() => guard(() => setAccepting(null))} position="right" size="md" title="Add as an entity">
         {accepting && <RecordForm key={accepting.id} fields={FIELDS} initial={{ kind: accepting.kind && KIND[accepting.kind] ? accepting.kind : 'person', name: accepting.name, aliases: '', notes: '' }} submit="Add entity"
           onSave={(c) => act(async () => {
             const body = { kind: accepting.kind && KIND[accepting.kind] ? accepting.kind : 'person', name: accepting.name, notes: null, ...c, aliases: c.aliases ?? '' };
@@ -221,7 +222,7 @@ export function Entities() {
           <Button disabled={!into} onClick={preview}>Preview</Button>
         </Stack>
       </Modal>
-      <Drawer opened={!!openId} onClose={close} position="right" size="lg" title={d?.name ?? 'Entity'} closeOnClickOutside={false}>
+      <Drawer opened={!!openId} onClose={() => guard(close)} position="right" size="lg" title={d?.name ?? 'Entity'} closeOnClickOutside={false}>
         {item.error && <Alert color="red">{(item.error as Error).message}</Alert>}
         {item.isLoading && <Skeleton h={200} />}
         {d && (

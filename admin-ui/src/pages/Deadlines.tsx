@@ -6,6 +6,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Linked } from '../components/notes';
 import { api, ApiError } from '../api';
 import { Ask, ConfirmModal, DeleteModal, Doomed, History, Revision, toast, useAct } from '../components/records';
+import { guard, useDirtyGuard } from '../components/dirty';
 import { EmptyState, PageHeader, StatCard } from '../components/ui';
 
 interface Deadline {
@@ -102,6 +103,7 @@ function DeadlineForm({ item, onSave }: { item?: Deadline; onSave: (body: Record
   const [v, setV] = useState(() => startValues(item));
   const [touched, setTouched] = useState(() => !!item && (item.lead_days !== (WINDOWS[item.kind] ?? WINDOWS.other)[0] || item.urgent_days !== (WINDOWS[item.kind] ?? WINDOWS.other)[1]));
   const [showRef, setShowRef] = useState(false);
+  useDirtyGuard(JSON.stringify(v) !== JSON.stringify(startValues(item)));
   const [error, setError] = useState<[string, string] | null>(null);
   const [busy, setBusy] = useState(false);
   const put = (k: keyof Values, value: string) => setV((old) => ({ ...old, [k]: value }));
@@ -342,7 +344,7 @@ export function Deadlines() {
       )}
       {total > rows.length && <Text size="xs" c="dimmed">Showing the first {rows.length} of {total} deadlines.</Text>}
 
-      <Drawer opened={adding} onClose={() => set({ new: '' })} position="right" size="lg" title="Add deadline" closeOnClickOutside={false}>
+      <Drawer opened={adding} onClose={() => guard(() => set({ new: '' }))} position="right" size="lg" title="Add deadline" closeOnClickOutside={false}>
         {adding && <DeadlineForm onSave={async (body) => {
           await post('/deadlines', body);
           set({ new: '' });
@@ -350,7 +352,7 @@ export function Deadlines() {
         }} />}
       </Drawer>
 
-      <Drawer opened={!!openId} onClose={() => set({ id: '' })} position="right" size="lg" title={it?.title ?? 'Deadline'} closeOnClickOutside={false}>
+      <Drawer opened={!!openId} onClose={() => guard(() => set({ id: '' }))} position="right" size="lg" title={it?.title ?? 'Deadline'} closeOnClickOutside={false}>
         {item.error ? <Alert color="red">{(item.error as Error).message}</Alert> : !it ? <Skeleton h={300} /> : (
           <Stack gap="lg">
             <Group gap="xs">

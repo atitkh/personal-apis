@@ -6,6 +6,7 @@ import { ReactNode, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { PageHeader, SectionCard } from '../components/ui';
+import { guard, useDirtyGuard } from '../components/dirty';
 import { ProjectLog } from './ProjectLog';
 import { STATUSES } from './Projects';
 
@@ -83,6 +84,7 @@ export const Fact = ({ label, children }: { label: string; children: ReactNode }
 export function EditableText({ title, value, max, save }: { title: string; value: string | null; max: number; save: (v: string) => Promise<boolean> }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  useDirtyGuard(draft !== null && draft.trim() !== (value ?? ''));
   const commit = async () => {
     if (draft === null) return;
     setSaving(true);
@@ -101,7 +103,7 @@ export function EditableText({ title, value, max, save }: { title: string; value
         <Stack gap="xs">
           <Textarea aria-label={title} autosize minRows={2} maxLength={max} autoFocus value={draft} onChange={(e) => setDraft(e.currentTarget.value)} />
           <Group justify="flex-end" gap="xs">
-            <Button size="xs" variant="default" disabled={saving} onClick={() => setDraft(null)}>Cancel</Button>
+            <Button size="xs" variant="default" disabled={saving} onClick={() => guard(() => setDraft(null), 'Leave without saving?')}>Cancel</Button>
             <Button size="xs" loading={saving} disabled={draft.trim() === (value ?? '')} onClick={commit}>Save</Button>
           </Group>
         </Stack>

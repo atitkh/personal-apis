@@ -1,5 +1,6 @@
 import { Button, Group, PasswordInput, Select, SimpleGrid, Stack, Textarea, TextInput } from '@mantine/core';
 import { FormEvent, useState } from 'react';
+import { useDirtyGuard } from './dirty';
 
 export interface Field { name: string; label: string; type?: 'date' | 'datetime-local' | 'password' | 'textarea' | 'select'; options?: [string, string][]; help?: string; required?: boolean; wide?: boolean }
 export type Values = Record<string, string>;
@@ -13,6 +14,7 @@ export const valuesOf = (fields: Field[], source: object): Values => Object.from
 export function RecordForm({ fields, initial, submit, onSave }: { fields: Field[]; initial: Values; submit: string; onSave: (changed: Record<string, string | null>) => Promise<unknown> }) {
   const [values, setValues] = useState<Values>(initial);
   const [busy, setBusy] = useState(false);
+  useDirtyGuard(fields.some((f) => (values[f.name] ?? '').trim() !== (initial[f.name] ?? '').trim()));
   const send = async (e: FormEvent) => {
     e.preventDefault();
     const changed = Object.fromEntries(fields.map((f) => [f.name, (values[f.name] ?? '').trim()] as const)

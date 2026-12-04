@@ -7,6 +7,7 @@ import { Linked } from '../components/notes';
 import { api } from '../api';
 import { Field, RecordForm, valuesOf } from '../components/fields';
 import { Ask, ConfirmModal, DeleteModal, Doomed,  Revision, useAct, HistoryCompare } from '../components/records';
+import { guard } from '../components/dirty';
 import { EmptyState, PageHeader } from '../components/ui';
 import { Flight, flightName } from './Flights';
 
@@ -148,7 +149,7 @@ export function Trips() {
           ))}
         </SimpleGrid>
       )}
-      <Drawer opened={adding || !!openId} onClose={close} position="right" size="lg" title={adding ? 'New trip' : t?.title ?? 'Trip'}>
+      <Drawer opened={adding || !!openId} onClose={() => guard(close)} position="right" size="lg" title={adding ? 'New trip' : t?.title ?? 'Trip'}>
         {adding ? (
           <RecordForm key="new" fields={FIELDS} initial={{ kind: 'leisure' }} submit="Create trip" onSave={(c) => act(async () => { await api('/trips', post({ kind: 'leisure', ...c })); close(); }, 'Trip created')} />
         ) : item.error ? <Alert color="red">{(item.error as Error).message}</Alert> : !t ? <Skeleton h={300} /> : (

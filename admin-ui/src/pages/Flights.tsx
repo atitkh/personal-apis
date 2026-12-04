@@ -7,6 +7,7 @@ import { Linked } from '../components/notes';
 import { api } from '../api';
 import { Field, RecordForm, valuesOf } from '../components/fields';
 import { Ask, ConfirmModal, DeleteModal, Doomed,  Revision, useAct, HistoryCompare } from '../components/records';
+import { guard } from '../components/dirty';
 import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui';
 
 export interface Flight {
@@ -181,7 +182,7 @@ export function Flights() {
           {list.data && list.data.total > all.length && <Text size="xs" c="dimmed">Showing {all.length} of {list.data.total}.</Text>}
         </Card>
       )}
-      <Drawer opened={adding || !!openId} onClose={close} position="right" size="lg" title={adding ? 'Add flight' : f ? `${flightName(f)} ${f.origin_iata} → ${f.dest_iata}` : 'Flight'}>
+      <Drawer opened={adding || !!openId} onClose={() => guard(close)} position="right" size="lg" title={adding ? 'Add flight' : f ? `${flightName(f)} ${f.origin_iata} → ${f.dest_iata}` : 'Flight'}>
         {adding ? (
           <RecordForm key="new" fields={fields} initial={{ status: 'auto' }} submit="Add flight" onSave={(c) => act(async () => { await api('/flights', { method: 'POST', body: body(c) }); close(); }, 'Flight added')} />
         ) : item.error ? <Alert color="red">{(item.error as Error).message}</Alert> : !f ? <Skeleton h={300} /> : (

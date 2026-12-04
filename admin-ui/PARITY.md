@@ -19,10 +19,10 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 - [x] History Compare (field diff, HistoryCompare in records.tsx) on trips, flights, preferences, places, lifelog; deadlines, machines, digests already had it; wherever the new History offers only Restore (`views/deadlines.js`, `views/trips.js`) (check per page)
 
 ## Batch 3: unsaved changes and forms
-- [ ] "Discard your changes?" guard on all record drawers (flights, deadlines, trips, places, preferences, entities, lifelog) (`ui.js`)
-- [ ] "Leave without saving?" on project, paper and machine editors (`views/projectsPage.js`, `views/papersPage.js`, `views/machinesPage.js`)
-- [ ] Same guard in the digest editor, and Esc cancels editing (`views/digests.js`)
-- [ ] Booking and document references masked until Show (`views/flights.js`, `views/deadlines.js`, `views/trips.js`) (check)
+- [x] "Discard your changes?" guard on all record drawers (flights, deadlines, trips, places, preferences, entities, lifelog) (`ui.js`)
+- [x] "Leave without saving?" on project, paper and machine editors (`views/projectsPage.js`, `views/papersPage.js`, `views/machinesPage.js`) (gap: only the text editors, paper facts and machine form are guarded; list-style project editors are not)
+- [x] Same guard in the digest editor, and Esc cancels editing (`views/digests.js`)
+- [x] Booking and document references masked until Show (`views/flights.js`, `views/deadlines.js`, `views/trips.js`) (masked with Show toggle as in the old admin; the value arrives with the record, not fetched on click. In-app link clicks are guarded; browser back and programmatic navigation are not)
 
 ## Batch 4: flights data entry
 - [ ] Airport autocomplete on From and To (`views/flights.js`, `/flights/airports`)
