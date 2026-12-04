@@ -47,6 +47,61 @@ const formValues = (f: Partial<Flight> & Record<string, unknown>) => valuesOf(FI
   ...f, sched_dep: f.dep_local, sched_arr: f.arr_local, actual_dep: localTime(f.actual_dep, f.dep_tz), actual_arr: localTime(f.actual_arr, f.arr_tz), status: f.status_override || 'auto',
 });
 
+const LIVE_TITLE: Record<string, string> = {
+  actual_dep: 'Actual departure', actual_arr: 'Actual arrival', est_dep: 'Estimated departure', est_arr: 'Estimated arrival', dep_terminal: 'Departure terminal', dep_gate: 'Departure gate',
+  arr_terminal: 'Arrival terminal', arr_gate: 'Arrival gate', baggage_belt: 'Baggage belt', aircraft_type: 'Aircraft', aircraft_reg: 'Registration',
+};
+interface RefreshResult { status?: string; sources?: unknown[]; results: { source: string; result: string; detail?: string }[] }
+const RESULT_WORDS: Record<string, (d?: string) => string> = {
+  updated: (d) => `updated${d ? `: ${d.split(', ').map((k) => (LIVE_TITLE[k] || k).toLowerCase()).join(', ')}` : ''}`, unchanged: () => 'nothing new',
+  skipped_recent: (d) => `skipped, looked up recently${d ? ` (${d})` : ''}`, skipped_old: () => 'skipped, the flight left over 30 days ago',
+  cap_reached: (d) => `skipped, monthly cap reached${d ? ` (${d})` : ''}`, not_configured: () => 'not configured, no key is set', error: (d) => `failed${d ? `: ${d}` : ''}`,
+};
+// The clock at an airport for a UTC instant; the date is added when it is not the scheduled day.
+const clock = (iso: unknown, tz: unknown, sched: unknown) => {
+  if (!iso) return null;
+  const at = (v: unknown) => { try { return new Date(String(v)).toLocaleString('sv-SE', { timeZone: String(tz || 'UTC'), hour12: false }).slice(0, 16); } catch { return String(v).slice(0, 16).replace('T', ' '); } };
+  const t = at(iso);
+  return !sched || at(sched).slice(0, 10) === t.slice(0, 10) ? t.slice(11) : t.slice(5);
+};
+function LiveBlock({ f, setAsk, act }: { f: Flight & Record<string, unknown>; setAsk: (a: Ask) => void; act: (w: () => Promise<unknown>, d?: string) => Promise<boolean> }) {
+  const [res, setRes] = useState<{ r?: RefreshResult; err?: string; at: Date } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const s = (k: string) => (f[k] == null || f[k] === '' ? null : String(f[k]));
+  const delay = typeof f.delay_min === 'number' ? f.delay_min : null;
+  const locked = Array.isArray(f.locked_fields) ? (f.locked_fields as string[]) : [];
+  const col = (title: string, rows: [string, string | null][]) => (
+    <div><Text fw={600} size="sm">{title}</Text>{rows.filter(([, v]) => v).map(([k, v]) => <Text size="sm" key={k}><Text span c="dimmed">{k}: </Text>{v}</Text>)}</div>
+  );
+  const run = async (force: boolean) => {
+    setBusy(true);
+    try { const r = await api<RefreshResult>(`/flights/${f.id}/refresh`, post({ force })); setRes({ r, at: new Date() }); await act(async () => undefined); }
+    catch (e) { setRes({ err: (e as Error).message, at: new Date() }); } finally { setBusy(false); }
+  };
+  const ask = (force: boolean) => setAsk({ title: force ? 'Force a refresh?' : 'Refresh from the data source?', body: `Looks this flight up now. This may use a call on a paid data source${force ? ', even if it was checked under 6 hours ago or the flight is over 30 days old' : ''}.`, confirm: 'Refresh', run: () => run(force) });
+  return (
+    <Card withBorder><Stack gap="xs">
+      <Group justify="space-between"><Text fw={600}>Live details</Text>
+        <Group gap="xs">{delay !== null && <Badge color={delay >= 15 ? 'red' : delay > 0 ? 'yellow' : 'green'} variant="light">{delay === 0 ? 'on time' : delay > 0 ? `+${delay} min` : `${-delay} min early`}</Badge>}
+          {f.source_says_cancelled ? <Badge color="orange" variant="light">A source says cancelled</Badge> : null}</Group></Group>
+      {f.source_says_cancelled ? <Text size="sm" c="dimmed">A data source reports this flight as cancelled. Set the status yourself if it is true.</Text> : null}
+      <SimpleGrid cols={2}>
+        {col('Departure', [['Scheduled', clock(f.sched_dep, f.dep_tz, f.sched_dep)], ['Estimated', clock(f.est_dep, f.dep_tz, f.sched_dep)], ['Actual', clock(f.actual_dep, f.dep_tz, f.sched_dep)], ['Time zone', s('dep_tz')], ['Terminal', s('dep_terminal')], ['Gate', s('dep_gate')]])}
+        {col('Arrival', [['Scheduled', clock(f.sched_arr, f.arr_tz, f.sched_arr)], ['Estimated', clock(f.est_arr, f.arr_tz, f.sched_arr)], ['Actual', clock(f.actual_arr, f.arr_tz, f.sched_arr)], ['Time zone', s('arr_tz')], ['Terminal', s('arr_terminal')], ['Gate', s('arr_gate')], ['Baggage belt', s('baggage_belt')]])}
+      </SimpleGrid>
+      {(s('aircraft_type') || s('aircraft_reg')) && <Text size="sm"><Text span c="dimmed">Aircraft: </Text>{[s('aircraft_type'), s('aircraft_reg')].filter(Boolean).join(', ')}</Text>}
+      {locked.length > 0 && <Stack gap={4}>{locked.map((k) => (
+        <Group key={k} gap="xs"><Badge variant="light" color="gray">Edited by hand</Badge><Text size="sm">{LIVE_TITLE[k] || k}: sources will not overwrite it.</Text>
+          <Button size="compact-xs" variant="subtle" aria-label={`Unlock ${LIVE_TITLE[k] || k}`} onClick={() => act(() => api(`/flights/${f.id}`, { method: 'PATCH', body: JSON.stringify({ unlock: [k] }) }), `${LIVE_TITLE[k] || k} unlocked: sources may fill it again`)}>Unlock</Button></Group>))}</Stack>}
+      <Group gap="xs"><Button size="xs" variant="default" loading={busy} onClick={() => ask(false)}>Refresh from sources</Button>
+        <Button size="xs" variant="subtle" disabled={busy} onClick={() => ask(true)}>Force</Button></Group>
+      {res && <Alert color={res.err ? 'red' : 'blue'} title={res.err ? 'Refresh failed' : res.r?.results.length ? (res.r.status === 'updated' ? 'Updated from the sources' : 'Nothing new from the sources') : 'No source is switched on, so nothing was looked up.'}>
+        <Text size="xs" c="dimmed">Last refreshed {res.at.toLocaleString()}</Text>{res.err && <Text size="sm">{res.err}</Text>}
+        {res.r?.results.map((r) => <Text size="sm" key={r.source}><b>{r.source}: </b>{(RESULT_WORDS[r.result] ?? ((d) => `${r.result}${d ? ` ${d}` : ''}`))(r.detail)}</Text>)}</Alert>}
+    </Stack></Card>
+  );
+}
+
 // A duplicate answer from the server carries the id of the flight already held.
 const dupOf = (e: unknown) => (e instanceof ApiError && e.data.code === 'duplicate' ? Number((e.data as { id?: number }).id) || 0 : 0);
 function DupNotice({ id, onOpen }: { id: number; onOpen: (id: number) => void }) {
@@ -225,6 +280,7 @@ export function Flights() {
           </Stack>
         ) : item.error ? <Alert color="red">{(item.error as Error).message}</Alert> : !f ? <Skeleton h={300} /> : (
           <Stack>
+            <LiveBlock f={f} setAsk={setAsk} act={act} />
             <RecordForm key={`${f.id}-${f.rev}`} fields={fields} initial={{ ...formValues(f), trip_id: String(f.trip_id ?? '') }} submit="Save"
               onSave={(c) => act(() => api(`/flights/${f.id}`, { method: 'PATCH', body: body(c) }), 'Flight saved')} />
             <Linked domain="flights" id={f.id} />

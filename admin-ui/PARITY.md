@@ -32,9 +32,9 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 - [x] Passport and table filters in the URL (year, airport, airline, status), km/mi unit (`views/flights.js`, `passport.js`)
 
 ## Batch 5: live tracking
-- [ ] Refresh a flight from the data source (`views/flights.js`, `/flights/:id/refresh`)
-- [ ] Live details: delay chip, terminals, gates, baggage belt, aircraft (`flightlive.js`)
-- [ ] Locked fields with unlock, and source-says-cancelled hint (`flightlive.js`)
+- [x] Refresh a flight from the data source (`views/flights.js`, `/flights/:id/refresh`)
+- [x] Live details: delay chip, terminals, gates, baggage belt, aircraft (`flightlive.js`)
+- [x] Locked fields with unlock, and source-says-cancelled hint (`flightlive.js`). Gaps: no by-hand edit of estimated times, terminals, gates, belt or registration; "last refreshed" shows only this session's refresh (no stored timestamp used)
 
 ## Batch 6: flight maps
 - [ ] Flat route map with labels (`mapviews.js`, `worldmap.js`)
