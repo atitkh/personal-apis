@@ -8,6 +8,7 @@ import { api, ApiError } from '../api';
 import { AirportInput } from '../components/fields';
 import { Field, RecordForm, valuesOf } from '../components/fields';
 import { Ask, ConfirmModal, DeleteModal, Doomed,  Revision, useAct, HistoryCompare } from '../components/records';
+import type { MapView } from './FlightMap';
 import { guard } from '../components/dirty';
 import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui';
 
@@ -130,7 +131,7 @@ export function FlightTable({ rows, unit, onOpen }: { rows: Flight[]; unit: stri
   );
 }
 
-function Passport({ year, unit, onYear, airport, mapView, onMapView }: { year: string; unit: string; onYear: (y: string) => void; airport: string; mapView: 'routes' | 'heat'; onMapView: (v: 'routes' | 'heat') => void }) {
+function Passport({ year, unit, onYear, airport, mapView, onMapView }: { year: string; unit: string; onYear: (y: string) => void; airport: string; mapView: MapView; onMapView: (v: MapView) => void }) {
   const q = useQuery({ queryKey: ['flights', 'stats', year], queryFn: () => api<Stats>(`/flights/stats${year ? `?year=${year}` : ''}`) });
   const all = useQuery({ queryKey: ['flights', 'stats', ''], queryFn: () => api<Stats>('/flights/stats') });
   if (q.error) return <Alert color="red">{(q.error as Error).message}</Alert>;
@@ -209,7 +210,8 @@ export function Flights() {
   const tab = ['flights', 'found'].includes(get('tab')) ? get('tab') : openId || adding ? 'flights' : 'passport';
   const unit = get('unit') === 'km' ? 'km' : 'mi';
   const year = /^\d{4}$/.test(get('year')) ? get('year') : '';
-  const mapView: 'routes' | 'heat' = (get('map') || localStorage.getItem('hub-flights-mapview')) === 'heat' ? 'heat' : 'routes';
+  const storedView = get('map') || localStorage.getItem('hub-flights-mapview');
+  const mapView: MapView = storedView === 'heat' || storedView === 'globe' ? storedView : 'routes';
   const set = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch)) if (v) next.set(k, v); else next.delete(k);

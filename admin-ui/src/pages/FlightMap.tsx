@@ -1,8 +1,8 @@
-import { SegmentedControl, useComputedColorScheme } from '@mantine/core';
+import { SegmentedControl, Skeleton, useComputedColorScheme } from '@mantine/core';
 import { geoEquirectangular, geoGraticule10, geoInterpolate, geoPath } from 'd3-geo';
 import { feature } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import world from 'world-atlas/countries-110m.json';
 
 export interface MapAirport { iata: string; city?: string | null; lat: number; lon: number; visits: number }
@@ -15,10 +15,12 @@ const path = geoPath(projection);
 const land = path(feature(world as unknown as Topology, (world as unknown as Topology).objects.land as GeometryCollection)) ?? '';
 const grid = path(geoGraticule10()) ?? '';
 
+const FlightGlobe = lazy(() => import('./FlightGlobe'));
+export type MapView = 'routes' | 'heat' | 'globe';
 export const MAP_KEY = 'hub-flights-mapview';
-export const readMapView = (url: string | null): 'routes' | 'heat' => {
+export const readMapView = (url: string | null): MapView => {
   const v = url ?? (typeof localStorage !== 'undefined' ? localStorage.getItem(MAP_KEY) : null);
-  return v === 'heat' ? 'heat' : 'routes';
+  return v === 'heat' || v === 'globe' ? v : 'routes';
 };
 
 // Great-circle arc as a polyline; split where it jumps across the date line.
@@ -33,7 +35,7 @@ function arc(a: MapAirport, b: MapAirport): string {
   return d;
 }
 
-export default function FlightMap({ data, airport, view, onView }: { data: MapData; airport?: string; view: 'routes' | 'heat'; onView: (v: 'routes' | 'heat') => void }) {
+export default function FlightMap({ data, airport, view, onView }: { data: MapData; airport?: string; view: MapView; onView: (v: MapView) => void }) {
   const dark = useComputedColorScheme('light') === 'dark';
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
   const by = useMemo(() => new Map(data.airports.map((a) => [a.iata, a])), [data]);
@@ -55,7 +57,8 @@ export default function FlightMap({ data, airport, view, onView }: { data: MapDa
   const show = (e: React.MouseEvent, text: string) => { const r = (e.currentTarget.closest('svg') as SVGSVGElement).getBoundingClientRect(); setTip({ x: e.clientX - r.left, y: e.clientY - r.top, text }); };
   return (
     <div style={{ position: 'relative' }}>
-      <SegmentedControl size="xs" mb="xs" aria-label="Map view" value={view} onChange={(v) => onView(v === 'heat' ? 'heat' : 'routes')} data={[{ value: 'routes', label: 'Routes' }, { value: 'heat', label: 'Heat' }]} />
+      <SegmentedControl size="xs" mb="xs" aria-label="Map view" value={view} onChange={(v) => onView(v as MapView)} data={[{ value: 'routes', label: 'Routes' }, { value: 'heat', label: 'Heat' }, { value: 'globe', label: 'Globe' }]} />
+      {view === 'globe' ? <Suspense fallback={<Skeleton h={300} />}><FlightGlobe key={airport ?? ''} data={data} airport={airport} /></Suspense> : <>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={`Map of ${routes.length} routes between ${used.length} airports`} onMouseLeave={() => setTip(null)}>
         <path d={grid} fill="none" stroke={line} strokeWidth={0.3} />
         <path d={land} fill={fill} stroke={line} strokeWidth={0.5} />
@@ -79,7 +82,8 @@ export default function FlightMap({ data, airport, view, onView }: { data: MapDa
           );
         })}
       </svg>
-      {tip && <div style={{ position: 'absolute', left: tip.x + 10, top: tip.y + 30, pointerEvents: 'none', padding: '2px 8px', borderRadius: 4, fontSize: 12, background: dark ? '#373a40' : '#212529', color: '#fff' }}>{tip.text}</div>}
+      </>}
+      {view !== 'globe' && tip && <div style={{ position: 'absolute', left: tip.x + 10, top: tip.y + 30, pointerEvents: 'none', padding: '2px 8px', borderRadius: 4, fontSize: 12, background: dark ? '#373a40' : '#212529', color: '#fff' }}>{tip.text}</div>}
     </div>
   );
 }

@@ -41,7 +41,7 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 - [x] Heat view and remembered map view choice (localStorage + ?map= in URL) (`mapviews.js`)
 
 ## Batch 7: globe
-- [ ] 3D globe: rotate, zoom, spin (`globe.js`, `globedata.js`, `mapviews.js`)
+- [x] 3D globe: rotate, zoom, spin (`globe.js`, `globedata.js`, `mapviews.js`). `pages/FlightGlobe.tsx` (canvas, d3-geo orthographic), Routes | Heat | Globe switch; arcs follow the surface, not lifted (build-only, not seen in a browser)
 
 ## Batch 8: projects actions
 - [x] Publish / unpublish with the public-text leak check results (`views/projectsPage.js`, `/lint`) (check: lint button exists)
