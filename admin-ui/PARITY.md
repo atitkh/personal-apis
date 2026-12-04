@@ -37,8 +37,8 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 - [x] Locked fields with unlock, and source-says-cancelled hint (`flightlive.js`). Gaps: no by-hand edit of estimated times, terminals, gates, belt or registration; "last refreshed" shows only this session's refresh (no stored timestamp used)
 
 ## Batch 6: flight maps
-- [ ] Flat route map with labels (`mapviews.js`, `worldmap.js`)
-- [ ] Heat view and remembered map view choice (`mapviews.js`)
+- [x] Flat route map with labels, local d3-geo outline, great-circle arcs, tooltips; year filter via stats, airport filter client-side, airline filter not available in stats (`mapviews.js`, `worldmap.js`)
+- [x] Heat view and remembered map view choice (localStorage + ?map= in URL) (`mapviews.js`)
 
 ## Batch 7: globe
 - [ ] 3D globe: rotate, zoom, spin (`globe.js`, `globedata.js`, `mapviews.js`)

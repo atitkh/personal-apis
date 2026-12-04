@@ -1,7 +1,7 @@
 import { Alert, Badge, Button, Card, Drawer, Group, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Table, Text, TextInput } from '@mantine/core';
 import { IconClockHour4, IconPlane, IconPlaneDeparture, IconPlus, IconRoute, IconSearch, IconWorld } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Linked } from '../components/notes';
 import { api, ApiError } from '../api';
@@ -18,7 +18,9 @@ export interface Flight {
 }
 interface Candidate extends Flight { label: string }
 interface Top { iata?: string; name?: string | null; city?: string | null; route?: string; type?: string; flights?: number; visits?: number }
+const FlightMap = lazy(() => import('./FlightMap'));
 interface Stats {
+  map?: { airports: { iata: string; city?: string | null; lat: number; lon: number; visits: number }[]; routes: { a: string; b: string; flights: number }[] };
   flights: number; upcoming: number; distance_km: number; hours: number; airports: number; countries: number; airlines: number; country_list: string[];
   per_year: { year: string; flights: number }[]; top_routes: Top[]; top_airports: Top[]; top_airlines: Top[]; top_aircraft: Top[];
   delays?: { measured: number; of: number; on_time_rate: number | null; avg_delay_min: number | null; late_count: number };
@@ -128,7 +130,7 @@ export function FlightTable({ rows, unit, onOpen }: { rows: Flight[]; unit: stri
   );
 }
 
-function Passport({ year, unit, onYear }: { year: string; unit: string; onYear: (y: string) => void }) {
+function Passport({ year, unit, onYear, airport, mapView, onMapView }: { year: string; unit: string; onYear: (y: string) => void; airport: string; mapView: 'routes' | 'heat'; onMapView: (v: 'routes' | 'heat') => void }) {
   const q = useQuery({ queryKey: ['flights', 'stats', year], queryFn: () => api<Stats>(`/flights/stats${year ? `?year=${year}` : ''}`) });
   const all = useQuery({ queryKey: ['flights', 'stats', ''], queryFn: () => api<Stats>('/flights/stats') });
   if (q.error) return <Alert color="red">{(q.error as Error).message}</Alert>;
@@ -143,6 +145,7 @@ function Passport({ year, unit, onYear }: { year: string; unit: string; onYear: 
     <Stack>
       <Select w={160} aria-label="Year" value={year || 'all'} allowDeselect={false} onChange={(v) => onYear(v && v !== 'all' ? v : '')}
         data={[{ value: 'all', label: 'All time' }, ...(all.data?.per_year ?? []).map((p) => ({ value: p.year, label: p.year })).reverse()]} />
+      {s.map && s.map.routes.length > 0 && <SectionCard title="Route map"><Suspense fallback={<Skeleton h={300} />}><FlightMap data={s.map} airport={airport} view={mapView} onView={onMapView} /></Suspense></SectionCard>}
       <SimpleGrid cols={{ base: 2, md: 4 }}>
         <StatCard label="Flights" value={num(s.flights)} detail={s.upcoming ? `${s.upcoming} coming up` : undefined} icon={IconPlane} />
         <StatCard label={unit === 'mi' ? 'Miles' : 'Kilometres'} value={num(unit === 'mi' ? s.distance_km / 1.609344 : s.distance_km)} detail={`${(s.distance_km / 40075).toFixed(2)} times around the Earth`} icon={IconRoute} />
@@ -206,6 +209,7 @@ export function Flights() {
   const tab = ['flights', 'found'].includes(get('tab')) ? get('tab') : openId || adding ? 'flights' : 'passport';
   const unit = get('unit') === 'km' ? 'km' : 'mi';
   const year = /^\d{4}$/.test(get('year')) ? get('year') : '';
+  const mapView: 'routes' | 'heat' = (get('map') || localStorage.getItem('hub-flights-mapview')) === 'heat' ? 'heat' : 'routes';
   const set = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch)) if (v) next.set(k, v); else next.delete(k);
@@ -245,7 +249,7 @@ export function Flights() {
           data={[{ value: 'passport', label: 'Passport' }, { value: 'flights', label: 'Flights' }, { value: 'found', label: 'Found flights' }]} />
         <SegmentedControl size="xs" value={unit} onChange={(v) => set({ unit: v === 'km' ? 'km' : '' })} data={['mi', 'km']} />
       </Group>
-      {tab === 'passport' && <Passport year={year} unit={unit} onYear={(y) => set({ year: y })} />}
+      {tab === 'passport' && <Passport year={year} unit={unit} onYear={(y) => set({ year: y })} airport={get('airport')} mapView={mapView} onMapView={(v) => { localStorage.setItem('hub-flights-mapview', v); set({ map: v }); }} />}
       {tab === 'found' && <Found show={['accepted', 'dismissed', 'all'].includes(get('show')) ? get('show') : 'pending'} onShow={(s) => set({ show: s === 'pending' ? '' : s })} setAsk={setAsk} onEdit={setCand} />}
       {tab === 'flights' && (
         <Card withBorder>

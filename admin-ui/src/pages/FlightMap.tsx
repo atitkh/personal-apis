@@ -1,0 +1,85 @@
+import { SegmentedControl, useComputedColorScheme } from '@mantine/core';
+import { geoEquirectangular, geoGraticule10, geoInterpolate, geoPath } from 'd3-geo';
+import { feature } from 'topojson-client';
+import type { GeometryCollection, Topology } from 'topojson-specification';
+import { useMemo, useState } from 'react';
+import world from 'world-atlas/countries-110m.json';
+
+export interface MapAirport { iata: string; city?: string | null; lat: number; lon: number; visits: number }
+export interface MapRoute { a: string; b: string; flights: number }
+export interface MapData { airports: MapAirport[]; routes: MapRoute[] }
+
+const W = 960, H = 480;
+const projection = geoEquirectangular().scale(W / (2 * Math.PI)).translate([W / 2, H / 2 + 20]);
+const path = geoPath(projection);
+const land = path(feature(world as unknown as Topology, (world as unknown as Topology).objects.land as GeometryCollection)) ?? '';
+const grid = path(geoGraticule10()) ?? '';
+
+export const MAP_KEY = 'hub-flights-mapview';
+export const readMapView = (url: string | null): 'routes' | 'heat' => {
+  const v = url ?? (typeof localStorage !== 'undefined' ? localStorage.getItem(MAP_KEY) : null);
+  return v === 'heat' ? 'heat' : 'routes';
+};
+
+// Great-circle arc as a polyline; split where it jumps across the date line.
+function arc(a: MapAirport, b: MapAirport): string {
+  const it = geoInterpolate([a.lon, a.lat], [b.lon, b.lat]);
+  let d = '', prev: number | null = null;
+  for (let i = 0; i <= 40; i++) {
+    const [x, y] = projection(it(i / 40)) as [number, number];
+    d += `${prev === null || Math.abs(x - prev) > W / 2 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
+    prev = x;
+  }
+  return d;
+}
+
+export default function FlightMap({ data, airport, view, onView }: { data: MapData; airport?: string; view: 'routes' | 'heat'; onView: (v: 'routes' | 'heat') => void }) {
+  const dark = useComputedColorScheme('light') === 'dark';
+  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
+  const by = useMemo(() => new Map(data.airports.map((a) => [a.iata, a])), [data]);
+  const routes = useMemo(() => data.routes.filter((r) => by.has(r.a) && by.has(r.b) && (!airport || r.a === airport || r.b === airport)), [data, by, airport]);
+  const max = Math.max(1, ...routes.map((r) => r.flights));
+  const used = useMemo(() => { const s = new Set<string>(); routes.forEach((r) => { s.add(r.a); s.add(r.b); }); return data.airports.filter((a) => s.has(a.iata)); }, [routes, data]);
+  const maxVisits = Math.max(1, ...used.map((a) => a.visits));
+  const labels = useMemo(() => { // declutter: busiest first, skip labels closer than 26px to a placed one
+    const placed: [number, number][] = [];
+    const out = new Set<string>();
+    [...used].sort((p, q) => q.visits - p.visits).forEach((a) => {
+      const [x, y] = projection([a.lon, a.lat]) as [number, number];
+      if (placed.every(([px, py]) => Math.hypot(px - x, py - y) > 26)) { placed.push([x, y]); out.add(a.iata); }
+    });
+    return out;
+  }, [used]);
+  const ink = dark ? '#74c0fc' : '#1971c2', fill = dark ? '#25262b' : '#e9ecef', line = dark ? '#373a40' : '#ced4da', text = dark ? '#c1c2c5' : '#343a40';
+  const heat = view === 'heat';
+  const show = (e: React.MouseEvent, text: string) => { const r = (e.currentTarget.closest('svg') as SVGSVGElement).getBoundingClientRect(); setTip({ x: e.clientX - r.left, y: e.clientY - r.top, text }); };
+  return (
+    <div style={{ position: 'relative' }}>
+      <SegmentedControl size="xs" mb="xs" aria-label="Map view" value={view} onChange={(v) => onView(v === 'heat' ? 'heat' : 'routes')} data={[{ value: 'routes', label: 'Routes' }, { value: 'heat', label: 'Heat' }]} />
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={`Map of ${routes.length} routes between ${used.length} airports`} onMouseLeave={() => setTip(null)}>
+        <path d={grid} fill="none" stroke={line} strokeWidth={0.3} />
+        <path d={land} fill={fill} stroke={line} strokeWidth={0.5} />
+        {routes.map((r) => {
+          const t = r.flights / max, a = by.get(r.a)!, b = by.get(r.b)!;
+          const d = arc(a, b);
+          return (
+            <g key={`${r.a}-${r.b}`} onMouseMove={(e) => show(e, `${r.a} – ${r.b}: ${r.flights} flight${r.flights === 1 ? '' : 's'}`)} onMouseLeave={() => setTip(null)}>
+              <path d={d} fill="none" stroke={ink} strokeLinecap="round" strokeWidth={heat ? 0.8 + t * 4 : 1.1} opacity={heat ? 0.2 + t * 0.7 : 0.55} />
+              <path d={d} fill="none" stroke="transparent" strokeWidth={8} />
+            </g>
+          );
+        })}
+        {used.map((a) => {
+          const [x, y] = projection([a.lon, a.lat]) as [number, number];
+          return (
+            <g key={a.iata} onMouseMove={(e) => show(e, `${a.iata}${a.city ? `, ${a.city}` : ''}: ${a.visits} visit${a.visits === 1 ? '' : 's'}`)} onMouseLeave={() => setTip(null)}>
+              <circle cx={x} cy={y} r={heat ? 2 + Math.sqrt(a.visits / maxVisits) * 6 : 2.5} fill={ink} stroke={dark ? '#141517' : '#fff'} strokeWidth={0.8} opacity={heat ? 0.85 : 1} />
+              {labels.has(a.iata) && <text x={x + 5} y={y - 4} fontSize={9} fill={text} stroke={dark ? '#141517' : '#fff'} strokeWidth={2.5} paintOrder="stroke">{a.iata}</text>}
+            </g>
+          );
+        })}
+      </svg>
+      {tip && <div style={{ position: 'absolute', left: tip.x + 10, top: tip.y + 30, pointerEvents: 'none', padding: '2px 8px', borderRadius: 4, fontSize: 12, background: dark ? '#373a40' : '#212529', color: '#fff' }}>{tip.text}</div>}
+    </div>
+  );
+}
