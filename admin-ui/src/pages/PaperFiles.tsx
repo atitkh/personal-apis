@@ -1,10 +1,11 @@
 import { Alert, Badge, Button, Card, Code, Grid, Group, ScrollArea, SegmentedControl, Select, Skeleton, Stack, Switch, Text, Title, Tooltip } from '@mantine/core';
 import { IconFile, IconFileOff, IconFileText, IconFolder } from '@tabler/icons-react';
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { ReactNode, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { EmptyState, SectionCard } from '../components/ui';
+import { FileActions, NewFile } from './PaperFileActions';
 import { ago } from './SettingsBackups';
 
 interface Entry {
@@ -69,7 +70,7 @@ function DiffView({ base, path, cmp }: { base: string; path: string; cmp: string
   );
 }
 
-function Viewer({ base, path, cmp, changed }: { base: string; path: string; cmp: string | null; changed?: Changed }) {
+function Viewer({ base, path, cmp, changed, actions }: { base: string; path: string; cmp: string | null; changed?: Changed; actions: ReactNode }) {
   const [mode, setMode] = useState<'diff' | 'text'>(changed ? 'diff' : 'text');
   const file = useQuery({ queryKey: ['papers', 'file', base, path], staleTime: STALE, queryFn: () => api<File>(`${base}/file?path=${encodeURIComponent(path)}`), enabled: mode === 'text' || changed?.status !== 'deleted' });
   const showDiff = mode === 'diff' && !!cmp && !!changed;
@@ -78,18 +79,20 @@ function Viewer({ base, path, cmp, changed }: { base: string; path: string; cmp:
       <Stack gap="xs" style={{ minWidth: 0 }}>
         <Group justify="space-between"><Title order={6} style={{ overflowWrap: 'anywhere' }}>{path}</Title>
           <SegmentedControl size="xs" value={mode} onChange={(v) => setMode(v as 'diff' | 'text')} data={[{ label: 'Diff', value: 'diff' }, { label: 'Text', value: 'text' }]} /></Group>
+        {actions}
         <DiffView base={base} path={path} cmp={cmp!} />
       </Stack>
     );
   }
-  if (changed?.status === 'deleted') return <Stack gap="xs"><Title order={6}>{path}</Title><Text size="sm" c="dimmed">Deleted in this comparison.</Text></Stack>;
+  if (changed?.status === 'deleted') return <Stack gap="xs"><Title order={6}>{path}</Title>{actions}<Text size="sm" c="dimmed">Deleted in this comparison.</Text></Stack>;
   if (file.isLoading) return <Skeleton h={200} />;
-  if (!file.data) return <Alert color="red" title="Could not read the file">{file.error?.message}</Alert>;
+  if (!file.data) return <Stack gap="xs">{actions}<Alert color="red" title="Could not read the file">{file.error?.message}</Alert></Stack>;
   const r = file.data;
   return (
     <Stack gap="xs" style={{ minWidth: 0 }}>
       <Group justify="space-between"><Title order={6} style={{ overflowWrap: 'anywhere' }}>{path}</Title>
         {changed && <SegmentedControl size="xs" value={mode} onChange={(v) => setMode(v as 'diff' | 'text')} data={[{ label: 'Diff', value: 'diff' }, { label: 'Text', value: 'text' }]} />}</Group>
+      {actions}
       <Text size="xs" c="dimmed">{sizeWords(r.size)}{r.total_lines != null ? ` · ${r.total_lines} lines` : ''} · sha256 {r.sha256.slice(0, 12)}</Text>
       {r.content == null ? <Text size="sm" c="dimmed">{r.note}</Text> : <ScrollArea.Autosize mah={600}><Code block>{r.content}</Code></ScrollArea.Autosize>}
       {r.truncated && <Text size="xs" c="dimmed">{r.note || 'Cut: the file is longer.'}</Text>}
@@ -100,7 +103,7 @@ function Viewer({ base, path, cmp, changed }: { base: string; path: string; cmp:
 const STALE = 30_000;
 const FILE_QUERIES = ['changes', 'diff', 'file', 'commits', 'files', 'docs'];
 
-export function PaperFiles({ slug, linked }: { slug: string; linked?: boolean }) {
+export function PaperFiles({ slug, linked, auto }: { slug: string; linked?: boolean; auto?: boolean }) {
   const base = `/papers/${encodeURIComponent(slug)}`;
   const [open, setOpen] = useState<string | null>(null);
   const [params, setParams] = useSearchParams();
@@ -128,8 +131,10 @@ export function PaperFiles({ slug, linked }: { slug: string; linked?: boolean })
     ...(commits.data?.commits ?? []).map((c) => ({ value: `commit:${c.sha}`, label: `Since ${c.short} · ${c.author} · ${ago(c.at)} · ${c.subject}`.slice(0, 90) })),
   ];
   const tree = useQuery({ queryKey: ['papers', 'files', slug], staleTime: STALE, queryFn: () => api<Tree>(`${base}/files`) });
+  const entry = tree.data?.files.find((f) => f.path === open);
+  const gone = sum.filter((f) => f.status === 'deleted' && !tree.data?.files.some((t) => t.path === f.path));
   return (
-    <SectionCard h="auto" title="Files" description="Read only here: agents change files through the paper_files tool."
+    <SectionCard h="auto" title="Files" description="Changes under paper/ and context/ are saved as commits."
       action={tree.data && <Badge variant="light" color="gray">{tree.data.count}</Badge>}>
       {tree.isLoading ? (
         <Skeleton h={120} />
@@ -141,6 +146,7 @@ export function PaperFiles({ slug, linked }: { slug: string; linked?: boolean })
             <Select label="Compare" size="xs" w={{ base: '100%', sm: 420 }} allowDeselect={false} data={options} value={cmp ?? 'last'}
               onChange={(v) => { const n = new URLSearchParams(params); if (v) n.set('cmp', v); setParams(n, { replace: true }); }} />
             <Button size="xs" variant="default" loading={fetching > 0} onClick={reload}>Refresh</Button>
+            <NewFile slug={slug} onCreated={setOpen} />
             <Switch size="sm" label="Changed only" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.currentTarget.checked)} />
           </Group>
           {chg.isLoading || waiting ? <Skeleton h={18} /> : chg.error ? <Alert color="yellow">Could not compare: {chg.error.message}</Alert> : (
@@ -179,11 +185,22 @@ export function PaperFiles({ slug, linked }: { slug: string; linked?: boolean })
                     })}
                   </Stack>
                 </ScrollArea.Autosize>
+                {gone.length > 0 && (
+                  <Stack gap={2} mt="xs">
+                    <Text size="xs" c="dimmed">Deleted in this comparison</Text>
+                    {gone.map((f) => (
+                      <Button key={f.path} size="compact-sm" justify="flex-start" variant={open === f.path ? 'light' : 'subtle'} color="red"
+                        aria-pressed={open === f.path} onClick={() => setOpen(f.path)}>{f.path}</Button>
+                    ))}
+                  </Stack>
+                )}
               </Card>
             </Grid.Col>
             <Grid.Col span={{ base: 12, md: 8 }} style={{ minWidth: 0 }}>
               <Card padding="sm" shadow="none" h="100%">
-                {open ? <Viewer key={`${open}|${cmp}`} base={base} path={open} cmp={cmp} changed={changedMap.get(open)} /> : <EmptyState icon={IconFileText}>Pick a file to read it.</EmptyState>}
+                {open ? <Viewer key={`${open}|${cmp}`} base={base} path={open} cmp={cmp} changed={changedMap.get(open)}
+                  actions={<FileActions key={open} slug={slug} path={open} auto={auto} onMoved={setOpen} deleted={!entry}
+                    binary={entry?.kind === 'binary'} />} /> : <EmptyState icon={IconFileText}>Pick a file to read it.</EmptyState>}
               </Card>
             </Grid.Col>
           </Grid>

@@ -93,3 +93,18 @@ test('a 500 KB file saves', async () => {
     const made = await send('post', { path: 'paper/big.tex', content }).expect(201);
     await send('put', { path: 'paper/big.tex', content: `${content}end\n`, expected_sha256: made.body.sha256 }).expect(200);
 });
+
+test('restore over HTTP brings a deleted file back, only under paper/ and context/', async () => {
+    const R = `${URL}/restore`;
+    await send('post', { path: 'paper/r.tex', content: 'keep' }).expect(201);
+    await send('delete', { path: 'paper/r.tex' }).expect(200);
+    const h = await agent.get('/admin/api/papers/demo/commits?path=paper/r.tex').expect(200);
+    const commit = h.body.commits[1].commit;
+    await request(app).post(R).set(H).send({ path: 'paper/r.tex', commit }).expect(401);
+    for (const p of ['CLAUDE.md', 'paper/CLAUDE.md', '../x', 'paper/*']) {
+        expect((await send('post', { path: p, commit }, R).expect(400)).body.code).toBe('bad_path');
+    }
+    expect((await send('post', { path: 'paper/r.tex', commit: 'HEAD' }, R).expect(400)).body.code).toBe('bad_commit');
+    expect((await send('post', { path: 'paper/r.tex', commit }, R).expect(200)).body.status).toBe('restored');
+    expect(fs.readFileSync(abs('paper/r.tex'), 'utf8')).toBe('keep');
+});

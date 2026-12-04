@@ -243,7 +243,7 @@ module.exports = (api) => {
         if (stat && !stat.isFile()) throw new papersGit.PaperGitError(400, 'not_a_file', 'path is a folder.');
         const out = await run({ cfg, base, target, body, abs, stat });
         if (out.status !== 'unchanged') {
-            audit.record(conn, 'admin', 'papers_file_changed', { op, kind: target.split('/')[0], ...(typeof body.content === 'string' ? { size: Buffer.byteLength(body.content) } : {}) }, req.ip);
+            audit.record(conn, 'admin', 'papers_file_changed', { slug, op, kind: target.split('/')[0], ...(typeof body.content === 'string' ? { size: Buffer.byteLength(body.content) } : {}) }, req.ip);
         }
         res.status(out.status === 'created' ? 201 : 200).json(out);
     })];
@@ -257,6 +257,9 @@ module.exports = (api) => {
         papersGit.moveFile(cfg, base, target, editable(body.to), undefined, 'admin')));
     api.delete('/papers/:slug/file', ...fileWrite('delete', ({ cfg, base, target }) =>
         papersGit.deleteFile(cfg, base, target, { confirm: true }, 'admin')));
+    // the file as it was in a commit from its history, saved as a new commit
+    api.post('/papers/:slug/file/restore', ...fileWrite('restore', ({ cfg, base, target, body }) =>
+        papersGit.restoreFile(cfg, base, target, { commit: body.commit }, 'admin')));
 
     // Changed files and per-file diffs against the Overleaf mirror or a commit; recent commits for the picker. Read only; nothing goes to the audit log.
     api.get('/papers/:slug/changes', gitHandler(async (req, res, conn) => {
@@ -266,7 +269,11 @@ module.exports = (api) => {
         res.json(await papersChanges.diff(papersGit.config(conn), conn, papers.need(conn, req.params.slug).slug, { against: req.query.against, path: req.query.path }));
     }));
     api.get('/papers/:slug/commits', gitHandler(async (req, res, conn) => {
-        res.json(await papersChanges.commits(papersGit.config(conn), papers.need(conn, req.params.slug).slug, { limit: req.query.limit }));
+        const cfg = papersGit.config(conn);
+        const { slug } = papers.need(conn, req.params.slug);
+        // ?path= gives the history of one file, deleted ones included
+        if (req.query.path !== undefined) return res.json(await papersGit.history(cfg, papersGit.paperDir(cfg, slug), editable(req.query.path), { limit: req.query.limit }));
+        res.json(await papersChanges.commits(cfg, slug, { limit: req.query.limit }));
     }));
 
     api.get('/papers/:slug/file', gitHandler(async (req, res, conn) => {

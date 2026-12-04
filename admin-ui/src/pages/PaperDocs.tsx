@@ -6,6 +6,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { api, ApiError } from '../api';
 import { SectionCard } from '../components/ui';
+import { FileActions } from './PaperFileActions';
 import { ago } from './SettingsBackups';
 
 interface Doc { path: string; size: number; kind: 'pdf' | 'image' | 'markdown' | 'text' | 'other'; added_at?: string }
@@ -51,7 +52,7 @@ function Preview({ base, doc }: { base: string; doc: Doc }) {
   );
 }
 
-export function PaperDocs({ slug }: { slug: string }) {
+export function PaperDocs({ slug, auto }: { slug: string; auto?: boolean }) {
   const base = `/papers/${encodeURIComponent(slug)}`;
   const client = useQueryClient();
   const docs = useQuery({ queryKey: ['papers', 'docs', slug], staleTime: 30_000, queryFn: () => api<Doc[]>(`${base}/docs`) });
@@ -127,6 +128,8 @@ export function PaperDocs({ slug }: { slug: string }) {
               </Table>
             </Table.ScrollContainer>
           )}
+        {shown && <FileActions key={`actions|${shown.path}`} slug={slug} path={shown.path} auto={auto} onMoved={setOpen}
+          binary={shown.kind === 'pdf' || shown.kind === 'image' || shown.kind === 'other'} />}
         {shown && <Preview key={shown.path} base={base} doc={shown} />}
       </Stack>
     </SectionCard>
