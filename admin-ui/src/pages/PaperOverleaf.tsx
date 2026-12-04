@@ -19,7 +19,13 @@ interface State {
   last_error: string | null;
   conflicts: Conflict[];
 }
-interface Pulled { state: 'pulled' | 'up to date' | 'skipped' | 'blocked' | 'error'; reason?: string; error?: string; overleaf_commit?: string; merge?: string | null }
+export interface Pulled { state: 'pulled' | 'up to date' | 'skipped' | 'blocked' | 'error'; reason?: string; error?: string; overleaf_commit?: string; merge?: string | null; changed_files?: number }
+export function pullSentence(r: Pulled): string {
+  if (r.error || r.reason) return r.error || r.reason || '';
+  if (r.merge === 'conflicts') return 'Some files clash; see the conflicts on the paper page.';
+  const n = r.changed_files ?? 0;
+  return n ? `${n} ${n === 1 ? 'file' : 'files'} changed` : 'no changes';
+}
 const COLORS = { pulled: 'green', 'up to date': 'green', skipped: 'gray', blocked: 'yellow', error: 'red' };
 
 export function PaperOverleaf({ slug, link }: { slug: string; link?: OverleafLink | null }) {
@@ -68,7 +74,7 @@ export function PaperOverleaf({ slug, link }: { slug: string; link?: OverleafLin
     notifications.show({
       color: clash ? 'yellow' : COLORS[r.state],
       title: `Pull: ${r.state}`,
-      message: r.error || r.reason || (clash ? 'Some files clash; see the conflicts below.' : r.overleaf_commit ? `Overleaf commit ${r.overleaf_commit.slice(0, 8)}` : 'Done'),
+      message: pullSentence(r),
     });
   });
   const dismiss = (branch: string) => run(branch, 'Could not dismiss', async () => {

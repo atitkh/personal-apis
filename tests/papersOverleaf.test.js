@@ -161,3 +161,16 @@ test('a dirty tree or another checkout blocks the pull and changes nothing', asy
     expect(git(hub.repo, 'branch', '--list', 'overleaf-pull/*', 'proposal/*')).toBe('');
     expect((await ol.state(cfg, 'demo', { db })).status).toBe('blocked');
 });
+
+test('a new paper folder gets the stubs once, never overwriting, and a pull counts changed files', async () => {
+    const scaffold = require('../services/papersScaffold');
+    fs.mkdirSync(path.join(hub.repo, 'papers', 'fresh', 'context'), { recursive: true });
+    fs.writeFileSync(path.join(hub.repo, 'papers', 'fresh', 'context', 'claims.md'), 'mine\n');
+    expect(await scaffold.scaffold(cfg, 'fresh', 'A Fresh Paper')).toMatchObject({ state: 'ok', commit: expect.any(String) });
+    expect(fs.readFileSync(path.join(hub.repo, 'papers/fresh/context/claims.md'), 'utf8')).toBe('mine\n');
+    expect(git(hub.repo, 'ls-files', 'papers/fresh').split('\n')).toEqual(['papers/fresh/CLAUDE.md', 'papers/fresh/context/INSTRUCTIONS.md', 'papers/fresh/context/outline.md']);
+    expect(await scaffold.scaffold(cfg, 'fresh', 'A Fresh Paper')).toEqual({ state: 'ok', commit: null });
+    fs.rmSync(path.join(hub.repo, 'papers/fresh/context/claims.md')); // an untracked file would block the pull
+    expect((await pull()).changed_files).toBeGreaterThan(0);
+    expect((await pull()).changed_files).toBe(0);
+});

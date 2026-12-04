@@ -75,6 +75,8 @@ test('files: the tree and a read-only viewer; bad paths, binary and the repo sta
 });
 
 test('repo sync: fetches and audits counts only', async () => {
+    // The paper created above left a local folder commit (push is off here): publish it so the fetch can fast-forward.
+    require('child_process').execFileSync('git', ['-C', hub.repo, 'push', '-q', hub.remote, 'main']);
     hub.commit('papers/demo/context/docs/new.md', 'from vscode\n');
     const r = (await agent.post('/admin/api/papers/repo/sync').set(H).send({}).expect(200)).body;
     expect(r.state).toBe('ready');

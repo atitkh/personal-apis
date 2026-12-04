@@ -1,6 +1,7 @@
 const papers = require('../../../services/papers');
 const papersGit = require('../../../services/papersGit');
 const papersOverleaf = require('../../../services/papersOverleaf');
+const paperFolder = require('../../../services/papersScaffold');
 const audit = require('../../../services/audit');
 const { adminHandler } = require('../../lib/handle');
 const { adminChanged } = require('../../lib/changed');
@@ -51,8 +52,10 @@ module.exports = (api) => {
         res.json({ ...out, status: await papersGit.status(cfg) });
     }));
 
-    api.post('/papers', handler((req, res, conn) => {
-        changed(req, res, conn, 'paper_created', papers.create(conn, req.body, 'admin', ADMIN), 201);
+    api.post('/papers', handler(async (req, res, conn) => {
+        const made = papers.create(conn, req.body, 'admin', ADMIN);
+        const folder = await paperFolder.scaffold(papersGit.config(conn), made.slug, papers.get(conn, made.slug).title);
+        changed(req, res, conn, 'paper_created', { ...made, folder }, 201);
     }));
 
     api.get('/papers/:slug', handler((req, res, conn) => {

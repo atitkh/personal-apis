@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Alert, Anchor, Badge, Box, Button, Card, Center, Group, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Table, Text, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import {
@@ -7,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { EmptyState, PageHeader, StatCard } from '../components/ui';
+import { NewPaper } from './NewPaper';
 
 export const PAPER_STATUSES: [string, string, string][] = [
   ['drafting', 'Drafting', 'green'],
@@ -157,6 +159,7 @@ function PaperTable({ items }: { items: Paper[] }) {
 }
 
 export function Papers() {
+  const [adding, setAdding] = useState(false);
   const [params, setParams] = useSearchParams();
   const status = PAPER_STATUSES.some(([k]) => k === params.get('status')) ? params.get('status')! : '';
   const view = params.get('view') === 'table' ? 'table' : 'board';
@@ -188,9 +191,13 @@ export function Papers() {
     <Stack gap="md">
       <PageHeader title="Papers" description={<span aria-live="polite">{anyFilter ? `${shown.length} of ` : ''}{rows.length} {rows.length === 1 ? 'paper' : 'papers'}</span>}
         actions={
-          <SegmentedControl aria-label="View" value={view} onChange={(v) => set({ view: v === 'table' ? v : '' })}
-            data={[{ value: 'board', label: 'Board' }, { value: 'table', label: 'Table' }]} />
+          <Group gap="sm">
+            <SegmentedControl aria-label="View" value={view} onChange={(v) => set({ view: v === 'table' ? v : '' })}
+              data={[{ value: 'board', label: 'Board' }, { value: 'table', label: 'Table' }]} />
+            <Button onClick={() => setAdding(true)}>New paper</Button>
+          </Group>
         } />
+      {adding && <NewPaper onClose={() => setAdding(false)} />}
       <SimpleGrid cols={{ base: 2, sm: 4, xl: 8 }} spacing="sm">
         <StatCard label="All" value={rows.length} icon={IconFileText} active={!status} onClick={() => set({ status: '' })} />
         {PAPER_STATUSES.map(([k, label, color]) => (

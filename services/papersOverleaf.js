@@ -12,6 +12,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const pg = require('./papersGit');
 const tokens = require('./overleafToken');
+const paperFolder = require('./papersScaffold');
 
 const DEFAULT_ALLOWED_IDS = '6b11e378e45b82f6876298a4';
 const BASE_URL = 'https://git.overleaf.com/';
@@ -181,6 +182,7 @@ function checkIncoming(cfg, base, files) {
 
 async function run(db, cfg, slug, id, key, url) {
     // A paper added in the hub has no folder yet: its first pull makes it (the slug is a validated paper record here).
+    const fresh = !fs.existsSync(path.join(cfg.repo, 'papers', slug));
     if (/^[a-z0-9][a-z0-9-]{0,39}$/.test(slug)) fs.mkdirSync(path.join(cfg.repo, 'papers', slug), { recursive: true });
     const base = pg.paperDir(cfg, slug);
     const tmpRoot = path.join(cfg.dir, 'overleaf-tmp');
@@ -195,8 +197,12 @@ async function run(db, cfg, slug, id, key, url) {
         if (head.code !== 0 || !commit) throw new PullError('empty_project', 'The Overleaf project has no commit.');
         const files = checkIncoming(cfg, base, await listTree(cfg, commit));
         const mirror = await updateMirror(cfg, slug, tmp, commit, files);
+        const before = await revOf(cfg, 'refs/heads/main');
         const merged = await mergeIntoMain(db, cfg, slug, base, tmp, mirror.tip);
-        return { state: mirror.moved || merged ? 'pulled' : 'up to date', commit, merge: merged };
+        const changed = merged ? (await local(cfg, ['diff', '--name-only', '--no-renames', '-z', before, 'refs/heads/main', '--', `${base.rel}/paper`])).split('\0').filter(Boolean).length : 0;
+        // A folder this pull made also gets the stubs (a paper added before there was a clone); after the merge, from a clean tree.
+        if (fresh) await paperFolder.write(cfg, slug, db.prepare('SELECT title FROM papers WHERE slug = ?').get(slug).title);
+        return { state: mirror.moved || merged ? 'pulled' : 'up to date', commit, merge: merged, changed_files: changed };
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -358,7 +364,7 @@ function pull(cfg, slug, { db, remoteUrl } = {}) {
             }
             const r = await run(db, cfg, slug, t.id, key, remoteUrl);
             save(db, slug, { last_pull_at: new Date().toISOString(), last_overleaf_commit: r.commit, status: r.state, last_error: null });
-            return { state: r.state, overleaf_commit: r.commit, branch: branchName(slug), merge: r.merge, conflicts: conflictsOf(db, slug) };
+            return { state: r.state, overleaf_commit: r.commit, branch: branchName(slug), merge: r.merge, changed_files: r.changed_files, conflicts: conflictsOf(db, slug) };
         } catch (e) {
             const error = redact(`${e.code || 'error'}: ${e.message}`, key).slice(0, 300);
             save(db, slug, { status: 'error', last_error: error });
