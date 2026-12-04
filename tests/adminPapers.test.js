@@ -70,8 +70,7 @@ test('files: the tree and a read-only viewer; bad paths, binary and the repo sta
     const repo = (await agent.get('/admin/api/papers/repo').expect(200)).body;
     expect(repo).toMatchObject({ repo_present: true, branch: 'main', state: 'ok' });
     expect(JSON.stringify(repo)).not.toMatch(/token/i);
-    // no write route for files
-    await agent.put('/admin/api/papers/demo/file').set(H).send({ path: 'paper/main.tex', content: 'x' }).expect(404);
+    await agent.put('/admin/api/papers/demo/file').set(H).send({ path: 'paper/main.tex', content: 'x' }).expect(400); // a replace needs expected_sha256 (tests/papersFileEdit.test.js)
 });
 
 test('repo sync: fetches and audits counts only', async () => {

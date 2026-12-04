@@ -64,9 +64,10 @@ const limiter = rateLimit({
 });
 app.use(limiter);
 
-// A paper doc upload is large: its route parses the body itself, only after the admin session check.
+// A paper doc upload or file write is large: its route parses the body itself, only after the admin session check.
 const DOC_UPLOAD = /^\/admin\/api\/papers\/[^/]+\/docs\/?$/i;
-const exceptDocUpload = (parse) => (req, res, next) => (req.method === 'POST' && DOC_UPLOAD.test(req.path) ? next() : parse(req, res, next));
+const FILE_WRITE = /^\/admin\/api\/papers\/[^/]+\/file(\/move)?\/?$/i;
+const exceptDocUpload = (parse) => (req, res, next) => ((req.method === 'POST' && DOC_UPLOAD.test(req.path)) || (req.method !== 'GET' && FILE_WRITE.test(req.path)) ? next() : parse(req, res, next));
 app.use(exceptDocUpload(express.json({ limit: '10mb' })));
 app.use(exceptDocUpload(express.urlencoded({ extended: true, limit: '10mb' })));
 

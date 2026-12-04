@@ -15,7 +15,7 @@ const { needConfirm } = require('../../../services/lib/remove');
 
 module.exports = (api) => {
     // ---- papers: the dashboard's API. Works while the domain is switched off. The only place that can set the Overleaf link or delete a paper
-    // RECORD (the files stay in git). The files are read-only here (tree and a viewer); editing them is the agents' job through MCP.
+    // RECORD (the files stay in git). File writes here are limited to paper/ and context/ (each one git commit by `admin`).
     // Changes are audited as `admin` with id, rev and field names (papers.auditDetail), never titles, briefs or text. ----
     const handler = adminHandler(papers.PaperError, 'admin papers error:', { extra: true, async: true });
     const changed = adminChanged(papers.auditDetail);
@@ -220,6 +220,43 @@ module.exports = (api) => {
         const t = papersGit.listFiles(cfg, base, { depth, sub: req.query.path || undefined });
         res.json({ slug: req.params.slug, count: t.files.length, files: t.files.slice(0, 1500), truncated: t.truncated || t.files.length > 1500, warnings });
     }));
+
+    // File writes: paper/ and context/ only, single files, one commit each. Audited with the operation, area and size, never paths or text.
+    const fileJson = express.json({ limit: '3mb' });
+    const editable = (p) => {
+        const s = typeof p === 'string' ? p.trim() : '';
+        // glob characters are refused: git would read them as a pattern and touch other files
+        if (!/^(paper|context)\/./.test(s) || /[*?[\]]/.test(s) || /(^|\/)claude\.md\/*$/i.test(s)) {
+            throw new papersGit.PaperGitError(400, 'bad_path', 'path must be a file under paper/ or context/ (not CLAUDE.md, no * ? [ ]).');
+        }
+        return s;
+    };
+    const fileWrite = (op, run) => [fileJson, gitHandler(async (req, res, conn) => {
+        const { slug } = papers.need(conn, req.params.slug);
+        const cfg = papersGit.config(conn);
+        await papersGit.precheck(cfg);
+        const base = papersGit.paperDir(cfg, slug);
+        const body = req.body || {};
+        const target = editable(body.path);
+        const { abs } = papersGit.guard(cfg, base, target);
+        const stat = fs.existsSync(abs) ? fs.statSync(abs) : null;
+        if (stat && !stat.isFile()) throw new papersGit.PaperGitError(400, 'not_a_file', 'path is a folder.');
+        const out = await run({ cfg, base, target, body, abs, stat });
+        if (out.status !== 'unchanged') {
+            audit.record(conn, 'admin', 'papers_file_changed', { op, kind: target.split('/')[0], ...(typeof body.content === 'string' ? { size: Buffer.byteLength(body.content) } : {}) }, req.ip);
+        }
+        res.status(out.status === 'created' ? 201 : 200).json(out);
+    })];
+    api.post('/papers/:slug/file', ...fileWrite('create', ({ cfg, base, target, body }) =>
+        papersGit.writeFile(cfg, base, target, { content: body.content, create: true }, 'admin')));
+    api.put('/papers/:slug/file', ...fileWrite('edit', ({ cfg, base, target, body, abs, stat }) => {
+        if (stat && papersGit.looksBinary(fs.readFileSync(abs))) throw new papersGit.PaperGitError(400, 'binary_file', 'Binary files are not written here.');
+        return papersGit.writeFile(cfg, base, target, { content: body.content, expected_sha256: body.expected_sha256 }, 'admin');
+    }));
+    api.post('/papers/:slug/file/move', ...fileWrite('move', ({ cfg, base, target, body }) =>
+        papersGit.moveFile(cfg, base, target, editable(body.to), undefined, 'admin')));
+    api.delete('/papers/:slug/file', ...fileWrite('delete', ({ cfg, base, target }) =>
+        papersGit.deleteFile(cfg, base, target, { confirm: true }, 'admin')));
 
     // Changed files and per-file diffs against the Overleaf mirror or a commit; recent commits for the picker. Read only; nothing goes to the audit log.
     api.get('/papers/:slug/changes', gitHandler(async (req, res, conn) => {
