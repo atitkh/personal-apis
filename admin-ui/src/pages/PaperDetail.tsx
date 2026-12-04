@@ -153,7 +153,7 @@ function PaperView({ slug }: { slug: string }) {
           </SectionCard>
         </Grid.Col>
       </Grid>
-      <PaperFiles slug={slug} />
+      <PaperFiles slug={slug} linked={!!p.overleaf?.project_id} />
     </Stack>
   );
 }
