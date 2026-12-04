@@ -122,7 +122,19 @@ function upload(cfg, base, { name, data, description, overwrite } = {}, author) 
     });
 }
 
-// [{ path, size, kind, added_at? }]; added_at is the commit that first added the file.
+// Report only, nothing is written: files without an INDEX.md line, and lines (naming a file) whose file is gone.
+// A PDF's text copy beside its PDF needs no line.
+function reconcile(index, subs) {
+    const files = new Set(subs.filter((s) => s !== INDEX));
+    const listed = index.split('\n').map((l) => (/^- (.+?\.[A-Za-z0-9]+) — /.exec(l) || [])[1]).filter(Boolean);
+    return {
+        missing_from_index: [...files].filter((f) => !listed.includes(f) && !(/\.pdf\.txt$/i.test(f) && files.has(f.slice(0, -4)))),
+        index_without_file: [...new Set(listed.filter((n) => !files.has(n)))],
+    };
+}
+
+// [{ path, size, kind, added_at? }]; added_at is the commit that first added the file. A file with no INDEX.md line has
+// missing_from_index: true; the INDEX.md entry has index_without_file: [names] when it lists files that are gone.
 async function list(cfg, base) {
     await pg.precheck(cfg);
     const dir = pg.guard(cfg, base, DIR);
@@ -133,9 +145,16 @@ async function list(cfg, base) {
         if (line.startsWith('\x01')) at = line.slice(1);
         else if (line && !added.has(line)) added.set(line, at); // newest first
     }
-    return walk(dir.abs).sort((a, b) => a.sub.localeCompare(b.sub)).map((f) => {
+    const found = walk(dir.abs).sort((a, b) => a.sub.localeCompare(b.sub));
+    const hasIndex = found.some((f) => f.sub === INDEX);
+    const flags = reconcile(hasIndex ? fs.readFileSync(path.join(dir.abs, INDEX), 'utf8') : '', found.map((f) => f.sub));
+    return found.map((f) => {
         const when = added.get(`${dir.rel}/${f.sub}`);
-        return { path: `${DIR}/${f.sub}`, size: f.size, kind: kindOf(f.sub), ...(when ? { added_at: when } : {}) };
+        return {
+            path: `${DIR}/${f.sub}`, size: f.size, kind: kindOf(f.sub), ...(when ? { added_at: when } : {}),
+            ...(flags.missing_from_index.includes(f.sub) ? { missing_from_index: true } : {}),
+            ...(f.sub === INDEX && flags.index_without_file.length ? { index_without_file: flags.index_without_file } : {}),
+        };
     });
 }
 
@@ -150,4 +169,4 @@ function raw(cfg, base, sub) {
     return { abs: g.abs, name: path.basename(g.abs), type };
 }
 
-module.exports = { raw, upload, list, cleanName, FILE_MAX, TOTAL_MAX };
+module.exports = { raw, upload, list, reconcile, cleanName, FILE_MAX, TOTAL_MAX };

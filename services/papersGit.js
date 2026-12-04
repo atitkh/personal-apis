@@ -24,6 +24,7 @@ const { spawn } = require('child_process');
 const { HubError } = require('./errors');
 const settings = require('./settings');
 const tokens = require('./papersGitToken');
+const di = require('./papersDocsIndex');
 
 const READ_DEFAULT = 200 * 1024;
 const READ_MAX = 512 * 1024;
@@ -488,6 +489,91 @@ function currentHash(g) {
     return sha256(fs.readFileSync(g.abs));
 }
 
+/* ---------- context/docs: INDEX.md lines and PDF text copies follow the file (see papersDocsIndex) ---------- */
+
+const tracked = async (cfg, rel) => (await git(cfg, ['ls-files', '--error-unmatch', '--', rel])).code === 0;
+
+// A PDF's text copy that is committed and not already part of the change.
+const copyOf = async (cfg, rel, files) => {
+    const copy = `${rel}.txt`;
+    return di.isPdf(rel) && !files.includes(copy) && await tracked(cfg, copy) ? copy : null;
+};
+
+// Stages what the removal of docs `files` implies: their lines, and the text copies of the PDFs.
+async function docsRemoved(cfg, files, copies) {
+    const index = di.editor(cfg);
+    for (const rel of [...files, ...copies]) {
+        const d = di.docOf(rel);
+        // a text copy going away by itself leaves its line alone
+        if (!d || (di.isCopy(rel) && !copies.includes(rel) && !files.includes(rel.slice(0, -4)))) continue;
+        index.change(d.dir, (t) => di.without(t, d.name));
+    }
+    for (const copy of copies) if ((await git(cfg, ['rm', '--quiet', '--', copy])).code !== 0) throw bad('git_failed', 'git rm failed.', 500);
+    return index.save(writeAtomic);
+}
+
+// The same for moves: `pairs` are [from, to] of the files already moved.
+async function docsMoved(cfg, pairs) {
+    const index = di.editor(cfg);
+    const froms = pairs.map(([x]) => x);
+    for (const [x, y] of pairs) {
+        const a = di.docOf(x);
+        const b = di.docOf(y);
+        // a text copy moved by itself changes nothing
+        if (di.isCopy(x) && !froms.includes(x.slice(0, -4)) && a) continue;
+        if (a && b && a.dir === b.dir) index.change(a.dir, (t) => (di.has(t, a.name) ? di.renamed(t, a.name, b.name) : di.withLine(t, b.name)));
+        else {
+            if (a) index.change(a.dir, (t) => di.without(t, a.name));
+            if (b) index.change(b.dir, (t) => di.withLine(t, b.name));
+        }
+        const copy = a && await copyOf(cfg, x, froms);
+        if (!copy) continue;
+        const c = di.docOf(copy);
+        if (b && di.isPdf(y)) {
+            if (fs.existsSync(path.join(cfg.repo, `${y}.txt`))) continue; // never overwrite
+            if ((await git(cfg, ['mv', '--', copy, `${y}.txt`])).code !== 0) throw bad('git_failed', 'git mv failed.', 500);
+            index.change(a.dir, (t) => di.renamed(t, c.name, `${b.name}.txt`));
+        } else {
+            if ((await git(cfg, ['rm', '--quiet', '--', copy])).code !== 0) throw bad('git_failed', 'git rm failed.', 500);
+            index.change(a.dir, (t) => di.without(t, c.name));
+        }
+    }
+    return index.save(writeAtomic);
+}
+
+// Restored (previously missing) docs get their line back, described as in `commit`, and PDFs their text copy.
+// Returns the other paths it changed.
+async function docsRestored(cfg, files, commit) {
+    const index = di.editor(cfg);
+    const extra = [];
+    const old = new Map();
+    const oldIndex = async (dir) => {
+        if (!old.has(dir)) { const r = await git(cfg, ['show', `${commit}:${dir}/INDEX.md`]); old.set(dir, r.code === 0 ? r.stdout : ''); }
+        return old.get(dir);
+    };
+    for (const rel of files) {
+        const d = di.docOf(rel);
+        if (!d) continue;
+        const desc = di.descriptionIn(await oldIndex(d.dir), d.name);
+        index.change(d.dir, (t) => di.withLine(t, d.name, desc));
+        const copy = `${rel}.txt`;
+        if (!di.isPdf(rel) || files.includes(copy) || fs.existsSync(path.join(cfg.repo, copy))) continue;
+        if ((await git(cfg, ['checkout', commit, '--', copy])).code !== 0) continue; // there was none
+        extra.push(copy);
+        const had = di.descriptionIn(await oldIndex(d.dir), `${d.name}.txt`);
+        if (had !== undefined) index.change(d.dir, (t) => di.withLine(t, `${d.name}.txt`, had));
+    }
+    return [...extra, ...index.save(writeAtomic)];
+}
+
+// Stages rewritten INDEX.md files for a commit of everything staged; on failure the tree goes back to HEAD.
+async function stageDocs(cfg, fn) {
+    try {
+        const paths = await fn();
+        if (paths.length && (await git(cfg, ['add', '--', ...paths])).code !== 0) throw bad('git_failed', 'git add failed.', 500);
+    } catch (err) { await git(cfg, ['reset', '--quiet', '--hard', 'HEAD']); throw err; }
+}
+
 const CHANGED = 'file changed since you read it: read it again, then redo the change on the new content.';
 
 // The lines that look most like `old`, for a failed match: up to 3 candidates (line number + text).
@@ -560,10 +646,17 @@ function writeFile(cfg, base, sub, { content, expected_sha256, create, message }
         const buf = Buffer.from(content, 'utf8');
         if (have === sha256(buf)) return { status: 'unchanged', path: g.sub, sha256: have };
         writeAtomic(g.abs, buf);
+        const paths = [g.rel];
         try {
-            const commit = await commitPaths(cfg, [g.rel], cleanMessage(message, `${have == null ? 'Add' : 'Write'} ${g.rel}`), author);
+            const d = have == null && di.docOf(g.rel);
+            if (d) {
+                const index = di.editor(cfg);
+                index.change(d.dir, (t) => di.withLine(t, d.name));
+                paths.push(...index.save(writeAtomic));
+            }
+            const commit = await commitPaths(cfg, paths, cleanMessage(message, `${have == null ? 'Add' : 'Write'} ${g.rel}`), author);
             return { status: have == null ? 'created' : 'written', path: g.sub, sha256: sha256(buf), commit };
-        } catch (err) { await revertPaths(cfg, [g.rel]); throw err; }
+        } catch (err) { for (const p of paths) await revertPaths(cfg, [p]); throw err; }
     });
 }
 
@@ -573,9 +666,12 @@ function moveFile(cfg, base, from, to, message, author) {
         const a = guard(cfg, base, from, { mustExist: true });
         const b = guard(cfg, base, to);
         if (fs.existsSync(b.abs)) throw bad('exists', `${b.rel} already exists.`, 409);
+        const moved = di.filesAt(cfg, a.rel);
         fs.mkdirSync(path.dirname(b.abs), { recursive: true });
         const r = await git(cfg, ['mv', '--', a.rel, b.rel]);
         if (r.code !== 0) throw bad('git_failed', 'git mv failed (is the file tracked?).', 409);
+        // moving INDEX.md itself (alone or with its folder) leaves it as it is
+        if (!moved.some((f) => /\/context\/docs\/INDEX\.md$/.test(f))) await stageDocs(cfg, () => docsMoved(cfg, moved.map((f) => [f, b.rel + f.slice(a.rel.length)])));
         const c = await git(cfg, ['commit', '--quiet', '--no-verify', '-m', cleanMessage(message, `Move ${a.rel} to ${b.rel}`)], { env: authorEnv(author) });
         if (c.code !== 0) { await git(cfg, ['reset', '--quiet', '--hard', 'HEAD']); throw bad('git_failed', 'git commit failed.', 500); }
         const h = await git(cfg, ['rev-parse', '--short=12', 'HEAD']);
@@ -589,8 +685,12 @@ function deleteFile(cfg, base, sub, { confirm, message }, author) {
         await precheck(cfg);
         if (confirm !== true) throw bad('confirm_required', 'Send confirm: true to delete. The delete is a git commit: restore brings the file back.');
         const g = guard(cfg, base, sub, { mustExist: true });
+        const gone = di.filesAt(cfg, g.rel);
+        const copies = [];
+        for (const f of gone) { const copy = di.docOf(f) && await copyOf(cfg, f, gone); if (copy) copies.push(copy); }
         const r = await git(cfg, ['rm', '-r', '--quiet', '--', g.rel]);
         if (r.code !== 0) throw bad('git_failed', 'git rm failed (is the file tracked?).', 409);
+        if (!gone.some((f) => /\/context\/docs\/INDEX\.md$/.test(f))) await stageDocs(cfg, () => docsRemoved(cfg, gone, copies));
         const c = await git(cfg, ['commit', '--quiet', '--no-verify', '-m', cleanMessage(message, `Delete ${g.rel}`)], { env: authorEnv(author) });
         if (c.code !== 0) { await git(cfg, ['reset', '--quiet', '--hard', 'HEAD']); throw bad('git_failed', 'git commit failed.', 500); }
         const h = await git(cfg, ['rev-parse', '--short=12', 'HEAD']);
@@ -649,12 +749,17 @@ function restoreFile(cfg, base, sub, { commit, message }, author) {
         await precheck(cfg);
         const g = guard(cfg, base, sub);
         await needCommit(cfg, commit);
+        const before = new Set(di.filesAt(cfg, g.rel));
         const r = await git(cfg, ['checkout', commit, '--', g.rel]);
         if (r.code !== 0) throw bad('no_such_version', `${g.rel} does not exist in commit ${commit.slice(0, 12)}.`, 404);
+        const paths = [g.rel];
         try {
-            const c = await commitPaths(cfg, [g.rel], cleanMessage(message, `Restore ${g.rel} from ${commit.slice(0, 12)}`), author);
+            const back = di.filesAt(cfg, g.rel);
+            // a folder restore that brings INDEX.md along already has its lines
+            if (!back.some((f) => /\/context\/docs\/INDEX\.md$/.test(f))) paths.push(...await docsRestored(cfg, back.filter((f) => !before.has(f)), commit));
+            const c = await commitPaths(cfg, paths, cleanMessage(message, `Restore ${g.rel} from ${commit.slice(0, 12)}`), author);
             return { status: c ? 'restored' : 'unchanged', path: g.sub, from_commit: commit.slice(0, 12), commit: c, sha256: currentHash(g) };
-        } catch (err) { await revertPaths(cfg, [g.rel]); throw err; }
+        } catch (err) { for (const p of paths) await revertPaths(cfg, [p]); throw err; }
     });
 }
 

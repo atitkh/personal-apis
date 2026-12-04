@@ -93,3 +93,83 @@ test('raw serves images and PDFs from context/docs only, to a signed-in admin', 
     await raw('context/docs/missing.png').expect(404);
     await request(app).get('/admin/api/papers/demo/raw').query({ path: 'context/docs/dot.png' }).expect(401);
 });
+
+describe('INDEX.md and PDF text copies follow file changes', () => {
+    const cfg = () => papersGit.config(db.get());
+    const base = () => papersGit.paperDir(cfg(), 'demo');
+    const index = () => read(`${DOCS}/INDEX.md`);
+    const exists = (n) => fs.existsSync(path.join(hub.repo, DOCS, n));
+    const clean = () => expect(hub.git('status', '--porcelain')).toBe('');
+    const create = (n, content = 'x') => papersGit.writeFile(cfg(), base(), `context/docs/${n}`, { content, create: true }, 'admin');
+    const move = (a, b) => papersGit.moveFile(cfg(), base(), a, b, undefined, 'admin');
+    const del = (n) => papersGit.deleteFile(cfg(), base(), `context/docs/${n}`, { confirm: true }, 'admin');
+    const restore = (n, commit) => papersGit.restoreFile(cfg(), base(), `context/docs/${n}`, { commit }, 'admin');
+    const head = () => hub.git('rev-parse', 'HEAD').trim();
+    const HAND = '# Hand notes\n\n- see r.pdf for details\n';
+
+    test('create adds a line in the same commit; hand-written lines stay', async () => {
+        const r = await post({ name: 'r.pdf', data: b64('%PDF junk'), description: 'the report' }).expect(201);
+        expect(r.body.text_copy).toBeNull();
+        const old = index();
+        await papersGit.writeFile(cfg(), base(), 'context/docs/INDEX.md', { content: HAND + old, expected_sha256: papersGit.sha256(Buffer.from(old)) }, 'admin');
+        await create('r.pdf.txt', 'text');
+        expect(index()).toContain('- r.pdf.txt — (no description)\n');
+        expect(hub.git('show', '--name-only', '--format=', 'HEAD')).toContain(`${DOCS}/INDEX.md`);
+        expect(index().startsWith(HAND)).toBe(true);
+        clean();
+    });
+
+    test('rename keeps the description and renames the text copy', async () => {
+        await move('context/docs/r.pdf', 'context/docs/s.pdf');
+        expect(index()).toContain('- s.pdf — the report\n');
+        expect(index()).toContain('- s.pdf.txt — (no description)\n');
+        expect(index()).not.toContain('- r.pdf');
+        expect([exists('s.pdf.txt'), exists('r.pdf.txt')]).toEqual([true, false]);
+        expect(index().startsWith(HAND)).toBe(true);
+        clean();
+    });
+
+    test('delete removes lines and the copy; restore brings them back', async () => {
+        const before = head();
+        await del('s.pdf');
+        expect(index()).not.toContain('- s.pdf');
+        expect(exists('s.pdf.txt')).toBe(false);
+        expect(index().startsWith(HAND)).toBe(true);
+        clean();
+        await restore('s.pdf', before);
+        expect(index()).toContain('- s.pdf — the report\n');
+        expect(index()).toContain('- s.pdf.txt — (no description)\n');
+        expect(exists('s.pdf.txt')).toBe(true);
+        clean();
+    });
+
+    test('a text copy deleted alone keeps its line; moving out and in updates lines', async () => {
+        await del('s.pdf.txt');
+        expect(index()).toContain('- s.pdf.txt — ');
+        await create('m.md');
+        await move('context/docs/m.md', 'context/m.md');
+        expect(index()).not.toContain('- m.md');
+        await move('context/m.md', 'context/docs/m.md');
+        expect(index()).toContain('- m.md — (no description)\n');
+        clean();
+    });
+
+    test('the MCP delete path updates the index too; GET docs reports mismatches without writing', async () => {
+        const apiKeys = require('../services/apiKeys');
+        const { key } = apiKeys.create(db.get(), { name: 'docs-agent', scopes: 'papers:read, papers:agent-write' });
+        require('../services/domains').setMcpMode(db.get(), 'papers', 'write', 'test');
+        const res = await request(app).post('/hub/mcp').set('Accept', 'application/json, text/event-stream').set('Authorization', `Bearer ${key}`)
+            .send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'paper_files', arguments: { action: 'delete', paper: 'demo', path: 'context/docs/s.pdf', confirm: true } } }).expect(200);
+        expect(res.body.result.isError).toBeFalsy();
+        expect(index()).not.toContain('- s.pdf — ');
+        clean();
+
+        fs.writeFileSync(path.join(hub.repo, DOCS, 'stray.md'), 'x');
+        const was = index();
+        const list = (await agent.get(URL).expect(200)).body;
+        expect(list.find((f) => f.path === 'context/docs/stray.md').missing_from_index).toBe(true);
+        expect(list.find((f) => f.path === 'context/docs/INDEX.md').index_without_file).toContain('s.pdf.txt');
+        expect(index()).toBe(was);
+        fs.rmSync(path.join(hub.repo, DOCS, 'stray.md'));
+    });
+});
