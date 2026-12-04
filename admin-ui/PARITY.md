@@ -44,11 +44,11 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 - [ ] 3D globe: rotate, zoom, spin (`globe.js`, `globedata.js`, `mapviews.js`)
 
 ## Batch 8: projects actions
-- [ ] Publish / unpublish with the public-text leak check results (`views/projectsPage.js`, `/lint`) (check: lint button exists)
-- [ ] Delete project with delete preview, and restore from history (`views/projectsPage.js`)
-- [ ] History drawer with compare on a project (`views/projectsPanels.js`)
-- [ ] Edit working notes and public page markdown with live preview (`views/projectsPanels.js`)
-- [ ] Row editors for repos, locations (machine picker), deployments, commands (`views/projectsPanels.js`) (check)
+- [x] Publish / unpublish with the public-text leak check results (`views/projectsPage.js`, `/lint`) (check: lint button exists)
+- [x] Delete project with delete preview, and restore from history (`views/projectsPage.js`) (build-only; restore = history restore; no separate trash)
+- [x] History drawer with compare on a project (`views/projectsPanels.js`)
+- [x] Edit working notes and public page markdown with live preview (`views/projectsPanels.js`)
+- [x] Row editors for repos, locations (machine picker), deployments, commands (`views/projectsPanels.js`) (check)
 
 ## Batch 9: Gitea and project tooling
 - [ ] Gitea activity panel, Refresh, and Refresh all (`views/projectsPanels.js`, `views/projectsBoard.js`)

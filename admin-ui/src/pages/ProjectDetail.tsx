@@ -8,6 +8,9 @@ import { api, ApiError } from '../api';
 import { PageHeader, SectionCard } from '../components/ui';
 import { guard, useDirtyGuard } from '../components/dirty';
 import { ProjectLog } from './ProjectLog';
+import { ListEditors, MarkdownEditor, ProjectAdmin, PublishControl } from './ProjectEditors';
+import { Revision } from '../components/records';
+import { useNavigate } from 'react-router-dom';
 import { STATUSES } from './Projects';
 
 interface Detail {
@@ -21,6 +24,9 @@ interface Detail {
   next_step: string | null;
   summary: string | null;
   gotchas: string | null;
+  notes_md?: string | null;
+  page_md?: string | null;
+  history?: Revision[];
   repos: { url: string; host?: string | null; owner?: string | null; name?: string | null; role?: string | null }[];
   locations: { host: string; path: string; note?: string | null }[];
   deployments: { host?: string | null; url?: string | null; port?: number | null; container?: string | null; note?: string | null }[];
@@ -28,8 +34,8 @@ interface Detail {
   categories: string[] | null;
   tech: string[] | null;
 }
-type Field = 'status' | 'brief' | 'next_step' | 'summary' | 'gotchas';
-type Patch = Partial<Record<Field, string>>;
+type Field = 'status' | 'brief' | 'next_step' | 'summary' | 'gotchas' | 'notes_md' | 'page_md';
+type Patch = Record<string, unknown>;
 interface Finding {
   label: string;
   field: string;
@@ -114,6 +120,7 @@ export function EditableText({ title, value, max, save }: { title: string; value
 
 function ProjectView({ slug }: { slug: string }) {
   const client = useQueryClient();
+  const nav = useNavigate();
   const base = `/projects/${encodeURIComponent(slug)}`;
   const project = useQuery({ queryKey: ['projects', 'detail', slug], queryFn: () => api<Detail>(base) });
   // A save the public-text check held back, waiting for the answer.
@@ -140,6 +147,7 @@ function ProjectView({ slug }: { slug: string }) {
     },
     onError: (e: Error) => notifications.show({ color: 'red', title: 'Could not save', message: e.message }),
   });
+  const saveBody = (body: Patch) => update.mutateAsync(body).catch(() => false);
   const save = (field: Field) => (value: string) => update.mutateAsync({ [field]: value }).catch(() => false);
 
   const back = (
@@ -177,6 +185,8 @@ function ProjectView({ slug }: { slug: string }) {
           <Group gap="xs">
             {repo && <Button component="a" href={repo} target="_blank" rel="noreferrer" variant="default" leftSection={<IconGitBranch size={16} />}>Repo</Button>}
             {site && <Button component="a" href={site} target="_blank" rel="noreferrer" variant="default" leftSection={<IconExternalLink size={16} />}>Open site</Button>}
+            <PublishControl base={base} published={!!p.published} onDone={() => client.invalidateQueries({ queryKey: ['projects'] })} />
+            <ProjectAdmin slug={slug} current={p} history={p.history ?? []} onGone={() => nav('/projects')} />
             <Select aria-label="Status" w={140} allowDeselect={false} value={p.status} disabled={update.isPending}
               onChange={(v) => { if (v && v !== p.status) update.mutate({ status: v }); }}
               data={STATUSES.map(([value, label]) => ({ value, label }))} />
@@ -189,6 +199,9 @@ function ProjectView({ slug }: { slug: string }) {
             <EditableText title="Next step" value={p.next_step} max={500} save={save('next_step')} />
             <EditableText title="Summary" value={p.summary} max={2000} save={save('summary')} />
             <EditableText title="Gotchas" value={p.gotchas} max={4000} save={save('gotchas')} />
+            <MarkdownEditor title="Working notes (markdown)" value={p.notes_md ?? null} max={100000} save={save('notes_md')} />
+            <MarkdownEditor title="Public page (markdown)" value={p.page_md ?? null} max={100000} save={save('page_md')} />
+            <ListEditors p={p} save={saveBody} />
             <ProjectLog slug={slug} />
           </Stack>
         </Grid.Col>
