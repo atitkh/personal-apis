@@ -1,9 +1,10 @@
-import { Alert, Button, Code, Group, Select, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Select, Stack, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { api } from '../api';
 import { Actions, SectionCard } from '../components/ui';
+import { ConflictPanel } from './ConflictPanel';
 import { Fact } from './ProjectDetail';
 
 // The paper record says approval|automatic; the link route takes approve|auto.
@@ -18,6 +19,7 @@ interface State {
   last_overleaf_commit: string | null;
   last_error: string | null;
   conflicts: Conflict[];
+  published_pending?: boolean;
 }
 export interface Pulled { state: 'pulled' | 'up to date' | 'skipped' | 'blocked' | 'error'; reason?: string; error?: string; overleaf_commit?: string; merge?: string | null; changed_files?: number }
 export function pullSentence(r: Pulled): string {
@@ -108,16 +110,9 @@ export function PaperOverleaf({ slug, link }: { slug: string; link?: OverleafLin
             <Fact label="Last pull"><Text size="sm">{s.last_pull_at ? `${new Date(s.last_pull_at).toLocaleString()}${s.status ? ` · ${s.status}` : ''}` : 'Never'}</Text></Fact>
             <Fact label="Overleaf commit"><Text size="sm">{s.last_overleaf_commit?.slice(0, 8) || 'None'}</Text></Fact>
             {s.last_error && <Alert color="red" title="Last error">{s.last_error}</Alert>}
+            {s.published_pending && <Alert color="blue">Resolved hub text is in the hub only; publishing to Overleaf is not built yet.</Alert>}
             {s.conflicts.map((c) => (
-              <Alert key={c.branch} color="yellow" title={`Conflict · ${new Date(c.at).toLocaleString()}`}>
-                <Stack gap={4}>
-                  <Code style={{ overflowWrap: 'anywhere' }}>{c.branch}</Code>
-                  {c.files.map((f) => <Text key={f} size="sm" style={{ overflowWrap: 'anywhere' }}>{f}</Text>)}
-                  <Group justify="flex-end">
-                    <Button size="xs" variant="default" loading={busy === c.branch} disabled={!!busy} onClick={() => dismiss(c.branch)}>Dismiss</Button>
-                  </Group>
-                </Stack>
-              </Alert>
+              <ConflictPanel key={c.branch} base={base} branch={c.branch} at={c.at} busy={busy} onResolved={refresh} onDiscard={() => dismiss(c.branch)} />
             ))}
           </Stack>
         )}

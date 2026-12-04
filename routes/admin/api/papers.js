@@ -31,10 +31,36 @@ module.exports = (api) => {
         res.json(await papersOverleaf.state(papersGit.config(conn), papers.get(conn, req.params.slug).slug, { db: conn }));
     }));
 
-    // Dismisses one conflict flag; the proposal branch is never deleted.
-    api.post('/papers/:slug/overleaf/dismiss', gitHandler(async (req, res, conn) => {
+    // One open conflict: per clashing file the Overleaf text now and the hub text on the proposal branch (branch is base64url).
+    api.get('/papers/:slug/overleaf/conflicts/:branchB64', gitHandler(async (req, res, conn) => {
         const { slug } = papers.get(conn, req.params.slug);
-        const left = await papersOverleaf.dismiss(papersGit.config(conn), slug, String((req.body || {}).branch || ''), { db: conn });
+        const branch = Buffer.from(String(req.params.branchB64), 'base64url').toString('utf8');
+        const d = await papersOverleaf.conflictDetail(papersGit.config(conn), slug, branch, { db: conn });
+        if (!d) return res.status(404).json({ error: 'not_found', message: 'There is no conflict with that branch.' });
+        res.json(d);
+    }));
+
+    // Resolves a conflict with one decision per file; admin only (no MCP route reaches this). Hub text stays in the hub (not pushed).
+    api.post('/papers/:slug/overleaf/resolve', gitHandler(async (req, res, conn) => {
+        const { slug, id } = papers.get(conn, req.params.slug);
+        const body = req.body || {};
+        const r = await papersOverleaf.resolve(papersGit.config(conn), slug, String(body.branch || ''), body.decisions, {
+            db: conn, log: (text) => papers.logAdd(conn, id || slug, { type: 'decision', text }, 'admin'),
+        });
+        if (r.state === 'not_found') return res.status(404).json({ error: 'not_found', message: 'There is no conflict with that branch.' });
+        if (r.state === 'invalid') return res.status(400).json({ error: 'bad_request', message: r.error });
+        if (r.state === 'blocked') return res.status(409).json({ error: 'blocked', message: r.error });
+        if (r.state === 'error') return res.status(500).json({ error: 'resolve_failed', message: r.error });
+        audit.record(conn, 'admin', 'papers_conflict_resolved', { files: (body.decisions || []).length, applied: r.applied }, req.ip);
+        res.json(r);
+    }));
+
+    // Discards the hub version of one conflict: the flag goes and the proposal branch is deleted (files are logged first).
+    api.post('/papers/:slug/overleaf/dismiss', gitHandler(async (req, res, conn) => {
+        const { slug, id } = papers.get(conn, req.params.slug);
+        const left = await papersOverleaf.dismiss(papersGit.config(conn), slug, String((req.body || {}).branch || ''), {
+            db: conn, log: (text) => papers.logAdd(conn, id || slug, { type: 'decision', text }, 'admin'),
+        });
         if (!left) return res.status(404).json({ error: 'not_found', message: 'There is no conflict with that branch.' });
         audit.record(conn, 'admin', 'papers_conflict_dismissed', { left: left.length }, req.ip);
         res.json({ conflicts: left });

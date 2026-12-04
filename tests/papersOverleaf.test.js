@@ -132,7 +132,7 @@ test('a clean merge keeps hub edits; the mirror is parented on the previous mirr
     expect(proposals()).toBe(parked);
 });
 
-test('a clash: Overleaf wins the clashing part, main is parked and flagged, dismiss keeps the branch', async () => {
+test('a clash: Overleaf wins the clashing part, main is parked and flagged, dismiss deletes the branch', async () => {
     overleaf('main.tex', BODY);
     const old = (await pull()).conflicts[0].branch;
     await ol.dismiss(cfg, 'demo', old, { db });
@@ -147,7 +147,7 @@ test('a clash: Overleaf wins the clashing part, main is parked and flagged, dism
     expect((await ol.state(cfg, 'demo', { db })).conflicts).toHaveLength(1);
     expect(await ol.dismiss(cfg, 'demo', 'proposal/demo/none', { db })).toBeNull();
     expect(await ol.dismiss(cfg, 'demo', r.conflicts[0].branch, { db })).toEqual([]);
-    expect(git(hub.repo, 'rev-parse', r.conflicts[0].branch)).toBe(before);
+    expect(() => git(hub.repo, 'rev-parse', '--verify', r.conflicts[0].branch)).toThrow();
 });
 
 test('a dirty tree or another checkout blocks the pull and changes nothing', async () => {
@@ -173,4 +173,84 @@ test('a new paper folder gets the stubs once, never overwriting, and a pull coun
     fs.rmSync(path.join(hub.repo, 'papers/fresh/context/claims.md')); // an untracked file would block the pull
     expect((await pull()).changed_files).toBeGreaterThan(0);
     expect((await pull()).changed_files).toBe(0);
+});
+
+// One open clash: hub text on the proposal branch, Overleaf text in main.
+const HUB = BODY.replace('one', 'ONE hub').replace('seven', 'SEVEN hub');
+const OL = BODY.replace('seven', 'SEVEN overleaf');
+async function clash() {
+    overleaf('main.tex', BODY);
+    const old = (await pull()).conflicts[0].branch;
+    await ol.dismiss(cfg, 'demo', old, { db });
+    hubEdit(`${P}/main.tex`, HUB);
+    overleaf('main.tex', OL);
+    return (await pull()).conflicts[0].branch;
+}
+const branchGone = (b) => { try { git(hub.repo, 'rev-parse', '--verify', b); return false; } catch (e) { return true; } };
+
+test('conflictDetail gives both texts; unknown branches are null', async () => {
+    const b = await clash();
+    const d = await ol.conflictDetail(cfg, 'demo', b, { db });
+    expect(d.files).toEqual([expect.objectContaining({ path: 'paper/main.tex', hub: HUB, binary: false, too_large: false })]);
+    expect(d.files[0].overleaf).toContain('SEVEN overleaf');
+    expect(await ol.conflictDetail(cfg, 'demo', 'proposal/demo/x', { db })).toBeNull();
+});
+
+test('resolve: hub, custom and overleaf choices; one commit; branch and flag gone; hub text marks published_pending', async () => {
+    const logs = [];
+    let b = await clash();
+    const head = git(hub.repo, 'rev-parse', 'main');
+    const r = await ol.resolve(cfg, 'demo', b, [{ path: 'paper/main.tex', choice: 'hub' }], { db, log: (t) => logs.push(t) });
+    expect(r).toMatchObject({ state: 'resolved', applied: 1, published_pending: true });
+    expect(read('main', 'main.tex')).toBe(HUB.trim());
+    expect(git(hub.repo, 'rev-list', '--count', `${head}..main`)).toBe('1');
+    expect(git(hub.repo, 'log', '-1', '--format=%s', 'main')).toBe('Resolve Overleaf conflict: demo');
+    expect(branchGone(b)).toBe(true);
+    expect(conflictsOfNow()).toEqual([]);
+    expect(logs[0]).toContain('paper/main.tex -> hub');
+    b = await clash2();
+    const c = await ol.resolve(cfg, 'demo', b, [{ path: 'paper/main.tex', choice: 'custom', text: 'mine\n' }], { db });
+    expect(c.state).toBe('resolved');
+    expect(read('main', 'main.tex')).toBe('mine');
+    b = await clash2();
+    const o = await ol.resolve(cfg, 'demo', b, [{ path: 'paper/main.tex', choice: 'overleaf' }], { db });
+    expect(o).toMatchObject({ state: 'resolved', commit: null, applied: 0 });
+    expect(branchGone(b)).toBe(true);
+});
+const conflictsOfNow = () => ol.conflictsOf(db, 'demo');
+let n = 0;
+async function clash2() {
+    n++;
+    hubEdit(`${P}/main.tex`, `${HUB}hub more ${n}\n`);
+    overleaf('main.tex', `${OL}ol more ${n}\n`);
+    const r = await pull();
+    return r.conflicts[0].branch;
+}
+
+test('resolve refuses incomplete decisions and a dirty tree (state blocked, nothing changed)', async () => {
+    const b = await clash();
+    expect((await ol.resolve(cfg, 'demo', b, [], { db })).state).toBe('invalid');
+    expect((await ol.resolve(cfg, 'demo', b, [{ path: 'paper/main.tex', choice: 'nope' }], { db })).state).toBe('invalid');
+    fs.writeFileSync(path.join(hub.repo, 'stray.txt'), 'x');
+    const r = await ol.resolve(cfg, 'demo', b, [{ path: 'paper/main.tex', choice: 'hub' }], { db });
+    expect(r.state).toBe('blocked');
+    expect(branchGone(b)).toBe(false);
+    expect(conflictsOfNow()).toHaveLength(1);
+});
+
+test('prune deletes only unflagged proposal branches older than 30 days', async () => {
+    const b = await clash();
+    const tip = git(hub.repo, 'rev-parse', 'main');
+    git(hub.repo, 'branch', 'proposal/demo/20200101T000000000Z', tip);
+    const fresh = `proposal/demo/${new Date().toISOString().replace(/[-:.]/g, '')}`;
+    git(hub.repo, 'branch', fresh, tip);
+    const gone = await ol.prune(cfg, { db });
+    expect(gone).toEqual(['proposal/demo/20200101T000000000Z']);
+    expect(branchGone(b)).toBe(false);
+    expect(branchGone(fresh)).toBe(false);
+});
+
+test('the MCP tool exposes no resolve action', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../services/mcp/domains/papers.js'), 'utf8');
+    expect(src).not.toMatch(/papersOverleaf\.(resolve|dismiss)/);
 });

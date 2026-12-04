@@ -637,6 +637,8 @@ async function tick(conn, opts = {}) {
 
 function start(getDb) {
     const run = () => tick(getDb()).catch(() => {});
+    // Old unflagged proposal/ branches go on startup (lazy require: papersOverleaf needs this module).
+    setTimeout(() => { try { const db = getDb(); require('./papersOverleaf').pruneAll(config(db), db); } catch (e) { /* best effort */ } }, 35 * 1000).unref();
     setTimeout(run, 25 * 1000).unref();
     setInterval(run, TICK_MS).unref();
 }

@@ -67,7 +67,7 @@ function target(db, slug) {
 /* ---------- state ---------- */
 
 const stateKey = (slug) => `papers.overleaf.${slug}`;
-const EMPTY = { last_pull_at: null, last_overleaf_commit: null, status: null, last_error: null, conflicts: [] };
+const EMPTY = { last_pull_at: null, last_overleaf_commit: null, status: null, last_error: null, conflicts: [], published_pending: false };
 
 function saved(db, slug) {
     const row = db.prepare('SELECT value FROM hub_settings WHERE key = ?').get(stateKey(slug));
@@ -82,16 +82,118 @@ function save(db, slug, patch) {
 
 const conflictsOf = (db, slug) => { const c = saved(db, slug).conflicts; return Array.isArray(c) ? c : []; };
 
-// Takes one flag off the paper (admin API only). The proposal branch stays. Queued so it cannot race a merge.
-function dismiss(cfg, slug, branch, { db }) {
+// ---------- conflict resolution ----------
+// A proposal branch holds the pre-merge main (the hub side) while a conflict is open. It is deleted on resolve, dismiss, or by prune.
+const DETAIL_MAX = 200 * 1024;
+const PRUNE_DAYS = 30;
+const branchOk = (slug, branch) => typeof branch === 'string' && branch.startsWith(`proposal/${slug}/`) && !/[\s\0~^:?*\[\\]|\.\./.test(branch);
+const flagOf = (db, slug, branch) => conflictsOf(db, slug).find((c) => c.branch === branch) || null;
+const blobRev = async (cfg, ref, rel) => { const r = await pg.git({ ...cfg, token: null }, ['rev-parse', '--verify', '--quiet', `${ref}:${rel}`]); return r.code === 0 ? r.stdout.trim() : null; };
+const delBranch = (cfg, branch) => pg.git({ ...cfg, token: null }, ['update-ref', '-d', `refs/heads/${branch}`]);
+
+async function sideOf(cfg, ref, rel) {
+    const sha = await blobRev(cfg, ref, rel);
+    if (!sha) return { sha: null, text: '', binary: false, too_large: false };
+    const size = Number((await local(cfg, ['cat-file', '-s', sha])).trim()) || 0;
+    if (pg.isBinaryName(rel)) return { sha, text: '', binary: true, too_large: false };
+    if (size > DETAIL_MAX) return { sha, text: '', binary: false, too_large: true };
+    const text = await local(cfg, ['cat-file', 'blob', sha]);
+    return text.includes('\0') ? { sha, text: '', binary: true, too_large: false } : { sha, text, binary: false, too_large: false };
+}
+
+// Read only. null when no such open conflict.
+async function conflictDetail(cfg, slug, branch, { db }) {
+    const flag = branchOk(slug, branch) && flagOf(db, slug, branch);
+    if (!flag || !(await revOf(cfg, `refs/heads/${branch}`))) return null;
+    const base = pg.paperDir(cfg, slug);
+    const files = [];
+    for (const f of flag.files) {
+        const rel = pg.guard(cfg, base, f).rel;
+        const o = await sideOf(cfg, 'refs/heads/main', rel);
+        const h = await sideOf(cfg, `refs/heads/${branch}`, rel);
+        files.push({ path: f, overleaf: o.text, hub: h.text, binary: o.binary || h.binary, too_large: o.too_large || h.too_large, overleaf_missing: !o.sha, hub_missing: !h.sha });
+    }
+    return { branch, at: flag.at, files };
+}
+
+function resolve(cfg, slug, branch, decisions, { db, log } = {}) {
+    return pg.locked(cfg, async () => {
+        const flag = branchOk(slug, branch) && flagOf(db, slug, branch);
+        if (!flag) return { state: 'not_found' };
+        const bad = (error) => ({ state: 'invalid', error });
+        if (!Array.isArray(decisions)) return bad('decisions must be a list.');
+        const want = new Set(flag.files);
+        const by = new Map();
+        for (const d of decisions) {
+            if (!d || !want.has(d.path) || by.has(d.path)) return bad('decisions must cover each clashing file exactly once.');
+            if (!['overleaf', 'hub', 'custom'].includes(d.choice)) return bad('choice is overleaf, hub or custom.');
+            if (d.choice === 'custom' && (typeof d.text !== 'string' || Buffer.byteLength(d.text) > Math.min(DETAIL_MAX, pg.WRITE_MAX))) return bad('custom needs text of at most 200 KB.');
+            by.set(d.path, d);
+        }
+        if (by.size !== want.size) return bad('decisions must cover each clashing file exactly once.');
+        const why = await blocker(cfg);
+        if (why) return { state: 'blocked', error: why };
+        if (!(await revOf(cfg, `refs/heads/${branch}`))) return { state: 'not_found' };
+        const base = pg.paperDir(cfg, slug);
+        const touched = [];
+        try {
+            for (const d of by.values()) {
+                if (d.choice === 'overleaf') continue;
+                const g = pg.guard(cfg, base, d.path);
+                const side = await sideOf(cfg, `refs/heads/${branch}`, g.rel);
+                if (d.choice === 'custom' && (side.binary || (await sideOf(cfg, 'refs/heads/main', g.rel)).binary)) return bad('A binary file can only keep Overleaf or take the hub version.');
+                touched.push(g.rel);
+                if (d.choice === 'custom') { fs.mkdirSync(path.dirname(g.abs), { recursive: true }); fs.writeFileSync(g.abs, d.text); continue; }
+                if (!side.sha) { fs.rmSync(g.abs, { force: true }); continue; }
+                fs.mkdirSync(path.dirname(g.abs), { recursive: true });
+                await blobToFile(cfg, side.sha, g.abs);
+            }
+            let commit = null;
+            if (touched.length) {
+                try { commit = await pg.commitPaths(cfg, touched, `Resolve Overleaf conflict: ${slug}`, 'admin'); } catch (e) { await pg.revertPaths(cfg, touched); throw e; }
+            }
+            await delBranch(cfg, branch);
+            const applied = [...by.values()].filter((d) => d.choice !== 'overleaf').length;
+            save(db, slug, { conflicts: conflictsOf(db, slug).filter((c) => c.branch !== branch), ...(applied ? { published_pending: true } : {}) });
+            if (log) log(`Resolved Overleaf conflict: ${[...by.values()].map((d) => `${d.path} -> ${d.choice}`).join(', ')}${applied ? ' (hub text not yet published to Overleaf)' : ''}`);
+            return { state: 'resolved', commit, applied, published_pending: !!saved(db, slug).published_pending };
+        } catch (e) {
+            if (e && e.status) throw e;
+            return { state: 'error', error: redact(e.message || 'resolve failed').slice(0, 300) };
+        }
+    });
+}
+
+// Takes one flag off the paper (admin API only) and deletes its proposal branch, after logging the files. Queued so it cannot race a merge.
+function dismiss(cfg, slug, branch, { db, log } = {}) {
     return pg.locked(cfg, async () => {
         const all = conflictsOf(db, slug);
+        const hit = all.find((c) => c.branch === branch);
+        if (!hit) return null;
         const left = all.filter((c) => c.branch !== branch);
-        if (left.length === all.length) return null;
+        if (log) log(`Discarded hub version of Overleaf conflict (${hit.files.join(', ')}); Overleaf text kept.`);
         save(db, slug, { conflicts: left });
+        if (branchOk(slug, branch)) await delBranch(cfg, branch);
         return left;
     });
 }
+
+// Deletes proposal/* branches that have no open flag and are older than 30 days (age from the stamp in the name). Returns the deleted names.
+async function prune(cfg, { db, now = Date.now() } = {}) {
+    if (!pg.hasRepo(cfg)) return [];
+    const out = await local(cfg, ['for-each-ref', '--format=%(refname:short)', 'refs/heads/proposal/']);
+    const gone = [];
+    for (const b of out.split('\n').filter(Boolean)) {
+        const [, slug, stamp] = b.split('/');
+        const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})/.exec(stamp || '');
+        if (!slug || !m || flagOf(db, slug, b)) continue;
+        if (now - Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) < PRUNE_DAYS * 86400000) continue;
+        await delBranch(cfg, b);
+        gone.push(b);
+    }
+    return gone;
+}
+const pruneAll = (cfg, db) => pg.locked(cfg, () => prune(cfg, { db })).catch(() => []);
 
 /* ---------- git ---------- */
 
@@ -364,6 +466,7 @@ function pull(cfg, slug, { db, remoteUrl } = {}) {
             }
             const r = await run(db, cfg, slug, t.id, key, remoteUrl);
             save(db, slug, { last_pull_at: new Date().toISOString(), last_overleaf_commit: r.commit, status: r.state, last_error: null });
+            await prune(cfg, { db }).catch(() => {});
             return { state: r.state, overleaf_commit: r.commit, branch: branchName(slug), merge: r.merge, changed_files: r.changed_files, conflicts: conflictsOf(db, slug) };
         } catch (e) {
             const error = redact(`${e.code || 'error'}: ${e.message}`, key).slice(0, 300);
@@ -376,7 +479,7 @@ function pull(cfg, slug, { db, remoteUrl } = {}) {
 async function state(cfg, slug, { db } = {}) {
     const t = target(db, slug);
     const s = saved(db, slug);
-    const out = { slug, enabled: !t.skip, reason: t.skip || null, status: s.status, last_pull_at: s.last_pull_at, last_overleaf_commit: s.last_overleaf_commit, branch: null, ahead: null, behind: null, last_error: s.last_error && redact(s.last_error), conflicts: conflictsOf(db, slug) };
+    const out = { slug, enabled: !t.skip, reason: t.skip || null, status: s.status, last_pull_at: s.last_pull_at, last_overleaf_commit: s.last_overleaf_commit, branch: null, ahead: null, behind: null, last_error: s.last_error && redact(s.last_error), conflicts: conflictsOf(db, slug), published_pending: !!s.published_pending };
     // No git for a slug that is not a paper.
     if (t.skip === 'no_paper' || !pg.hasRepo(cfg) || !(await revOf(cfg, `refs/heads/${branchName(slug)}`))) return out;
     out.branch = branchName(slug);
@@ -385,4 +488,4 @@ async function state(cfg, slug, { db } = {}) {
     return out;
 }
 
-module.exports = { DEFAULT_ALLOWED_IDS, pull, state, dismiss, conflictsOf, redact, branchName, rowProject, testAccess, parseProjectId, setLink };
+module.exports = { DEFAULT_ALLOWED_IDS, pull, state, dismiss, conflictDetail, resolve, prune, pruneAll, DETAIL_MAX, conflictsOf, redact, branchName, rowProject, testAccess, parseProjectId, setLink };
