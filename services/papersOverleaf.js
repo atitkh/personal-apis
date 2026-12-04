@@ -155,7 +155,7 @@ function resolve(cfg, slug, branch, decisions, { db, log } = {}) {
             await delBranch(cfg, branch);
             const applied = [...by.values()].filter((d) => d.choice !== 'overleaf').length;
             save(db, slug, { conflicts: conflictsOf(db, slug).filter((c) => c.branch !== branch), ...(applied ? { published_pending: true } : {}) });
-            if (log) log(`Resolved Overleaf conflict: ${[...by.values()].map((d) => `${d.path} -> ${d.choice}`).join(', ')}${applied ? ' (hub text not yet published to Overleaf)' : ''}`);
+            if (log) safeLog(log, `Resolved Overleaf conflict: ${[...by.values()].map((d) => `${d.path} -> ${d.choice}`).join(', ')}${applied ? ' (hub text not yet published to Overleaf)' : ''}`);
             return { state: 'resolved', commit, applied, published_pending: !!saved(db, slug).published_pending };
         } catch (e) {
             if (e && e.status) throw e;
@@ -165,13 +165,16 @@ function resolve(cfg, slug, branch, decisions, { db, log } = {}) {
 }
 
 // Takes one flag off the paper (admin API only) and deletes its proposal branch, after logging the files. Queued so it cannot race a merge.
+// A failed paper-log line must never turn a change that is already committed into an error.
+function safeLog(log, text) { try { log(text); } catch (e) { /* the change stands; the log line is best effort */ } }
+
 function dismiss(cfg, slug, branch, { db, log } = {}) {
     return pg.locked(cfg, async () => {
         const all = conflictsOf(db, slug);
         const hit = all.find((c) => c.branch === branch);
         if (!hit) return null;
         const left = all.filter((c) => c.branch !== branch);
-        if (log) log(`Discarded hub version of Overleaf conflict (${hit.files.join(', ')}); Overleaf text kept.`);
+        if (log) safeLog(log, `Discarded hub version of Overleaf conflict (${hit.files.join(', ')}); Overleaf text kept.`);
         save(db, slug, { conflicts: left });
         if (branchOk(slug, branch)) await delBranch(cfg, branch);
         return left;

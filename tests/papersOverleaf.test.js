@@ -254,3 +254,9 @@ test('the MCP tool exposes no resolve action', () => {
     const src = fs.readFileSync(path.join(__dirname, '../services/mcp/domains/papers.js'), 'utf8');
     expect(src).not.toMatch(/papersOverleaf\.(resolve|dismiss)/);
 });
+
+test('a failing log callback does not turn a committed resolve into an error', async () => {
+    const b = await clash();
+    const r = await ol.resolve(cfg, 'demo', b, [{ path: 'paper/main.tex', choice: 'overleaf' }], { db, log: () => { throw new Error('no paper 7'); } });
+    expect(r.state).toBe('resolved');
+});

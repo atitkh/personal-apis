@@ -42,10 +42,10 @@ module.exports = (api) => {
 
     // Resolves a conflict with one decision per file; admin only (no MCP route reaches this). Hub text stays in the hub (not pushed).
     api.post('/papers/:slug/overleaf/resolve', gitHandler(async (req, res, conn) => {
-        const { slug, id } = papers.get(conn, req.params.slug);
+        const { slug } = papers.get(conn, req.params.slug);
         const body = req.body || {};
         const r = await papersOverleaf.resolve(papersGit.config(conn), slug, String(body.branch || ''), body.decisions, {
-            db: conn, log: (text) => papers.logAdd(conn, id || slug, { type: 'decision', text }, 'admin'),
+            db: conn, log: (text) => papers.logAdd(conn, slug, { type: 'decision', text }, 'admin'),
         });
         if (r.state === 'not_found') return res.status(404).json({ error: 'not_found', message: 'There is no conflict with that branch.' });
         if (r.state === 'invalid') return res.status(400).json({ error: 'bad_request', message: r.error });
@@ -57,9 +57,9 @@ module.exports = (api) => {
 
     // Discards the hub version of one conflict: the flag goes and the proposal branch is deleted (files are logged first).
     api.post('/papers/:slug/overleaf/dismiss', gitHandler(async (req, res, conn) => {
-        const { slug, id } = papers.get(conn, req.params.slug);
+        const { slug } = papers.get(conn, req.params.slug);
         const left = await papersOverleaf.dismiss(papersGit.config(conn), slug, String((req.body || {}).branch || ''), {
-            db: conn, log: (text) => papers.logAdd(conn, id || slug, { type: 'decision', text }, 'admin'),
+            db: conn, log: (text) => papers.logAdd(conn, slug, { type: 'decision', text }, 'admin'),
         });
         if (!left) return res.status(404).json({ error: 'not_found', message: 'There is no conflict with that branch.' });
         audit.record(conn, 'admin', 'papers_conflict_dismissed', { left: left.length }, req.ip);
