@@ -1,6 +1,8 @@
 const papers = require('../../../services/papers');
 const papersGit = require('../../../services/papersGit');
 const papersChanges = require('../../../services/papersChanges');
+const papersDocs = require('../../../services/papersDocs');
+const express = require('express');
 const auto = require('../../../services/papersOverleafAuto');
 const papersOverleaf = require('../../../services/papersOverleaf');
 const paperFolder = require('../../../services/papersScaffold');
@@ -57,6 +59,22 @@ module.exports = (api) => {
         if (r.state === 'error') return res.status(500).json({ error: 'resolve_failed', message: r.error });
         audit.record(conn, 'admin', 'papers_conflict_resolved', { files: (body.decisions || []).length, applied: r.applied }, req.ip);
         res.json(r);
+    }));
+
+    // Context documents (papers/<slug>/context/docs): never part of paper/, so never sent to Overleaf.
+    api.get('/papers/:slug/docs', gitHandler(async (req, res, conn) => {
+        const { slug } = papers.get(conn, req.params.slug);
+        const cfg = papersGit.config(conn);
+        res.json(await papersDocs.list(cfg, papersGit.paperDir(cfg, slug)));
+    }));
+
+    // base64 of 25 MB is about 34 MB.
+    api.post('/papers/:slug/docs', express.json({ limit: '35mb' }), gitHandler(async (req, res, conn) => {
+        const { slug } = papers.get(conn, req.params.slug);
+        const cfg = papersGit.config(conn);
+        const out = await papersDocs.upload(cfg, papersGit.paperDir(cfg, slug), req.body || {}, 'admin');
+        if (out.status !== 'unchanged') audit.record(conn, 'admin', 'papers_doc_uploaded', { size: out.size, kind: out.kind, replaced: out.status === 'replaced' }, req.ip);
+        res.status(out.status === 'created' ? 201 : 200).json(out);
     }));
 
     // Discards the hub version of one conflict: the flag goes and the proposal branch is deleted (files are logged first).

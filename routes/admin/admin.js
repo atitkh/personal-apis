@@ -79,7 +79,9 @@ function createAdminRouter({ loginMax = 5, loginWindowMs = 15 * 60 * 1000 } = {}
 
     const api = express.Router();
     router.use('/api', api);
-    api.use(express.json({ limit: '20kb' }));
+    const smallJson = express.json({ limit: '20kb' });
+    // The paper doc upload has its own larger parser, behind the session check (routes/admin/api/papers.js).
+    api.use((req, res, next) => (req.method === 'POST' && /^\/papers\/[^/]+\/docs\/?$/i.test(req.path) ? next() : smallJson(req, res, next)));
 
     // Cookies are SameSite=Strict already; requiring a custom header on every change adds a second lock.
     api.use((req, res, next) => {
