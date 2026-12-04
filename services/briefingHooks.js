@@ -213,7 +213,32 @@ function papers(db, { now }) {
         const item = { id: `papers:${r.slug}:deadline-${r.deadline}`, severity: left <= 3 ? 'urgent' : left <= 14 ? 'attention' : 'info', text, date: r.deadline, ref: { domain: 'papers', id: r.slug } };
         (left <= 14 ? attention : upcoming).push(item);
     }
+    overleafItems(db, attention);
     return { attention, upcoming };
+}
+
+// Overleaf attention items, from the saved state only (no git): one per open conflict flag (id from the flag's OLDEST branch, so merging another
+// branch into the flag keeps it) and one per paper whose automatic pull is paused. Files are named when 3 or fewer; never file text or error text.
+function overleafItems(db, attention) {
+    const ol = require('./papersOverleaf');
+    const auto = require('./papersOverleafAuto');
+    const rows = db.prepare("SELECT slug, title FROM papers WHERE overleaf IS NOT NULL ORDER BY slug").all();
+    for (const r of rows) {
+        if (!ol.rowProject(db, r.slug).id) continue;
+        const ref = { domain: 'papers', id: r.slug };
+        for (const flag of ol.conflictsOf(db, r.slug)) {
+            const branches = [...(Array.isArray(flag.branches) ? flag.branches : []), flag.branch].filter((b) => typeof b === 'string' && b).sort();
+            if (!branches.length) continue;
+            const stable = branches[0].split('/').pop().replace(/[^A-Za-z0-9._-]/g, '');
+            const files = Array.isArray(flag.files) ? flag.files.filter((f) => typeof f === 'string') : [];
+            const n = files.length || 1;
+            const named = files.length && files.length <= 3 ? `: ${files.join(', ')}` : '';
+            attention.push({ id: `papers:${r.slug}:conflict-${stable}`, severity: 'attention', text: `Overleaf clash in ${r.title}: ${plural(n, 'file')} need${n === 1 ? 's' : ''} a decision${named}`, ref });
+        }
+        if (auto.info(db, r.slug).auto_paused) {
+            attention.push({ id: `papers:${r.slug}:sync-paused`, severity: 'attention', text: `Automatic Overleaf pull is paused for ${r.title}`, ref });
+        }
+    }
 }
 
 module.exports = { flights, places, digests, deadlines, trips, entities, projects, papers };
