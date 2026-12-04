@@ -278,6 +278,8 @@ describe('publish to Overleaf', () => {
         const p = await preview();
         expect(p.state).toBe('ready');
         expect(p.files.map((f) => `${f.path}:${f.status}`).sort()).toEqual(['main.tex:modified', 'new.tex:added']);
+        // one "diff --git" header per text file: the dashboard splits on it, without it no lines are shown
+        expect(p.diff.split('\n').filter((l) => l.startsWith('diff --git ')).length).toBe(2);
         expect(p.diff).toContain('hub text');
         expect(p.base).toMatch(/^[0-9a-f]{40}$/);
         git(cfg.repo, 'rm', '-q', 'papers/demo/paper/new.tex'); git(cfg.repo, 'commit', '-qm', 'rm');

@@ -532,7 +532,8 @@ async function textDiff(cfg, c) {
         fs.writeFileSync(path.join(dir, 'a'), old); fs.writeFileSync(path.join(dir, 'b'), now);
         const r = await pg.git({ ...cfg, token: null }, ['diff', '--no-index', '--no-color', '--no-ext-diff', '-U3', '--', path.join(dir, 'a'), path.join(dir, 'b')]);
         const body = r.stdout.split('\n').slice(4).join('\n'); // drop the temp-path header lines
-        return `--- ${c.from ? 'a/' + c.path : '/dev/null'}\n+++ ${c.to ? 'b/' + c.path : '/dev/null'}\n${body}`;
+        // The "diff --git" line is what the dashboard splits the files on.
+        return `diff --git a/${c.path} b/${c.path}\n--- ${c.from ? 'a/' + c.path : '/dev/null'}\n+++ ${c.to ? 'b/' + c.path : '/dev/null'}\n${body}`;
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
