@@ -755,6 +755,12 @@ function restoreFile(cfg, base, sub, { commit, message }, author) {
         const paths = [g.rel];
         try {
             const back = di.filesAt(cfg, g.rel);
+            // A restored PDF takes its text copy from the same version, or loses a copy that belongs to a newer one.
+            for (const f of back.filter((x) => before.has(x) && di.isPdf(x) && di.docOf(x))) { // a deleted PDF is handled by docsRestored below
+                const copy = `${f}.txt`;
+                if ((await git(cfg, ['checkout', commit, '--', copy])).code === 0) paths.push(copy);
+                else if (await tracked(cfg, copy)) { fs.rmSync(path.join(cfg.repo, copy), { force: true }); paths.push(copy); }
+            }
             // a folder restore that brings INDEX.md along already has its lines
             if (!back.some((f) => /\/context\/docs\/INDEX\.md$/.test(f))) paths.push(...await docsRestored(cfg, back.filter((f) => !before.has(f)), commit));
             const c = await commitPaths(cfg, paths, cleanMessage(message, `Restore ${g.rel} from ${commit.slice(0, 12)}`), author);

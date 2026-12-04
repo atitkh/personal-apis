@@ -102,10 +102,14 @@ function upload(cfg, base, { name, data, description, overwrite } = {}, author) 
         if (used + files.reduce((n, f) => n + f.buf.length, 0) > TOTAL_MAX) throw bad('docs_full', 'The docs of one paper may total at most 200 MB.', 413);
 
         const old = fs.existsSync(index.abs) ? fs.readFileSync(index.abs, 'utf8') : '';
-        const paths = [...files.map((f) => f.g.rel), index.rel];
+        // A replaced PDF that yields no new text must not keep the previous version's copy.
+        const stale = exists && textStatus && textStatus !== 'ok' && textStatus !== 'exists' ? target(`${file}.txt`) : null;
+        const drop = stale && fs.existsSync(stale.abs) ? stale : null;
+        const paths = [...files.map((f) => f.g.rel), index.rel, ...(drop ? [drop.rel] : [])];
         let commit;
         try {
             for (const f of files) pg.writeAtomic(f.g.abs, f.buf);
+            if (drop) fs.rmSync(drop.abs, { force: true });
             pg.writeAtomic(index.abs, indexWith(old, files.map((f) => f.name), desc));
             commit = await pg.commitPaths(cfg, paths, `${exists ? 'Replace' : 'Add'} ${g.rel}`, author);
         } catch (err) { await pg.revertPaths(cfg, paths); throw err; }
