@@ -126,6 +126,26 @@ module.exports = (api) => {
         res.json(out);
     }));
 
+    // Publish to Overleaf: admin only, never through MCP. Preview pulls first and lists what would be sent; publish needs the base and head the
+    // preview showed (approved_base, approved_head) and refuses with state 'stale' if either moved. Deletions only with allow_deletes: true.
+    api.post('/papers/:slug/overleaf/publish-preview', gitHandler(async (req, res, conn) => {
+        const { slug } = papers.get(conn, req.params.slug);
+        const out = await papersOverleaf.publishPreview(papersGit.config(conn), slug, { db: conn });
+        audit.record(conn, 'admin', 'papers_overleaf_publish_preview', { state: out.state, files: (out.files || []).length }, req.ip);
+        res.json(out);
+    }));
+
+    api.post('/papers/:slug/overleaf/publish', gitHandler(async (req, res, conn) => {
+        const { slug } = papers.get(conn, req.params.slug);
+        const body = req.body || {};
+        const out = await papersOverleaf.publish(papersGit.config(conn), slug, {
+            db: conn, approvedBase: String(body.approved_base || ''), approvedHead: String(body.approved_head || ''), allowDeletes: body.allow_deletes === true,
+            log: (text) => papers.logAdd(conn, slug, { type: 'shipped', text }, 'admin'),
+        });
+        audit.record(conn, 'admin', 'papers_overleaf_publish', { state: out.state, files: typeof out.files === 'number' ? out.files : 0, allow_deletes: body.allow_deletes === true }, req.ip);
+        res.json(out);
+    }));
+
     // Lets the automatic pulls try again after they parked a paper (3 errors in a row).
     api.post('/papers/:slug/overleaf/resume', gitHandler(async (req, res, conn) => {
         const { slug } = papers.get(conn, req.params.slug);

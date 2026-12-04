@@ -67,7 +67,7 @@ function target(db, slug) {
 /* ---------- state ---------- */
 
 const stateKey = (slug) => `papers.overleaf.${slug}`;
-const EMPTY = { last_pull_at: null, last_overleaf_commit: null, status: null, last_error: null, conflicts: [], published_pending: false };
+const EMPTY = { last_pull_at: null, last_overleaf_commit: null, status: null, last_error: null, conflicts: [], published_pending: false, published_at: null, published_commit: null, remote_branch: null };
 
 function saved(db, slug) {
     const row = db.prepare('SELECT value FROM hub_settings WHERE key = ?').get(stateKey(slug));
@@ -210,14 +210,14 @@ async function local(cfg, args, opts) {
 const revOf = async (cfg, ref) => { const r = await pg.git({ ...cfg, token: null }, ['rev-parse', '--verify', '--quiet', ref]); return r.code === 0 ? r.stdout.trim() : null; };
 
 // The network calls (clone, ls-remote). The header travels in the environment, so it is not in argv, the remote URL or the clone's config.
-function remoteGit(args, key, timeout, code_) {
+function remoteGit(args, key, timeout, code_, cwd) {
     const entries = [['safe.directory', '*'], ['core.hooksPath', '/dev/null'], ['http.followRedirects', 'false'],
         ['http.extraheader', `Authorization: Basic ${basicOf(key)}`]];
     const env = { PATH: process.env.PATH, HOME: process.env.HOME || '/tmp', LANG: 'C', LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: 'true', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: String(entries.length) };
     entries.forEach(([k, v], i) => { env[`GIT_CONFIG_KEY_${i}`] = k; env[`GIT_CONFIG_VALUE_${i}`] = v; });
     return new Promise((resolve, reject) => {
         let err = '';
-        const child = spawn('git', args, { env, stdio: ['ignore', 'ignore', 'pipe'], timeout, killSignal: 'SIGKILL' });
+        const child = spawn('git', args, { env, cwd: cwd || undefined, stdio: ['ignore', 'ignore', 'pipe'], timeout, killSignal: 'SIGKILL' });
         child.stderr.on('data', (d) => { if (err.length < 4000) err += d.toString('utf8'); });
         child.on('error', () => reject(new PullError('git_failed', 'git could not be started')));
         child.on('close', (code) => (code === 0 ? resolve() : reject(new PullError(code_, redact(err.trim() || 'timeout', key).slice(0, 300)))));
@@ -286,6 +286,7 @@ function checkIncoming(cfg, base, files) {
 /* ---------- pull ---------- */
 
 async function run(db, cfg, slug, id, key, url) {
+    let remoteBranch = 'master';
     // A paper added in the hub has no folder yet: its first pull makes it (the slug is a validated paper record here).
     const fresh = !fs.existsSync(path.join(cfg.repo, 'papers', slug));
     if (/^[a-z0-9][a-z0-9-]{0,39}$/.test(slug)) fs.mkdirSync(path.join(cfg.repo, 'papers', slug), { recursive: true });
@@ -299,6 +300,8 @@ async function run(db, cfg, slug, id, key, url) {
         await local(cfg, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', src, 'HEAD']);
         const head = await pg.git({ ...cfg, token: null }, ['rev-parse', '--verify', 'HEAD'], { cwd: src });
         const commit = head.stdout.trim();
+        const br = await pg.git({ ...cfg, token: null }, ['symbolic-ref', '--short', '-q', 'HEAD'], { cwd: src });
+        remoteBranch = br.code === 0 && /^[A-Za-z0-9._\/-]+$/.test(br.stdout.trim()) ? br.stdout.trim() : 'master';
         if (head.code !== 0 || !commit) throw new PullError('empty_project', 'The Overleaf project has no commit.');
         const files = checkIncoming(cfg, base, await listTree(cfg, commit));
         const mirror = await updateMirror(cfg, slug, tmp, commit, files);
@@ -307,7 +310,7 @@ async function run(db, cfg, slug, id, key, url) {
         const changed = merged ? (await local(cfg, ['diff', '--name-only', '--no-renames', '-z', before, 'refs/heads/main', '--', `${base.rel}/paper`])).split('\0').filter(Boolean).length : 0;
         // A folder this pull made also gets the stubs (a paper added before there was a clone); after the merge, from a clean tree.
         if (fresh) await paperFolder.write(cfg, slug, db.prepare('SELECT title FROM papers WHERE slug = ?').get(slug).title);
-        return { state: mirror.moved || merged ? 'pulled' : 'up to date', commit, merge: merged, changed_files: changed };
+        return { state: mirror.moved || merged ? 'pulled' : 'up to date', commit, branch: remoteBranch, merge: merged, changed_files: changed };
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -468,7 +471,7 @@ function pull(cfg, slug, { db, remoteUrl } = {}) {
                 return { state: 'blocked', error: why };
             }
             const r = await run(db, cfg, slug, t.id, key, remoteUrl);
-            save(db, slug, { last_pull_at: new Date().toISOString(), last_overleaf_commit: r.commit, status: r.state, last_error: null });
+            save(db, slug, { last_pull_at: new Date().toISOString(), last_overleaf_commit: r.commit, remote_branch: r.branch, status: r.state, last_error: null });
             await prune(cfg, { db }).catch(() => {});
             return { state: r.state, overleaf_commit: r.commit, branch: branchName(slug), merge: r.merge, changed_files: r.changed_files, conflicts: conflictsOf(db, slug) };
         } catch (e) {
@@ -479,10 +482,159 @@ function pull(cfg, slug, { db, remoteUrl } = {}) {
     });
 }
 
+/* ---------- publish (hub -> Overleaf) ---------- */
+// Admin only. Nothing in the MCP tools calls publish or publishPreview. push_mode 'automatic' is not implemented yet: such a paper
+// still needs the explicit admin call. A publish is ONE fast-forward commit on top of the Overleaf commit just pulled; never forced.
+const DIFF_TOTAL_MAX = 200 * 1024;
+const DIFF_FILE_MAX = 20 * 1024;
+const HUB_NAME = 'Personal Hub';
+const HUB_EMAIL = `hub@${pg.EMAIL_DOMAIN}`;
+const publishIdentity = { GIT_AUTHOR_NAME: HUB_NAME, GIT_AUTHOR_EMAIL: HUB_EMAIL, GIT_COMMITTER_NAME: HUB_NAME, GIT_COMMITTER_EMAIL: HUB_EMAIL };
+
+// Why a paper cannot be published right now ({state, error}) or null; runs a pull first so the mirror is current.
+async function freshen(cfg, slug, db, remoteUrl) {
+    if (target(db, slug).skip) return { state: 'blocked', error: `Not linked to an allowed Overleaf project (${target(db, slug).skip}).` };
+    const paused = require('./papersOverleafAuto').info(db, slug);
+    if (paused.auto_paused) return { state: 'blocked', error: `Automatic pulls are paused after errors: ${redact(paused.auto_paused_reason || '')}` };
+    if (conflictsOf(db, slug).length) return { state: 'conflicts', error: 'Resolve the open conflicts first.' };
+    const r = await pull(cfg, slug, { db, remoteUrl });
+    if (r.state === 'blocked' || r.state === 'skipped') return { state: 'blocked', error: r.error || r.reason };
+    if (r.state === 'error') return { state: 'error', error: r.error };
+    if (conflictsOf(db, slug).length) return { state: 'conflicts', error: 'The pull left conflicts; resolve them first.' };
+    return { pulled: r };
+}
+
+// Changes of main's paper folder against the mirror: [{ path, status, binary, size, from, to }].
+async function changesOf(cfg, slug) {
+    const base = pg.paperDir(cfg, slug);
+    const mirror = await revOf(cfg, `refs/heads/${branchName(slug)}`);
+    const main = await revOf(cfg, 'refs/heads/main');
+    if (!mirror || !main) throw new PullError('no_mirror', 'There is no Overleaf mirror yet; pull first.');
+    const cut = (f) => f.path.slice(`${base.rel}/paper/`.length);
+    const a = await paperFiles(cfg, mirror, base);
+    const b = await paperFiles(cfg, main, base);
+    const out = [];
+    for (const [p, f] of b) {
+        const o = a.get(p);
+        if (!o) out.push({ path: cut(f), status: 'added', binary: pg.isBinaryName(p), size: f.size, from: null, to: f });
+        else if (!same(o, f)) out.push({ path: cut(f), status: 'modified', binary: pg.isBinaryName(p), size: f.size, from: o, to: f });
+    }
+    for (const [p, o] of a) if (!b.has(p)) out.push({ path: cut(o), status: 'deleted', binary: pg.isBinaryName(p), size: o.size, from: o, to: null });
+    out.sort((x, y) => (x.path < y.path ? -1 : 1));
+    return { base, mirror, main, changes: out };
+}
+
+async function textDiff(cfg, c) {
+    const old = c.from ? await local(cfg, ['cat-file', 'blob', c.from.sha]) : '';
+    const now = c.to ? await local(cfg, ['cat-file', 'blob', c.to.sha]) : '';
+    const dir = fs.mkdtempSync(path.join(cfg.dir, 'diff-'));
+    try {
+        fs.writeFileSync(path.join(dir, 'a'), old); fs.writeFileSync(path.join(dir, 'b'), now);
+        const r = await pg.git({ ...cfg, token: null }, ['diff', '--no-index', '--no-color', '--no-ext-diff', '-U3', '--', path.join(dir, 'a'), path.join(dir, 'b')]);
+        const body = r.stdout.split('\n').slice(4).join('\n'); // drop the temp-path header lines
+        return `--- ${c.from ? 'a/' + c.path : '/dev/null'}\n+++ ${c.to ? 'b/' + c.path : '/dev/null'}\n${body}`;
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+function publishPreview(cfg, slug, { db, remoteUrl } = {}) {
+    return (async () => {
+        try {
+            if (!pg.hasRepo(cfg)) return { state: 'error', error: 'There is no Papers-Hub clone yet.' };
+            const why = await freshen(cfg, slug, db, remoteUrl);
+            if (!why.pulled) return why;
+            return await pg.locked(cfg, async () => {
+                const blocked = await blocker(cfg);
+                if (blocked) return { state: 'blocked', error: blocked };
+                const { main, changes } = await changesOf(cfg, slug);
+                const base = saved(db, slug).last_overleaf_commit;
+                const files = []; let diff = ''; let total = 0;
+                for (const c of changes) {
+                    const f = { path: c.path, status: c.status, binary: c.binary, size: c.size };
+                    if (!c.binary) {
+                        let d = (c.size > pg.WRITE_MAX) ? '' : await textDiff(cfg, c);
+                        if (d.length > DIFF_FILE_MAX) { d = d.slice(0, DIFF_FILE_MAX); f.truncated = true; }
+                        if (total + d.length > DIFF_TOTAL_MAX) { d = d.slice(0, Math.max(0, DIFF_TOTAL_MAX - total)); f.truncated = true; }
+                        total += d.length; diff += d && !d.endsWith('\n') ? `${d}\n` : d;
+                    }
+                    files.push(f);
+                }
+                const deletions = changes.filter((c) => c.status === 'deleted').length;
+                return { state: files.length ? 'ready' : 'nothing', files, diff, base, head: main, deletions };
+            });
+        } catch (e) {
+            return { state: 'error', error: redact(`${e.code || 'error'}: ${e.message}`).slice(0, 300) };
+        }
+    })();
+}
+
+function publish(cfg, slug, { db, approvedBase, approvedHead, allowDeletes = false, log, remoteUrl } = {}) {
+    return (async () => {
+        const key = tokens.resolve(db).token;
+        try {
+            if (!approvedBase || !approvedHead) return { state: 'invalid', error: 'approved_base and approved_head are required.' };
+            if (!key) throw new PullError('no_key', 'No Overleaf token is saved and OVERLEAF_GIT_KEY is not set.');
+            if (!pg.hasRepo(cfg)) return { state: 'error', error: 'There is no Papers-Hub clone yet.' };
+            const why = await freshen(cfg, slug, db, remoteUrl);
+            if (!why.pulled) return why;
+            return await pg.locked(cfg, async () => {
+                const blocked = await blocker(cfg);
+                if (blocked) return { state: 'blocked', error: blocked };
+                const st = saved(db, slug);
+                const ctx = await changesOf(cfg, slug);
+                if (st.last_overleaf_commit !== approvedBase || ctx.main !== approvedHead) {
+                    return { state: 'stale', error: 'Overleaf or the hub changed since the preview; nothing was sent.' };
+                }
+                const picked = ctx.changes.filter((c) => c.status !== 'deleted' || allowDeletes);
+                if (!picked.length) return { state: 'nothing', files: 0 };
+                if (picked.length > FILES_MAX) throw new PullError('too_large', `More than ${FILES_MAX} files.`);
+                for (const c of picked) {
+                    if (c.to) {
+                        try { pg.guard(cfg, ctx.base, `paper/${c.path}`); } catch (e) { throw new PullError('bad_path', 'A path is not allowed.'); }
+                        if (c.to.size > (c.binary ? FILE_MAX : pg.WRITE_MAX)) throw new PullError('too_large', 'A file is over the size limit.');
+                    }
+                }
+                const zero = '0'.repeat(approvedBase.length);
+                const tmpRoot = path.join(cfg.dir, 'overleaf-tmp');
+                fs.mkdirSync(tmpRoot, { recursive: true });
+                const tmp = fs.mkdtempSync(path.join(tmpRoot, `${slug}-pub-`));
+                try {
+                    const line = (c, prefix) => (c.to ? `${c.to.mode} ${c.to.sha}\t${prefix}${c.path}` : `0 ${zero}\t${prefix}${c.path}`);
+                    const tree = await makeTree(cfg, tmp, approvedBase, picked.map((c) => line(c, '')));
+                    const counts = ['added', 'modified', 'deleted'].map((k) => [k, picked.filter((c) => c.status === k).length]).filter(([, n]) => n);
+                    const summary = `${counts.map(([k, n]) => `${n} ${k}`).join(', ')}`;
+                    const commit = (await local(cfg, ['commit-tree', tree, '-p', approvedBase, '-m', `Hub: ${summary}`], { env: publishIdentity })).trim();
+                    const branch = st.remote_branch || 'master';
+                    try {
+                        await remoteGit(['push', '--quiet', remoteUrl || `${BASE_URL}${target(db, slug).id}`, `${commit}:refs/heads/${branch}`], key, CLONE_TIMEOUT_MS, 'push_failed', cfg.repo);
+                    } catch (e) {
+                        if (/rejected|non-fast-forward|fetch first/i.test(e.message)) return { state: 'rejected', error: 'Overleaf has newer changes; pull and preview again. Nothing was changed.' };
+                        throw e;
+                    }
+                    // Advance the mirror to the commit Overleaf now holds (same tree it would get from the next pull).
+                    const mref = `refs/heads/${branchName(slug)}`;
+                    const old = await revOf(cfg, mref);
+                    const mtree = await makeTree(cfg, tmp, old, picked.map((c) => line(c, `${ctx.base.rel}/paper/`)));
+                    const made = await commitTree(cfg, mtree, [old], `${MIRROR_PREFIX} ${slug} at ${commit}`);
+                    await local(cfg, ['update-ref', mref, made, old]);
+                    // Main takes the new mirror commit as a parent (same tree), so later hub edits and deletions are measured from it, not undone by the next pull.
+                    const join = (await local(cfg, ['commit-tree', `${ctx.main}^{tree}`, '-p', ctx.main, '-p', made, '-m', `Hub published to Overleaf: ${slug}`], { env: publishIdentity })).trim();
+                    await local(cfg, ['merge', '--ff-only', '--quiet', join]);
+                    pg.afterCommit(cfg);
+                    save(db, slug, { published_at: new Date().toISOString(), published_commit: commit, published_pending: false, last_overleaf_commit: commit });
+                    safeLog(log, `Published to Overleaf (${slug}): ${summary}.`);
+                    return { state: 'published', commit, files: picked.length, summary };
+                } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+            });
+        } catch (e) {
+            return { state: 'error', error: redact(`${e.code || 'error'}: ${e.message}`, key).slice(0, 300) };
+        }
+    })();
+}
+
 async function state(cfg, slug, { db } = {}) {
     const t = target(db, slug);
     const s = saved(db, slug);
-    const out = { slug, enabled: !t.skip, reason: t.skip || null, status: s.status, last_pull_at: s.last_pull_at, last_overleaf_commit: s.last_overleaf_commit, branch: null, ahead: null, behind: null, last_error: s.last_error && redact(s.last_error), conflicts: conflictsOf(db, slug), published_pending: !!s.published_pending };
+    const out = { slug, enabled: !t.skip, reason: t.skip || null, status: s.status, last_pull_at: s.last_pull_at, last_overleaf_commit: s.last_overleaf_commit, branch: null, ahead: null, behind: null, last_error: s.last_error && redact(s.last_error), conflicts: conflictsOf(db, slug), published_pending: !!s.published_pending, published_at: s.published_at || null, published_commit: s.published_commit || null };
     if (!t.skip) Object.assign(out, require('./papersOverleafAuto').info(db, slug));
     // No git for a slug that is not a paper.
     if (t.skip === 'no_paper' || !pg.hasRepo(cfg) || !(await revOf(cfg, `refs/heads/${branchName(slug)}`))) return out;
@@ -492,4 +644,4 @@ async function state(cfg, slug, { db } = {}) {
     return out;
 }
 
-module.exports = { DEFAULT_ALLOWED_IDS, target, pull, state, dismiss, conflictDetail, resolve, prune, pruneAll, DETAIL_MAX, conflictsOf, redact, branchName, rowProject, testAccess, parseProjectId, setLink };
+module.exports = { publishPreview, publish, DEFAULT_ALLOWED_IDS, target, pull, state, dismiss, conflictDetail, resolve, prune, pruneAll, DETAIL_MAX, conflictsOf, redact, branchName, rowProject, testAccess, parseProjectId, setLink };

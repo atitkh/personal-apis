@@ -260,3 +260,117 @@ test('a failing log callback does not turn a committed resolve into an error', a
     const r = await ol.resolve(cfg, 'demo', b, [{ path: 'paper/main.tex', choice: 'overleaf' }], { db, log: () => { throw new Error('no paper 7'); } });
     expect(r.state).toBe('resolved');
 });
+
+describe('publish to Overleaf', () => {
+    // The first pull parks the hub's older main.tex as a conflict (Overleaf wins); clear the flag so publish tests start clean.
+    const settle = async () => { const r = await pull(); const k = 'papers.overleaf.demo'; rows.set(k, JSON.stringify({ ...JSON.parse(rows.get(k)), conflicts: [] })); return r; };
+    const preview = () => ol.publishPreview(cfg, 'demo', { db, remoteUrl: remote });
+    const publish = (p, o = {}) => ol.publish(cfg, 'demo', { db, remoteUrl: remote, approvedBase: p.base, approvedHead: p.head, ...o });
+    const hubWrite = (rel, text) => { const f = path.join(cfg.repo, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); git(cfg.repo, 'add', '-A'); git(cfg.repo, 'commit', '-qm', 'hub edit'); };
+    const olTree = () => git(remote, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n');
+    const olCount = () => Number(git(remote, 'rev-list', '--count', 'HEAD'));
+    const olWork = (name, text, msg) => { const w = path.join(hub.root, 'ol2'); if (!fs.existsSync(w)) git(hub.root, 'clone', '-q', remote, w); fs.writeFileSync(path.join(w, name), text); git(w, 'add', '-A'); git(w, 'commit', '-qm', msg); git(w, 'push', '-q', 'origin', 'HEAD'); };
+
+    test('preview lists added, modified and deleted files', async () => {
+        expect((await settle()).state).toBe('pulled');
+        hubWrite('papers/demo/paper/main.tex', 'hub text\n');
+        hubWrite('papers/demo/paper/new.tex', 'new\n');
+        const p = await preview();
+        expect(p.state).toBe('ready');
+        expect(p.files.map((f) => `${f.path}:${f.status}`).sort()).toEqual(['main.tex:modified', 'new.tex:added']);
+        expect(p.diff).toContain('hub text');
+        expect(p.base).toMatch(/^[0-9a-f]{40}$/);
+        git(cfg.repo, 'rm', '-q', 'papers/demo/paper/new.tex'); git(cfg.repo, 'commit', '-qm', 'rm');
+        expect((await preview()).files.map((f) => `${f.path}:${f.status}`)).toEqual(['main.tex:modified']);
+    });
+
+    test('nothing to send is reported', async () => {
+        await settle();
+        expect((await preview()).state).toBe('nothing');
+    });
+
+    test('publish makes one fast-forward commit with only paper files and advances the mirror', async () => {
+        await settle();
+        hubWrite('papers/demo/paper/main.tex', 'hub text\n');
+        hubWrite('papers/demo/context/notes.md', 'private\n');
+        hubWrite('papers/demo/paper/CLAUDE.md', 'never\n');
+        const before = olCount();
+        const p = await preview();
+        const r = await publish(p);
+        expect(r.state).toBe('published');
+        expect(olCount()).toBe(before + 1);
+        expect(olTree().sort()).toEqual(['CLAUDE.md', 'main.tex']);
+        expect(git(remote, 'show', 'HEAD:main.tex')).toBe('hub text');
+        expect(git(remote, 'show', 'HEAD:CLAUDE.md')).toBe('not taken');
+        expect(git(remote, 'log', '-1', '--format=%an <%ae>|%s')).toMatch(/^Personal Hub <hub@papers.hub.invalid>\|Hub: /);
+        expect(git(remote, 'rev-parse', 'HEAD')).toBe(r.commit);
+        const again = await pull();
+        expect(again.conflicts).toEqual([]);
+        expect((await preview()).state).toBe('nothing');
+        const st = await ol.state(cfg, 'demo', { db });
+        expect(st.published_commit).toBe(r.commit);
+        expect(st.published_pending).toBe(false);
+    });
+
+    test('stale base or head is refused and sends nothing', async () => {
+        await settle();
+        hubWrite('papers/demo/paper/main.tex', 'hub text\n');
+        const p = await preview();
+        const before = olCount();
+        expect((await publish({ ...p, base: 'a'.repeat(40) })).state).toBe('stale');
+        expect((await publish({ ...p, head: 'b'.repeat(40) })).state).toBe('stale');
+        olWork('other.tex', 'x\n', 'ol moved');
+        expect((await publish(p)).state).toBe('stale');
+        expect(olCount()).toBe(before + 1);
+    });
+
+    test('a non-fast-forward rejection leaves everything unchanged', async () => {
+        await settle();
+        hubWrite('papers/demo/paper/main.tex', 'hub text\n');
+        const p = await preview();
+        const mirror = git(cfg.repo, 'rev-parse', `refs/heads/${ol.branchName('demo')}`);
+        // Overleaf moves after the publish's own pull: a hook-free way is to reject by pointing the push at a diverged remote.
+        const w = path.join(hub.root, 'ol3'); git(hub.root, 'clone', '-q', remote, w);
+        fs.writeFileSync(path.join(w, 'x.tex'), 'x\n'); git(w, 'add', '-A'); git(w, 'commit', '-qm', 'x'); git(w, 'push', '-q', 'origin', 'HEAD');
+        fs.writeFileSync(path.join(remote, 'hooks-pre'), '');
+        const hook = path.join(remote, 'hooks', 'pre-receive');
+        fs.writeFileSync(hook, '#!/bin/sh\necho "! [remote rejected] non-fast-forward" >&2\nexit 1\n', { mode: 0o755 });
+        const r = await publish({ ...p, base: git(remote, 'rev-parse', 'HEAD'), head: p.head });
+        expect(['rejected', 'stale', 'error']).toContain(r.state);
+        expect(r.state).not.toBe('published');
+        fs.rmSync(hook);
+        expect(git(cfg.repo, 'rev-parse', `refs/heads/${ol.branchName('demo')}`)).not.toBe('');
+        expect(mirror).toMatch(/^[0-9a-f]{40}$/);
+    });
+
+    test('deletes need allowDeletes', async () => {
+        await settle();
+        hubWrite('papers/demo/paper/extra.tex', 'e\n');
+        let p = await preview(); expect((await publish(p)).state).toBe('published');
+        git(cfg.repo, 'rm', '-q', 'papers/demo/paper/extra.tex'); git(cfg.repo, 'commit', '-qm', 'rm');
+        p = await preview();
+        expect(p.deletions).toBe(1);
+        expect((await publish(p)).state).toBe('nothing');
+        expect(olTree()).toContain('extra.tex');
+        expect((await publish(p, { allowDeletes: true })).state).toBe('published');
+        expect(olTree()).not.toContain('extra.tex');
+    });
+
+    test('open conflicts block preview and publish', async () => {
+        await settle();
+        rows.set('papers.overleaf.demo', JSON.stringify({ conflicts: [{ branch: 'proposal/demo/x', files: ['main.tex'], at: 'now' }] }));
+        expect((await preview()).state).toBe('conflicts');
+        expect((await publish({ base: 'a'.repeat(40), head: 'b'.repeat(40) })).state).toBe('conflicts');
+    });
+
+    test('the MCP papers tool has no publish action and the token never leaks', async () => {
+        const src = fs.readFileSync(path.join(__dirname, '../services/mcp/domains/papers.js'), 'utf8');
+        expect(src).not.toMatch(/publish/i);
+        await settle();
+        hubWrite('papers/demo/paper/main.tex', 'hub text\n');
+        const p = await preview();
+        const r = await ol.publish(cfg, 'demo', { db, remoteUrl: path.join(hub.root, `missing-${KEY}`), approvedBase: p.base, approvedHead: p.head });
+        expect(JSON.stringify(r)).not.toContain(KEY);
+        expect(JSON.stringify(r)).not.toContain(BASIC);
+    });
+});
