@@ -20,9 +20,9 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 
 ## Batch 3: unsaved changes and forms
 - [x] "Discard your changes?" guard on all record drawers (flights, deadlines, trips, places, preferences, entities, lifelog) (`ui.js`)
-- [x] "Leave without saving?" on project, paper and machine editors (`views/projectsPage.js`, `views/papersPage.js`, `views/machinesPage.js`) (gap: only the text editors, paper facts and machine form are guarded; list-style project editors are not)
+- [x] "Leave without saving?" on project, paper and machine editors (`views/projectsPage.js`, `views/papersPage.js`, `views/machinesPage.js`) (text editors, project row editors, paper facts and machine form; browser back/forward asks too)
 - [x] Same guard in the digest editor, and Esc cancels editing (`views/digests.js`)
-- [x] Booking and document references masked until Show (`views/flights.js`, `views/deadlines.js`, `views/trips.js`) (masked with Show toggle as in the old admin; the value arrives with the record, not fetched on click. In-app link clicks are guarded; browser back and programmatic navigation are not)
+- [x] Booking and document references masked until Show (`views/flights.js`, `views/deadlines.js`, `views/trips.js`) (masked with Show toggle as in the old admin; the value arrives with the record, not fetched on click. In-app link clicks and browser back/forward are guarded; programmatic navigation is not)
 
 ## Batch 4: flights data entry
 - [x] Airport autocomplete on From and To (`views/flights.js`, `/flights/airports`)
@@ -81,7 +81,7 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 - [x] Previous / next day or week (`views/digests.js`)
 
 ## Batch 14: digests editing and history
-- [x] Compare revisions in a side drawer (`views/digests.js`) (HistoryCompare, body only: whole texts side by side, no line diff)
+- [x] Compare revisions in a side drawer (`views/digests.js`) (HistoryCompare, body only: side-by-side line diff, with a "Show whole texts" toggle)
 - [x] `[[` and `/` menus in the editor, create entity from a link (`views/digests.js`, `views/noteMenus.js`)
 
 ## Batch 15: places
@@ -108,7 +108,7 @@ Gaps: no fade animation or Space to play; the "new links are dated today" note i
 - [x] Write | Preview switch on a phone (`views/noteEditor.js`)
 - [x] Missing wikilink in preview offers to create the page (`views/noteEditor.js`)
 - [x] `/` block menu parity and "Link to trip/flight/place/deadline" (`views/noteMenus.js`)
-- [x] Revision compare before restore (`views/noteEditor.js`): shows the old text rendered, as before; no line diff
+- [x] Revision compare before restore (`views/noteEditor.js`): side-by-side line diff against the note now; "Show whole texts" shows the old text rendered
 
 ## Batch 19: machines and entities smaller items
 - [x] Machines figures line: totals, online, per site (`views/machinesPage.js`)
@@ -128,7 +128,7 @@ Gaps: no fade animation or Space to play; the "new links are dated today" note i
 
 ## Batch 22: sign-in, consent, mobile, PWA (needed before cutover)
 - [x] Own sign-in screen; a 401 shows it and signing in returns to the same route (`views/signin.js`; `shell/AuthGate.tsx`, `shell/SignIn.tsx`). Same `/admin/api/login` and its messages; no server change
-- [ ] OAuth consent page for `/hub/mcp` (`consent.html`, `consent.js`). View built at `#/consent?req=` (`pages/Consent.tsx`, sign-in first), untested live. Gap: `services/oauth.js` still redirects to `/admin/consent.html`; switching it is a server change, and `/admin-next` first needs frame-ancestors / X-Frame-Options (`routes/admin/nextUi.js` sends none)
+- [x] OAuth consent page for `/hub/mcp` (`consent.html`, `consent.js`). View at `#/consent?req=` (`pages/Consent.tsx`, sign-in first); redirect and framing headers done in commit 16c27ab
 - [x] PWA manifest, icons, favicon, theme boot without flash (`admin-ui/public/`)
 - [x] Phone bottom tab bar (`shell/TabBar.tsx`)
 - [x] Loading skeletons and empty states with next action: page-load skeleton; actions added on Papers, Places, Entities, Lifelog day. Gap: not every in-page loader or empty list was reviewed

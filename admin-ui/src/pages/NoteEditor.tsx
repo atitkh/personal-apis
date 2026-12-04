@@ -1,10 +1,11 @@
-import { Alert, Autocomplete, Box, Button, Card, Drawer, Group, Modal, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, TagsInput, Text, TextInput, Textarea, UnstyledButton } from '@mantine/core';
+import { Alert, Autocomplete, Box, Button, Card, Drawer, Group, Modal, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, TagsInput, Text, TextInput, Textarea, UnstyledButton, Switch } from '@mantine/core';
 import { IconArrowLeft, IconHistory, IconPin, IconTrash } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyboardEvent as ReactKey, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { fillKnown, keyOf, Known, Linked, Markdown, Wikilinks, wikiTargets } from '../components/notes';
+import { SideBySide } from './ConflictPanel';
 import { Ask, ConfirmModal, DeleteModal, Doomed, History, Revision, toast, when } from '../components/records';
 import { createThing, CreateThingModal, useWikiMenus } from '../components/noteEditing';
 import { purgeNote } from './Notes';
@@ -64,6 +65,7 @@ function Editor({ note, reload }: { note: Note | null; reload: () => void }) {
   const [create, setCreate] = useState<{ target: string; kind: string } | null>(null);
   const [revsOpen, setRevsOpen] = useState(false);
   const [viewRev, setViewRev] = useState<number | null>(null);
+  const [whole, setWhole] = useState(false);
   const [known] = useState<Known>(() => { const m: Known = new Map(); fillKnown(m, note?.wikilinks); return m; });
   const [, setResolved] = useState(0);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -281,11 +283,14 @@ function Editor({ note, reload }: { note: Note | null; reload: () => void }) {
           {old.data && (
             <Card withBorder>
               <Text fw={600} mb="xs">Revision {viewRev}: {old.data.title}</Text>
-              <Markdown body={old.data.body} known={known} />
+              <Switch size="xs" mb="xs" label="Show whole texts" checked={whole} onChange={(e) => setWhole(e.currentTarget.checked)} />
+              {whole ? <Markdown body={old.data.body} known={known} />
+                : old.data.body === draft.body ? <Text size="sm" c="dimmed">Same text as now.</Text>
+                  : <SideBySide a={`${old.data.body}\n`} b={`${draft.body}\n`} left={`Revision ${viewRev}`} right="Current" />}
             </Card>
           )}
           {history.data && <History history={history.data.revisions} onRestore={restore} onCompare={setViewRev} />}
-          <Text size="xs" c="dimmed">Compare shows how the note read at that revision.</Text>
+          <Text size="xs" c="dimmed">Compare shows the lines that differ from the note now.</Text>
         </Stack>
       </Drawer>
       <CreateThingModal create={create} onChange={setCreate} onCreate={async (c) => { await makeThing(c.target, c.kind); await save(false, true); }} />

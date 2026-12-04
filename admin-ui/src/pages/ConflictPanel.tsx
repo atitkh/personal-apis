@@ -12,7 +12,7 @@ type Choice = 'overleaf' | 'hub' | 'custom';
 const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 // Two columns, line by line: left is Overleaf now, right is the hub version. Removed lines show on the left, added on the right.
-function SideBySide({ a, b }: { a: string; b: string }) {
+export function SideBySide({ a, b, left = 'Overleaf now', right = 'Hub version' }: { a: string; b: string; left?: string; right?: string }) {
   const rows = useMemo(() => {
     const out: { l: string | null; r: string | null; kind: 'same' | 'del' | 'add' | 'chg' }[] = [];
     const parts = diffLines(a, b);
@@ -33,8 +33,8 @@ function SideBySide({ a, b }: { a: string; b: string }) {
   const cell = { fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap' as const, overflowWrap: 'anywhere' as const, padding: '0 6px', minHeight: 16 };
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', maxHeight: 320, overflow: 'auto', border: '1px solid var(--mantine-color-default-border)' }}>
-      <Text size="xs" fw={600} p={4}>Overleaf now</Text>
-      <Text size="xs" fw={600} p={4}>Hub version</Text>
+      <Text size="xs" fw={600} p={4}>{left}</Text>
+      <Text size="xs" fw={600} p={4}>{right}</Text>
       {rows.map((r, i) => (
         <div key={i} style={{ display: 'contents' }}>
           <div style={{ ...cell, ...bg(r.kind !== 'same' && r.l !== null, 'rgba(250,82,82,.18)') }}>{r.l ?? ''}</div>

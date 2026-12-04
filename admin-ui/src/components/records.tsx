@@ -1,8 +1,9 @@
-import { Badge, Button, Checkbox, Group, List, Modal, Paper, Stack, Table, Text } from '@mantine/core';
+import { Badge, Button, Checkbox, Group, List, Modal, Paper, Stack, Switch, Table, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../api';
+import { SideBySide } from '../pages/ConflictPanel';
 
 // Parts shared by the record pages (Deadlines, Preferences): toasts, history and confirmations.
 export interface Revision { rev: number; current?: boolean; source: string; actor?: string | null; note?: string | null; at: string }
@@ -124,22 +125,33 @@ const SKIP = new Set(['history', 'rev', 'current', 'updated_at', 'created_at', '
 const show = (v: unknown) => (v == null || v === '' ? 'none' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 const label = (k: string) => { const t = k.replace(/_/g, ' '); return t[0].toUpperCase() + t.slice(1); };
 
+// Multi-line or long strings get a line diff; short fields are shown whole.
+const isLong = (v: unknown) => typeof v === 'string' && (v.includes('\n') || v.length > 120);
+
 // History with a field diff (revision vs current) shown above the list, plus Restore.
 export function HistoryCompare({ path, current, history, onRestore, only }: { path: string; current: object; history: Revision[]; onRestore: (rev: number) => void; only?: string[] }) {
   const [rev, setRev] = useState(0);
+  const [whole, setWhole] = useState(false);
   const older = useQuery({ queryKey: ['history-compare', path, rev], queryFn: () => api<Record<string, unknown>>(`${path}?rev=${rev}`), enabled: rev > 0 });
   const now = current as Record<string, unknown>;
   const rows = older.data ? [...new Set([...Object.keys(older.data), ...Object.keys(now)])]
     .filter((k) => (!only || only.includes(k)) && !SKIP.has(k) && (typeof (older.data![k] ?? now[k]) !== 'object' || Array.isArray(older.data![k] ?? now[k])))
-    .map((k) => [k, show(older.data![k]), show(now[k])]).filter(([, a, b]) => a !== b) : [];
+    .map((k) => ({ k, a: show(older.data![k]), b: show(now[k]), long: isLong(older.data![k]) || isLong(now[k]), old: String(older.data![k] ?? ''), cur: String(now[k] ?? '') }))
+    .filter(({ a, b }) => a !== b) : [];
   return (
     <Stack gap="xs">
       {rev > 0 && (
         <Paper withBorder p="xs">
           <Group justify="space-between"><Text size="sm" fw={600}>Revision {rev} compared with current</Text><Button size="compact-xs" variant="subtle" onClick={() => setRev(0)}>Close</Button></Group>
           {older.error ? <Text size="sm" c="red">{(older.error as Error).message}</Text> : !older.data ? <Text size="sm" c="dimmed">Loading</Text> : !rows.length ? <Text size="sm" c="dimmed">No visible difference.</Text> : (
+            <>{rows.some((r) => r.long) && <Switch size="xs" my={4} label="Show whole texts" checked={whole} onChange={(e) => setWhole(e.currentTarget.checked)} />}
             <Table><Table.Thead><Table.Tr><Table.Th>Field</Table.Th><Table.Th>Revision {rev}</Table.Th><Table.Th>Current</Table.Th></Table.Tr></Table.Thead>
-              <Table.Tbody>{rows.map(([k, a, b]) => <Table.Tr key={k}><Table.Td>{label(k)}</Table.Td><Table.Td style={PRE}>{a}</Table.Td><Table.Td style={PRE}>{b}</Table.Td></Table.Tr>)}</Table.Tbody></Table>
+              <Table.Tbody>{rows.map(({ k, a, b, long, old, cur }) => (
+                <Table.Tr key={k}><Table.Td>{label(k)}</Table.Td>
+                  {long && !whole
+                    ? <Table.Td colSpan={2}><SideBySide a={`${old}\n`} b={`${cur}\n`} left={`Revision ${rev}`} right="Current" /></Table.Td>
+                    : <><Table.Td style={PRE}>{a}</Table.Td><Table.Td style={PRE}>{b}</Table.Td></>}
+                </Table.Tr>))}</Table.Tbody></Table></>
           )}
         </Paper>
       )}

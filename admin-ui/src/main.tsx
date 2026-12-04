@@ -24,9 +24,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <MantineProvider theme={theme} cssVariablesResolver={cssVariables} defaultColorScheme="dark">
       <Notifications />
-      <DirtyHost />
       <QueryClientProvider client={queryClient}>
         <HashRouter>
+          <DirtyHost />
           <AuthGate>
             <App />
           </AuthGate>
