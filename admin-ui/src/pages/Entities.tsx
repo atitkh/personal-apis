@@ -6,7 +6,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { Field, RecordForm, valuesOf } from '../components/fields';
 import { Linked } from '../components/notes';
-import { Ask, ConfirmModal, DeleteModal, Doomed, History, Revision, toast, useAct, when } from '../components/records';
+import { Ask, ConfirmModal, DeleteModal, Doomed, HistoryCompare, Revision, toast, useAct, when } from '../components/records';
 import { guard } from '../components/dirty';
 import { EmptyState, PageHeader, SectionCard } from '../components/ui';
 
@@ -171,6 +171,7 @@ export function Entities() {
           </Group>
           {sugg.error && <Alert color="red">{(sugg.error as Error).message}</Alert>}
           {sugg.data && !queue.length && <EmptyState>{show === 'pending' ? 'Nothing waiting.' : 'Nothing here.'}</EmptyState>}
+          {sugg.data && !queue.length && show !== 'pending' && <Button variant="default" size="compact-sm" style={{ alignSelf: 'center' }} onClick={() => set({ show: '' })}>Back to waiting</Button>}
           {queue.map((s) => {
             const target = all.find((e) => e.id === s.resolved_entity_id);
             return (
@@ -233,7 +234,7 @@ export function Entities() {
             {d.tailscale && <Text size="sm">Tailscale: {d.tailscale.online === true ? 'Online' : d.tailscale.online === false ? 'Offline' : 'Unknown'}{d.tailscale.last_seen && d.tailscale.online !== true && `, last seen ${when(d.tailscale.last_seen)}`}</Text>}
             {d.project_record && <Anchor size="sm" href={`#/projects/${d.project_record.slug}`}>Project record</Anchor>}
             <Linked domain="entities" id={d.id} />
-            <History history={d.history ?? []} onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'It becomes current, as a new revision.', confirm: 'Restore', run: () => act(() => send('POST', `/entities/${d.id}/restore`, { rev }), `Revision ${rev} restored`) })} />
+            <HistoryCompare path={`/entities/${d.id}`} current={d} only={['kind', 'name', 'aliases', 'notes']} history={d.history ?? []} onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'It becomes current, as a new revision.', confirm: 'Restore', run: () => act(() => send('POST', `/entities/${d.id}/restore`, { rev }), `Revision ${rev} restored`) })} />
             <Group justify="space-between">
               {d.kind !== 'device' && d.kind !== 'network'
                 ? <Button variant="default" onClick={() => { if (!all.some((e) => e.kind === d.kind && e.id !== d.id)) { toast('There is no other entity of this kind to merge into.', 'red'); return; } setInto(''); setMerging(d); client.invalidateQueries({ queryKey: ['entities', 'list'] }); }}>Merge into…</Button>

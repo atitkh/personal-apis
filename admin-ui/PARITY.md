@@ -104,16 +104,16 @@ Gaps: no fade animation or Space to play; the "new links are dated today" note i
 - [x] Domain toggle chips and search over the canvas (`views/graphCanvas.js`)
 
 ## Batch 18: notes smaller items
-- [ ] Ctrl+B, Ctrl+I, Ctrl+K in the editor (`views/noteEditor.js`)
-- [ ] Write | Preview switch on a phone (`views/noteEditor.js`) (check)
-- [ ] Missing wikilink in preview offers to create the page (`views/noteEditor.js`) (check)
-- [ ] `/` block menu parity and "Link to trip/flight/place/deadline" (`views/noteMenus.js`) (check)
-- [ ] Revision compare before restore (`views/noteEditor.js`) (check)
+- [x] Ctrl+B, Ctrl+I, Ctrl+K in the editor (`views/noteEditor.js`)
+- [x] Write | Preview switch on a phone (`views/noteEditor.js`)
+- [x] Missing wikilink in preview offers to create the page (`views/noteEditor.js`)
+- [x] `/` block menu parity and "Link to trip/flight/place/deadline" (`views/noteMenus.js`)
+- [x] Revision compare before restore (`views/noteEditor.js`): shows the old text rendered, as before; no line diff
 
 ## Batch 19: machines and entities smaller items
-- [ ] Machines figures line: totals, online, per site (`views/machinesPage.js`) (check)
-- [ ] Machine page: projects that live or run on it, with links (`views/machinesPage.js`) (check)
-- [ ] Entity drawer history compare; names queue "back to waiting" (`views/entities.js`, `views/entitySuggestions.js`) (check)
+- [x] Machines figures line: totals, online, per site (`views/machinesPage.js`)
+- [x] Machine page: projects that live or run on it, with links (`views/machinesPage.js`)
+- [x] Entity drawer history compare; names queue "back to waiting" (`views/entities.js`, `views/entitySuggestions.js`)
 
 ## Batch 20: overview, stats, activity
 - [ ] Stats page: no route or nav entry; ranges and all charts (`views/stats.js`, `charts.js`)

@@ -1,4 +1,4 @@
-import { Alert, Autocomplete, Button, Card, Drawer, Group, Modal, Select, SimpleGrid, Skeleton, Stack, TagsInput, Text, Textarea, TextInput, UnstyledButton } from '@mantine/core';
+import { Alert, Autocomplete, Box, Button, Card, Drawer, Group, Modal, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, TagsInput, Text, TextInput, Textarea, UnstyledButton } from '@mantine/core';
 import { IconArrowLeft, IconHistory, IconPin, IconTrash } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyboardEvent as ReactKey, useEffect, useRef, useState } from 'react';
@@ -173,6 +173,8 @@ function Editor({ note, reload }: { note: Note | null; reload: () => void }) {
   };
   const menus = useWikiMenus({ area, body: () => live.current.draft.body, setBody: (body) => change({ body }), selfId: () => live.current.id, make: makeThing, disabled: removed });
   const { splice } = menus;
+  const [pane, setPane] = useState('write');
+  const shown = (id: string) => ({ base: pane === id ? undefined : 'none', md: 'block' });
   const surround = (pre: string, post_: string, placeholder: string) => {
     const el = area.current;
     if (!el || removed) return;
@@ -254,15 +256,16 @@ function Editor({ note, reload }: { note: Note | null; reload: () => void }) {
         <TagsInput label="Tags" placeholder="Add tag" maxTags={20} maxLength={30} readOnly={removed} value={draft.tags} data={(facets.data?.tags ?? []).map((t) => t.tag)}
           onChange={(tags) => change({ tags: [...new Set(tags.map((t) => t.normalize('NFKC').trim().toLowerCase().replace(/^#+/, '').replace(/\s+/g, '-')).filter(Boolean))] })} />
       </SimpleGrid>
+      <SegmentedControl hiddenFrom="md" aria-label="Show" value={pane} onChange={setPane} data={[{ value: 'write', label: 'Write' }, { value: 'preview', label: 'Preview' }]} />
       {!removed && <Group gap={4} role="toolbar" aria-label="Formatting">{tools.map(([text, label, run]) => <Button key={label} size="compact-sm" variant="default" title={label} aria-label={label} onClick={run}>{text}</Button>)}</Group>}
       <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <Stack gap={4}>
+        <Box display={shown('write')}>
           <Textarea ref={area} aria-label="Note text (markdown)" placeholder="Write here. [[ links a note or record, / opens commands." autosize minRows={18} readOnly={removed} value={draft.body}
             onChange={(e) => { change({ body: e.currentTarget.value }); menus.typed(e.currentTarget); }}
             onKeyDown={onKeyDown} onBlur={menus.blur} />
           {menus.popup}
-        </Stack>
-        <Card aria-label="Preview">
+        </Box>
+        <Card aria-label="Preview" display={shown('preview')}>
           {draft.body.trim()
             ? <Markdown body={draft.body} known={known} onMissing={removed ? undefined : (target) => setCreate({ target, kind: 'note' })}
                 onToggleTask={removed ? undefined : (line) => { const body = toggleTask(live.current.draft.body, line); if (body != null) change({ body }); }} />

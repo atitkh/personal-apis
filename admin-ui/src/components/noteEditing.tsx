@@ -1,4 +1,4 @@
-import { Button, Card, Group, Modal, Select, Stack, Text, UnstyledButton } from '@mantine/core';
+import { Button, Card, Group, Modal, Select, Stack, Text, TextInput, UnstyledButton } from '@mantine/core';
 import { KeyboardEvent, RefObject, useEffect, useState } from 'react';
 import { api, ApiError } from '../api';
 import { ENTITY_KINDS, Item, itemsFor, Menu, menuAt } from '../pages/noteMenus';
@@ -40,6 +40,15 @@ export function useWikiMenus({ area, body, setBody, selfId, make, disabled }: {
   const [items, setItems] = useState<Item[]>([]);
   const [active, setActive] = useState(0);
   const [entityKind, setEntityKind] = useState('person');
+  // "/ New entity": the name is asked for, then linked where the command was typed
+  const [naming, setNaming] = useState<{ at: number; name: string } | null>(null);
+  const addEntity = async () => {
+    const name = naming?.name.replace(/[|[\]\n]+/g, ' ').trim();
+    if (!naming || !name) return;
+    try { await make(name, entityKind); } catch (e) { toast((e as Error).message, 'red'); return; }
+    setNaming(null);
+    splice(naming.at, naming.at, `[[${name}]]`);
+  };
 
   useEffect(() => {
     if (!menu) { setItems([]); return; }
@@ -70,6 +79,7 @@ export function useWikiMenus({ area, body, setBody, selfId, make, disabled }: {
     } catch (e) { toast((e as Error).message, 'red'); return; }
     const skip = menu.type === 'link' && el.value.slice(pos, pos + 2) === ']]' ? 2 : 0;
     splice(from, pos + skip, it.insert, it.caret ?? it.insert.length);
+    if (it.newEntity) { setNaming({ at: from, name: '' }); return; }
     // "Link to trip" and friends open the [[ list straight away
     if (menu.type === 'slash' && it.insert.startsWith('[[')) setMenu({ type: 'link', start: from, query: it.insert.slice(2) });
   };
@@ -88,7 +98,16 @@ export function useWikiMenus({ area, body, setBody, selfId, make, disabled }: {
       e.preventDefault();
       return true;
     },
-    popup: menu && !!items.length && (
+    popup: <>
+      <Modal opened={!!naming} onClose={() => setNaming(null)} title="New entity">
+        <Stack>
+          <TextInput label="Name" maxLength={120} data-autofocus value={naming?.name ?? ''} onChange={(e) => { const name = e.currentTarget.value; setNaming((n) => n && { ...n, name }); }}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addEntity(); } }} />
+          <Select label="Kind" allowDeselect={false} value={entityKind} onChange={(v) => setEntityKind(v ?? 'person')} data={ENTITY_KINDS} />
+          <Group justify="flex-end"><Button disabled={!naming?.name.trim()} onClick={addEntity}>Create</Button></Group>
+        </Stack>
+      </Modal>
+      {menu && !!items.length && (
       <Card padding={4} role="listbox" aria-label="Suggestions">
         {items.map((it, i) => (
           <UnstyledButton key={`${it.label}-${i}`} role="option" aria-selected={i === active} p={6} bg={i === active ? 'var(--mantine-color-default-hover)' : undefined}
@@ -103,6 +122,7 @@ export function useWikiMenus({ area, body, setBody, selfId, make, disabled }: {
           </Group>
         )}
       </Card>
-    ),
+      )}
+    </>,
   };
 }

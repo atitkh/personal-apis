@@ -4,7 +4,7 @@ import { DOMAIN_WORD, searchRecords } from '../components/notes';
 // What the editor offers after [[ (notes, entities, records) and after / at the start of a line (commands).
 export const ENTITY_KINDS = ['person', 'project', 'organization', 'topic', 'other'];
 
-export interface Item { label: string; hint?: string; insert: string; caret?: number; createNote?: string; createEntity?: string }
+export interface Item { label: string; hint?: string; insert: string; caret?: number; createNote?: string; createEntity?: string; newEntity?: boolean }
 export interface Menu { start: number; type: 'link' | 'slash'; query: string }
 
 type Rec = Record<string, string | number | null | undefined>;
@@ -47,7 +47,8 @@ export async function itemsFor(menu: Menu, selfId: number | null): Promise<Item[
   const low = query.toLowerCase();
   if (menu.type === 'slash') {
     return COMMANDS.filter(([label, words]) => !low || label.toLowerCase().includes(low) || words.includes(low))
-      .map(([label, , text, caret]) => ({ label, insert: text(), caret }));
+      .map(([label, , text, caret]) => ({ label, insert: text(), caret }) as Item)
+      .concat(!low || 'new entity person project organization topic'.includes(low) ? [{ label: 'New entity', insert: '', newEntity: true }] : []);
   }
   const self = (domain: string, id: string | number) => domain === 'notes' && String(id) === String(selfId);
   const scoped = /^([a-z]+):(.*)$/i.exec(query);
