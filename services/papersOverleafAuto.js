@@ -72,8 +72,8 @@ const quietMinutes = (db) => { try { return settings.get(db, 'papers.overleaf_au
 let publishing = false;
 
 // Publishes 'automatic' papers whose paper/ has hub edits that have been quiet long enough, one at a time, through
-// ol.autoPublish (all the checks live there). Anything but 'published' holds that paper/ tree: no retry until it changes
-// or the user resumes. Never throws. opts: now(), publish(cfg, slug, {...}), remoteUrl.
+// ol.autoPublish (all the checks live there). Anything but 'published' holds that paper/ tree (an error only after its third
+// attempt, minutes apart): no retry until it changes, or the user resumes or publishes. Never throws. opts: now(), publish(cfg, slug, {...}), remoteUrl.
 async function autoTick(db, opts = {}) {
     const ran = [];
     if (publishing) return { ran, skipped: 'busy' };
@@ -89,12 +89,13 @@ async function autoTick(db, opts = {}) {
             try {
                 const s = await ol.autoStatus(cfg, slug, { db });
                 const now = (opts.now || Date.now)();
-                if (!s || s.hold === s.tree || now - s.editedAt < mins * 60 * 1000) continue;
+                if (!s || s.hold === s.tree || now - s.editedAt < mins * 60 * 1000 || (s.retryAt && now < s.retryAt)) continue;
                 const log = (text) => require('./papers').logAdd(db, slug, { type: 'shipped', text }, 'system');
                 const r = await (opts.publish || ol.autoPublish)(cfg, slug, { db, log, now, remoteUrl: opts.remoteUrl });
                 // The attempt pulls first, so remember the tree as it is afterwards.
                 const after = r.state === 'published' ? null : await ol.autoStatus(cfg, slug, { db });
-                ol.autoHold(db, slug, after && after.tree);
+                // A retryable error (retryAt set) is not held yet.
+                ol.autoHold(db, slug, after && !after.retryAt ? after.tree : null);
                 ran.push({ slug, state: r.state });
             } catch (e) { /* best effort: the next tick looks again */ } finally { m.running = false; }
         }

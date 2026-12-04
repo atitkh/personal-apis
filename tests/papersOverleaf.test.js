@@ -412,6 +412,65 @@ describe('publish to Overleaf', () => {
         const text = (n) => Array.from({ length: n }, (_, i) => `line ${i}`).join('\n') + '\n';
         beforeEach(async () => { mode = 'automatic'; await settle(); });
 
+        describe('failure handling', () => {
+            const webhooks = require('../services/webhooks');
+            let poke;
+            const alert = () => ol.autoAlert(autoDb, 'demo');
+            const settled = () => new Promise((r) => setImmediate(r));
+            beforeEach(() => { ol.autoClear(autoDb, 'demo'); ol.resetNotifyForTests(); poke = jest.spyOn(webhooks, 'poke').mockImplementation(() => {}); jest.spyOn(require('../services/audit'), 'record').mockImplementation(() => {}); });
+            afterEach(() => jest.restoreAllMocks());
+
+            test('an error stops after three attempts, alerts and pokes once, and Resume clears it', async () => {
+                hubWrite('papers/demo/paper/main.tex', 'edit\n');
+                const fail = () => auto({ remoteUrl: `${remote}-missing` });
+                for (const n of [1, 2]) {
+                    expect((await fail()).state).toBe('error');
+                    expect(lastAuto()).toMatchObject({ attempts: n, stopped: false });
+                    expect(alert()).toBeNull();
+                }
+                await fail();
+                await settled();
+                expect(lastAuto()).toMatchObject({ attempts: 3, stopped: true });
+                expect(alert()).toBe('error');
+                expect(poke).toHaveBeenCalledTimes(1);
+                ol.resetNotifyForTests();
+                await fail();
+                await settled();
+                expect(poke).toHaveBeenCalledTimes(1);
+                expect((await ol.state(cfg, 'demo', { db: autoDb })).last_auto).toMatchObject({ state: 'error', stopped: true, attempts: 4 });
+                ol.autoClear(autoDb, 'demo');
+                await settled();
+                expect(alert()).toBeNull();
+                expect((await ol.state(cfg, 'demo', { db: autoDb })).last_auto).toBeNull();
+                expect(poke).toHaveBeenCalledTimes(2);
+            });
+
+            test('the timer retries minutes apart, then holds the tree', async () => {
+                const auto5 = require('../services/papersOverleafAuto');
+                auto5.resetForTests();
+                jest.spyOn(require('../services/settings'), 'get').mockImplementation(() => 5);
+                const timerDb = { prepare: (sql) => (sql.includes('SELECT slug FROM papers') ? { all: () => [{ slug: 'demo' }] } : autoDb.prepare(sql)) };
+                hubWrite('papers/demo/paper/main.tex', 'edit\n');
+                const publish = jest.fn((c, slug, o) => ol.autoPublish(c, slug, { ...o, log: undefined, remoteUrl: `${remote}-missing` }));
+                const t0 = Date.now() + 10 * 60000;
+                const tick = (min) => auto5.autoTick(timerDb, { cfg, remoteUrl: remote, now: () => t0 + min * 60000, publish });
+                for (const min of [0, 1, 4, 8, 20, 60]) await tick(min);
+                expect(publish).toHaveBeenCalledTimes(3);
+                expect(alert()).toBe('error');
+            });
+
+            test('a final refusal alerts at once; a manual publish clears it', async () => {
+                fs.rmSync(path.join(cfg.repo, 'papers/demo/paper/main.tex'));
+                hubWrite('papers/demo/paper/new.tex', 'new\n');
+                expect((await auto()).state).toBe('needs_approval');
+                expect(alert()).toBe('deletes need approval');
+                const p = await preview();
+                expect((await publish({ base: p.base, head: p.head, allowDeletes: true })).state).toBe('published');
+                expect(alert()).toBeNull();
+                expect(lastAuto()).toBeNull();
+            });
+        });
+
         describe('timer', () => {
             const auto5 = require('../services/papersOverleafAuto');
             const settings = require('../services/settings');

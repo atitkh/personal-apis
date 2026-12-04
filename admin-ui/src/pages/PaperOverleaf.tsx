@@ -9,6 +9,13 @@ import { PublishModal } from './PublishModal';
 import { Fact } from './ProjectDetail';
 
 // The paper record says approval|automatic; the link route takes approve|auto.
+function whyNot(a: { state: string; reason: string | null }) {
+  if (a.state === 'needs_approval') return a.reason === 'deletes' ? 'The change deletes files in Overleaf, which needs your approval' : 'The change is too large to publish unattended';
+  if (a.state === 'conflicts') return 'There are open conflicts';
+  if (a.state === 'rejected' || a.state === 'stale') return 'Overleaf rejected the push or changed in the meantime';
+  return a.reason || 'It could not publish';
+}
+
 export interface OverleafLink { project_id?: string | null; push_mode?: 'approval' | 'automatic' | null }
 type Mode = 'approve' | 'auto';
 interface Conflict { branch: string; files: string[]; at: string; branches?: string[]; last_at?: string }
@@ -24,6 +31,7 @@ interface State {
   published_at?: string | null;
   published_commit?: string | null;
   auto_paused?: boolean;
+  last_auto?: { state: string; reason: string | null; at: string; attempts: number; stopped: boolean } | null;
   auto_paused_reason?: string | null;
   pull_minutes?: number;
   next_pull_at?: string | null;
@@ -108,7 +116,7 @@ export function PaperOverleaf({ slug, link }: { slug: string; link?: OverleafLin
             <TextInput label="Project URL or id" placeholder="https://www.overleaf.com/project/…" value={id}
               onChange={(e) => setId(e.currentTarget.value)} description="Leave empty and save to remove the link." />
             <Select label="Push mode" allowDeselect={false} value={mode} onChange={(v) => v && setMode(v as Mode)}
-              description="Records the choice; publishing always goes through the Publish to Overleaf button."
+              description="Automatic: hub edits to paper/ are published after the quiet time set in Settings, Papers (0 there turns it off). It waits for you on deletes, more than 10 files or 500 changed lines, conflicts, paused pulls, or when Overleaf rejects or changed; errors are tried 3 times."
               data={[{ value: 'approve', label: 'Ask for approval' }, { value: 'auto', label: 'Automatic' }]} />
             {test && <Alert color={test.ok ? 'green' : 'red'}>{test.text}</Alert>}
             <Actions>
@@ -128,6 +136,15 @@ export function PaperOverleaf({ slug, link }: { slug: string; link?: OverleafLin
               <Alert color="orange" title="Automatic pulls paused">
                 {s.auto_paused_reason}
                 <Actions><Button variant="default" loading={busy === 'resume'} disabled={!!busy} onClick={() => run('resume', 'Could not resume', async () => { await api(`${base}/resume`, { method: 'POST', body: '{}' }); await refresh(); })}>Resume</Button></Actions>
+              </Alert>
+            )}
+            {link?.push_mode === 'automatic' && s.last_auto && !['published', 'nothing', 'not_automatic'].includes(s.last_auto.state) && (
+              <Alert color="orange" title={s.last_auto.stopped ? 'Auto publish stopped' : `Auto publish will retry (attempt ${s.last_auto.attempts} of 3 failed)`}>
+                {whyNot(s.last_auto)} ({new Date(s.last_auto.at).toLocaleString()}){s.last_auto.stopped ? '. It waits until the paper changes, you resume, or you publish.' : ''}
+                <Actions>
+                  <Button variant="default" loading={busy === 'resume'} disabled={!!busy} onClick={() => run('resume', 'Could not resume', async () => { await api(`${base}/resume`, { method: 'POST', body: '{}' }); await refresh(); })}>Resume</Button>
+                  <Button variant="default" disabled={dirty || !!busy || !!s.conflicts.length} onClick={() => setPubOpen(true)}>Publish to Overleaf</Button>
+                </Actions>
               </Alert>
             )}
             <Fact label="Last pull"><Text size="sm">{s.last_pull_at ? `${new Date(s.last_pull_at).toLocaleString()}${s.status ? ` · ${s.status}` : ''}` : 'Never'}</Text></Fact>

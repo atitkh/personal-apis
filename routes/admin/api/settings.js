@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 
 const BACKUP_KEYS = ['enabled', 'dir', 'every_hours', 'keep', 'verify_after'];
-const PAPERS_KEYS = ['dir', 'overleaf_pull_minutes'];
+const PAPERS_KEYS = ['dir', 'overleaf_pull_minutes', 'overleaf_autopublish_minutes'];
 const GITEA_KEYS = ['base_url', 'public_url', 'refresh_hours'];
 const TS_KEYS = ['sync', 'refresh_minutes', 'ignore_mobile', 'stale_days', 'offline_alert_hours', 'auto_prune', 'socket'];
 

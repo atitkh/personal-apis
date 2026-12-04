@@ -235,6 +235,10 @@ function overleafItems(db, attention) {
             const named = files.length && files.length <= 3 ? `: ${files.join(', ')}` : '';
             attention.push({ id: `papers:${r.slug}:conflict-${stable}`, severity: 'attention', text: `Overleaf clash in ${r.title}: ${plural(n, 'file')} need${n === 1 ? 's' : ''} a decision${named}`, ref });
         }
+        const stopped = ol.autoAlert(db, r.slug);
+        if (stopped) {
+            attention.push({ id: `papers:${r.slug}:autopush-failed`, severity: 'attention', text: `Auto publish to Overleaf stopped for ${r.title}: ${stopped}`, ref });
+        }
         if (auto.info(db, r.slug).auto_paused) {
             attention.push({ id: `papers:${r.slug}:sync-paused`, severity: 'attention', text: `Automatic Overleaf pull is paused for ${r.title}`, ref });
         }

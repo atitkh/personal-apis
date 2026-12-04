@@ -177,7 +177,7 @@ module.exports = (api) => {
             db: conn, approvedBase: String(body.approved_base || ''), approvedHead: String(body.approved_head || ''), allowDeletes: body.allow_deletes === true,
             log: (text) => papers.logAdd(conn, slug, { type: 'shipped', text }, 'admin'),
         });
-        papersOverleaf.autoHold(conn, slug, null); // the user acted: the timer may look again
+        papersOverleaf.autoClear(conn, slug); // the user acted: the timer may look again
         audit.record(conn, 'admin', 'papers_overleaf_publish', { state: out.state, files: typeof out.files === 'number' ? out.files : 0, allow_deletes: body.allow_deletes === true }, req.ip);
         res.json(out);
     }));

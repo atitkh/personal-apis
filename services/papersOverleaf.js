@@ -649,6 +649,7 @@ function publish(cfg, slug, { db, approvedBase, approvedHead, allowDeletes = fal
                     const join = (await local(cfg, ['commit-tree', `${ctx.main}^{tree}`, '-p', ctx.main, '-p', made, '-m', `Hub published to Overleaf: ${slug}`], { env: publishIdentity })).trim();
                     await local(cfg, ['merge', '--ff-only', '--quiet', join]);
                     pg.afterCommit(cfg);
+                    autoClear(db, slug); // any publish, manual or automatic, ends a stopped automatic one
                     save(db, slug, { published_at: new Date().toISOString(), published_commit: commit, published_pending: false, last_overleaf_commit: commit });
                     safeLog(log, `Published to Overleaf (${slug}): ${summary}.`);
                     return { state: 'published', commit, files: picked.length, summary };
@@ -664,6 +665,42 @@ function publish(cfg, slug, { db, approvedBase, approvedHead, allowDeletes = fal
 
 const AUTO_FILES_MAX = 10;
 const AUTO_LINES_MAX = 500;
+const AUTO_ATTEMPTS = 3; // transient errors only; every other failure stops at once
+const AUTO_RETRY_MS = 3 * 60 * 1000;
+
+// The plain words for a stopped automatic publish. Never error text.
+function autoReason(a) {
+    if (a.state === 'needs_approval') return a.reason === 'deletes' ? 'deletes need approval' : 'change too large';
+    if (a.state === 'conflicts') return 'conflicts';
+    if (a.state === 'rejected' || a.state === 'stale') return 'Overleaf rejected or changed';
+    return 'error';
+}
+
+const autoAlert = (db, slug) => (pushMode(db, slug) === 'automatic' && saved(db, slug).auto_alert) || null;
+
+// Forgets the last automatic result, its hold and its alert (a publish, or Resume).
+function autoClear(db, slug) {
+    if (!rowProject(db, slug).found) return;
+    const had = saved(db, slug).auto_alert;
+    save(db, slug, { last_auto: null, auto_hold: null, auto_alert: null });
+    if (had) notify();
+}
+
+// Saves one automatic result. An error is retried until the third attempt on the same paper/ tree; any other failure is final.
+// The alert stays until something succeeds or is resumed, and webhooks are poked only when it appears or clears.
+function autoRecord(db, slug, out, tree, now) {
+    const before = saved(db, slug);
+    const prev = before.last_auto;
+    const attempts = out.state === 'error' && prev && prev.state === 'error' && prev.tree === tree ? (prev.attempts || 1) + 1 : 1;
+    const quiet = ['published', 'nothing', 'not_automatic'].includes(out.state);
+    const stopped = !quiet && (out.state !== 'error' || attempts >= AUTO_ATTEMPTS);
+    const last = { state: out.state, reason: out.reason || null, at: new Date(now).toISOString(), attempts, stopped, tree };
+    let alert = before.auto_alert || null;
+    if (stopped) alert = autoReason(last);
+    else if (out.state === 'published' || out.state === 'nothing') alert = null;
+    save(db, slug, { last_auto: last, auto_alert: alert });
+    if (!!alert !== !!before.auto_alert) notify();
+}
 
 function pushMode(db, slug) {
     const row = db.prepare('SELECT overleaf FROM papers WHERE slug = ?').get(slug);
@@ -714,7 +751,9 @@ async function autoPublish(cfg, slug, { db, actor = 'system', log, now = Date.no
         out = { state: 'error', reason: redact(`${e.code || 'error'}: ${e.message}`).slice(0, 300) };
     }
     if (rowProject(db, slug).found) {
-        save(db, slug, { last_auto: { state: out.state, reason: out.reason || null, at: new Date(now).toISOString() } });
+        let tree = null;
+        try { tree = await revOf(cfg, `refs/heads/main:papers/${slug}/paper`); } catch (e) { /* no clone */ }
+        autoRecord(db, slug, out, tree, now);
         safeLog(() => audit.record(db, actor, 'papers_overleaf_auto_publish', { slug, state: out.state, files: out.files || 0 }));
     }
     return out;
@@ -731,7 +770,11 @@ async function autoStatus(cfg, slug, { db } = {}) {
     const ours = [`${AUTHOR_NAME} <${AUTHOR_EMAIL}>`, `${HUB_NAME} <${HUB_EMAIL}>`];
     const row = log.split('\n').map((l) => l.split('\t')).find((r) => r[2] && !ours.includes(r[2]));
     if (!row) return null;
-    return { head: row[0], editedAt: Number(row[1]) * 1000, tree: await revOf(cfg, `refs/heads/main:${rel}`), hold: saved(db, slug).auto_hold || null };
+    const tree = await revOf(cfg, `refs/heads/main:${rel}`);
+    const { auto_hold: hold, last_auto: last } = saved(db, slug);
+    // retryAt: when an unfinished error on this very tree may be tried again.
+    const retryAt = last && last.state === 'error' && !last.stopped && last.tree === tree ? Date.parse(last.at) + AUTO_RETRY_MS : null;
+    return { head: row[0], editedAt: Number(row[1]) * 1000, tree, hold: hold || null, retryAt };
 }
 
 const autoHold = (db, slug, tree) => { if (rowProject(db, slug).found) save(db, slug, { auto_hold: tree || null }); };
@@ -741,6 +784,8 @@ async function state(cfg, slug, { db } = {}) {
     const s = saved(db, slug);
     const out = { slug, enabled: !t.skip, reason: t.skip || null, status: s.status, last_pull_at: s.last_pull_at, last_overleaf_commit: s.last_overleaf_commit, branch: null, ahead: null, behind: null, last_error: s.last_error && redact(s.last_error), conflicts: conflictsOf(db, slug), published_pending: !!s.published_pending, published_at: s.published_at || null, published_commit: s.published_commit || null };
     if (!t.skip) Object.assign(out, require('./papersOverleafAuto').info(db, slug));
+    const a = s.last_auto;
+    out.last_auto = a ? { state: a.state, reason: a.reason && redact(a.reason), at: a.at, attempts: a.attempts || 1, stopped: !!a.stopped } : null;
     // No git for a slug that is not a paper.
     if (t.skip === 'no_paper' || !pg.hasRepo(cfg) || !(await revOf(cfg, `refs/heads/${branchName(slug)}`))) return out;
     out.branch = branchName(slug);
@@ -753,4 +798,4 @@ async function state(cfg, slug, { db } = {}) {
     return out;
 }
 
-module.exports = { autoStatus, autoHold, autoPublish, notify, resetNotifyForTests, publishPreview, publish, DEFAULT_ALLOWED_IDS, target, pull, state, dismiss, conflictDetail, resolve, prune, pruneAll, DETAIL_MAX, conflictsOf, redact, branchName, rowProject, testAccess, parseProjectId, setLink };
+module.exports = { autoAlert, autoClear, autoStatus, autoHold, autoPublish, notify, resetNotifyForTests, publishPreview, publish, DEFAULT_ALLOWED_IDS, target, pull, state, dismiss, conflictDetail, resolve, prune, pruneAll, DETAIL_MAX, conflictsOf, redact, branchName, rowProject, testAccess, parseProjectId, setLink };

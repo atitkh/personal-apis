@@ -16,7 +16,7 @@ import { PapersGit } from './SettingsPapersGit';
 interface SettingsValues {
   timezone: string;
   backup: { enabled: boolean; dir: string | null; every_hours: number; keep: number; verify_after: boolean };
-  papers: { dir: string | null; overleaf_pull_minutes: number };
+  papers: { dir: string | null; overleaf_pull_minutes: number; overleaf_autopublish_minutes?: number };
   gitea: { base_url: string | null; public_url: string | null; refresh_hours: number };
 }
 interface SettingsData {
@@ -196,12 +196,15 @@ function Papers({ data }: { data: SettingsData }) {
   const dir = draft ?? data.settings.papers.dir ?? '';
   const [minDraft, setMin] = useState<number | string | null>(null);
   const minutes = minDraft ?? data.settings.papers.overleaf_pull_minutes;
+  const [quietDraft, setQuiet] = useState<number | string | null>(null);
+  const hasQuiet = data.settings.papers.overleaf_autopublish_minutes !== undefined;
+  const quiet = quietDraft ?? data.settings.papers.overleaf_autopublish_minutes ?? 0;
   const { save, saving, error } = useSave('Papers folder saved');
   const location = useDirTest<{ ok: boolean; error?: string; resolved: string; exists: boolean; is_repo: boolean; note?: string }>(
     '/settings/papers-dir/test',
     (r) => (r.exists ? `${r.resolved}: ${r.is_repo ? 'a git clone is there' : 'a folder without a git clone'}, writable.` : `${r.resolved}: ${r.note}`),
   );
-  const submit = async () => { if (await save({ papers: { dir: dir.trim() || null, overleaf_pull_minutes: Number(minutes) || 0 } })) { setDraft(null); setMin(null); } };
+  const submit = async () => { if (await save({ papers: { dir: dir.trim() || null, overleaf_pull_minutes: Number(minutes) || 0, ...(hasQuiet ? { overleaf_autopublish_minutes: Number(quiet) || 0 } : {}) } })) { setDraft(null); setMin(null); setQuiet(null); } };
   return (
     <Section title="Papers" onSubmit={submit} note="The hub keeps a working clone of Papers-Hub. A new folder applies at the next Papers git call, no restart. Nothing is moved or deleted: files in the old folder stay where they are, and a missing clone is made in the new one at the next sync.">
       <TextInput label="Clone folder" placeholder="/papers/repo" value={dir} onChange={(e) => setDraft(e.currentTarget.value)} error={error?.message}
@@ -209,6 +212,10 @@ function Papers({ data }: { data: SettingsData }) {
       <Actions><Button variant="default" loading={location.testing} onClick={() => location.test(dir.trim() || null)}>Test location</Button></Actions>
       <NumberInput label="Overleaf pull interval (minutes)" min={0} max={1440} allowDecimal={false} value={minutes} onChange={setMin}
         description="How often every Overleaf-linked paper is pulled automatically. 0 turns automatic pulls off; the default is 10." />
+      {hasQuiet && (
+        <NumberInput label="Auto publish quiet minutes" min={0} max={1440} allowDecimal={false} value={quiet} onChange={setQuiet}
+          description="Papers in automatic push mode are published to Overleaf after this many minutes without a new hub edit. 0 turns automatic publishing off." />
+      )}
       {location.result && <Alert color={location.result.ok ? 'green' : 'red'}>{location.result.text}</Alert>}
       <Actions><Button type="submit" loading={saving}>Save Papers folder</Button></Actions>
     </Section>
