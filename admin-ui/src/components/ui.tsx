@@ -59,12 +59,13 @@ export function SectionCard({ title, description, action, children, h = '100%' }
   );
 }
 
-export function EmptyState({ children, icon: IconType = IconInbox, color = 'gray', h = 180 }: { children: ReactNode; icon?: Icon; color?: string; h?: number }) {
+export function EmptyState({ children, icon: IconType = IconInbox, color = 'gray', h = 180, action }: { children: ReactNode; icon?: Icon; color?: string; h?: number; action?: ReactNode }) {
   return (
     <Center mih={h}>
       <Stack align="center" gap="xs">
         <ThemeIcon variant="light" color={color} size={44} radius="xl"><IconType size={22} /></ThemeIcon>
         <Text size="sm" c="dimmed" ta="center">{children}</Text>
+        {action}
       </Stack>
     </Center>
   );

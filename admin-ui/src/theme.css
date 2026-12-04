@@ -14,3 +14,12 @@ body { background: var(--app-bg); }
 .project-card { cursor: pointer; border-left: 3px solid var(--accent) !important; }
 .project-card:hover, .project-row:hover { background: var(--mantine-color-brand-light); }
 .project-row { cursor: pointer; }
+
+/* Phone bottom tab bar */
+.tab-bar { display: none; }
+@media (max-width: 47.99em) {
+  .tab-bar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 99; background: var(--mantine-color-body); border-top: 1px solid var(--app-border); padding-bottom: env(safe-area-inset-bottom); }
+  .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 56px; justify-content: center; font-size: 11px; color: var(--mantine-color-dimmed); }
+  .tab[data-active] { color: var(--mantine-primary-color-filled); font-weight: 600; }
+  .mantine-AppShell-main { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+}

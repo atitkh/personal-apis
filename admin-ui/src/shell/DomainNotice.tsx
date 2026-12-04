@@ -5,6 +5,8 @@ import { IconPower } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { api } from '../api';
+import { writeAsk } from '../components/channels';
+import { ConfirmModal, type Ask } from '../components/records';
 
 interface Domain { name: string; title: string; enabled: boolean; mcpMode: string; hasTool?: boolean; confirmOff?: string }
 
@@ -17,6 +19,7 @@ export function DomainNotice() {
   const name = DOMAIN_OF.includes(first) ? first : '';
   const qc = useQueryClient();
   const [ask, setAsk] = useState(false);
+  const [grant, setGrant] = useState<Ask | null>(null);
   const q = useQuery({ queryKey: ['domains'], queryFn: () => api<{ domains: Domain[] }>('/domains'), enabled: !!name });
   const d = q.data?.domains.find((x) => x.name === name);
   const done = () => qc.invalidateQueries({ queryKey: ['domains'] });
@@ -26,16 +29,19 @@ export function DomainNotice() {
   if (!d) return null;
   if (!d.enabled) {
     return (
+      <>
       <Alert color="yellow" mb="md" title={`${d.title} is switched off`}>
         <Text size="sm" mb="xs">Agents, search, the briefing and the graph skip it, and API keys get a "switched off" answer. Your records are untouched, and you can still open and edit them here.</Text>
         <Group gap="md">
           <Button size="xs" loading={enable.isPending} onClick={() => enable.mutate(true)}>Turn on</Button>
           <Group gap={6}>
             <Text size="xs" c="dimmed">Agent access</Text>
-            <SegmentedControl size="xs" value={d.mcpMode} data={[{ value: 'off', label: 'Off' }, { value: 'read', label: 'Read' }, { value: 'write', label: 'Read and write' }]} onChange={(m) => mode.mutate(m)} />
+            <SegmentedControl size="xs" value={d.mcpMode} data={[{ value: 'off', label: 'Off' }, { value: 'read', label: 'Read' }, { value: 'write', label: 'Read and write' }]} onChange={(m) => (m === 'write' && d.mcpMode !== 'write' ? setGrant(writeAsk(d, () => mode.mutate(m))) : mode.mutate(m))} />
           </Group>
         </Group>
       </Alert>
+      <ConfirmModal ask={grant} onClose={() => setGrant(null)} />
+      </>
     );
   }
   return (

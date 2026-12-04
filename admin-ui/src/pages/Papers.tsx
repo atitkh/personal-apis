@@ -219,7 +219,7 @@ export function Papers() {
       </Card>
       <RepoLine />
       {!rows.length ? (
-        <Card><EmptyState icon={IconFileText}>No papers yet</EmptyState></Card>
+        <Card><EmptyState icon={IconFileText} action={<Button size="xs" onClick={() => setAdding(true)}>New paper</Button>}>No papers yet</EmptyState></Card>
       ) : !shown.length ? (
         <Card>
           <EmptyState icon={IconSearch}>No paper matches. Try other words or clear a filter.</EmptyState>

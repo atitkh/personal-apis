@@ -266,7 +266,7 @@ export function Lifelog() {
             </Stack>
           </SectionCard>
           <SectionCard title="Episodes">
-            <Stack gap="sm">{day.data.episodes.map((e) => row(e))}{!day.data.episodes.length && <EmptyState icon={IconMoodEmpty}>Nothing recorded for this day.</EmptyState>}</Stack>
+            <Stack gap="sm">{day.data.episodes.map((e) => row(e))}{!day.data.episodes.length && <EmptyState icon={IconMoodEmpty} action={<Button size="xs" onClick={() => set({ new: 'note', id: '' })}>Add note</Button>}>Nothing recorded for this day.</EmptyState>}</Stack>
           </SectionCard>
           {raw && <SectionCard title="Raw lines"><Stack gap="sm">{picker}{lineList(lines, false, 'No raw lines match.')}</Stack></SectionCard>}
         </>

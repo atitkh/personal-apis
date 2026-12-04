@@ -141,7 +141,7 @@ export function Entities() {
           )}
           {list.error && <Alert color="red">{(list.error as Error).message}</Alert>}
           {list.isLoading && <Skeleton h={200} />}
-          {list.data && !shown.length && <EmptyState icon={IconUsers}>{all.length ? 'No entity matches.' : 'No entities yet.'}</EmptyState>}
+          {list.data && !shown.length && <EmptyState icon={IconUsers} action={all.length ? undefined : <Button size="xs" onClick={() => set({ new: '1' })}>New entity</Button>}>{all.length ? 'No entity matches.' : 'No entities yet.'}</EmptyState>}
           <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
             {shown.map((e) => (
               <Card key={e.id} withBorder component="button" type="button" ta="left" style={{ cursor: 'pointer' }} onClick={() => navigate({ pathname: `/entities/${e.id}`, search: params.toString() })}>

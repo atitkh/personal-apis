@@ -127,12 +127,12 @@ Gaps: no fade animation or Space to play; the "new links are dated today" note i
 - [x] Portfolio `?q=` links from other records and detail view (`views/portfolio.js`). Already there (`?q=` filter; the old app has no per-entry view)
 
 ## Batch 22: sign-in, consent, mobile, PWA (needed before cutover)
-- [ ] Own sign-in screen; a 401 now redirects to the old `/admin/` (`views/signin.js`; `admin-ui/src/api.ts`)
-- [ ] OAuth consent page for `/hub/mcp`, including sign-in then return (`consent.html`, `consent.js`)
-- [ ] PWA manifest, icons, favicon, theme boot without flash (`manifest.webmanifest`, `theme-boot.js`)
-- [ ] Phone bottom tab bar (`shell.js`) (check)
-- [ ] Loading skeletons and empty states with next action per page (`skeletons.js`, `ui.js`) (check)
-- [ ] Self-hosted fonts (`fonts/`) (check)
+- [x] Own sign-in screen; a 401 shows it and signing in returns to the same route (`views/signin.js`; `shell/AuthGate.tsx`, `shell/SignIn.tsx`). Same `/admin/api/login` and its messages; no server change
+- [ ] OAuth consent page for `/hub/mcp` (`consent.html`, `consent.js`). View built at `#/consent?req=` (`pages/Consent.tsx`, sign-in first), untested live. Gap: `services/oauth.js` still redirects to `/admin/consent.html`; switching it is a server change, and `/admin-next` first needs frame-ancestors / X-Frame-Options (`routes/admin/nextUi.js` sends none)
+- [x] PWA manifest, icons, favicon, theme boot without flash (`admin-ui/public/`)
+- [x] Phone bottom tab bar (`shell/TabBar.tsx`)
+- [x] Loading skeletons and empty states with next action: page-load skeleton; actions added on Papers, Places, Entities, Lifelog day. Gap: not every in-page loader or empty list was reviewed
+- [x] Self-hosted fonts: Inter is bundled through `@fontsource/inter` (the old Instrument Sans / Source Serif files are not reused)
 
 ## Note on toasts and undo
 Neither admin has a general Undo; recovery is trash, restore and history. No separate item.

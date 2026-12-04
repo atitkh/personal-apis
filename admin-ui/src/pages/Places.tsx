@@ -181,7 +181,7 @@ export function Places() {
             </Card>
           ))}
         </Stack>
-      ) : !shown.length ? <Card><EmptyState icon={IconMapPin}>{all.length ? 'No place matches.' : 'No places yet.'}</EmptyState></Card> : (
+      ) : !shown.length ? <Card><EmptyState icon={IconMapPin} action={all.length ? undefined : <Button size="xs" onClick={() => set({ new: '1', id: '' })}>New place</Button>}>{all.length ? 'No place matches.' : 'No places yet.'}</EmptyState></Card> : (
         <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
           {shown.map((p) => (
             <Card key={p.id} padding="sm">

@@ -1,6 +1,7 @@
 import { lazy } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Shell } from './shell/Shell';
+import { Consent } from './pages/Consent';
 import { LegacyRecord } from './shell/Legacy';
 
 // Each page is its own chunk, fetched on first visit.
@@ -32,6 +33,7 @@ const HubSearch = lazy(() => import('./pages/HubSearch').then((m) => ({ default:
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
 
 export function App() {
+  if (useLocation().pathname === '/consent') return <Consent />;
   return (
     <Shell>
       <Routes>

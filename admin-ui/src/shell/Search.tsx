@@ -43,7 +43,7 @@ export function Search() {
       onClick: () => navigate(`/${base}/${encodeURIComponent(r.slug)}`),
     }));
 
-  const signOut = async () => { await api('/logout', { method: 'POST' }); window.location.assign('/admin/'); };
+  const signOut = async () => { await api('/logout', { method: 'POST' }); window.location.reload(); };
   const actions: SpotlightActionGroupData[] = [
     { group: 'Search', actions: [
       ...(q ? [{ id: 'hub-search', label: `Search every domain for "${q}"`, keywords: [q], leftSection: <IconWorldSearch size={18} />, onClick: () => navigate(`/search?q=${encodeURIComponent(q)}`) }] : []),

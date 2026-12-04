@@ -25,7 +25,10 @@ WRITE_WARNING.entities = 'Agents holding an entities agent-write scope can add p
 WRITE_WARNING.notes = 'Agents holding a notes agent-write scope can add notes, append text to them and change them (title, text, kind, tags, pin). Every earlier version is kept and you can restore it; they cannot delete a note. A [[link]] in the text they write becomes a link in your hub as that agent.';
 WRITE_WARNING.lifelog = 'Agents holding a lifelog agent-write scope can add and change episodes, log single observations (always under their own key name as the source) and link or unlink observations. Every earlier version of an episode is kept; forgetting a time range and restoring an older version stay with you.';
 
-const MODES = [{ value: 'off', label: 'Off' }, { value: 'read', label: 'Read' }, { value: 'write', label: 'Read and write' }];
+// The confirm shown before agents get read and write.
+export const writeAsk = (d: { name: string; title: string }, run: () => void): Ask => ({ title: `Let agents change ${d.title}?`, body: WRITE_WARNING[d.name] || MCP_WRITE_WARNING, confirm: 'Allow changes', run });
+
+export const MODES = [{ value: 'off', label: 'Off' }, { value: 'read', label: 'Read' }, { value: 'write', label: 'Read and write' }];
 const caption = (d: Domain) => {
   if (!d.enabled) return 'Paused for every key and visitor';
   if (!d.mcpTool) return 'No agent tool yet';
@@ -49,7 +52,7 @@ export function ChannelBoard() {
   };
   const access = (d: Domain, mode: string) => {
     const run = () => change.mutate({ path: `/domains/${d.name}/mcp`, body: { mode } });
-    if (mode === 'write' && d.mcpMode !== 'write') setAsk({ title: `Let agents change ${d.title}?`, body: WRITE_WARNING[d.name] || MCP_WRITE_WARNING, confirm: 'Allow changes', run });
+    if (mode === 'write' && d.mcpMode !== 'write') setAsk(writeAsk(d, run));
     else run();
   };
   return (

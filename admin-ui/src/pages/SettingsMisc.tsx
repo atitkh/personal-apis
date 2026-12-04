@@ -34,7 +34,7 @@ export function Account() {
   const signOut = async () => {
     setLeaving(true);
     try { await api('/logout', { method: 'POST' }); } catch { /* already out */ }
-    window.location.assign('/admin/');
+    window.location.reload();
   };
   return (
     <SectionCard h="auto" title="Session" description={<>

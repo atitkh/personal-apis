@@ -1,5 +1,5 @@
 import {
-  ActionIcon, Anchor, AppShell, Avatar, Box, Breadcrumbs, Burger, Center, Group, Kbd, Loader, Menu, NavLink, ScrollArea, Stack, Text,
+  ActionIcon, Anchor, AppShell, Avatar, Box, Breadcrumbs, Burger, Group, Kbd, Menu, NavLink, ScrollArea, Skeleton, Stack, Text,
   ThemeIcon, Tooltip, UnstyledButton, useComputedColorScheme, useMantineColorScheme,
 } from '@mantine/core';
 import { useDisclosure, useLocalStorage } from '@mantine/hooks';
@@ -16,6 +16,7 @@ import { NAV, NAV_GROUPS } from './nav';
 import { Search } from './Search';
 import { Shortcuts } from './shortcuts';
 import { DomainNotice } from './DomainNotice';
+import { TabBar } from './TabBar';
 
 function Crumbs() {
   const { pathname } = useLocation();
@@ -35,7 +36,7 @@ function AccountMenu() {
   const signOut = async () => {
     try {
       await api('/logout', { method: 'POST' });
-      window.location.assign('/admin/');
+      window.location.reload();
     } catch (e) {
       notifications.show({ color: 'red', title: 'Could not sign out', message: (e as Error).message });
     }
@@ -145,9 +146,10 @@ export function Shell({ children }: { children: ReactNode }) {
       <AppShell.Main>
         <Box maw={1500} mx="auto">
           <DomainNotice />
-          <Suspense fallback={<Center h={240}><Loader /></Center>}>{children}</Suspense>
+          <Suspense fallback={<Stack aria-busy="true" aria-label="Loading"><Skeleton h={48} w={260} /><Skeleton h={96} /><Skeleton h={320} /></Stack>}>{children}</Suspense>
         </Box>
       </AppShell.Main>
+      <TabBar onMore={toggle} />
       <Search />
       <Shortcuts toggleMenu={() => (window.matchMedia('(min-width: 48em)').matches ? setMini(!mini) : toggle())} />
     </AppShell>
