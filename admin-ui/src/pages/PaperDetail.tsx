@@ -3,11 +3,13 @@ import { notifications } from '@mantine/notifications';
 import { IconArrowLeft } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
+import { Revision } from '../components/records';
 import { Linked } from '../components/notes';
 import { PageHeader, SectionCard } from '../components/ui';
 import { useDirtyGuard } from '../components/dirty';
+import { PaperAdmin, PaperCore } from './PaperEditors';
 import { PaperFiles } from './PaperFiles';
 import { OverleafLink, PaperOverleaf } from './PaperOverleaf';
 import { DeadlineBadge, deadlineWords, PAPER_STATUSES } from './Papers';
@@ -28,6 +30,7 @@ interface Detail {
   tags: string[];
   projects: { slug: string; title?: string }[];
   overleaf?: OverleafLink | null;
+  history?: Revision[];
   rev: number;
   updated_at: string;
 }
@@ -67,6 +70,7 @@ function Facts({ p, save }: { p: Detail; save: (body: Patch) => Promise<boolean>
 
 function PaperView({ slug }: { slug: string }) {
   const client = useQueryClient();
+  const nav = useNavigate();
   const base = `/papers/${encodeURIComponent(slug)}`;
   const paper = useQuery({ queryKey: ['papers', 'detail', slug], queryFn: () => api<Detail>(base) });
   const update = useMutation({
@@ -117,6 +121,7 @@ function PaperView({ slug }: { slug: string }) {
           <Stack gap="md">
             <EditableText title="Brief" value={p.brief} max={1500} save={(v) => save({ brief: v })} />
             <EditableText title="Next step" value={p.next_step} max={500} save={(v) => save({ next_step: v })} />
+            <PaperAdmin slug={slug} current={p} history={p.history ?? []} onGone={() => nav('/papers')} />
             <PaperOverleaf key={slug} slug={slug} link={p.overleaf} />
             <ProjectLog slug={slug} domain="papers" />
           </Stack>
@@ -128,6 +133,7 @@ function PaperView({ slug }: { slug: string }) {
             <Stack gap="sm">
               <Facts p={p} save={save} />
               {p.deadline && <Text size="sm">{deadlineWords(p)}</Text>}
+              <PaperCore key={p.rev} slug={slug} p={p} />
               <Fact label="Co-authors">
                 <Text size="sm" c={p.co_authors.length ? undefined : 'dimmed'}>{p.co_authors.join(', ') || 'None'}</Text>
               </Fact>

@@ -57,11 +57,11 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 - [x] Stats header and "needs details" filters; status strip as filter (`views/projectsBoard.js`) (check) (stats header, status strip and needs-details already existed; added nothing; unlinked-machines filter not in reference board, skipped)
 
 ## Batch 10: papers
-- [ ] Add a paper (`views/papersPage.js`)
-- [ ] Delete a paper record with preview (`views/papersPage.js`)
-- [ ] Paper history: compare and restore (`views/papersPage.js`)
-- [ ] Paper log: view and add entries (`views/papersPage.js`, `${base}/log`)
-- [ ] Edit title, projects and entity; files list parity (`views/papersPage.js`) (check)
+- [x] Add a paper (`views/papersPage.js`)
+- [x] Delete a paper record with preview (`views/papersPage.js`)
+- [x] Paper history: compare and restore (`views/papersPage.js`)
+- [x] Paper log: view and add entries (`views/papersPage.js`, `${base}/log`)
+- [x] Edit title, co-authors, tags, projects; files list parity (`views/papersPage.js`). GAP: entity link not editable (no admin route for it)
 
 ## Batch 11: lifelog reading
 - [ ] 24-hour strip and day summary (`views/lifelog.js`)
