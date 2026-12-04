@@ -11,7 +11,7 @@ import { Fact } from './ProjectDetail';
 // The paper record says approval|automatic; the link route takes approve|auto.
 export interface OverleafLink { project_id?: string | null; push_mode?: 'approval' | 'automatic' | null }
 type Mode = 'approve' | 'auto';
-interface Conflict { branch: string; files: string[]; at: string }
+interface Conflict { branch: string; files: string[]; at: string; branches?: string[]; last_at?: string }
 interface State {
   enabled: boolean;
   reason: string | null;
@@ -47,7 +47,7 @@ const COLORS = { pulled: 'green', 'up to date': 'green', skipped: 'gray', blocke
 export function PaperOverleaf({ slug, link }: { slug: string; link?: OverleafLink | null }) {
   const client = useQueryClient();
   const base = `/papers/${encodeURIComponent(slug)}/overleaf`;
-  const state = useQuery({ queryKey: ['papers', 'overleaf', slug], queryFn: () => api<State>(base) });
+  const state = useQuery({ queryKey: ['papers', 'overleaf', slug], queryFn: () => api<State>(base), refetchInterval: 30_000, refetchOnWindowFocus: true });
   const [idDraft, setId] = useState<string | null>(null);
   const [modeDraft, setMode] = useState<Mode | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -136,7 +136,7 @@ export function PaperOverleaf({ slug, link }: { slug: string; link?: OverleafLin
             {s.published_pending && <Badge color="blue" variant="light" w="fit-content">Hub changes not yet published</Badge>}
             {s.published_at && <Text size="sm" c="dimmed">Last published {mins(Date.now() - Date.parse(s.published_at))} ago{s.published_commit ? ` (${s.published_commit.slice(0, 8)})` : ''}</Text>}
             {s.conflicts.map((c) => (
-              <ConflictPanel key={c.branch} base={base} branch={c.branch} at={c.at} busy={busy} onResolved={refresh} onDiscard={() => dismiss(c.branch)} />
+              <ConflictPanel key={c.branch} base={base} branch={c.branch} at={c.at} versions={c.branches?.length ?? 1} busy={busy} onResolved={refresh} onDiscard={() => dismiss(c.branch)} />
             ))}
           </Stack>
         )}

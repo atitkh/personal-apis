@@ -18,6 +18,7 @@ import { ProjectLog } from './ProjectLog';
 
 interface Detail {
   slug: string;
+  open_conflicts?: number;
   entity_id?: number | null;
   title: string;
   status: string;
@@ -72,7 +73,7 @@ function PaperView({ slug }: { slug: string }) {
   const client = useQueryClient();
   const nav = useNavigate();
   const base = `/papers/${encodeURIComponent(slug)}`;
-  const paper = useQuery({ queryKey: ['papers', 'detail', slug], queryFn: () => api<Detail>(base) });
+  const paper = useQuery({ queryKey: ['papers', 'detail', slug], queryFn: () => api<Detail>(base), refetchInterval: 30_000, refetchOnWindowFocus: true });
   const update = useMutation({
     mutationFn: (body: Patch) => api(base, { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: async () => {
@@ -107,6 +108,7 @@ function PaperView({ slug }: { slug: string }) {
       <PageHeader title={p.title}
         badges={<>
           <Badge variant="light" color={statusColor}>{statusLabel}</Badge>
+          {!!p.open_conflicts && <Badge variant="light" color="yellow" tt="none">Overleaf conflict{p.open_conflicts > 1 ? ` ×${p.open_conflicts}` : ''}</Badge>}
           {p.venue && <Badge variant="outline" color="gray" tt="none">{p.venue}</Badge>}
           <DeadlineBadge p={p} />
         </>}

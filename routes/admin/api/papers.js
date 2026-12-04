@@ -20,7 +20,9 @@ module.exports = (api) => {
 
     api.get('/papers', handler((req, res, conn) => {
         const { status, tag, project, q, limit, offset } = req.query;
-        res.json({ ...papers.list(conn, { status, tag, project, q, limit: limit || 500, offset }), totals: papers.boardStats(conn).totals });
+        const out = papers.list(conn, { status, tag, project, q, limit: limit || 500, offset });
+        for (const row of out.papers || []) row.open_conflicts = papersOverleaf.conflictsOf(conn, row.slug).length; // saved state only, no git
+        res.json({ ...out, totals: papers.boardStats(conn).totals });
     }));
 
     api.get('/papers/stats', handler((req, res, conn) => {
@@ -87,7 +89,7 @@ module.exports = (api) => {
 
     api.get('/papers/:slug', handler((req, res, conn) => {
         const one = papers.get(conn, req.params.slug, { rev: req.query.rev });
-        res.json({ ...one, log_total: papers.logList(conn, req.params.slug, { limit: 1 }).total, history: papers.history(conn, req.params.slug) });
+        res.json({ ...one, open_conflicts: papersOverleaf.conflictsOf(conn, req.params.slug).length, log_total: papers.logList(conn, req.params.slug, { limit: 1 }).total, history: papers.history(conn, req.params.slug) });
     }));
 
     // The paper's Overleaf link. Body { project_id: URL | 24-hex id | null, push_mode?: 'approve'|'auto' }; null clears.

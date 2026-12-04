@@ -227,6 +227,44 @@ async function clash2() {
     return r.conflicts[0].branch;
 }
 
+test('a second clash on a flagged file merges into one flag; resolve and dismiss clean up every branch', async () => {
+    const b1 = await clash();
+    const b2 = await clash2();
+    expect(b2).not.toBe(b1);
+    const flags = conflictsOfNow();
+    expect(flags).toHaveLength(1);
+    expect(flags[0]).toMatchObject({ branch: b2, branches: [b1, b2], files: ['paper/main.tex'], last_at: expect.any(String) });
+    expect(flags[0].at <= flags[0].last_at).toBe(true);
+    const d = await ol.conflictDetail(cfg, 'demo', b1, { db });
+    expect(d).toMatchObject({ branch: b2, hub_versions: 2 });
+    expect(d.files[0].hub).toContain('hub more');
+    const r = await ol.resolve(cfg, 'demo', b2, [{ path: 'paper/main.tex', choice: 'hub' }], { db });
+    expect(r.state).toBe('resolved');
+    expect(read('main', 'main.tex')).toContain('hub more');
+    expect(branchGone(b1) && branchGone(b2)).toBe(true);
+    expect(conflictsOfNow()).toEqual([]);
+    const c1 = await clash2();
+    const c2 = await clash2();
+    expect(await ol.dismiss(cfg, 'demo', c2, { db })).toEqual([]);
+    expect(branchGone(c1) && branchGone(c2)).toBe(true);
+});
+
+test('a clash on a different file is a separate flag; an old single-branch flag still resolves', async () => {
+    const b1 = await clash();
+    overleaf('other.tex', BODY);
+    await pull();
+    hubEdit(`${P}/other.tex`, HUB);
+    overleaf('other.tex', OL);
+    await pull();
+    expect(conflictsOfNow()).toHaveLength(2);
+    expect(conflictsOfNow()[0].branch).toBe(b1);
+    expect(conflictsOfNow()[0].branches).toBeUndefined();
+    const r = await ol.resolve(cfg, 'demo', b1, [{ path: 'paper/main.tex', choice: 'hub' }], { db });
+    expect(r.state).toBe('resolved');
+    expect(conflictsOfNow()).toHaveLength(1);
+    expect(conflictsOfNow()[0].files).toEqual(['paper/other.tex']);
+});
+
 test('resolve refuses incomplete decisions and a dirty tree (state blocked, nothing changed)', async () => {
     const b = await clash();
     expect((await ol.resolve(cfg, 'demo', b, [], { db })).state).toBe('invalid');

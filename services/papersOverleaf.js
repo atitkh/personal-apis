@@ -87,7 +87,10 @@ const conflictsOf = (db, slug) => { const c = saved(db, slug).conflicts; return 
 const DETAIL_MAX = 200 * 1024;
 const PRUNE_DAYS = 30;
 const branchOk = (slug, branch) => typeof branch === 'string' && branch.startsWith(`proposal/${slug}/`) && !/[\s\0~^:?*\[\\]|\.\./.test(branch);
-const flagOf = (db, slug, branch) => conflictsOf(db, slug).find((c) => c.branch === branch) || null;
+const flagOf = (db, slug, branch) => conflictsOf(db, slug).find((c) => c.branch === branch || (Array.isArray(c.branches) && c.branches.includes(branch))) || null;
+const branchesOf = (flag) => [...new Set([...(Array.isArray(flag.branches) ? flag.branches : []), flag.branch])];
+// A merged flag keeps, per file, the newest proposal branch that holds the hub text of that file (src); older flags use the one branch.
+const srcOf = (flag, f) => (flag.src && flag.src[f]) || flag.branch;
 const blobRev = async (cfg, ref, rel) => { const r = await pg.git({ ...cfg, token: null }, ['rev-parse', '--verify', '--quiet', `${ref}:${rel}`]); return r.code === 0 ? r.stdout.trim() : null; };
 const delBranch = (cfg, branch) => pg.git({ ...cfg, token: null }, ['update-ref', '-d', `refs/heads/${branch}`]);
 
@@ -110,10 +113,10 @@ async function conflictDetail(cfg, slug, branch, { db }) {
     for (const f of flag.files) {
         const rel = pg.guard(cfg, base, f).rel;
         const o = await sideOf(cfg, 'refs/heads/main', rel);
-        const h = await sideOf(cfg, `refs/heads/${branch}`, rel);
+        const h = await sideOf(cfg, `refs/heads/${srcOf(flag, f)}`, rel);
         files.push({ path: f, overleaf: o.text, hub: h.text, binary: o.binary || h.binary, too_large: o.too_large || h.too_large, overleaf_missing: !o.sha, hub_missing: !h.sha });
     }
-    return { branch, at: flag.at, files };
+    return { branch: flag.branch, branches: branchesOf(flag), hub_versions: branchesOf(flag).length, at: flag.at, last_at: flag.last_at || flag.at, files };
 }
 
 function resolve(cfg, slug, branch, decisions, { db, log } = {}) {
@@ -133,14 +136,14 @@ function resolve(cfg, slug, branch, decisions, { db, log } = {}) {
         if (by.size !== want.size) return bad('decisions must cover each clashing file exactly once.');
         const why = await blocker(cfg);
         if (why) return { state: 'blocked', error: why };
-        if (!(await revOf(cfg, `refs/heads/${branch}`))) return { state: 'not_found' };
+        if (!(await revOf(cfg, `refs/heads/${flag.branch}`))) return { state: 'not_found' };
         const base = pg.paperDir(cfg, slug);
         const touched = [];
         try {
             for (const d of by.values()) {
                 if (d.choice === 'overleaf') continue;
                 const g = pg.guard(cfg, base, d.path);
-                const side = await sideOf(cfg, `refs/heads/${branch}`, g.rel);
+                const side = await sideOf(cfg, `refs/heads/${srcOf(flag, d.path)}`, g.rel);
                 if (d.choice === 'custom' && (side.binary || (await sideOf(cfg, 'refs/heads/main', g.rel)).binary)) return bad('A binary file can only keep Overleaf or take the hub version.');
                 touched.push(g.rel);
                 if (d.choice === 'custom') { fs.mkdirSync(path.dirname(g.abs), { recursive: true }); fs.writeFileSync(g.abs, d.text); continue; }
@@ -152,9 +155,9 @@ function resolve(cfg, slug, branch, decisions, { db, log } = {}) {
             if (touched.length) {
                 try { commit = await pg.commitPaths(cfg, touched, `Resolve Overleaf conflict: ${slug}`, 'admin'); } catch (e) { await pg.revertPaths(cfg, touched); throw e; }
             }
-            await delBranch(cfg, branch);
+            for (const b of branchesOf(flag)) if (branchOk(slug, b)) await delBranch(cfg, b);
             const applied = [...by.values()].filter((d) => d.choice !== 'overleaf').length;
-            save(db, slug, { conflicts: conflictsOf(db, slug).filter((c) => c.branch !== branch), ...(applied ? { published_pending: true } : {}) });
+            save(db, slug, { conflicts: conflictsOf(db, slug).filter((c) => c !== flag && c.branch !== flag.branch), ...(applied ? { published_pending: true } : {}) });
             if (log) safeLog(log, `Resolved Overleaf conflict: ${[...by.values()].map((d) => `${d.path} -> ${d.choice}`).join(', ')}${applied ? ' (hub text not yet published to Overleaf)' : ''}`);
             return { state: 'resolved', commit, applied, published_pending: !!saved(db, slug).published_pending };
         } catch (e) {
@@ -171,12 +174,12 @@ function safeLog(log, text) { try { log(text); } catch (e) { /* the change stand
 function dismiss(cfg, slug, branch, { db, log } = {}) {
     return pg.locked(cfg, async () => {
         const all = conflictsOf(db, slug);
-        const hit = all.find((c) => c.branch === branch);
+        const hit = flagOf(db, slug, branch);
         if (!hit) return null;
-        const left = all.filter((c) => c.branch !== branch);
+        const left = all.filter((c) => c.branch !== hit.branch);
         if (log) safeLog(log, `Discarded hub version of Overleaf conflict (${hit.files.join(', ')}); Overleaf text kept.`);
         save(db, slug, { conflicts: left });
-        if (branchOk(slug, branch)) await delBranch(cfg, branch);
+        for (const b of branchesOf(hit)) if (branchOk(slug, b)) await delBranch(cfg, b);
         return left;
     });
 }
@@ -439,7 +442,16 @@ async function mergeIntoMain(db, cfg, slug, base, tmp, tip) {
         const branch = `proposal/${slug}/${at.replace(/[-:.]/g, '')}`;
         await local(cfg, ['update-ref', `refs/heads/${branch}`, main, zero]);
         const files = clashes.map((p) => p.slice(base.rel.length + 1));
-        save(db, slug, { conflicts: [...conflictsOf(db, slug), { branch, files, at }] });
+        const all = conflictsOf(db, slug);
+        const open = all.find((c) => c.files.some((f) => files.includes(f)));
+        if (open) {
+            // Same file already flagged: one flag, every hub-side branch listed, newest branch first-class, oldest 'at' kept.
+            const src = { ...(open.src || {}) };
+            for (const f of open.files) if (!src[f]) src[f] = open.branch;
+            for (const f of files) src[f] = branch;
+            const merged = { ...open, branch, branches: [...branchesOf(open), branch], files: [...new Set([...open.files, ...files])], src, at: open.at, last_at: at };
+            save(db, slug, { conflicts: all.map((c) => (c === open ? merged : c)) });
+        } else save(db, slug, { conflicts: [...all, { branch, files, at }] });
     }
     // Moves main, the index and the working tree together; refuses rather than overwrite anything uncommitted.
     await local(cfg, ['merge', '--ff-only', '--quiet', made]);

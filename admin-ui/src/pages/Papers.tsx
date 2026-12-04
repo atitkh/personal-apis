@@ -30,6 +30,7 @@ interface Paper {
   next_step: string | null;
   tags: string[];
   co_authors: number;
+  open_conflicts?: number;
 }
 interface Repo {
   configured?: boolean;
@@ -115,6 +116,7 @@ function PaperCard({ p }: { p: Paper }) {
             <DeadlineBadge p={p} />
           </Group>
         )}
+        {!!p.open_conflicts && <Badge size="sm" color="yellow" variant="light" tt="none">Overleaf conflict{p.open_conflicts > 1 ? ` ×${p.open_conflicts}` : ''}</Badge>}
         {p.tags.length > 0 && <Group gap={4}>{p.tags.map((t) => <Badge key={t} size="xs" variant="light" color="gray">{t}</Badge>)}</Group>}
         {p.co_authors > 0 && <Text size="xs" c="dimmed">{p.co_authors} {p.co_authors === 1 ? 'co-author' : 'co-authors'}</Text>}
       </Stack>

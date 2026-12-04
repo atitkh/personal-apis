@@ -45,8 +45,8 @@ function SideBySide({ a, b }: { a: string; b: string }) {
   );
 }
 
-export function ConflictPanel({ base, branch, at, busy, onResolved, onDiscard }: {
-  base: string; branch: string; at: string; busy: string | null; onResolved: () => void; onDiscard: () => void;
+export function ConflictPanel({ base, branch, at, versions = 1, busy, onResolved, onDiscard }: {
+  base: string; branch: string; at: string; versions?: number; busy: string | null; onResolved: () => void; onDiscard: () => void;
 }) {
   const detail = useQuery({ queryKey: ['papers', 'conflict', base, branch], queryFn: () => api<Detail>(`${base}/conflicts/${b64(branch)}`) });
   const [choice, setChoice] = useState<Record<string, Choice>>({});
@@ -75,6 +75,7 @@ export function ConflictPanel({ base, branch, at, busy, onResolved, onDiscard }:
     <Alert color="yellow" title={`Conflict · ${new Date(at).toLocaleString()}`}>
       <Stack gap="sm">
         <Code style={{ overflowWrap: 'anywhere' }}>{branch}</Code>
+        {versions > 1 && <Text size="xs" c="dimmed">{versions} hub versions; the newest is shown and all are removed when you resolve or discard.</Text>}
         {detail.error && <Alert color="red">{detail.error.message}</Alert>}
         {files.map((f) => (
           <Stack key={f.path} gap={4}>
