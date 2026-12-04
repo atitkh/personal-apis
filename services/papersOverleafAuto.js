@@ -28,16 +28,17 @@ function record(slug, r, now) {
     const m = slot(slug);
     if (r.state === 'error') {
         m.errors += 1;
-        if (m.errors >= MAX_ERRORS) { m.paused = true; m.reason = `${m.errors} errors in a row: ${r.error || 'error'}`.slice(0, 300); }
+        if (m.errors >= MAX_ERRORS) { const was = m.paused; m.paused = true; m.reason = `${m.errors} errors in a row: ${r.error || 'error'}`.slice(0, 300); if (!was) ol.notify(); }
     } else if (r.state === 'blocked') {
         m.next_at = now + BLOCK_BACKOFF_MS;
     } else if (r.state !== 'skipped') {
+        if (m.paused) ol.notify();
         m.errors = 0; m.paused = false; m.reason = null;
     }
     return m;
 }
 
-function resume(slug) { const m = slot(slug); m.errors = 0; m.paused = false; m.reason = null; m.next_at = null; return m; }
+function resume(slug) { const m = slot(slug); if (m.paused) ol.notify(); m.errors = 0; m.paused = false; m.reason = null; m.next_at = null; return m; }
 
 // One scheduler pass: pulls the due papers one after another. opts: now(), sleep(ms), pull(cfg, slug, {db}), jitter().
 async function tick(db, opts = {}) {
@@ -68,7 +69,7 @@ async function tick(db, opts = {}) {
 }
 
 // A manual pull (admin or agent sync) clears the park.
-function manual(slug, r) { const m = slot(slug); m.paused = false; m.reason = null; m.errors = r && r.state === 'error' ? 1 : 0; }
+function manual(slug, r) { const m = slot(slug); if (m.paused) ol.notify(); m.paused = false; m.reason = null; m.errors = r && r.state === 'error' ? 1 : 0; }
 
 // Before-read freshness: never throws, never waits longer than timeoutMs.
 async function freshen(db, slug, opts = {}) {

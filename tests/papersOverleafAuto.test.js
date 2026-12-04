@@ -72,3 +72,25 @@ test('freshen: skips fresh, pulls stale, never throws', async () => {
     ol.state.mockImplementation(async () => { throw new Error('db'); });
     await expect(auto.freshen(db, 'a', { pull })).resolves.toEqual({ sync: 'error', last_pull_at: null });
 });
+
+describe('webhook poke (notify)', () => {
+    const webhooks = require('../services/webhooks');
+    beforeEach(() => { jest.useFakeTimers(); ol.resetNotifyForTests(); });
+    afterEach(() => jest.useRealTimers());
+
+    test('a burst of events makes one poke; auto-pause and resume poke', () => {
+        const poke = jest.spyOn(webhooks, 'poke').mockImplementation(() => {});
+        for (let i = 0; i < 3; i++) auto.record('a', { state: 'error', error: 'x' }, 0);
+        jest.advanceTimersByTime(1);
+        expect(poke).toHaveBeenCalledTimes(1);
+        ol.resetNotifyForTests();
+        auto.resume('a');
+        jest.advanceTimersByTime(1);
+        expect(poke).toHaveBeenCalledTimes(2);
+    });
+
+    test('does not throw when the webhooks module fails', () => {
+        jest.spyOn(webhooks, 'poke').mockImplementation(() => { throw new Error('boom'); });
+        expect(() => { ol.notify(); jest.advanceTimersByTime(1); }).not.toThrow();
+    });
+});

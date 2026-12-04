@@ -422,3 +422,23 @@ test('published_pending follows the files: a hub edit sets it, matching files cl
     git(cfg.repo, 'commit', '-qam', 'hub edit');
     expect((await ol.state(cfg, 'demo', { db })).published_pending).toBe(true);
 });
+
+test('webhooks.poke: once for a raised flag, once for resolve; a failing webhooks module changes nothing', async () => {
+    const webhooks = require('../services/webhooks');
+    const poke = jest.spyOn(webhooks, 'poke').mockImplementation(() => {});
+    const flush = () => new Promise((r) => setImmediate(r));
+    try {
+        ol.resetNotifyForTests();
+        const b = await clash(); // the pull inside raises a flag
+        await flush();
+        expect(poke).toHaveBeenCalledTimes(1);
+        ol.resetNotifyForTests();
+        poke.mockImplementation(() => { throw new Error('boom'); });
+        const r = await ol.resolve(cfg, 'demo', b, [{ path: 'paper/main.tex', choice: 'hub' }], { db });
+        await flush();
+        expect(r.state).toBe('resolved');
+        expect(poke).toHaveBeenCalledTimes(2);
+    } finally {
+        poke.mockRestore();
+    }
+});

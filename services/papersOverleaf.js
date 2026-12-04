@@ -119,6 +119,18 @@ async function conflictDetail(cfg, slug, branch, { db }) {
     return { branch: flag.branch, branches: branchesOf(flag), hub_versions: branchesOf(flag).length, at: flag.at, last_at: flag.last_at || flag.at, files };
 }
 
+// Best effort nudge to the webhooks so an attention change goes out soon instead of at the next timer. Never throws, never waits
+// (setImmediate: runs after the git lock is released), and many calls within a second make one poke. The webhooks module is
+// required lazily (no import cycle) and its failure is swallowed.
+let notifyAt = 0;
+function notify() {
+    const now = Date.now();
+    if (now - notifyAt < 1000) return;
+    notifyAt = now;
+    setImmediate(() => { try { require('./webhooks').poke(); } catch (e) { /* alerts are best effort */ } });
+}
+function resetNotifyForTests() { notifyAt = 0; }
+
 function resolve(cfg, slug, branch, decisions, { db, log } = {}) {
     return pg.locked(cfg, async () => {
         const flag = branchOk(slug, branch) && flagOf(db, slug, branch);
@@ -159,6 +171,7 @@ function resolve(cfg, slug, branch, decisions, { db, log } = {}) {
             const applied = [...by.values()].filter((d) => d.choice !== 'overleaf').length;
             save(db, slug, { conflicts: conflictsOf(db, slug).filter((c) => c !== flag && c.branch !== flag.branch), ...(applied ? { published_pending: true } : {}) });
             if (log) safeLog(log, `Resolved Overleaf conflict: ${[...by.values()].map((d) => `${d.path} -> ${d.choice}`).join(', ')}${applied ? ' (hub text not yet published to Overleaf)' : ''}`);
+            notify();
             return { state: 'resolved', commit, applied, published_pending: !!saved(db, slug).published_pending };
         } catch (e) {
             if (e && e.status) throw e;
@@ -180,6 +193,7 @@ function dismiss(cfg, slug, branch, { db, log } = {}) {
         if (log) safeLog(log, `Discarded hub version of Overleaf conflict (${hit.files.join(', ')}); Overleaf text kept.`);
         save(db, slug, { conflicts: left });
         for (const b of branchesOf(hit)) if (branchOk(slug, b)) await delBranch(cfg, b);
+        notify();
         return left;
     });
 }
@@ -485,6 +499,7 @@ function pull(cfg, slug, { db, remoteUrl } = {}) {
             const r = await run(db, cfg, slug, t.id, key, remoteUrl);
             save(db, slug, { last_pull_at: new Date().toISOString(), last_overleaf_commit: r.commit, remote_branch: r.branch, status: r.state, last_error: null });
             await prune(cfg, { db }).catch(() => {});
+            if (r.merge === 'conflicts') notify();
             return { state: r.state, overleaf_commit: r.commit, branch: branchName(slug), merge: r.merge, changed_files: r.changed_files, conflicts: conflictsOf(db, slug) };
         } catch (e) {
             const error = redact(`${e.code || 'error'}: ${e.message}`, key).slice(0, 300);
@@ -661,4 +676,4 @@ async function state(cfg, slug, { db } = {}) {
     return out;
 }
 
-module.exports = { publishPreview, publish, DEFAULT_ALLOWED_IDS, target, pull, state, dismiss, conflictDetail, resolve, prune, pruneAll, DETAIL_MAX, conflictsOf, redact, branchName, rowProject, testAccess, parseProjectId, setLink };
+module.exports = { notify, resetNotifyForTests, publishPreview, publish, DEFAULT_ALLOWED_IDS, target, pull, state, dismiss, conflictDetail, resolve, prune, pruneAll, DETAIL_MAX, conflictsOf, redact, branchName, rowProject, testAccess, parseProjectId, setLink };

@@ -335,7 +335,8 @@ describe('webhooks admin API', () => {
     });
 
     test('run checks and delivers; events lists the outbox', async () => {
-        addDeadline(db.get());
+        // The /run endpoint uses the real clock, so the due date is relative to today (9 days out: attention, not overdue).
+        addDeadline(db.get(), { due_date: new Date(Date.now() + 9 * 86400000).toISOString().slice(0, 10) });
         const made = (await agent.post('/admin/api/webhooks').set(H).send({ name: 'Axis', url: URL_, start: 'send' }).expect(201)).body;
         const real = globalThis.fetch;
         const rx = receiver();
