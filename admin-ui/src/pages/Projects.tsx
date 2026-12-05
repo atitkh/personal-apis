@@ -19,6 +19,7 @@ interface Project {
   published?: number | boolean;
   categories?: string[];
   repo_count?: number;
+  unlinked_hosts?: number;
   location_count?: number;
   na?: string[] | null;
   last_touched_at?: string | null;
@@ -37,7 +38,7 @@ export const STATUSES: [string, string, string][] = [
   ['archived', 'Archived', 'gray'],
 ];
 const VIS: [string, string][] = [['published', 'Published'], ['private', 'Private']];
-const ACT: [string, string][] = [['recent', 'Recently touched'], ['stale', 'Stale 21+ days'], ['needs', 'Needs details']];
+const ACT: [string, string][] = [['recent', 'Recently touched'], ['stale', 'Stale 21+ days'], ['needs', 'Needs details'], ['unlinked', 'Unlinked machines']];
 const SORTS: [string, string][] = [['touched', 'Recently touched'], ['edited', 'Recently edited'], ['name', 'Name']];
 const STALE_MS = 21 * 86400000;
 const STATUS_ICONS = { active: IconPlayerPlay, paused: IconPlayerPause, idea: IconBulb, shipped: IconRocket, archived: IconArchive };
@@ -197,11 +198,12 @@ export function Projects() {
       (f.act !== 'recent' || p.last_touched_at) &&
       (f.act !== 'stale' || isStale(p)) &&
       (f.act !== 'needs' || needsDetails(p)) &&
+      (f.act !== 'unlinked' || !!p.unlinked_hosts) &&
       (!f.cat || (p.categories ?? []).includes(f.cat)) &&
       (!needle || (slugs ? slugs.has(p.slug) : [p.title, p.slug, p.summary, (p.categories ?? []).join(' '), p.next_step].some((t) => t && String(t).toLowerCase().includes(needle)))),
     )
     .sort(sorter(f.sort));
-  const counts = { recent: n((p) => !!p.last_touched_at), stale: n(isStale), needs: n(needsDetails) };
+  const counts = { recent: n((p) => !!p.last_touched_at), stale: n(isStale), needs: n(needsDetails), unlinked: n((p) => !!p.unlinked_hosts) };
   const catList = cats.data?.categories ?? [];
   const anyFilter = !!(f.status || f.vis || f.act || f.cat || f.q);
   const clear = () => set({ status: '', vis: '', act: '', cat: '', q: '' });

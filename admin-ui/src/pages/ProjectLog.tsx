@@ -3,6 +3,7 @@ import { notifications } from '@mantine/notifications';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { api } from '../api';
+import { useDirtyGuard } from '../components/dirty';
 
 const TYPES = ['note', 'decision', 'shipped', 'blocker'];
 const COLORS: Record<string, string> = { note: 'gray', decision: 'blue', shipped: 'teal', blocker: 'red' };
@@ -25,6 +26,7 @@ export function ProjectLog({ slug, domain = 'projects' }: { slug: string; domain
   const [filter, setFilter] = useState('');
   const [type, setType] = useState('note');
   const [text, setText] = useState('');
+  useDirtyGuard(!!text.trim());
   const base = `/${domain}/${encodeURIComponent(slug)}/log`;
 
   const log = useInfiniteQuery({

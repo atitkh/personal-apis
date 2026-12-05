@@ -34,7 +34,7 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 ## Batch 5: live tracking
 - [x] Refresh a flight from the data source (`views/flights.js`, `/flights/:id/refresh`)
 - [x] Live details: delay chip, terminals, gates, baggage belt, aircraft (`flightlive.js`)
-- [x] Locked fields with unlock, and source-says-cancelled hint (`flightlive.js`). Gaps: no by-hand edit of estimated times, terminals, gates, belt or registration; "last refreshed" shows only this session's refresh (no stored timestamp used)
+- [x] Locked fields with unlock, and source-says-cancelled hint (`flightlive.js`). Estimated times, terminals, gates, belt and registration are editable in the flight form and lock like other hand edits. Gap: "last refreshed" shows only this session's refresh (no stored timestamp used)
 
 ## Batch 6: flight maps
 - [x] Flat route map with labels, local d3-geo outline, great-circle arcs, tooltips; year filter via stats, airport filter client-side, airline filter not available in stats (`mapviews.js`, `worldmap.js`)
@@ -54,7 +54,7 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 - [x] Gitea activity panel, Refresh, and Refresh all (`views/projectsPanels.js`, `views/projectsBoard.js`)
 - [x] Repo finder / suggestions to add projects (`views/projectsBoard.js`, `/projects/suggest-repos`)
 - [x] Categories manager: add, rename, reorder, delete (`views/projectsCategories.js`); also from Portfolio
-- [x] Stats header and "needs details" filters; status strip as filter (`views/projectsBoard.js`) (check) (stats header, status strip and needs-details already existed; added nothing; unlinked-machines filter not in reference board, skipped)
+- [x] Stats header and "needs details" filters; status strip as filter (`views/projectsBoard.js`) (check) (stats header, status strip and needs-details already existed; added nothing; unlinked-machines filter added to the State select)
 
 ## Batch 10: papers
 - [x] Add a paper (`views/papersPage.js`)

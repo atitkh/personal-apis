@@ -38,16 +38,20 @@ const FIELDS: Field[] = [
   { name: 'sched_dep', label: 'Scheduled departure', type: 'datetime-local', help: 'Local time', required: true },
   { name: 'sched_arr', label: 'Scheduled arrival', type: 'datetime-local', help: 'Local time' },
   { name: 'actual_dep', label: 'Actual departure', type: 'datetime-local' }, { name: 'actual_arr', label: 'Actual arrival', type: 'datetime-local' },
+  { name: 'est_dep', label: 'Estimated departure', type: 'datetime-local', help: 'Local time' }, { name: 'est_arr', label: 'Estimated arrival', type: 'datetime-local', help: 'Local time' },
+  { name: 'dep_terminal', label: 'Departure terminal' }, { name: 'dep_gate', label: 'Departure gate' },
+  { name: 'arr_terminal', label: 'Arrival terminal' }, { name: 'arr_gate', label: 'Arrival gate' }, { name: 'baggage_belt', label: 'Baggage belt' },
   { name: 'aircraft_reg', label: 'Registration' }, { name: 'seat', label: 'Seat' }, { name: 'cabin', label: 'Cabin' },
   { name: 'booking_ref', label: 'Booking reference', type: 'password' },
   { name: 'status', label: 'Status', type: 'select', options: [['auto', 'Automatic'], ['scheduled', 'Scheduled'], ['completed', 'Completed'], ['cancelled', 'Cancelled']] },
   { name: 'notes', label: 'Notes', type: 'textarea' },
 ];
-// Actual times arrive in UTC; show them as the airport clock reads, which is how the server reads them back.
+// Actual and estimated times arrive in UTC; show them as the airport clock reads, which is how the server reads them back.
 const localTime = (iso: unknown, tz: unknown) => (iso ? new Date(String(iso)).toLocaleString('sv-SE', { timeZone: String(tz || 'UTC') }).replace(' ', 'T') : '');
 // The server's names differ from the form's for local times and the status override.
 const formValues = (f: Partial<Flight> & Record<string, unknown>) => valuesOf(FIELDS, {
-  ...f, sched_dep: f.dep_local, sched_arr: f.arr_local, actual_dep: localTime(f.actual_dep, f.dep_tz), actual_arr: localTime(f.actual_arr, f.arr_tz), status: f.status_override || 'auto',
+  ...f, sched_dep: f.dep_local, sched_arr: f.arr_local, actual_dep: localTime(f.actual_dep, f.dep_tz), actual_arr: localTime(f.actual_arr, f.arr_tz),
+  est_dep: localTime(f.est_dep, f.dep_tz), est_arr: localTime(f.est_arr, f.arr_tz), status: f.status_override || 'auto',
 });
 
 const LIVE_TITLE: Record<string, string> = {
