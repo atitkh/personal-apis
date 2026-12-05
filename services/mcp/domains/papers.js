@@ -138,8 +138,11 @@ async function context(db, slug) {
             let rel = `context/${name}`;
             // Papers written before the hub layout keep their outline in docs/.
             if (label === 'outline') {
-                const has = (r) => { try { papersGit.readFile(cfg, base, r, { max_bytes: 1024 }); return true; } catch (e) { return e.code !== 'not_found'; } };
-                if (!has(rel) && has('context/docs/paper_outline.md')) rel = 'context/docs/paper_outline.md';
+                const peek = (r) => { try { return papersGit.readFile(cfg, base, r, { max_bytes: 1024 }); } catch (e) { return e.code === 'not_found' ? null : {}; } };
+                const own = peek(rel);
+                // Missing, or only a short note pointing at the real one.
+                const pointer = own && own.size < 300 && String(own.content || '').includes('docs/paper_outline.md');
+                if ((!own || pointer) && peek('context/docs/paper_outline.md')) rel = 'context/docs/paper_outline.md';
             }
             try {
                 const r = papersGit.readFile(cfg, base, rel, { max_bytes: Math.max(1024, Math.min(budget, PER_FILE)) });
