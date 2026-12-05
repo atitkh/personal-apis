@@ -135,7 +135,12 @@ async function context(db, slug) {
         const warnings = await papersGit.precheck(cfg);
         const base = papersGit.paperDir(cfg, card.slug);
         for (const [name, label] of CONTEXT_FILES) {
-            const rel = `context/${name}`;
+            let rel = `context/${name}`;
+            // Papers written before the hub layout keep their outline in docs/.
+            if (label === 'outline') {
+                const has = (r) => { try { papersGit.readFile(cfg, base, r, { max_bytes: 1024 }); return true; } catch (e) { return e.code !== 'not_found'; } };
+                if (!has(rel) && has('context/docs/paper_outline.md')) rel = 'context/docs/paper_outline.md';
+            }
             try {
                 const r = papersGit.readFile(cfg, base, rel, { max_bytes: Math.max(1024, Math.min(budget, PER_FILE)) });
                 if (budget <= 0) { out.files[label] = { path: rel, size: r.size, content: null, note: 'Not included: the context budget is used up; read it with paper_files.' }; continue; }
