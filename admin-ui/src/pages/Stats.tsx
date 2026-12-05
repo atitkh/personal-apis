@@ -29,6 +29,13 @@ const color = (i: number) => COLORS[i % COLORS.length];
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const num = (n?: number) => Number(n || 0).toLocaleString();
 const sum = (a: number[]) => a.reduce((s, v) => s + (v || 0), 0);
+const plural = (n: number, one: string, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
+const hourText = (h: number) => `${String(h).padStart(2, '0')}:00`;
+const busiest = (values: number[][]) => {
+  let best = [0, 0, 0];
+  values.forEach((row, r) => row.forEach((n, c) => { if (n > best[2]) best = [r, c, n]; }));
+  return best[2] ? `Busiest: ${WEEKDAYS[best[0]]} around ${hourText(best[1])}.` : '';
+};
 const noon = (day: string) => new Date(`${day}T12:00:00`);
 const dayText = (day: string) => noon(day).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 const monthText = (m: string) => noon(`${m.slice(0, 7)}-01`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
@@ -40,13 +47,14 @@ const none = (text: string) => <Text size="sm" c="dimmed">{text}</Text>;
 const ok = <T extends Off>(x: T | undefined): x is T => !!x && !x.skipped && !x.error;
 
 // One card per section: a notice when the domain is off or failed, so the rest still draw.
-function Section<T extends Off>({ sec, title, children }: { sec: T | undefined; title: string; children: (s: T) => ReactNode }) {
+function Section<T extends Off>({ sec, title, takeaway, children }: { sec: T | undefined; title: string; takeaway?: (s: T) => string | false | undefined; children: (s: T) => ReactNode }) {
+  const line = ok(sec) && takeaway?.(sec);
   return (
     <SectionCard title={title} h="auto">
       {!sec ? none('No data.')
         : sec.skipped ? <Text size="sm" c="dimmed">Turned off. <Anchor component={Link} to="/overview">Turn it on in the Overview</Anchor>.</Text>
         : sec.error ? <Text size="sm" c="red">Could not work this out: {sec.error}</Text>
-        : children(sec)}
+        : <Stack gap="xs">{line && <Text size="sm" fw={500}>{line}</Text>}{children(sec)}</Stack>}
     </SectionCard>
   );
 }
@@ -119,61 +127,61 @@ function Cards({ data, range }: { data: Data; range: string }) {
         <StatCard icon={IconRobot} label="Agent calls" value={ok(a) ? num(a.calls) : '—'} detail={ok(a) ? `${a.failed ? `${a.failed} failed, ` : ''}${words}` : ''} />
       </SimpleGrid>
       <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <Section sec={l} title="Lifelog episodes">{(x) => (x.episodes ? <Stacked s={x.episodes_by_kind} labelText={bt} /> : none(`No episodes ${words}.`))}</Section>
-        <Section sec={l} title="When things happen">{(x) => (x.episodes ? <Heat rows={WEEKDAYS} values={x.heatmap.values} title={(r, c, n) => `${WEEKDAYS[r]} ${String(c).padStart(2, '0')}:00: ${n} episodes`} /> : none('Nothing logged in this range.'))}</Section>
-        <Section sec={l} title="Where time goes">{(x) => (x.top_places.length ? (
+        <Section sec={l} title="Lifelog episodes" takeaway={(x) => x.episodes > 0 && x.kinds[0] && `${plural(x.episodes, 'episode')} ${words}; mostly ${x.kinds[0].kind} (${Math.round((x.kinds[0].episodes / x.episodes) * 100)}%).`}>{(x) => (x.episodes ? <Stacked s={x.episodes_by_kind} labelText={bt} /> : none(`No episodes ${words}.`))}</Section>
+        <Section sec={l} title="When things happen" takeaway={(x) => busiest(x.heatmap.values)}>{(x) => (x.episodes ? <Heat rows={WEEKDAYS} values={x.heatmap.values} title={(r, c, n) => `${WEEKDAYS[r]} ${String(c).padStart(2, '0')}:00: ${n} episodes`} /> : none('Nothing logged in this range.'))}</Section>
+        <Section sec={l} title="Where time goes" takeaway={(x) => x.top_places.length > 0 && `Most time at ${x.top_places[0].place}.`}>{(x) => (x.top_places.length ? (
           <Stack gap="xs">
             <Bars unit="Minutes (or episodes)" items={x.top_places.map((p) => ({ label: p.place, value: p.minutes || p.episodes }))} />
             <Text size="xs" c="dimmed">By kind: {x.kinds.slice(0, 8).map((k) => `${k.kind} ${k.episodes}`).join(' · ')}</Text>
           </Stack>
         ) : none('No places on episodes in this range.'))}</Section>
-        <Section sec={f} title="Flights per year">{(x) => (x.per_year.length ? (
+        <Section sec={f} title="Flights per year" takeaway={(x) => { const best = [...x.per_year].sort((p, q) => q.flights - p.flights)[0]; return best && `${num(x.flights)} flown, ${num(x.distance_km)} km; busiest year ${best.year} (${best.flights}).${x.cancelled ? ` ${x.cancelled} cancelled.` : ''}`; }}>{(x) => (x.per_year.length ? (
           <Stack gap="xs">
             <Bars unit="Flights" items={x.per_year.map((y) => ({ label: String(y.year), value: y.flights }))} />
-            <Text size="xs" c="dimmed">{num(x.flights)} flown, {num(x.distance_km)} km{x.cancelled ? `, ${x.cancelled} cancelled` : ''}.</Text>
           </Stack>
         ) : none('No flights flown yet.'))}</Section>
-        <Section sec={f} title="Top airports and airlines">{(x) => (x.top_airports.length ? (
+        <Section sec={f} title="Top airports and airlines" takeaway={(x) => x.top_airports.length > 0 && `${plural(x.airports, 'airport')} in ${plural(x.countries, 'country', 'countries')}, ${plural(x.airlines, 'airline')}.`}>{(x) => (x.top_airports.length ? (
           <Stack gap="xs">
-            <Text size="xs" c="dimmed">{x.airports} airports, {x.countries} countries, {x.airlines} airlines.</Text>
             <Bars unit="Visits" items={x.top_airports.map((p) => ({ label: p.iata, value: p.visits }))} />
             <Bars unit="Flights" items={x.top_airlines.map((p) => ({ label: p.name || p.iata, value: p.flights }))} />
           </Stack>
         ) : none('No flights flown yet.'))}</Section>
-        <Section sec={s.trips} title="Trips per year">{(x) => (x.trips ? (
+        <Section sec={s.trips} title="Trips per year" takeaway={(x) => x.trips > 0 && `${plural(x.trips, 'trip')}, ${num(sum(x.per_year.map((y) => y.nights)))} nights away.`}>{(x) => (x.trips ? (
           <Stack gap="xs">
-            <Text size="xs" c="dimmed">{x.trips} trips, {num(sum(x.per_year.map((y) => y.nights)))} nights away.</Text>
             <Bars unit="Trips" items={x.per_year.map((y) => ({ label: String(y.year), value: y.trips }))} />
             <Donut items={x.by_kind.map((k) => ({ name: k.kind, value: k.trips }))} />
           </Stack>
         ) : none('No trips yet.'))}</Section>
-        <Section sec={d} title="Recurring costs, next 12 months">{({ cost: c }) => (c.currencies.length ? (
+        <Section sec={d} title="Recurring costs, next 12 months" takeaway={({ cost: c }) => c.currencies.length > 0 && `${c.currencies.map((cur) => money(c.total_cents[cur], cur)).join(' + ')} over 12 months (about ${c.currencies.map((cur) => money(c.total_cents[cur] / 12, cur)).join(' + ')} a month) from ${plural(c.items, 'item')}.`}>{({ cost: c }) => (c.currencies.length ? (
           <Stack gap="xs">
-            <Text size="xs" c="dimmed">{c.currencies.map((cur) => money(c.total_cents[cur], cur)).join(' + ')} from {c.items} items.</Text>
-            {c.currencies.map((cur) => <Bars key={cur} unit={cur} format={(v) => money(v, cur)} items={c.months.map((m) => ({ label: monthText(m.month), value: m.cents[cur] || 0 }))} />)}
+            {c.currencies.map((cur) => (
+              <div key={cur}>
+                <Text size="xs" c="dimmed">{cur}: {money(c.total_cents[cur], cur)} over 12 months, about {money(c.total_cents[cur] / 12, cur)} a month</Text>
+                <Bars unit={cur} format={(v) => money(v, cur)} items={c.months.map((m) => ({ label: monthText(m.month), value: m.cents[cur] || 0 }))} />
+              </div>
+            ))}
           </Stack>
         ) : none('No recurring costs.'))}</Section>
-        <Section sec={d} title="Deadlines">{(x) => (x.active ? (
+        <Section sec={d} title="Deadlines" takeaway={(x) => x.active > 0 && `${x.by_window.urgent} urgent, ${x.by_window.attention} need attention, ${x.by_window.later} later; ${x.by_window.done} done.`}>{(x) => (x.active ? (
           <Stack gap="xs">
-            <Text size="xs" c="dimmed">{x.by_window.urgent} urgent, {x.by_window.attention} need attention, {x.by_window.later} later; {x.by_window.done} done.</Text>
             <Donut items={x.by_kind.map((k) => ({ name: k.kind, value: k.active }))} />
           </Stack>
         ) : none('No active deadlines.'))}</Section>
-        <Section sec={g} title="Daily digests">{(x) => (x.days.length ? (
+        <Section sec={g} title="Daily digests" takeaway={(x) => x.days.length > 0 && `${x.present} of ${x.total} days have a digest (${x.total ? Math.round((x.present / x.total) * 100) : 0}%), ${num(x.avg_chars)} characters on average.`}>{(x) => (x.days.length ? (
           <Stack gap="xs">
-            <Text size="xs" c="dimmed">{x.present} of {x.total} days have a digest, {num(x.avg_chars)} characters on average. Darker means longer.</Text>
+            <Text size="xs" c="dimmed">Darker means longer.</Text>
             {digestGrid(x.days)}
             <Anchor component={Link} to="/digests" size="sm">Open digests</Anchor>
           </Stack>
         ) : none('No days in range.'))}</Section>
-        <Section sec={s.graph} title="Entities and links">{(x) => (
+        <Section sec={s.graph} title="Entities and links" takeaway={(x) => x.links_by_rel?.[0] && `Most links say "${x.links_by_rel[0].rel}" (${x.links_by_rel[0].links}).`}>{(x) => (
           <Stack gap="xs">
             {x.entities_by_kind?.length ? <Donut items={x.entities_by_kind.map((k) => ({ name: k.kind, value: k.entities }))} /> : none('No entities yet.')}
             {x.links_by_rel?.length ? <Bars unit="Links" items={x.links_by_rel.map((r) => ({ label: r.rel, value: r.links }))} /> : none(x.links_by_rel ? 'No links yet.' : 'Links are turned off.')}
           </Stack>
         )}</Section>
-        <Section sec={s.graph} title="Growth">{(x) => (x.growth.series.some((q) => q.values.some(Boolean)) ? <Lines s={x.growth} values="cumulative" labelText={bucketText(x.growth.bucket)} /> : none('No notes or links yet.'))}</Section>
-        <Section sec={s.graph} title="Most connected">{(x) => (x.top_connected?.length ? (
+        <Section sec={s.graph} title="Growth" takeaway={(x) => x.growth.series.length > 0 && `Added ${x.growth.series.map((q) => `${sum(q.values)} ${q.name}`).join(' and ')} ${words}.`}>{(x) => (x.growth.series.some((q) => q.values.some(Boolean)) ? <Lines s={x.growth} values="cumulative" labelText={bucketText(x.growth.bucket)} /> : none('No notes or links yet.'))}</Section>
+        <Section sec={s.graph} title="Most connected" takeaway={(x) => x.top_connected?.[0] && `${x.top_connected[0].title} has ${plural(x.top_connected[0].degree, 'link')}.`}>{(x) => (x.top_connected?.length ? (
           <Stack gap={4}>{x.top_connected.map((t) => (
             <Group key={`${t.domain}-${t.id}`} justify="space-between" wrap="nowrap">
               <Anchor component={Link} to={recordPath(t.domain, t.id, { date: t.date, title: t.title })} size="sm" truncate>{t.title}</Anchor>
@@ -181,14 +189,14 @@ function Cards({ data, range }: { data: Data; range: string }) {
             </Group>
           ))}</Stack>
         ) : none(x.top_connected ? 'Nothing is linked yet.' : 'Links are turned off.'))}</Section>
-        <Section sec={s.search} title="Search index">{(x) => (
+        <Section sec={s.search} title="Search index" takeaway={(x) => (x.enabled ? `${num(x.indexed)} of ${num(x.total)} records indexed (${x.total ? Math.round((x.indexed / x.total) * 100) : 0}%)${x.model ? ` with ${x.model}` : ''}.` : 'Semantic search is off; keyword search still works.')}>{(x) => (
           <Stack gap="xs">
             <Text size="xs" c="dimmed">{x.enabled ? `${num(x.indexed)} of ${num(x.total)} records indexed${x.model ? ` with ${x.model}` : ''}.` : 'Semantic search is off; keyword search still works.'}</Text>
             {x.domains.length ? <Bars unit="Indexed" format={(v) => `${v}%`} items={x.domains.map((q) => ({ label: q.title, value: q.total ? Math.round((q.indexed / q.total) * 100) : 0 }))} /> : none('Nothing to index.')}
             {x.last_error ? <Text size="xs" c="red">Last error: {typeof x.last_error === 'string' ? x.last_error : JSON.stringify(x.last_error)}</Text> : null}
           </Stack>
         )}</Section>
-        <Section sec={a} title="Agent calls (MCP)">{(x) => (x.calls ? (
+        <Section sec={a} title="Agent calls (MCP)" takeaway={(x) => { const top = x.by_key.series.map((q) => [q.name, sum(q.values)] as const).sort((p, q) => q[1] - p[1])[0]; return x.calls > 0 && top && `${plural(x.calls, 'call')} ${words}; most from ${top[0]} (${top[1]}).`; }}>{(x) => (x.calls ? (
           <Stack gap="xs">
             <Lines s={x.by_key} values="values" labelText={bt} />
             <Text size="xs" c="dimmed">REST calls on /hub are not logged per call, so only MCP calls are counted.</Text>

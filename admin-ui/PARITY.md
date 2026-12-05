@@ -116,8 +116,8 @@ Gaps: no fade animation or Space to play; the "new links are dated today" note i
 - [x] Entity drawer history compare; names queue "back to waiting" (`views/entities.js`, `views/entitySuggestions.js`)
 
 ## Batch 20: overview, stats, activity
-- [x] Stats page: no route or nav entry; ranges and all charts (`views/stats.js`, `charts.js`). Gap: simpler charts (no per-card takeaway sentences on several cards, no masonry; recurring costs one chart per currency); not seen in a browser
-- [x] Channel board: domain power switch and Off / Read / Read and write selector (`views/overview.js`). Gap: plain list, no cable drawing; the page notice (DomainNotice) still has no write warning
+- [x] Stats page: no route or nav entry; ranges and all charts (`views/stats.js`, `charts.js`). Per-card takeaway sentences added; recurring costs one labelled chart per currency (total and monthly average). Gap: simpler charts, no masonry; not seen in a browser
+- [x] Channel board: domain power switch and Off / Read / Read and write selector (`views/overview.js`). Rows grouped (Daily life, Work, Knowledge) with On/Off switch and status colors. Gap: no cable drawing; the page notice (DomainNotice) still has no write warning
 - [x] Overview refetch on tab return and every 60 s (`views/overview.js`)
 - [x] Activity: sentences by day, type filter in URL, "Create a key" empty state (`views/activity.js`)
 

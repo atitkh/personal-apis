@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Group, SegmentedControl, Skeleton, Stack, Switch, Text } from '@mantine/core';
+import { Alert, Badge, Group, Paper, SegmentedControl, Skeleton, Stack, Switch, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { api } from '../api';
 import { ConfirmModal, type Ask } from './records';
@@ -35,6 +35,21 @@ const caption = (d: Domain) => {
   return { off: 'Agents cannot reach it', read: 'Agents can read', write: 'Agents can read and change it' }[d.mcpMode] || '';
 };
 
+// Fixed groups, so a row never moves when its state changes; unlisted domains go under Other.
+const GROUPS: [string, string[]][] = [
+  ['Daily life', ['lifelog', 'digests', 'deadlines', 'preferences', 'places', 'flights', 'trips']],
+  ['Work', ['projects', 'papers', 'machines', 'portfolio']],
+  ['Knowledge', ['notes', 'entities', 'links']],
+];
+const grouped = (domains: Domain[]) => {
+  const known = GROUPS.flatMap(([, names]) => names);
+  return [...GROUPS, ['Other', domains.map((d) => d.name).filter((n) => !known.includes(n))] as [string, string[]]]
+    .map(([title, names]) => ({ title, rows: domains.filter((d) => names.includes(d.name)) }))
+    .filter((g) => g.rows.length);
+};
+// Gray: paused or no access; teal: agents read; orange: agents can change.
+const tone = (d: Domain) => (!d.enabled || !d.mcpTool || d.mcpMode === 'off' ? 'gray' : d.mcpMode === 'write' ? 'orange' : 'teal');
+
 // The power switch and agent access of every domain.
 export function ChannelBoard() {
   const qc = useQueryClient();
@@ -59,12 +74,25 @@ export function ChannelBoard() {
     <SectionCard title="Channels" description="The switch pauses a domain for every key and visitor; nothing is deleted. The selector sets what agents may do through the MCP endpoint." h="auto">
       {q.error && <Alert color="red">{q.error.message}</Alert>}
       {q.isLoading && <Skeleton h={200} />}
-      <Stack gap="xs">
-        {q.data?.domains.map((d) => (
-          <Group key={d.name} justify="space-between">
-            <Switch checked={d.enabled} disabled={change.isPending} onChange={(e) => power(d, e.currentTarget.checked)} aria-label={`${d.title} power`} label={d.title} description={caption(d)} />
-            {d.mcpTool ? <SegmentedControl size="xs" value={d.mcpMode} data={MODES} disabled={change.isPending} onChange={(m) => access(d, m)} aria-label={`Agent access for ${d.title}`} /> : <Text size="xs" c="dimmed">No agent tool</Text>}
-          </Group>
+      <Stack gap="md">
+        {grouped(q.data?.domains || []).map((g) => (
+          <Stack key={g.title} gap={6} role="group" aria-label={g.title}>
+            <Text size="xs" fw={700} tt="uppercase" c="dimmed">{g.title}</Text>
+            {g.rows.map((d) => (
+              <Paper key={d.name} withBorder p="xs" style={{ borderLeft: `4px solid var(--mantine-color-${tone(d)}-6)` }}>
+                <Group justify="space-between" gap="sm">
+                  <Stack gap={2} align="flex-start" style={{ flex: '1 1 180px' }}>
+                    <Text size="sm" fw={600}>{d.title}</Text>
+                    <Badge size="sm" variant="light" color={tone(d)} tt="none">{caption(d)}</Badge>
+                  </Stack>
+                  <Switch w={70} color="teal" checked={d.enabled} disabled={change.isPending} onChange={(e) => power(d, e.currentTarget.checked)} aria-label={`${d.title} power`} label={d.enabled ? 'On' : 'Off'} />
+                  <Group w={260} justify="flex-end">
+                    {d.mcpTool ? <SegmentedControl size="xs" color={d.mcpMode === 'off' ? undefined : d.mcpMode === 'write' ? 'orange' : 'teal'} value={d.mcpMode} data={MODES} disabled={change.isPending} onChange={(m) => access(d, m)} aria-label={`Agent access for ${d.title}`} /> : <Text size="xs" c="dimmed">No agent tool</Text>}
+                  </Group>
+                </Group>
+              </Paper>
+            ))}
+          </Stack>
         ))}
       </Stack>
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
