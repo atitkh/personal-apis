@@ -76,6 +76,7 @@ const REGISTRY = {
         sensitivity: 'private',   // code paths, hosts, deployments and working notes
         storage: 'db',
         defaultEnabled: true,
+        names: (db) => require('./lib/namehooks').projects(db),
         stats: (db) => require('./projects').stats(db),
         briefing: (db, o) => require('./briefingHooks').projects(db, o),
     },
@@ -87,6 +88,7 @@ const REGISTRY = {
         sensitivity: 'private',   // what runs where, how to reach a machine
         storage: 'db',
         defaultEnabled: true,
+        names: (db) => require('./lib/namehooks').machines(db),
         stats: (db) => require('./machines').stats(db),
     },
     // Papers Atit writes (services/papers.js): the index card per paper (status, venue, deadline, brief, log, linked projects); the files live in the
@@ -98,6 +100,7 @@ const REGISTRY = {
         sensitivity: 'private',   // unpublished research text, co-authors, deadlines
         storage: 'db',
         defaultEnabled: true,
+        names: (db) => require('./lib/namehooks').papers(db),
         stats: (db) => require('./papers').stats(db),
         briefing: (db, o) => require('./briefingHooks').papers(db, o),
     },
@@ -116,6 +119,7 @@ const REGISTRY = {
         sensitivity: 'private',   // names of people and what Atit notes about them
         storage: 'db',
         defaultEnabled: true,
+        names: (db) => require('./lib/namehooks').entities(db),
         stats: (db) => require('./entities').stats(db),
         briefing: (db, o) => require('./briefingHooks').entities(db, o),
     },
@@ -125,6 +129,7 @@ const REGISTRY = {
         sensitivity: 'private',   // whatever Atit writes down
         storage: 'db',
         defaultEnabled: true,
+        names: (db) => require('./lib/namehooks').notes(db),
         stats: (db) => require('./notes').stats(db),
     },
     // The most private domain: what Atit does, as text from cameras, glasses, sensors and notes. "*" keys do not reach
