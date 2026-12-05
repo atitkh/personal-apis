@@ -12,12 +12,20 @@ import { EmptyState, PageHeader, SectionCard } from '../components/ui';
 import { GraphLinkModal, LinkEnd } from './GraphLinkModal';
 import { GraphTimeline, linkExists, shownAt, TMode, validDay } from './GraphTimeline';
 
-interface GNode { key: string; domain: string; id: string; title: string; degree?: number; t?: string | null; x?: number; y?: number; fx?: number; fy?: number }
+interface GNode { key: string; domain: string; id: string; title: string; degree?: number; t?: string | null; x?: number; y?: number; vx?: number; vy?: number; fx?: number; fy?: number }
 interface GEdge { id: number; from: string; to: string; rel?: string; note?: string; created_at?: string | null }
 type GLink = GEdge & { source: string | GNode; target: string | GNode };
 const SETTINGS = { arrows: false, linkLabels: false };
 const RING = 9; // screen px: the width of the handle around a node, dragged to start a link
 const radius = (n: GNode) => 4 * Math.sqrt(1 + Math.min(n.degree ?? 0, 20) / 3);
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const clip = (t: string, max: number) => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
+// A weak spring from every record to the middle, so unlinked groups do not drift off.
+function pullForce() {
+  let all: GNode[] = [];
+  return Object.assign((heat: number) => { for (const n of all) { n.vx! -= n.x! * 0.012 * heat; n.vy! -= n.y! * 0.012 * heat; } }, { initialize: (nodes: GNode[]) => { all = nodes; } });
+}
 interface GraphData { nodes: GNode[]; edges: GEdge[]; center?: string; truncated?: boolean; leftOut?: number; hiddenEpisodes?: number }
 interface Rec { domain: string; id: string; title: string; degree?: number; date?: string | null }
 
@@ -61,6 +69,7 @@ export function Graph() {
     const nodes = (graph.data?.nodes ?? []).map((n) => {
       const old = placed.current.get(n.key);
       const next: GNode = old ? { ...old, ...n } : { ...n };
+      next.fx = next.fy = n.key === graph.data?.center ? 0 : undefined;
       placed.current.set(n.key, next);
       return next;
     });
@@ -98,7 +107,15 @@ export function Graph() {
   };
 
   const fg = useRef<ForceGraphMethods<any, any>>();
-  const drag = useRef<{ key: string; x: number; y: number; link: boolean } | null>(null);
+  const drag = useRef<{ key: string; x: number; y: number; link: boolean; frozen: GNode[] } | null>(null);
+  const [dragged, setDragged] = useState('');
+  // The view follows the layout while it settles, until you touch the picture.
+  const autoFit = useRef(true);
+  const ticks = useRef(0);
+  const fitZoom = useRef(1);
+  const comp = useRef(1);
+  useEffect(() => { autoFit.current = true; }, [d, i, depth]);
+  const size = (n: GNode) => radius(n) * comp.current;
   const [hovered, setHovered] = useState('');
   const pointer = useRef({ x: 0, y: 0 });
   const down = useRef({ x: 0, y: 0 });
@@ -113,6 +130,13 @@ export function Graph() {
     const now = performance.now();
     const step = timeline && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? Math.min(now - frame.current, 100) / 300 : 1;
     frame.current = now;
+    // Text fades in and dots grow gently as you zoom past the size that fits the whole picture.
+    const graphRef = fg.current;
+    const box = graphRef?.getGraphBbox();
+    if (graphRef && box) {
+      fitZoom.current = clamp(Math.min(width / (box.x[1] - box.x[0] + 80), 520 / (box.y[1] - box.y[0] + 80)), 0.1, 4);
+      comp.current = clamp((graphRef.zoom() / fitZoom.current) ** -0.45, 0.6, 1.6);
+    }
     for (const n of data.nodes) {
       const to = visible.has(n.key) ? 1 : 0;
       const from = alpha.current.get(n.key) ?? to;
@@ -120,7 +144,20 @@ export function Graph() {
     }
   };
   const [settings, setSettings] = useLocalStorage({ key: 'hub-graph-ui', defaultValue: SETTINGS });
-  const animate = () => { for (const n of data.nodes) { n.fx = undefined; n.fy = undefined; } fg.current?.d3ReheatSimulation(); };
+  const animate = () => {
+    for (const n of data.nodes) if (n.key !== graph.data?.center) { n.fx = undefined; n.fy = undefined; }
+    autoFit.current = true;
+    fg.current?.d3ReheatSimulation();
+  };
+  // Same springs as the old picture: busy records push harder and tug less per link.
+  const drawable = width > 0 && data.nodes.length > 0;
+  useEffect(() => {
+    const g = fg.current;
+    if (!g) return;
+    g.d3Force('charge')?.strength((n: GNode) => -40 * (1 + 0.5 * Math.sqrt(n.degree ?? 0))).distanceMax(300);
+    g.d3Force('link')?.distance(60).strength((l: { source: GNode; target: GNode }) => 0.35 / Math.sqrt(Math.max(Math.min(l.source.degree ?? 1, l.target.degree ?? 1), 1)));
+    g.d3Force('pull', pullForce());
+  }, [drawable, data]);
   const reset = () => { setSettings(SETTINGS); set({ hide: '', hiderel: '' }); animate(); fg.current?.zoomToFit(400, 40); };
 
   const [find, setFind] = useState('');
@@ -154,6 +191,18 @@ export function Graph() {
   const pick = graph.data?.nodes.find((n) => n.key === (selected || graph.data?.center));
   const ringKey = editing ? [drag.current?.key, hovered, linkFrom, selected].find((key) => key && visible.has(key)) : undefined;
   const color = (domain: string) => theme.colors[hue(domain)][5];
+  // The hovered or dragged record lights up with its links and neighbours; the rest dims.
+  const focus = [dragged, hovered].find((key) => key && visible.has(key)) ?? '';
+  const near = new Set([focus]);
+  for (const e of graph.data?.edges ?? []) if (linkShown(e) && (e.from === focus || e.to === focus)) { near.add(e.from); near.add(e.to); }
+  const touches = (l: GEdge, key: string) => !!key && (l.from === key || l.to === key);
+  const maxDegree = Math.max(1, ...data.nodes.map((n) => n.degree ?? 0));
+  const linkTint = (l: GEdge) => {
+    if (l.id === edgeId) return theme.colors.yellow[6];
+    const base = scheme === 'dark' ? theme.colors.dark[3] : theme.colors.gray[4];
+    if (focus) return touches(l, focus) ? theme.colors[theme.primaryColor][5] : `${base}22`;
+    return touches(l, selected) ? theme.colors[theme.primaryColor][5] : base;
+  };
   const open = (r: { domain: string; id: string | number }) => { setSelected(''); setQ(''); setEdgeId(null); setLinkFrom(''); set({ d: r.domain, i: String(r.id), u: '' }); };
   const row = (r: Rec, detail: string) => (
     <Group key={`${r.domain}:${r.id}`} gap="xs" wrap="nowrap">
@@ -215,17 +264,34 @@ export function Graph() {
         {graph.error && <Alert color="red">{(graph.error as Error).message}</Alert>}
         {graph.isLoading && <Skeleton h={520} />}
         {graph.data && !graph.data.nodes.length && <EmptyState>No links yet. Link records from their pages and the whole picture shows up here.</EmptyState>}
-        <Card withBorder p={0} ref={ref} onPointerDownCapture={(e) => { track(e); down.current = pointer.current; }} onPointerMoveCapture={track} style={{ overflow: 'hidden', display: data.nodes.length ? undefined : 'none' }}>
+        <Card withBorder p={0} ref={ref} onWheelCapture={() => { autoFit.current = false; }} onPointerDownCapture={(e) => { autoFit.current = false; track(e); down.current = pointer.current; }} onPointerMoveCapture={track} style={{ overflow: 'hidden', display: data.nodes.length ? undefined : 'none' }}>
           {width > 0 && (
             <ForceGraph2D ref={fg} width={width} height={520} graphData={data} nodeId="key" nodeRelSize={4}
               nodeVisibility={(n) => visible.has((n as GNode).key) || (alpha.current.get((n as GNode).key) ?? 0) > 0}
               autoPauseRedraw={!timeline} onRenderFramePre={fade}
+              d3AlphaDecay={0.017} d3VelocityDecay={0.4}
+              warmupTicks={reducedMotion() ? 250 : 0} cooldownTicks={reducedMotion() && !dragged ? 0 : Infinity}
+              onEngineTick={() => { if (autoFit.current && (ticks.current += 1) % 10 === 0) fg.current?.zoomToFit(150, 40); }}
+              onEngineStop={() => { if (autoFit.current) { autoFit.current = false; fg.current?.zoomToFit(reducedMotion() ? 0 : 400, 40); } }}
               onNodeHover={(n) => setHovered((n as GNode | null)?.key ?? '')}
               nodePointerAreaPaint={(raw, paint, ctx, scale) => {
                 const n = raw as GNode;
-                ctx.fillStyle = paint; ctx.beginPath(); ctx.arc(n.x!, n.y!, radius(n) + (n.key === ringKey ? RING / scale : 0), 0, 2 * Math.PI); ctx.fill();
+                ctx.fillStyle = paint; ctx.beginPath(); ctx.arc(n.x!, n.y!, size(n) + (n.key === ringKey ? RING / scale : 0), 0, 2 * Math.PI); ctx.fill();
               }}
               onRenderFramePost={(ctx, scale) => {
+                // The name of the hovered record, on a pill above it, at any zoom.
+                const over = focus ? data.nodes.find((n) => n.key === focus) : undefined;
+                if (over) {
+                  const text = `${word(over.domain)}: ${clip(over.title, 60)}`;
+                  ctx.font = `600 ${12 / scale}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                  const w = ctx.measureText(text).width + 16 / scale; const h = 22 / scale;
+                  const top = over.y! - size(over) - h - 6 / scale;
+                  ctx.beginPath(); ctx.roundRect(over.x! - w / 2, top, w, h, h / 2);
+                  ctx.fillStyle = scheme === 'dark' ? theme.colors.dark[6] : theme.white; ctx.fill();
+                  ctx.lineWidth = 1 / scale; ctx.strokeStyle = color(over.domain); ctx.stroke();
+                  ctx.fillStyle = scheme === 'dark' ? theme.colors.gray[1] : theme.colors.dark[7];
+                  ctx.fillText(text, over.x!, top + h / 2);
+                }
                 const from = drag.current?.link ? data.nodes.find((n) => n.key === drag.current!.key) : undefined;
                 if (!from) return;
                 ctx.beginPath(); ctx.moveTo(from.x!, from.y!); ctx.lineTo(pointer.current.x, pointer.current.y);
@@ -233,12 +299,12 @@ export function Graph() {
               }}
               linkVisibility={(l) => linkShown(l as unknown as GLink)}
               linkDirectionalArrowLength={settings.arrows ? 4 : 0} linkDirectionalArrowRelPos={1}
-              linkWidth={(l) => ((l as unknown as GLink).id === edgeId ? 3 : 1)}
+              linkWidth={(l) => { const e = l as unknown as GLink; return e.id === edgeId ? 3 : touches(e, focus) ? 2 : 1; }}
               linkCanvasObjectMode={() => 'after'}
               linkCanvasObject={(raw, ctx, scale) => {
                 const l = raw as unknown as GLink;
                 const a = l.source as GNode; const b = l.target as GNode;
-                if (!settings.linkLabels || !l.rel || typeof a !== 'object' || typeof b !== 'object') return;
+                if (!settings.linkLabels || !l.rel || (focus && !touches(l, focus)) || typeof a !== 'object' || typeof b !== 'object') return;
                 ctx.font = `${9 / scale}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
                 ctx.fillStyle = scheme === 'dark' ? theme.colors.gray[5] : theme.colors.gray[7];
                 ctx.fillText(l.rel, (a.x! + b.x!) / 2, (a.y! + b.y!) / 2);
@@ -248,8 +314,12 @@ export function Graph() {
                 const n = raw as GNode;
                 if (drag.current?.key !== n.key) {
                   const at0 = { x: n.x! - move.x, y: n.y! - move.y };
-                  const link = n.key === ringKey && Math.hypot(down.current.x - at0.x, down.current.y - at0.y) > radius(n);
-                  drag.current = { key: n.key, ...at0, link };
+                  const link = n.key === ringKey && Math.hypot(down.current.x - at0.x, down.current.y - at0.y) > size(n);
+                  // While a link is being drawn the other records hold still, so the target does not move away.
+                  const frozen = link ? data.nodes.filter((m) => m.key !== n.key && m.fx === undefined) : [];
+                  for (const m of frozen) { m.fx = m.x; m.fy = m.y; }
+                  drag.current = { key: n.key, ...at0, link, frozen };
+                  setDragged(n.key);
                 }
                 // A drag from the ring draws a link: the record stays where it was.
                 if (drag.current.link) { n.x = n.fx = drag.current.x; n.y = n.fy = drag.current.y; }
@@ -258,17 +328,20 @@ export function Graph() {
                 const n = raw as GNode;
                 const start = drag.current;
                 drag.current = null;
+                setDragged('');
+                for (const m of start?.frozen ?? []) { m.fx = undefined; m.fy = undefined; }
                 if (start?.link) {
-                  n.x = start.x; n.y = start.y;
+                  n.x = start.x; n.y = start.y; n.vx = 0; n.vy = 0;
                   const p = pointer.current;
-                  const onto = data.nodes.find((m) => m.key !== n.key && visible.has(m.key) && Math.hypot(m.x! - p.x, m.y! - p.y) <= radius(m) + 2);
+                  const onto = data.nodes.find((m) => m.key !== n.key && visible.has(m.key) && Math.hypot(m.x! - p.x, m.y! - p.y) <= size(m) + 2);
                   if (onto) { setLinkFrom(''); setLinking({ from: endOf(n.key), to: endOf(onto.key) }); }
                 }
-                n.fx = n.x; n.fy = n.y;
+                const held = n.key === graph.data?.center;
+                n.fx = held ? n.x : undefined; n.fy = held ? n.y : undefined;
               }}
               nodeVal={(n) => 1 + Math.min((n as GNode).degree ?? 0, 20) / 3}
               nodeLabel={() => ''}
-              linkColor={(l) => ((l as unknown as GLink).id === edgeId ? theme.colors.yellow[6] : scheme === 'dark' ? theme.colors.dark[3] : theme.colors.gray[4])}
+              linkColor={(l) => linkTint(l as unknown as GLink)}
               onNodeClick={(n) => {
                 const key = (n as GNode).key;
                 setEdgeId(null);
@@ -278,18 +351,24 @@ export function Graph() {
               onBackgroundClick={() => { setSelected(''); setEdgeId(null); }}
               nodeCanvasObject={(raw, ctx, scale) => {
                 const n = raw as GNode;
-                const r = radius(n);
-                ctx.globalAlpha = (alpha.current.get(n.key) ?? 1) * (needle && !matches.has(n.key) ? 0.2 : 1);
+                const r = size(n);
+                const shown = alpha.current.get(n.key) ?? 1;
+                const dim = focus ? !near.has(n.key) : !!needle && !matches.has(n.key);
+                ctx.globalAlpha = shown * (dim ? 0.12 : 1);
                 if (n.key === ringKey) {
                   ctx.beginPath(); ctx.arc(n.x!, n.y!, r + RING / (2 * scale), 0, 2 * Math.PI);
                   ctx.lineWidth = RING / (2 * scale); ctx.strokeStyle = theme.colors.yellow[4]; ctx.stroke();
                 }
                 ctx.beginPath(); ctx.arc(n.x!, n.y!, r, 0, 2 * Math.PI); ctx.fillStyle = color(n.domain); ctx.fill();
                 if (n.key === pick?.key) { ctx.lineWidth = 2 / scale; ctx.strokeStyle = theme.colors.yellow[6]; ctx.stroke(); }
-                if (scale > 1.4 || n.key === pick?.key || matches.has(n.key) || data.nodes.length <= 30) {
+                const score = (scale / fitZoom.current) * (0.4 + 0.6 * Math.sqrt((n.degree ?? 0) / maxDegree));
+                const forced = (focus && near.has(n.key)) || n.key === pick?.key || matches.has(n.key);
+                const fadeIn = forced ? 1 : clamp((score - (data.nodes.length <= 40 ? 0.18 : 0.6)) / 0.3, 0, 1);
+                if (fadeIn > 0 && n.key !== focus) {
+                  ctx.globalAlpha *= fadeIn;
                   ctx.font = `${11 / scale}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
                   ctx.fillStyle = scheme === 'dark' ? theme.colors.gray[3] : theme.colors.dark[6];
-                  ctx.fillText(n.title.length > 32 ? `${n.title.slice(0, 31)}…` : n.title, n.x!, n.y! + r + 1);
+                  ctx.fillText(clip(n.title, 32), n.x!, n.y! + r + 1);
                 }
                 ctx.globalAlpha = 1;
               }} />
