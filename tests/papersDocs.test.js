@@ -173,3 +173,46 @@ describe('INDEX.md and PDF text copies follow file changes', () => {
         fs.rmSync(path.join(hub.repo, DOCS, 'stray.md'));
     });
 });
+
+describe('fixing the index', () => {
+    const FIX = `${URL}/reconcile`;
+    const indexFile = () => path.join(hub.repo, DOCS, 'INDEX.md');
+
+    test('needs a session and the header; adds and removes lines in one commit, keeping hand text', async () => {
+        await request(app).post(FIX).set(H).expect(401);
+        await agent.post(FIX).expect(403);
+        await agent.post(FIX).set(H).expect(200);
+        const hand = `# Docs\n\nHand written - keep me.\n${read(`${DOCS}/INDEX.md`)}`;
+        fs.writeFileSync(indexFile(), `${hand}- gone.txt — old\n`);
+        fs.writeFileSync(path.join(hub.repo, DOCS, 'loose.md'), 'x');
+        hub.git('add', DOCS);
+        hub.git('commit', '-m', 'by hand');
+        const r = await agent.post(FIX).set(H).expect(200);
+        expect(r.body).toMatchObject({ status: 'fixed', added: 1, removed: 1 });
+        expect(read(`${DOCS}/INDEX.md`)).toBe(`${hand}- loose.md — (no description)\n`);
+        expect(hub.git('status', '--porcelain')).toBe('');
+        expect((await agent.post(FIX).set(H).expect(200)).body).toMatchObject({ status: 'unchanged', commit: null });
+    });
+
+    test('replacing a PDF with one that yields no text removes the old .pdf.txt', async () => {
+        await post({ name: 'old.pdf', data: b64('%PDF-1.4 v1') }).expect(201);
+        fs.writeFileSync(path.join(hub.repo, DOCS, 'old.pdf.txt'), 'old text');
+        hub.git('add', DOCS);
+        hub.git('commit', '-m', 'old copy');
+        const was = process.env.PATH;
+        const bin = fs.mkdtempSync(path.join(require('os').tmpdir(), 'nopdf-'));
+        // PATH holds git only, so pdftotext cannot be found.
+        fs.symlinkSync(require('child_process').execFileSync('which', ['git']).toString().trim(), path.join(bin, 'git'));
+        try {
+            process.env.PATH = bin;
+            const r = await post({ name: 'old.pdf', data: b64('%PDF-1.4 v2'), overwrite: true }).expect(200);
+            expect(r.body.text_status).toBe('unavailable');
+        } finally {
+            process.env.PATH = was;
+            fs.rmSync(bin, { recursive: true, force: true });
+        }
+        expect(fs.existsSync(path.join(hub.repo, DOCS, 'old.pdf.txt'))).toBe(false);
+        expect(read(`${DOCS}/INDEX.md`)).not.toContain('- old.pdf.txt');
+        expect(hub.git('status', '--porcelain')).toBe('');
+    });
+});

@@ -94,6 +94,14 @@ module.exports = (api) => {
         res.status(out.status === 'created' ? 201 : 200).json(out);
     }));
 
+    api.post('/papers/:slug/docs/reconcile', gitHandler(async (req, res, conn) => {
+        const { slug } = papers.get(conn, req.params.slug);
+        const cfg = papersGit.config(conn);
+        const out = await papersDocs.fixIndex(cfg, papersGit.paperDir(cfg, slug), 'admin');
+        if (out.commit) audit.record(conn, 'admin', 'papers_doc_index_fixed', { added: out.added, removed: out.removed }, req.ip);
+        res.json(out);
+    }));
+
     // Discards the hub version of one conflict: the flag goes and the proposal branch is deleted (files are logged first).
     api.post('/papers/:slug/overleaf/dismiss', gitHandler(async (req, res, conn) => {
         const { slug } = papers.get(conn, req.params.slug);

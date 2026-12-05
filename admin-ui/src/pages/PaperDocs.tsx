@@ -9,7 +9,7 @@ import { SectionCard } from '../components/ui';
 import { FileActions } from './PaperFileActions';
 import { ago } from './SettingsBackups';
 
-interface Doc { path: string; size: number; kind: 'pdf' | 'image' | 'markdown' | 'text' | 'other'; added_at?: string }
+interface Doc { path: string; size: number; kind: 'pdf' | 'image' | 'markdown' | 'text' | 'other'; added_at?: string; missing_from_index?: boolean; index_without_file?: string[] }
 interface Uploaded { status: string; path: string; warnings?: string[] }
 
 const MAX = 25 * 1024 * 1024;
@@ -64,6 +64,22 @@ export function PaperDocs({ slug, auto }: { slug: string; auto?: boolean }) {
   const tooBig = !!file && file.size > MAX;
   const shown = docs.data?.find((d) => d.path === open);
 
+  const missing = docs.data?.filter((d) => d.missing_from_index).length ?? 0;
+  const stale = docs.data?.reduce((n, d) => n + (d.index_without_file?.length ?? 0), 0) ?? 0;
+
+  const fixIndex = async () => {
+    setBusy(true);
+    try {
+      await api(`${base}/docs/reconcile`, { method: 'POST', body: '{}' });
+      await client.invalidateQueries({ queryKey: ['papers'] });
+      notifications.show({ color: 'green', message: 'INDEX.md is in step' });
+    } catch (err) {
+      notifications.show({ color: 'red', title: 'Could not fix the index', message: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const upload = async (e: FormEvent) => {
     e.preventDefault();
     if (!file || tooBig) return;
@@ -106,6 +122,12 @@ export function PaperDocs({ slug, auto }: { slug: string; auto?: boolean }) {
           </Group>
         </form>
         {warnings.map((w) => <Alert key={w} color="yellow">{w}</Alert>)}
+        {(missing > 0 || stale > 0) && (
+          <Group gap="sm">
+            <Text size="sm" c="yellow">INDEX.md is out of step: {missing} missing, {stale} stale</Text>
+            <Button size="compact-sm" variant="light" color="yellow" onClick={fixIndex} loading={busy}>Fix index</Button>
+          </Group>
+        )}
         {docs.isLoading ? <Skeleton h={60} /> : docs.error ? <Alert color="yellow">Could not list the documents: {docs.error.message}</Alert>
           : !docs.data?.length ? <Text size="sm" c="dimmed">No documents yet.</Text> : (
             <Table.ScrollContainer minWidth={420}>

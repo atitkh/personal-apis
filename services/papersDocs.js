@@ -51,6 +51,8 @@ function walk(abs, sub = '', out = []) {
 }
 
 // Text of a PDF through pdftotext when the machine has it; { status: 'ok' | 'unavailable' | 'failed' | 'empty', text }.
+const { withLine, without } = require('./papersDocsIndex');
+
 function pdfText(abs) {
     return new Promise((resolve) => {
         execFile('pdftotext', ['-q', '-enc', 'UTF-8', abs, '-'], { timeout: 60 * 1000, maxBuffer: 10 * 1024 * 1024 }, (err, stdout) => {
@@ -137,6 +139,26 @@ function reconcile(index, subs) {
     };
 }
 
+// Brings INDEX.md in step in one commit: a '(no description)' line per unlisted file, and the lines of gone files
+// removed. All other text stays as it is.
+function fixIndex(cfg, base, author) {
+    return pg.locked(cfg, async () => {
+        await pg.precheck(cfg);
+        const index = pg.guard(cfg, base, `${DIR}/${INDEX}`);
+        const old = fs.existsSync(index.abs) ? fs.readFileSync(index.abs, 'utf8') : '';
+        const flags = reconcile(old, walk(path.dirname(index.abs)).map((f) => f.sub));
+        const text = flags.missing_from_index.reduce((t, n) => withLine(t, n), flags.index_without_file.reduce(without, old));
+        let commit = null;
+        if (text !== old) {
+            try {
+                pg.writeAtomic(index.abs, text);
+                commit = await pg.commitPaths(cfg, [index.rel], `Fix ${index.rel}`, author);
+            } catch (err) { await pg.revertPaths(cfg, [index.rel]); throw err; }
+        }
+        return { status: commit ? 'fixed' : 'unchanged', added: flags.missing_from_index.length, removed: flags.index_without_file.length, commit };
+    });
+}
+
 // [{ path, size, kind, added_at? }]; added_at is the commit that first added the file. A file with no INDEX.md line has
 // missing_from_index: true; the INDEX.md entry has index_without_file: [names] when it lists files that are gone.
 async function list(cfg, base) {
@@ -173,4 +195,4 @@ function raw(cfg, base, sub) {
     return { abs: g.abs, name: path.basename(g.abs), type };
 }
 
-module.exports = { raw, upload, list, reconcile, cleanName, FILE_MAX, TOTAL_MAX };
+module.exports = { raw, upload, list, reconcile, fixIndex, cleanName, FILE_MAX, TOTAL_MAX };
