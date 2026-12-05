@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { PAPER_STATUSES } from './Papers';
 import { pullSentence, type Pulled } from './PaperOverleaf';
+import { EntityPicker, SuggestInput } from '../components/pickers';
 
 // Same rule as slugify in services/papers.js.
 const slugify = (title: string) => title.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -18,6 +19,7 @@ export function NewPaper({ onClose }: { onClose: () => void }) {
   const [slugDraft, setSlug] = useState<string | null>(null);
   const [status, setStatus] = useState('idea');
   const [venue, setVenue] = useState('');
+  const [authors, setAuthors] = useState<string[]>([]);
   const [deadline, setDeadline] = useState('');
   const [link, setLink] = useState('');
   const [mode, setMode] = useState('approve');
@@ -29,7 +31,7 @@ export function NewPaper({ onClose }: { onClose: () => void }) {
     let made: { slug: string; folder?: { state: string; error?: string; reason?: string } };
     try {
       // A slug the user did not edit is left to the server, which picks a free one.
-      made = await api('/papers', { method: 'POST', body: JSON.stringify({ title: title.trim(), slug: slugDraft?.trim() || undefined, status, venue: venue.trim() || null, deadline: deadline || null }) });
+      made = await api('/papers', { method: 'POST', body: JSON.stringify({ title: title.trim(), slug: slugDraft?.trim() || undefined, status, venue: venue.trim() || null, deadline: deadline || null, ...(authors.length ? { co_authors: authors } : {}) }) });
     } catch (e) {
       notifications.show({ color: 'red', title: 'Could not create the paper', message: (e as Error).message });
       setBusy(false);
@@ -65,7 +67,8 @@ export function NewPaper({ onClose }: { onClose: () => void }) {
           <TextInput label="Title" required data-autofocus maxLength={160} value={title} onChange={(e) => setTitle(e.currentTarget.value)} />
           <TextInput label="Slug" maxLength={40} value={slug} onChange={(e) => setSlug(e.currentTarget.value || null)} description="Used in the folder name; it never changes." />
           <Select label="Status" allowDeselect={false} value={status} onChange={(v) => v && setStatus(v)} data={PAPER_STATUSES.map(([value, label]) => ({ value, label }))} />
-          <TextInput label="Venue" value={venue} onChange={(e) => setVenue(e.currentTarget.value)} />
+          <SuggestInput field="paper_venues" label="Venue" value={venue} onChange={setVenue} />
+          <EntityPicker multi kinds={['person']} label="Co-authors" maxValues={30} value={authors} onChange={setAuthors} />
           <TextInput label="Deadline" type="date" value={deadline} onChange={(e) => setDeadline(e.currentTarget.value)} />
           <TextInput label="Overleaf project URL or id" description="Optional; links and pulls the project." value={link} onChange={(e) => setLink(e.currentTarget.value)} />
           {link.trim() && <Select label="Push mode" allowDeselect={false} value={mode} onChange={(v) => v && setMode(v)}

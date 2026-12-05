@@ -1,3 +1,4 @@
+import { useSuggest } from '../components/pickers';
 import { Alert, Autocomplete, Box, Button, Card, Drawer, Group, Modal, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, TagsInput, Text, TextInput, Textarea, UnstyledButton, Switch } from '@mantine/core';
 import { IconArrowLeft, IconHistory, IconPin, IconTrash } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -69,6 +70,7 @@ function Editor({ note, reload }: { note: Note | null; reload: () => void }) {
   const [known] = useState<Known>(() => { const m: Known = new Map(); fillKnown(m, note?.wikilinks); return m; });
   const [, setResolved] = useState(0);
   const area = useRef<HTMLTextAreaElement>(null);
+  const tagIdeas = useSuggest('note_tags');
   const facets = useQuery({ queryKey: ['notes', 'facets'], queryFn: () => api<{ kinds: { kind: string }[]; tags: { tag: string }[] }>('/notes/facets') });
   const history = useQuery({ queryKey: ['note-history', noteId, status], queryFn: () => api<{ revisions: (Revision & { title: string })[] }>(`/notes/${noteId}/history`), enabled: revsOpen && !!noteId });
   const old = useQuery({ queryKey: ['note-rev', noteId, viewRev], queryFn: () => api<Note>(`/notes/${noteId}?rev=${viewRev}`), enabled: !!viewRev && !!noteId });
@@ -255,7 +257,7 @@ function Editor({ note, reload }: { note: Note | null; reload: () => void }) {
       <TextInput aria-label="Title" size="lg" placeholder="Untitled" maxLength={160} readOnly={removed} value={draft.title} autoFocus={!note && !start.title} onChange={(e) => change({ title: e.currentTarget.value })} />
       <SimpleGrid cols={{ base: 1, sm: 2 }}>
         <Autocomplete label="Kind" maxLength={20} readOnly={removed} value={draft.kind} data={[...new Set([...KINDS, ...(facets.data?.kinds ?? []).map((k) => k.kind)])]} onChange={(kind) => change({ kind })} />
-        <TagsInput label="Tags" placeholder="Add tag" maxTags={20} maxLength={30} readOnly={removed} value={draft.tags} data={(facets.data?.tags ?? []).map((t) => t.tag)}
+        <TagsInput label="Tags" placeholder="Add tag" maxTags={20} maxLength={30} readOnly={removed} value={draft.tags} data={[...new Set([...tagIdeas, ...(facets.data?.tags ?? []).map((t) => t.tag)])]}
           onChange={(tags) => change({ tags: [...new Set(tags.map((t) => t.normalize('NFKC').trim().toLowerCase().replace(/^#+/, '').replace(/\s+/g, '-')).filter(Boolean))] })} />
       </SimpleGrid>
       <SegmentedControl hiddenFrom="md" aria-label="Show" value={pane} onChange={setPane} data={[{ value: 'write', label: 'Write' }, { value: 'preview', label: 'Preview' }]} />

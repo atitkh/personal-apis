@@ -1,3 +1,4 @@
+import { EntityPicker } from '../components/pickers';
 import { ActionIcon, Alert, Button, Card, Drawer, Group, List, Modal, NumberInput, Select, SimpleGrid, Stack, Switch, Text, TextInput, Textarea, Title, TypographyStylesProvider as Typography } from '@mantine/core';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -104,11 +105,36 @@ export interface Lists {
   locations: { host: string; path: string; note?: string | null }[];
   deployments: { host?: string | null; url?: string | null; port?: number | null; container?: string | null; note?: string | null }[];
   commands: { label: string; command: string }[];
+  collaborators?: string[] | null;
+}
+
+function Collaborators({ stored, save }: { stored: string[]; save: Save }) {
+  const [draft, setDraft] = useState<string[] | null>(null);
+  const [relink, setRelink] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const value = draft ?? stored;
+  const dirty = relink || JSON.stringify(value) !== JSON.stringify(stored);
+  useDirtyGuard(dirty);
+  const submit = async () => {
+    setBusy(true);
+    if ((await save({ collaborators: value })) !== false) { setDraft(null); setRelink(false); }
+    setBusy(false);
+  };
+  return (
+    <Stack gap="xs">
+      <EntityPicker multi kinds={['person']} label="Collaborators" maxValues={20} value={value} onChange={setDraft} onCreated={() => setRelink(true)} />
+      <Group justify="flex-end" gap="xs">
+        {dirty && <Button size="xs" variant="default" disabled={busy} onClick={() => { setDraft(null); setRelink(false); }}>Cancel</Button>}
+        <Button size="xs" loading={busy} disabled={!dirty} onClick={submit}>Save</Button>
+      </Group>
+    </Stack>
+  );
 }
 
 export function ListEditors({ p, save }: { p: Lists; save: Save }) {
   return (
     <Stack gap="md">
+      <Collaborators stored={p.collaborators ?? []} save={save} />
       <RowEditor title="Repos" field="repos" rows={p.repos} save={save} required={['url']} empty={{ url: '', role: '' }} cols={[{ key: 'url', label: 'URL', wide: true }, { key: 'role', label: 'Role' }]} />
       <RowEditor title="Locations" field="locations" rows={p.locations} save={save} required={['host', 'path']} empty={{ host: '', path: '', note: '' }} cols={[{ key: 'host', label: 'Machine', machine: true }, { key: 'path', label: 'Path' }, { key: 'note', label: 'Note', wide: true }]} />
       <RowEditor title="Deployments" field="deployments" rows={p.deployments} save={save} required={[]} empty={{ host: '', url: '', port: null, container: '', note: '' }} cols={[{ key: 'host', label: 'Machine', machine: true }, { key: 'url', label: 'URL' }, { key: 'port', label: 'Port', number: true }, { key: 'container', label: 'Container' }, { key: 'note', label: 'Note', wide: true }]} />

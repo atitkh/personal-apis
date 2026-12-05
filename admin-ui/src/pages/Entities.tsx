@@ -37,6 +37,26 @@ const send = <T,>(method: string, path: string, body: object = {}) => api<T>(pat
 const aliasList = (text: string | null) => String(text ?? '').split(',').map((s) => s.trim().replace(/\s+/g, ' ')).filter(Boolean);
 const bodyOf = (changed: Record<string, string | null>) => ('aliases' in changed ? { ...changed, aliases: aliasList(changed.aliases) } : changed);
 
+// Stored names (authors, collaborators, owners, issuers) that match no entity. Read-only.
+function Unmatched() {
+  const q = useQuery({ queryKey: ['entities', 'unmatched'], queryFn: () => api<{ count: number; items: { field: string; record: { domain: string; id: string; title: string }; value: string }[] }>('/names/unmatched') });
+  if (q.error) return <Alert color="red" mt="md">{(q.error as Error).message}</Alert>;
+  if (!q.data?.count) return null;
+  const href = ({ domain, id }: { domain: string; id: string }) => (domain === 'deadlines' ? `#/deadlines?id=${id}` : `#/${domain}/${encodeURIComponent(id)}`);
+  return (
+    <Card withBorder mt="md">
+      <Text fw={600} mb="xs">Names not matching an entity ({q.data.count})</Text>
+      <Stack gap={4}>
+        {q.data.items.map((x) => (
+          <Text key={`${x.field}:${x.record.id}:${x.value}`} size="sm">
+            {x.value} <Text span size="xs" c="dimmed">{x.field} in </Text><Anchor size="sm" href={href(x.record)}>{x.record.title}</Anchor>
+          </Text>
+        ))}
+      </Stack>
+    </Card>
+  );
+}
+
 export function Entities() {
   const { id } = useParams();
   const openId = id && /^\d+$/.test(id) ? Number(id) : null;
@@ -197,6 +217,8 @@ export function Entities() {
           })}
         </Stack>
       )}
+
+      <Unmatched />
 
       <Drawer opened={adding} onClose={() => guard(() => set({ new: '' }))} position="right" size="md" title="New entity" closeOnClickOutside={false}>
         {adding && <RecordForm fields={FIELDS} initial={{ kind: kind || 'person', name: '', aliases: '', notes: '' }} submit="Add entity"

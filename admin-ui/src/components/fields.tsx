@@ -2,8 +2,9 @@ import { Autocomplete, Button, Group, PasswordInput, Select, SimpleGrid, Stack, 
 import { FormEvent, useEffect, useState } from 'react';
 import { api } from '../api';
 import { useDirtyGuard } from './dirty';
+import { EntityKind, EntityPicker, SuggestInput } from './pickers';
 
-export interface Field { name: string; label: string; type?: 'date' | 'datetime-local' | 'password' | 'textarea' | 'select' | 'airport'; options?: [string, string][]; help?: string; required?: boolean; wide?: boolean }
+export interface Field { name: string; label: string; type?: 'date' | 'datetime-local' | 'password' | 'textarea' | 'select' | 'airport' | 'entity' | 'place'; kinds?: EntityKind[]; options?: [string, string][]; help?: string; required?: boolean; wide?: boolean }
 interface Airport { iata: string; name: string; city?: string | null; country?: string | null }
 
 // Airport code box: after a short pause it asks the airport search and offers code, name and city.
@@ -35,11 +36,13 @@ export const valuesOf = (fields: Field[], source: object): Values => Object.from
 export function RecordForm({ fields, initial, submit, onSave }: { fields: Field[]; initial: Values; submit: string; onSave: (changed: Record<string, string | null>) => Promise<unknown> }) {
   const [values, setValues] = useState<Values>(initial);
   const [busy, setBusy] = useState(false);
-  useDirtyGuard(fields.some((f) => (values[f.name] ?? '').trim() !== (initial[f.name] ?? '').trim()));
+  // Entity fields to send even when the text did not change, because their entity was just made.
+  const [relink, setRelink] = useState<string[]>([]);
+  useDirtyGuard(relink.length > 0 || fields.some((f) => (values[f.name] ?? '').trim() !== (initial[f.name] ?? '').trim()));
   const send = async (e: FormEvent) => {
     e.preventDefault();
     const changed = Object.fromEntries(fields.map((f) => [f.name, (values[f.name] ?? '').trim()] as const)
-      .filter(([k, v]) => v !== (initial[k] ?? '').trim()).map(([k, v]) => [k, v || null]));
+      .filter(([k, v]) => relink.includes(k) || v !== (initial[k] ?? '').trim()).map(([k, v]) => [k, v || null]));
     setBusy(true);
     await onSave(changed);
     setBusy(false);
@@ -51,7 +54,10 @@ export function RecordForm({ fields, initial, submit, onSave }: { fields: Field[
           {fields.map((f) => {
             const common = { label: f.label, description: f.help, required: f.required, value: values[f.name] ?? '' };
             const change = (v: string) => setValues((old) => ({ ...old, [f.name]: v }));
-            const input = f.type === 'airport'
+            const input = f.type === 'entity'
+              ? <EntityPicker kinds={f.kinds ?? ['person']} label={f.label} description={f.help} value={common.value} onChange={change} onCreated={() => setRelink((old) => [...old, f.name])} />
+              : f.type === 'place' ? <SuggestInput field="places" {...common} onChange={change} />
+              : f.type === 'airport'
               ? <AirportInput {...common} onChange={change} />
               : f.type === 'select'
               ? <Select {...common} allowDeselect={false} data={(f.options ?? []).map(([value, label]) => ({ value, label }))} onChange={(v) => change(v ?? '')} />

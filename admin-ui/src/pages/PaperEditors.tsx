@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { api } from '../api';
 import { useDirtyGuard } from '../components/dirty';
+import { EntityPicker, ProjectsPicker, SuggestTags } from '../components/pickers';
 import { Ask, ConfirmModal, DeleteModal, Doomed, HistoryCompare, Revision, toast } from '../components/records';
 
 interface Pre { label: string; counts: { revisions: number; links: number; log: number } }
@@ -13,18 +14,19 @@ const list = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
 // Title, co-authors, tags and linked project slugs; only what changed is sent.
 export function PaperCore({ slug, p }: { slug: string; p: Core }) {
   const client = useQueryClient();
-  const [d, setD] = useState<Partial<Record<'title' | 'co' | 'tags' | 'projects', string>>>({});
+  const [d, setD] = useState<Partial<{ title: string; co: string[]; tags: string[]; projects: string[] }>>({});
   const [busy, setBusy] = useState(false);
-  const cur = { title: p.title, co: p.co_authors.join(', '), tags: p.tags.join(', '), projects: p.projects.map((x) => x.slug).join(', ') };
+  const [relink, setRelink] = useState(false);
+  const cur = { title: p.title, co: p.co_authors, tags: p.tags, projects: p.projects.map((x) => x.slug) };
   const v = { ...cur, ...d };
+  const differs = (a: string[], b: string[]) => JSON.stringify(a) !== JSON.stringify(b);
   const body: Record<string, unknown> = {};
   if (v.title.trim() !== cur.title) body.title = v.title.trim();
-  if (v.co !== cur.co) body.co_authors = list(v.co);
-  if (v.tags !== cur.tags) body.tags = list(v.tags);
-  if (v.projects !== cur.projects) body.projects = list(v.projects);
+  if (relink || differs(v.co, cur.co)) body.co_authors = v.co;
+  if (differs(v.tags, cur.tags)) body.tags = v.tags;
+  if (differs(v.projects, cur.projects)) body.projects = v.projects;
   const dirty = Object.keys(body).length > 0;
   useDirtyGuard(dirty);
-  const set = (k: keyof typeof cur) => (e: { currentTarget: { value: string } }) => { const x = e.currentTarget.value; setD((o) => ({ ...o, [k]: x })); };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!dirty) return;
@@ -33,6 +35,7 @@ export function PaperCore({ slug, p }: { slug: string; p: Core }) {
       await api(`/papers/${encodeURIComponent(slug)}`, { method: 'PATCH', body: JSON.stringify(body) });
       toast('Saved');
       setD({});
+      setRelink(false);
       await client.invalidateQueries({ queryKey: ['papers'] });
     } catch (err) { toast((err as Error).message, 'red'); }
     setBusy(false);
@@ -40,12 +43,12 @@ export function PaperCore({ slug, p }: { slug: string; p: Core }) {
   return (
     <form onSubmit={submit}>
       <Stack gap="xs">
-        <TextInput label="Title" maxLength={160} value={v.title} onChange={set('title')} />
-        <TextInput label="Co-authors" description="Comma separated" value={v.co} onChange={set('co')} />
-        <TextInput label="Tags" description="Comma separated" value={v.tags} onChange={set('tags')} />
-        <TextInput label="Linked projects" description="Project slugs, comma separated" value={v.projects} onChange={set('projects')} />
+        <TextInput label="Title" maxLength={160} value={v.title} onChange={(e) => { const title = e.currentTarget.value; setD((o) => ({ ...o, title })); }} />
+        <EntityPicker multi kinds={['person']} label="Co-authors" maxValues={30} value={v.co} onChange={(co) => setD((o) => ({ ...o, co }))} onCreated={() => setRelink(true)} />
+        <SuggestTags field="paper_tags" label="Tags" value={v.tags} onChange={(tags) => setD((o) => ({ ...o, tags }))} />
+        <ProjectsPicker label="Linked projects" value={v.projects} onChange={(projects) => setD((o) => ({ ...o, projects }))} />
         <Group justify="flex-end" gap="xs">
-          {dirty && <Button size="xs" variant="default" disabled={busy} onClick={() => setD({})}>Cancel</Button>}
+          {dirty && <Button size="xs" variant="default" disabled={busy} onClick={() => { setD({}); setRelink(false); }}>Cancel</Button>}
           <Button size="xs" type="submit" loading={busy} disabled={!dirty}>Save</Button>
         </Group>
       </Stack>

@@ -1,3 +1,4 @@
+import { EntityPicker } from '../components/pickers';
 import { Alert, Anchor, Badge, Button, Card, Drawer, Group, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Switch, Table, Text, Textarea, TextInput } from '@mantine/core';
 import { IconAlertTriangle, IconCalendarDue, IconClockHour4, IconPlus, IconReceipt, IconSearch } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
@@ -103,6 +104,7 @@ function DeadlineForm({ item, onSave }: { item?: Deadline; onSave: (body: Record
   const [v, setV] = useState(() => startValues(item));
   const [touched, setTouched] = useState(() => !!item && (item.lead_days !== (WINDOWS[item.kind] ?? WINDOWS.other)[0] || item.urgent_days !== (WINDOWS[item.kind] ?? WINDOWS.other)[1]));
   const [showRef, setShowRef] = useState(false);
+  const [relink, setRelink] = useState(false);
   useDirtyGuard(JSON.stringify(v) !== JSON.stringify(startValues(item)));
   const [error, setError] = useState<[string, string] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -128,6 +130,7 @@ function DeadlineForm({ item, onSave }: { item?: Deadline; onSave: (body: Record
     if (wrong) return setError(wrong);
     const base = clean(startValues(item));
     const body = Object.fromEntries(Object.entries(now).filter(([k, x]) => (item ? !Object.is(x, base[k]) : x != null && !(k === 'repeat_kind' && x === 'none'))));
+    if (item && relink && now.issuer) body.issuer = now.issuer;
     if (!Object.keys(body).length) return toast('Nothing changed', 'blue');
     setBusy(true);
     try {
@@ -150,7 +153,7 @@ function DeadlineForm({ item, onSave }: { item?: Deadline; onSave: (body: Record
         <TextInput label="Title" maxLength={120} placeholder="Passport renewal" {...bind('title')} />
         <Group grow align="flex-start">
           <Select label="Kind" data={options(KINDS)} value={v.kind} allowDeselect={false} onChange={(x) => setKind(x ?? 'other')} />
-          <TextInput label="Issuer (optional)" maxLength={120} {...bind('issuer')} />
+          <EntityPicker kinds={['organization']} label="Issuer (optional)" maxLength={120} value={v.issuer} onChange={(x) => put('issuer', x)} onCreated={() => setRelink(true)} />
         </Group>
         <Group grow align="flex-start">
           <TextInput type="date" label="Due date" {...bind('due_date')} />

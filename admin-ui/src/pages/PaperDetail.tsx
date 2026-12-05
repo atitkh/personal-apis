@@ -17,6 +17,8 @@ import { DeadlineBadge, deadlineWords, PAPER_STATUSES } from './Papers';
 import { EditableText, Fact } from './ProjectDetail';
 import { ProjectLog } from './ProjectLog';
 
+import { SuggestInput } from '../components/pickers';
+
 interface Detail {
   slug: string;
   open_conflicts?: number;
@@ -59,7 +61,7 @@ function Facts({ p, save }: { p: Detail; save: (body: Patch) => Promise<boolean>
   return (
     <form onSubmit={submit}>
       <Stack gap="xs">
-        <TextInput label="Venue" maxLength={120} value={venue} onChange={(e) => { const v = e.currentTarget.value; setDraft((d) => ({ ...d, venue: v })); }} />
+        <SuggestInput field="paper_venues" label="Venue" maxLength={120} value={venue} onChange={(v) => setDraft((d) => ({ ...d, venue: v }))} />
         <TextInput label="Deadline" placeholder="YYYY-MM-DD" maxLength={10} value={deadline} onChange={(e) => { const v = e.currentTarget.value; setDraft((d) => ({ ...d, deadline: v })); }} />
         <Group justify="flex-end" gap="xs">
           {dirty && <Button size="xs" variant="default" disabled={saving} onClick={() => setDraft({})}>Cancel</Button>}

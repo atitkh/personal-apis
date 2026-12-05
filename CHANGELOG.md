@@ -9,6 +9,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 - Paper co-authors, project collaborators, machine owner and deadline issuer are stored under the matching entity's name (by name or alias) and linked to it. API keys and agents can no longer write a new name that matches no entity (`unknown_name`); the dashboard can. Papers also accept a linked project by exact title.
 
 ### Added
+- Dashboard pickers: entity search by name or alias (co-authors, collaborators, machine owner, deadline issuer) with "Add new", a linked-projects picker, suggestions for tags, venue and place, and a list of names not matching an entity.
 - Dashboard API: `GET /admin/api/suggest?field=...` and `GET /admin/api/names/unmatched` (read-only).
 
 ## 1.5.0 - 2026-11-26

@@ -20,7 +20,7 @@ const FIELDS: Field[] = [
   { name: 'gpu', label: 'GPU' },
   { name: 'storage', label: 'Storage' },
   { name: 'site', label: 'Site', type: 'select', options: [['none', 'Not stated'], ...SITES] },
-  { name: 'owner', label: 'Owner', help: 'Who owns or looks after it.' },
+  { name: 'owner', label: 'Owner', type: 'entity', kinds: ['person', 'organization'], help: 'Who owns or looks after it.' },
   { name: 'access_notes', label: 'Access notes', type: 'textarea', help: 'How to reach it, in plain words. Never a password, key or number: text that looks like one is refused.' },
   { name: 'vault_ref', label: 'Vault item', help: 'The name of the vault item, never the secret itself.', wide: true },
 ];

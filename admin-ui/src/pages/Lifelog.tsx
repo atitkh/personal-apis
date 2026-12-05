@@ -116,12 +116,12 @@ function ForgetModal({ date, tz, sources, onClose, onPick }: { date: string; tz:
 
 const EPISODE: Field[] = [
   { name: 'title', label: 'Title', required: true, wide: true }, { name: 'kind', label: 'Kind', required: true },
-  { name: 'place', label: 'Place' }, { name: 'start_at', label: 'Start', type: 'datetime-local', required: true }, { name: 'end_at', label: 'End', type: 'datetime-local' },
+  { name: 'place', label: 'Place', type: 'place' }, { name: 'start_at', label: 'Start', type: 'datetime-local', required: true }, { name: 'end_at', label: 'End', type: 'datetime-local' },
   { name: 'confidence', label: 'Confidence', help: '0 to 1' }, { name: 'detail', label: 'Detail', type: 'textarea' },
 ];
 const NOTE: Field[] = [
   { name: 'text', label: 'Note', type: 'textarea', required: true }, { name: 'at', label: 'When', type: 'datetime-local', required: true },
-  { name: 'kind', label: 'Kind' }, { name: 'place', label: 'Place' },
+  { name: 'kind', label: 'Kind' }, { name: 'place', label: 'Place', type: 'place' },
 ];
 const typed = (body: Record<string, string | null>, tz: string) => Object.fromEntries(Object.entries(body).map(([k, v]) => [k,
   v && ['start_at', 'end_at', 'at'].includes(k) ? fromLocal(v, tz) : v && k === 'confidence' ? Number(v) : v]));
