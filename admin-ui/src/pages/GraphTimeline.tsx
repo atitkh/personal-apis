@@ -1,7 +1,7 @@
 // The Graph's timeline: "show everything up to this day". Records follow their own date (`t`), Links the day a link was recorded.
 import { ActionIcon, Button, Card, Group, NativeSelect, SegmentedControl, Slider, Switch, Text } from '@mantine/core';
 import { IconPlayerPause, IconPlayerPlay, IconPlayerSkipBack, IconPlayerSkipForward, IconX } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export interface TNode { key: string; t?: string | null }
 export interface TEdge { from: string; to: string; created_at?: string | null }
@@ -70,6 +70,20 @@ export function GraphTimeline({ nodes, edges, at, mode, undated, shownCount, onA
     if (next) onAt(next >= end ? '' : next); else if (dir > 0) onAt('');
   };
   const play = () => { if (!playing && !at && min) onAt(min); setPlaying(!playing); };
+
+  // Space plays or pauses, unless a control or a field has the focus (it has its own use for the key).
+  const space = useRef<() => void>(() => {});
+  space.current = () => { if (total) play(); };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.key !== ' ' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+      if ((e.target as HTMLElement | null)?.closest('input, textarea, select, button, a, summary, [contenteditable="true"], [role="dialog"]')) return;
+      e.preventDefault();
+      space.current();
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
 
   return (
     <Card withBorder p="xs" aria-label="Timeline" role="group">

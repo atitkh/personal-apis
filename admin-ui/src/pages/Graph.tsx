@@ -16,6 +16,7 @@ interface GNode { key: string; domain: string; id: string; title: string; degree
 interface GEdge { id: number; from: string; to: string; rel?: string; note?: string; created_at?: string | null }
 type GLink = GEdge & { source: string | GNode; target: string | GNode };
 const SETTINGS = { arrows: false, linkLabels: false };
+const RING = 9; // screen px: the width of the handle around a node, dragged to start a link
 const radius = (n: GNode) => 4 * Math.sqrt(1 + Math.min(n.degree ?? 0, 20) / 3);
 interface GraphData { nodes: GNode[]; edges: GEdge[]; center?: string; truncated?: boolean; leftOut?: number; hiddenEpisodes?: number }
 interface Rec { domain: string; id: string; title: string; degree?: number; date?: string | null }
@@ -97,7 +98,27 @@ export function Graph() {
   };
 
   const fg = useRef<ForceGraphMethods<any, any>>();
-  const drag = useRef<{ key: string; x: number; y: number } | null>(null);
+  const drag = useRef<{ key: string; x: number; y: number; link: boolean } | null>(null);
+  const [hovered, setHovered] = useState('');
+  const pointer = useRef({ x: 0, y: 0 });
+  const down = useRef({ x: 0, y: 0 });
+  const track = (e: { clientX: number; clientY: number; currentTarget: Element }) => {
+    const box = e.currentTarget.querySelector('canvas')?.getBoundingClientRect();
+    if (box && fg.current) pointer.current = fg.current.screen2GraphCoords(e.clientX - box.left, e.clientY - box.top);
+  };
+  // While the timeline is open, records fade in and out instead of popping.
+  const alpha = useRef(new Map<string, number>());
+  const frame = useRef(0);
+  const fade = () => {
+    const now = performance.now();
+    const step = timeline && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? Math.min(now - frame.current, 100) / 300 : 1;
+    frame.current = now;
+    for (const n of data.nodes) {
+      const to = visible.has(n.key) ? 1 : 0;
+      const from = alpha.current.get(n.key) ?? to;
+      alpha.current.set(n.key, to > from ? Math.min(from + step, to) : Math.max(from - step, to));
+    }
+  };
   const [settings, setSettings] = useLocalStorage({ key: 'hub-graph-ui', defaultValue: SETTINGS });
   const animate = () => { for (const n of data.nodes) { n.fx = undefined; n.fy = undefined; } fg.current?.d3ReheatSimulation(); };
   const reset = () => { setSettings(SETTINGS); set({ hide: '', hiderel: '' }); animate(); fg.current?.zoomToFit(400, 40); };
@@ -117,7 +138,9 @@ export function Graph() {
     if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || linking) return;
     if (t?.closest('input:not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable="true"], [role="dialog"]')) return;
     const k = e.key.toLowerCase();
-    if (k === 'e') { e.preventDefault(); toggleEditing(); }
+    const from = hovered || selected || graph.data?.center;
+    if (k === 'l' && editing && from && visible.has(from)) { e.preventDefault(); setLinkFrom(from); }
+    else if (k === 'e') { e.preventDefault(); toggleEditing(); }
     else if (k === 't') { e.preventDefault(); toggleTimeline(); }
     else if (k === 'escape') { if (linkFrom) setLinkFrom(''); else { setSelected(''); setEdgeId(null); } }
   };
@@ -129,6 +152,7 @@ export function Graph() {
 
   const present = [...new Set((graph.data?.nodes ?? []).map((n) => n.domain))].sort();
   const pick = graph.data?.nodes.find((n) => n.key === (selected || graph.data?.center));
+  const ringKey = editing ? [drag.current?.key, hovered, linkFrom, selected].find((key) => key && visible.has(key)) : undefined;
   const color = (domain: string) => theme.colors[hue(domain)][5];
   const open = (r: { domain: string; id: string | number }) => { setSelected(''); setQ(''); setEdgeId(null); setLinkFrom(''); set({ d: r.domain, i: String(r.id), u: '' }); };
   const row = (r: Rec, detail: string) => (
@@ -166,7 +190,7 @@ export function Graph() {
         {editing && (
           <Alert color="yellow" title="Editing links">
             <Group justify="space-between">
-              <Text size="sm">{linkFrom ? `Linking from “${nodeOf(linkFrom)?.title ?? ''}”. Pick the other record. Esc cancels.` : 'Drag one record onto another to link them, or click a link to remove it.'}</Text>
+              <Text size="sm">{linkFrom ? `Linking from “${nodeOf(linkFrom)?.title ?? ''}”. Pick the other record. Esc cancels.` : 'Drag from the ring around a record onto another to link them (or press L to link from it), or click a link to remove it. Dragging the record itself moves it.'}</Text>
               <Group gap={4}>
                 {linkFrom && <Button size="compact-xs" variant="default" onClick={() => setLinkFrom('')}>Cancel</Button>}
                 <Button size="compact-xs" onClick={stopEditing}>Done</Button>
@@ -191,10 +215,22 @@ export function Graph() {
         {graph.error && <Alert color="red">{(graph.error as Error).message}</Alert>}
         {graph.isLoading && <Skeleton h={520} />}
         {graph.data && !graph.data.nodes.length && <EmptyState>No links yet. Link records from their pages and the whole picture shows up here.</EmptyState>}
-        <Card withBorder p={0} ref={ref} style={{ overflow: 'hidden', display: data.nodes.length ? undefined : 'none' }}>
+        <Card withBorder p={0} ref={ref} onPointerDownCapture={(e) => { track(e); down.current = pointer.current; }} onPointerMoveCapture={track} style={{ overflow: 'hidden', display: data.nodes.length ? undefined : 'none' }}>
           {width > 0 && (
             <ForceGraph2D ref={fg} width={width} height={520} graphData={data} nodeId="key" nodeRelSize={4}
-              nodeVisibility={(n) => visible.has((n as GNode).key)}
+              nodeVisibility={(n) => visible.has((n as GNode).key) || (alpha.current.get((n as GNode).key) ?? 0) > 0}
+              autoPauseRedraw={!timeline} onRenderFramePre={fade}
+              onNodeHover={(n) => setHovered((n as GNode | null)?.key ?? '')}
+              nodePointerAreaPaint={(raw, paint, ctx, scale) => {
+                const n = raw as GNode;
+                ctx.fillStyle = paint; ctx.beginPath(); ctx.arc(n.x!, n.y!, radius(n) + (n.key === ringKey ? RING / scale : 0), 0, 2 * Math.PI); ctx.fill();
+              }}
+              onRenderFramePost={(ctx, scale) => {
+                const from = drag.current?.link ? data.nodes.find((n) => n.key === drag.current!.key) : undefined;
+                if (!from) return;
+                ctx.beginPath(); ctx.moveTo(from.x!, from.y!); ctx.lineTo(pointer.current.x, pointer.current.y);
+                ctx.setLineDash([4 / scale, 4 / scale]); ctx.lineWidth = 1.5 / scale; ctx.strokeStyle = theme.colors.yellow[6]; ctx.stroke(); ctx.setLineDash([]);
+              }}
               linkVisibility={(l) => linkShown(l as unknown as GLink)}
               linkDirectionalArrowLength={settings.arrows ? 4 : 0} linkDirectionalArrowRelPos={1}
               linkWidth={(l) => ((l as unknown as GLink).id === edgeId ? 3 : 1)}
@@ -210,15 +246,24 @@ export function Graph() {
               onLinkClick={(l) => { setEdgeId((l as unknown as GLink).id); setConfirm(false); setSelected(''); }}
               onNodeDrag={(raw, move) => {
                 const n = raw as GNode;
-                if (drag.current?.key !== n.key) drag.current = { key: n.key, x: n.x! - move.x, y: n.y! - move.y };
+                if (drag.current?.key !== n.key) {
+                  const at0 = { x: n.x! - move.x, y: n.y! - move.y };
+                  const link = n.key === ringKey && Math.hypot(down.current.x - at0.x, down.current.y - at0.y) > radius(n);
+                  drag.current = { key: n.key, ...at0, link };
+                }
+                // A drag from the ring draws a link: the record stays where it was.
+                if (drag.current.link) { n.x = n.fx = drag.current.x; n.y = n.fy = drag.current.y; }
               }}
               onNodeDragEnd={(raw) => {
                 const n = raw as GNode;
                 const start = drag.current;
                 drag.current = null;
-                // While editing, dropping a record on another links them and puts it back; otherwise the drag just moves it.
-                const onto = editing ? data.nodes.find((m) => m.key !== n.key && visible.has(m.key) && Math.hypot(m.x! - n.x!, m.y! - n.y!) <= radius(m) + radius(n)) : undefined;
-                if (onto && start) { n.x = start.x; n.y = start.y; setLinking({ from: endOf(n.key), to: endOf(onto.key) }); }
+                if (start?.link) {
+                  n.x = start.x; n.y = start.y;
+                  const p = pointer.current;
+                  const onto = data.nodes.find((m) => m.key !== n.key && visible.has(m.key) && Math.hypot(m.x! - p.x, m.y! - p.y) <= radius(m) + 2);
+                  if (onto) { setLinkFrom(''); setLinking({ from: endOf(n.key), to: endOf(onto.key) }); }
+                }
                 n.fx = n.x; n.fy = n.y;
               }}
               nodeVal={(n) => 1 + Math.min((n as GNode).degree ?? 0, 20) / 3}
@@ -234,7 +279,11 @@ export function Graph() {
               nodeCanvasObject={(raw, ctx, scale) => {
                 const n = raw as GNode;
                 const r = radius(n);
-                ctx.globalAlpha = needle && !matches.has(n.key) ? 0.2 : 1;
+                ctx.globalAlpha = (alpha.current.get(n.key) ?? 1) * (needle && !matches.has(n.key) ? 0.2 : 1);
+                if (n.key === ringKey) {
+                  ctx.beginPath(); ctx.arc(n.x!, n.y!, r + RING / (2 * scale), 0, 2 * Math.PI);
+                  ctx.lineWidth = RING / (2 * scale); ctx.strokeStyle = theme.colors.yellow[4]; ctx.stroke();
+                }
                 ctx.beginPath(); ctx.arc(n.x!, n.y!, r, 0, 2 * Math.PI); ctx.fillStyle = color(n.domain); ctx.fill();
                 if (n.key === pick?.key) { ctx.lineWidth = 2 / scale; ctx.strokeStyle = theme.colors.yellow[6]; ctx.stroke(); }
                 if (scale > 1.4 || n.key === pick?.key || matches.has(n.key) || data.nodes.length <= 30) {
@@ -250,6 +299,7 @@ export function Graph() {
           <GraphTimeline nodes={graph.data.nodes} edges={graph.data.edges} at={at} mode={mode} undated={undated} shownCount={visible.size}
             onAt={(v) => set({ at: v })} onMode={setMode} onUndated={setUndated} onClose={toggleTimeline} />
         )}
+        {timeline && editing && at && at < new Date().toLocaleDateString('en-CA') && <Text size="sm" c="dimmed" role="status">New links are dated today.</Text>}
         {timeline && !!noDate.length && (
           <SectionCard title={`Undated records (${noDate.length})`} h="auto"><Stack gap={4}>{noDate.map((n) => row(n, `${n.degree ?? 0} link(s)`))}</Stack></SectionCard>
         )}

@@ -91,14 +91,14 @@ Refs are relative to `routes/admin/public/`. Batches are ordered by how soon a d
 - [x] Place history compare and restore after delete (`views/places.js`) (check) Compare and revision restore exist (batch 2). Gap: no restore after delete; a delete removes the history too
 
 ## Batch 16: graph editing
-Gaps: a drag starts on the record itself (no ring); dropping on another record links, elsewhere moves. No L key; "Link from here" covers it. Settings are arrows, link labels, animate, reset only (no size or force sliders). Not tried in a browser.
+In edit mode the hovered or selected record has a handle ring: drag it onto another record to link; dragging the record moves it. L links from here. Gaps: Settings are arrows, link labels, animate, reset only (no size or force sliders). Not tried in a browser.
 - [x] Edit links mode (E): drag from one record to another, relation and note (`views/graphCanvas.js`)
 - [x] Remove a selected link (`views/graph.js`, `views/graphCanvas.js`)
 - [x] Drag a node to move it (`views/graphCanvas.js`)
 - [x] Graph settings: animate, arrows, link labels, reset; hide relations `?hiderel=` (`views/graphCanvas.js`)
 
 ## Batch 17: graph timeline and lists
-Gaps: no fade animation or Space to play; the "new links are dated today" note is not shown. Not tried in a browser.
+Space plays or pauses, records fade over time (links do not), and "New links are dated today" shows while editing at a past date. Not tried in a browser.
 - [x] Timeline (T) with undated records (`views/graphTimeline.js`)
 - [x] Unlinked records by domain, with link action (`views/graph.js`)
 - [x] Domain toggle chips and search over the canvas (`views/graphCanvas.js`)
