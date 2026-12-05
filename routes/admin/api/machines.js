@@ -30,7 +30,7 @@ module.exports = (api) => {
     }));
 
     api.patch('/machines/:ref', machineHandler((req, res, conn) => {
-        machineChanged(req, res, conn, 'machine_updated', machines.update(conn, req.params.ref, req.body, 'admin'));
+        machineChanged(req, res, conn, 'machine_updated', machines.update(conn, req.params.ref, req.body, 'admin', { admin: true }));
     }));
 
     api.post('/machines/:ref/restore', machineHandler((req, res, conn) => {

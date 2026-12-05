@@ -5,6 +5,7 @@
 // There is no DELETE and the Overleaf link cannot be changed here (403 admin_only). Changes are audited with papers.auditDetail: id, rev and
 // field names, never a title, brief or note.
 const express = require('express');
+const briefing = require('../../services/briefing');
 const papers = require('../../services/papers');
 const papersGit = require('../../services/papersGit');
 const { keyChanged } = require('../lib/changed');
@@ -36,7 +37,7 @@ module.exports = (handle) => {
     }));
 
     router.post('/', write, handle((req, res, conn) => {
-        changed(req, res, conn, 'paper_created', papers.create(conn, req.body, req.apiKey.name), 201);
+        changed(req, res, conn, 'paper_created', papers.create(conn, req.body, req.apiKey.name, { visible: briefing.visibleDomainsFor(conn, req.apiKey) }), 201);
     }));
 
     router.get('/:slug', read, handle((req, res, conn) => {
@@ -54,7 +55,7 @@ module.exports = (handle) => {
     }));
 
     router.patch('/:slug', write, handle((req, res, conn) => {
-        changed(req, res, conn, 'paper_updated', papers.update(conn, req.params.slug, req.body, req.apiKey.name));
+        changed(req, res, conn, 'paper_updated', papers.update(conn, req.params.slug, req.body, req.apiKey.name, { visible: briefing.visibleDomainsFor(conn, req.apiKey) }));
     }));
 
     router.post('/:slug/note', write, handle((req, res, conn) => {
@@ -62,7 +63,7 @@ module.exports = (handle) => {
     }));
 
     router.post('/:slug/restore', write, handle((req, res, conn) => {
-        changed(req, res, conn, 'paper_restored', papers.restore(conn, req.params.slug, (req.body || {}).rev, req.apiKey.name));
+        changed(req, res, conn, 'paper_restored', papers.restore(conn, req.params.slug, (req.body || {}).rev, req.apiKey.name, { visible: briefing.visibleDomainsFor(conn, req.apiKey) }));
     }));
 
     return router;

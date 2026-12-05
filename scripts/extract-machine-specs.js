@@ -72,7 +72,7 @@ async function main() {
     conn.transaction(() => {
         for (const r of rows) {
             if (!Object.keys(r.set).length) continue;
-            const res = machines.update(conn, r.machine_id, { ...r.set, note: 'extracted from the entity notes' }, 'extract-machine-specs', { source: 'import' });
+            const res = machines.update(conn, r.machine_id, { ...r.set, note: 'extracted from the entity notes' }, 'extract-machine-specs', { source: 'import', admin: true });
             if (res.status === 'updated') { changed++; fields += res.fields.length; }
         }
     })();

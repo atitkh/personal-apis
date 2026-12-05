@@ -15,6 +15,7 @@
 // the RECORD permanently (preview with counts, confirm); the files stay in git.
 // PRIVACY: titles, briefs and logs are content. Audit rows carry id, rev and field NAMES only, never values.
 const { HubError } = require('./errors');
+const names = require('./names');
 const validate = require('./lib/validate');
 const { commitRevision, findRevision } = require('./lib/revisions');
 const { limitOrDefault, clampOffset } = require('./lib/listing');
@@ -121,15 +122,20 @@ function cleanOverleaf(v) {
 
 // Project slugs that exist; an unknown slug is refused with the list of unknown ones.
 function cleanProjects(v, ctx) {
-    const slugs = strings(v, 'projects', 30, SLUG_MAX, true);
+    const slugs = strings(v, 'projects', 30, 120, false);
     if (!ctx || !ctx.db) return slugs;
     const out = [];
     const unknown = [];
     for (const s of slugs) {
-        const p = ctx.db.prepare('SELECT slug FROM projects WHERE slug = ? COLLATE NOCASE').get(s);
+        let p = ctx.db.prepare('SELECT slug FROM projects WHERE slug = ? COLLATE NOCASE').get(s);
+        if (!p) {
+            // A title that only one project has means that project.
+            const titled = ctx.db.prepare('SELECT slug FROM projects WHERE title = ? COLLATE NOCASE LIMIT 2').all(s);
+            if (titled.length === 1) [p] = titled;
+        }
         if (p) { if (!out.includes(p.slug)) out.push(p.slug); } else unknown.push(s);
     }
-    if (unknown.length) throw fieldErr('unknown_project', `No project with the slug ${unknown.join(', ')}. Link a project by its slug (projects list).`, 'projects');
+    if (unknown.length) throw fieldErr('unknown_project', `No project with the slug ${unknown.join(', ')}. Link a project by its slug or exact title (projects list).`, 'projects');
     return out;
 }
 
@@ -361,10 +367,11 @@ function insert(db, f, { slug, source, actor }) {
     return { id, rev: commit(db, id, { source, actor }) };
 }
 
-function create(db, input, actor, { admin = false, source = 'create' } = {}) {
+function create(db, input, actor, { admin = false, source = 'create', visible = null } = {}) {
     const given = input || {};
     guardAdminOnly(given, admin);
     const f = build(given, DEFAULTS, { allow: ['slug'], db });
+    f.co_authors = names.resolve(db, 'papers', f.co_authors, { anyName: admin, visible });
     if (!f.title) throw fieldErr('bad_title', 'title is required (1 to 160 characters).', 'title');
     return db.transaction(() => {
         let slug;
@@ -374,11 +381,12 @@ function create(db, input, actor, { admin = false, source = 'create' } = {}) {
         } else slug = freeSlug(db, slugify(f.title));
         const r = insert(db, f, { slug, source, actor });
         linkEntity(db, db.prepare('SELECT * FROM papers WHERE id = ?').get(r.id), actor);
+        names.sync(db, 'papers', slug, f.co_authors, { visible });
         return { status: 'created', id: r.id, slug, rev: r.rev };
     })();
 }
 
-function update(db, ref, input, actor, { admin = false } = {}) {
+function update(db, ref, input, actor, { admin = false, visible = null } = {}) {
     const given = input || {};
     guardAdminOnly(given, admin);
     if (!Object.keys(given).some((k) => FIELDS.includes(k))) throw bad('bad_request', `Send at least one of: ${FIELDS.join(', ')}.`);
@@ -386,7 +394,10 @@ function update(db, ref, input, actor, { admin = false } = {}) {
         const row = need(db, ref);
         const was = editable(row, db);
         const f = build(given, was, { db });
+        const named = 'co_authors' in given;
+        if (named) f.co_authors = names.resolve(db, 'papers', f.co_authors, { stored: was.co_authors, anyName: admin, visible });
         const changed = FIELDS.filter((k) => !same(f[k], was[k]));
+        if (named) names.sync(db, 'papers', row.slug, f.co_authors, { visible });
         if (!changed.length) return { status: 'unchanged', id: row.id, slug: row.slug, rev: row.current_rev };
         write(db, row.id, f);
         const rev = commit(db, row.id, { source: 'edit', actor, note: given.note ? String(given.note).slice(0, 200) : null });
@@ -394,7 +405,7 @@ function update(db, ref, input, actor, { admin = false } = {}) {
     })();
 }
 
-function restore(db, ref, rev, actor, { admin = false } = {}) {
+function restore(db, ref, rev, actor, { admin = false, visible = null } = {}) {
     return db.transaction(() => {
         const row = need(db, ref);
         const target = rev == null || rev === '' ? row.current_rev : toId(rev);
@@ -410,6 +421,7 @@ function restore(db, ref, rev, actor, { admin = false } = {}) {
         if (!changed.length) return { status: 'unchanged', id: row.id, slug: row.slug, rev: row.current_rev };
         if (!admin && changed.includes('overleaf')) throw bad('admin_only', 'Only the dashboard changes the Overleaf link.', 403);
         write(db, row.id, was);
+        if (changed.includes('co_authors')) names.sync(db, 'papers', row.slug, was.co_authors, { visible });
         return { status: 'updated', id: row.id, slug: row.slug, rev: commit(db, row.id, { source: 'restore', actor, note: `Restored revision ${old.rev}` }), fields: changed };
     })();
 }

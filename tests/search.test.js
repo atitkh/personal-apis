@@ -41,7 +41,7 @@ beforeAll(() => {
     make('lifelogger', 'search:read, lifelog:read');
 
     digests.put(conn, 'daily', '2026-11-10', { body: 'A quiet Hong Kong planning day with the visa paperwork.', source: 'generated', actor: 't' });
-    deadlines.create(conn, { title: 'Hong Kong visa', kind: 'document', due_date: '2026-12-01', issuer: 'Consulate', reference: REFNO, notes: 'bring photos' }, 't');
+    deadlines.create(conn, { title: 'Hong Kong visa', kind: 'document', due_date: '2026-12-01', issuer: 'Consulate', reference: REFNO, notes: 'bring photos' }, 't', { admin: true });
     preferences.set(conn, { area: 'travel', key: 'airline_seat', value: 'aisle near Hong Kong flights' }, 't');
     places.create(conn, { label: 'Hong Kong friend flat', kind: 'friend', notes: 'second floor', rules: [{ type: 'street', value: STREET }] }, 't');
     flights.create(conn, { airline_iata: 'CX', flight_number: '891', origin_iata: 'DFW', dest_iata: 'HKG', sched_dep: '2026-12-17T01:00:00Z', sched_arr: '2026-12-17T17:00:00Z', booking_ref: BOOKING }, 't');

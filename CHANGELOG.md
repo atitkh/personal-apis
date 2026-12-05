@@ -3,6 +3,14 @@
 Versioned from 1.1.0 on (earlier history is in the git log). Each release is a `vX.Y.Z` tag; deploys name the tag they ran.
 Rule: minor for a new feature or view, patch for fixes. One entry per release, newest first.
 
+## Unreleased
+
+### Changed
+- Paper co-authors, project collaborators, machine owner and deadline issuer are stored under the matching entity's name (by name or alias) and linked to it. API keys and agents can no longer write a new name that matches no entity (`unknown_name`); the dashboard can. Papers also accept a linked project by exact title.
+
+### Added
+- Dashboard API: `GET /admin/api/suggest?field=...` and `GET /admin/api/names/unmatched` (read-only).
+
 ## 1.5.0 - 2026-11-26
 
 ### Added

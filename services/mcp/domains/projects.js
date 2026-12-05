@@ -115,10 +115,10 @@ module.exports = {
             const input = fields();
             if (args.new_slug) input.slug = args.new_slug;
             delete input.note;
-            return projects.create(db, input, key.name);
+            return projects.create(db, input, key.name, { visible: require('../../briefing').visibleDomainsFor(db, key) });
         }
         case 'edit':
-            return projects.update(db, need(args.slug, 'a slug'), fields(), key.name);
+            return projects.update(db, need(args.slug, 'a slug'), fields(), key.name, { visible: require('../../briefing').visibleDomainsFor(db, key) });
         case 'note':
             return projects.logAdd(db, need(args.slug, 'a slug or thread id'), { text: need(args.text, 'text'), type: args.type }, key.name);
         default:

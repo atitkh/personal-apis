@@ -22,6 +22,7 @@
 // a key or a number (vault_ref is the NAME of the vault item).
 // PRIVACY: names, specs and notes are content. Audit rows carry id, entity id, rev and field NAMES only.
 const { HubError } = require('./errors');
+const names = require('./names');
 const validate = require('./lib/validate');
 const { commitRevision, findRevision } = require('./lib/revisions');
 const { limitOrDefault, clampOffset } = require('./lib/listing');
@@ -295,7 +296,7 @@ function write(db, id, f) {
 }
 
 // Changes the fields sent (null clears). Name, kind, aliases and the entity's notes are the entity's: refused with a pointer.
-function update(db, ref, input, actor, { source = 'edit' } = {}) {
+function update(db, ref, input, actor, { source = 'edit', admin = false, visible = null } = {}) {
     const given = input || {};
     for (const k of ['name', 'kind', 'aliases', 'notes', 'entity_id']) {
         if (k in given) throw fieldErr('entity_field', `${k} belongs to the entity (Entities page); a machine only holds ${FIELDS.join(', ')}.`, k);
@@ -305,7 +306,10 @@ function update(db, ref, input, actor, { source = 'edit' } = {}) {
         const row = need(db, ref);
         const was = editable(row);
         const f = build(given, was);
+        const named = 'owner' in given;
+        if (named) f.owner = names.resolve(db, 'machines', f.owner, { stored: was.owner, anyName: admin, visible });
         const changed = FIELDS.filter((k) => !same(f[k], was[k]));
+        if (named) names.sync(db, 'machines', row.entity_id, f.owner, { visible });
         if (!changed.length) return { status: 'unchanged', id: row.id, entity_id: row.entity_id, rev: row.current_rev };
         write(db, row.id, f);
         const rev = commit(db, row.id, { source, actor, note: given.note ? String(given.note).slice(0, 200) : null });
@@ -314,7 +318,7 @@ function update(db, ref, input, actor, { source = 'edit' } = {}) {
 }
 
 // Puts the fields back to how they were at `rev` as a new revision.
-function restore(db, ref, rev, actor) {
+function restore(db, ref, rev, actor, { visible = null } = {}) {
     return db.transaction(() => {
         const row = need(db, ref);
         const target = rev == null || rev === '' ? row.current_rev : toId(rev);
@@ -326,6 +330,7 @@ function restore(db, ref, rev, actor) {
         const changed = FIELDS.filter((k) => !same(was[k], now[k]));
         if (!changed.length) return { status: 'unchanged', id: row.id, entity_id: row.entity_id, rev: row.current_rev };
         write(db, row.id, was);
+        if (changed.includes('owner')) names.sync(db, 'machines', row.entity_id, was.owner, { visible });
         return { status: 'updated', id: row.id, entity_id: row.entity_id, rev: commit(db, row.id, { source: 'restore', actor, note: `Restored revision ${old.rev}` }), fields: changed };
     })();
 }

@@ -58,6 +58,7 @@ describe('create and validation', () => {
     });
 
     test('repos, locations, deployments and commands are checked and tidied', () => {
+        for (const name of ['Mira', 'Ola']) require('../services/entities').create(conn, { kind: 'person', name }, 't');
         const r = mk({
             repos: [{ url: 'https://github.com/atitkh/Frob.git' }, { url: 'https://gitea.example.lan/voltex/frob', role: 'origin' }],
             locations: [{ host: 'builder', path: '/srv/frob', note: 'main checkout' }],

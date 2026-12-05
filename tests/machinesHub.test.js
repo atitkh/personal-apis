@@ -29,7 +29,7 @@ beforeAll(() => {
     make('other', 'flights:read');
     const conn = db.get();
     ids = seedMachines(conn, ['Rack One', 'Spare Box', 'Mesh:network'], { 'Rack One': { aliases: ['rack1', 'rack1.lan'], notes: 'Device. A test rack.' } });
-    machines.update(conn, 'Rack One', { role: 'Main Docker host', os: 'Ubuntu 24.04', cpu: 'i5-6500', ram: '16 GB', site: 'home', owner: 'Atit', access_notes: 'SSH as docker, key in the vault', vault_ref: 'Rack One SSH' }, 'seed');
+    machines.update(conn, 'Rack One', { role: 'Main Docker host', os: 'Ubuntu 24.04', cpu: 'i5-6500', ram: '16 GB', site: 'home', owner: 'Atit', access_notes: 'SSH as docker, key in the vault', vault_ref: 'Rack One SSH' }, 'seed', { admin: true });
     machines.update(conn, 'Spare Box', { role: 'Spare', site: 'lab' }, 'seed');
     projects.create(conn, { title: 'Zorblax Console', locations: [{ host: 'rack1', path: '/srv/zorblax' }], deployments: [{ host: 'Rack One', url: 'http://zorblax.example', port: 8081, container: 'zorblax-web' }] }, 'seed');
     conn.prepare("UPDATE machine_sync SET state = 'available' WHERE id = 1").run();

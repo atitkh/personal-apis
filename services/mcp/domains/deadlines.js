@@ -111,13 +111,13 @@ module.exports = {
         case 'upcoming':
             return { deadlines: deadlines.upcoming(db, { days: args.days || 60, limit: args.limit || LIST_MAX }).map((d) => item(d)) };
         case 'add':
-            return deadlines.create(db, pick(args, EDIT_FIELDS.filter((k) => k !== 'status')), key.name);
+            return deadlines.create(db, pick(args, EDIT_FIELDS.filter((k) => k !== 'status')), key.name, { visible: require('../../briefing').visibleDomainsFor(db, key) });
         case 'edit': {
             const id = need(args.id, 'an id', action);
             const fields = pick(args, [...EDIT_FIELDS, 'note']);
             if (!Object.keys(fields).some((k) => k !== 'note')) throw new ToolError('bad_request', 'The edit action needs at least one field to change.');
             if (fields.status !== undefined && fields.status !== 'active') throw new ToolError('bad_request', 'Edit can only set status to active; use the done and end actions otherwise.');
-            return deadlines.update(db, id, fields, key.name);
+            return deadlines.update(db, id, fields, key.name, { visible: require('../../briefing').visibleDomainsFor(db, key) });
         }
         case 'done':
             return deadlines.done(db, need(args.id, 'an id', action), key.name);

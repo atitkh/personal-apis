@@ -6,6 +6,7 @@
 // Lists and /upcoming leave the private reference out (has_reference instead); GET /:id carries it.
 // Changes are audited with deadlines.auditDetail: id, title, revision and field NAMES, never values.
 const express = require('express');
+const briefing = require('../../services/briefing');
 const deadlines = require('../../services/deadlines');
 const { keyChanged } = require('../lib/changed');
 const apiKeys = require('../../services/apiKeys');
@@ -33,7 +34,7 @@ module.exports = (handle) => {
     }));
 
     router.post('/', write, handle((req, res, conn) => {
-        changed(req, res, conn, 'deadline_created', deadlines.create(conn, req.body, req.apiKey.name), 201);
+        changed(req, res, conn, 'deadline_created', deadlines.create(conn, req.body, req.apiKey.name, { visible: briefing.visibleDomainsFor(conn, req.apiKey) }), 201);
     }));
 
     router.get('/:id', read, handle((req, res, conn) => {
@@ -45,7 +46,7 @@ module.exports = (handle) => {
     }));
 
     router.patch('/:id', write, handle((req, res, conn) => {
-        changed(req, res, conn, 'deadline_updated', deadlines.update(conn, req.params.id, req.body, req.apiKey.name));
+        changed(req, res, conn, 'deadline_updated', deadlines.update(conn, req.params.id, req.body, req.apiKey.name, { visible: briefing.visibleDomainsFor(conn, req.apiKey) }));
     }));
 
     router.post('/:id/done', write, handle((req, res, conn) => {
@@ -57,7 +58,7 @@ module.exports = (handle) => {
     }));
 
     router.post('/:id/restore', write, handle((req, res, conn) => {
-        changed(req, res, conn, 'deadline_restored', deadlines.restore(conn, req.params.id, (req.body || {}).rev, req.apiKey.name));
+        changed(req, res, conn, 'deadline_restored', deadlines.restore(conn, req.params.id, (req.body || {}).rev, req.apiKey.name, { visible: briefing.visibleDomainsFor(conn, req.apiKey) }));
     }));
 
     return router;

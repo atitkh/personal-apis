@@ -7,6 +7,7 @@
 // the entity's (Entities). hosts is computed from the projects on every read; the Tailscale state is online and last_seen only, never an
 // address. Changes are audited with machines.auditDetail: id, entity id, rev and field names, never a value.
 const express = require('express');
+const briefing = require('../../services/briefing');
 const machines = require('../../services/machines');
 const { keyChanged } = require('../lib/changed');
 const apiKeys = require('../../services/apiKeys');
@@ -50,11 +51,11 @@ module.exports = (handle) => {
     }));
 
     router.patch('/:ref', write, handle((req, res, conn) => {
-        changed(req, res, conn, 'machine_updated', machines.update(conn, req.params.ref, req.body, req.apiKey.name));
+        changed(req, res, conn, 'machine_updated', machines.update(conn, req.params.ref, req.body, req.apiKey.name, { visible: briefing.visibleDomainsFor(conn, req.apiKey) }));
     }));
 
     router.post('/:ref/restore', write, handle((req, res, conn) => {
-        changed(req, res, conn, 'machine_restored', machines.restore(conn, req.params.ref, (req.body || {}).rev, req.apiKey.name));
+        changed(req, res, conn, 'machine_restored', machines.restore(conn, req.params.ref, (req.body || {}).rev, req.apiKey.name, { visible: briefing.visibleDomainsFor(conn, req.apiKey) }));
     }));
 
     return router;

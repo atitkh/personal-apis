@@ -21,7 +21,7 @@ module.exports = (api) => {
     }));
 
     api.post('/deadlines', deadlineHandler((req, res, conn) => {
-        deadlineChanged(req, res, conn, 'deadline_created', deadlines.create(conn, req.body, 'admin'), 201);
+        deadlineChanged(req, res, conn, 'deadline_created', deadlines.create(conn, req.body, 'admin', { admin: true }), 201);
     }));
 
     api.get('/deadlines/:id', deadlineHandler((req, res, conn) => {
@@ -29,7 +29,7 @@ module.exports = (api) => {
     }));
 
     api.patch('/deadlines/:id', deadlineHandler((req, res, conn) => {
-        deadlineChanged(req, res, conn, 'deadline_updated', deadlines.update(conn, req.params.id, req.body, 'admin'));
+        deadlineChanged(req, res, conn, 'deadline_updated', deadlines.update(conn, req.params.id, req.body, 'admin', { admin: true }));
     }));
 
     api.post('/deadlines/:id/done', deadlineHandler((req, res, conn) => {

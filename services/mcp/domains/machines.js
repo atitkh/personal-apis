@@ -73,7 +73,7 @@ module.exports = {
         case 'edit': {
             const input = {};
             for (const k of [...FIELDS, 'note']) if (args[k] !== undefined) input[k] = args[k];
-            return machines.update(db, ref(), input, key.name);
+            return machines.update(db, ref(), input, key.name, { visible: require('../../briefing').visibleDomainsFor(db, key) });
         }
         default:
             throw new ToolError('bad_action', `Unknown action "${action}".`);

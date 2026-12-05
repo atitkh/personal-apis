@@ -92,7 +92,7 @@ describe('addressing', () => {
 describe('fields', () => {
     test('update, unchanged, clear and a blank field; the entity notes stay untouched', () => {
         seedMachines(conn, ['Box'], { Box: { notes: 'Device. Plain description.' } });
-        const r = machines.update(conn, 'Box', { role: '  Docker   host ', os: 'Ubuntu 24.04', cpu: 'i5-6500', ram: '16 GB', site: 'HOME', owner: 'Atit', note: 'first fill' }, 'tester');
+        const r = machines.update(conn, 'Box', { role: '  Docker   host ', os: 'Ubuntu 24.04', cpu: 'i5-6500', ram: '16 GB', site: 'HOME', owner: 'Atit', note: 'first fill' }, 'tester', { admin: true });
         expect(r).toMatchObject({ status: 'updated', rev: 2, fields: ['role', 'os', 'cpu', 'ram', 'site', 'owner'] });
         expect(machines.get(conn, 'Box')).toMatchObject({ role: 'Docker host', site: 'home', description: 'Device. Plain description.', updated_by: 'tester' });
         expect(machines.update(conn, 'Box', { role: 'Docker host' }, 'tester').status).toBe('unchanged');

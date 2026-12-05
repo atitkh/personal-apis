@@ -71,7 +71,7 @@ module.exports = {
             shape.tags = z.array(z.string().max(30)).max(20).nullable().optional().describe('edit: tags (lowercased)');
             shape.brief = str(papers.BRIEF_MAX, `edit: what the paper is, where it stands, what to watch for (at most ${papers.BRIEF_MAX} characters)`);
             shape.next_step = str(500, 'edit: what to do next');
-            shape.projects = z.array(z.string().max(40)).max(30).nullable().optional().describe('edit: slugs of the linked projects (replaces the list)');
+            shape.projects = z.array(z.string().max(120)).max(30).nullable().optional().describe('edit: slugs (or exact titles) of the linked projects (replaces the list)');
             shape.note = z.string().max(200).optional().describe('edit: why it changed');
         }
         return shape;
@@ -113,7 +113,7 @@ module.exports = {
         case 'edit': {
             const input = {};
             for (const k of EDITABLE) if (args[k] !== undefined) input[k] = args[k];
-            return papers.update(db, need(args.slug, 'a slug'), input, key.name);
+            return papers.update(db, need(args.slug, 'a slug'), input, key.name, { visible: require('../../briefing').visibleDomainsFor(db, key) });
         }
         default:
             throw new ToolError('bad_action', `Unknown action "${action}".`);

@@ -50,7 +50,7 @@ function run(conn, req) {
     }
     const work = () => {
         const log = projects.logImport(conn, req.slug, req.entries || [], actor);
-        const changed = Object.keys(fields).length ? projects.update(conn, req.slug, fields, actor) : { status: 'unchanged', fields: [] };
+        const changed = Object.keys(fields).length ? projects.update(conn, req.slug, fields, actor, { anyName: true }) : { status: 'unchanged', fields: [] };
         return { slug: log.slug, added: log.added, kept: log.kept, texts: log.texts, fields: changed.fields || [], dry: Boolean(req.dry) };
     };
     if (!req.dry) return conn.transaction(work)();

@@ -43,6 +43,7 @@
 const fs = require('fs');
 const path = require('path');
 const { HubError } = require('./errors');
+const names = require('./names');
 const validate = require('./lib/validate');
 const { commitRevision, findRevision } = require('./lib/revisions');
 const { limitOrDefault, clampOffset } = require('./lib/listing');
@@ -717,11 +718,12 @@ function insert(db, f, { slug, public_id = null, published = 0, source, actor })
 }
 
 // A new project (unpublished). The slug is the one given or one made from the title, with -2, -3 ... if taken.
-function create(db, input, actor, { admin = false, file } = {}) {
+function create(db, input, actor, { admin = false, file, visible = null, anyName = false } = {}) {
     const given = input || {};
     guardAdminOnly(given, admin);
     const f = build(given, DEFAULTS, { allow: ['slug', 'published'], db });
     if (!f.title) throw fieldErr('bad_title', 'title is required (1 to 120 characters).', 'title');
+    f.collaborators = names.resolve(db, 'projects', f.collaborators, { anyName: admin || anyName, visible });
     return db.transaction(() => {
         let slug;
         if (given.slug != null && given.slug !== '') {
@@ -733,6 +735,7 @@ function create(db, input, actor, { admin = false, file } = {}) {
         const r = insert(db, f, { slug, source: 'create', actor });
         require('./entityBridge').linkProjects(db, actor, { only: slug });
         const published = 'published' in given ? applyPublished(db, { id: r.id, public_id: null }, given.published, { file }) : 0;
+        names.sync(db, 'projects', slug, f.collaborators, { visible });
         return { status: 'created', id: r.id, slug, rev: r.rev, ...(published ? { published } : {}) };
     })();
 }
@@ -763,7 +766,7 @@ function nextPublicId(db, { file } = {}) {
 
 const PUBLIC_LOCKED = 'This project is published: only the dashboard changes its public fields (title, summary, page, tech, categories, date, image, video, links, doi, extras).';
 
-function update(db, ref, input, actor, { admin = false, file } = {}) {
+function update(db, ref, input, actor, { admin = false, file, visible = null, anyName = false } = {}) {
     const given = input || {};
     guardAdminOnly(given, admin);
     refuseKind(given, db);
@@ -772,6 +775,8 @@ function update(db, ref, input, actor, { admin = false, file } = {}) {
         const row = need(db, ref);
         const was = editable(row);
         const f = build(given, was, { allow: ['published'], db });
+        const named = 'collaborators' in given;
+        if (named) f.collaborators = names.resolve(db, 'projects', f.collaborators, { stored: was.collaborators, anyName: admin || anyName, visible });
         const changed = FIELDS.filter((k) => !same(f[k], was[k]));
         if (!admin && row.published && changed.some((k) => PUBLIC_FIELDS.includes(k))) throw bad('published_locked', PUBLIC_LOCKED, 403);
         let publishedNow = null;
@@ -779,6 +784,7 @@ function update(db, ref, input, actor, { admin = false, file } = {}) {
             const to = applyPublished(db, row, given.published, { file });
             if (to !== (row.published ? 1 : 0)) { publishedNow = to; changed.push('published'); }
         }
+        if (named) names.sync(db, 'projects', row.slug, f.collaborators, { visible });
         if (!changed.length) return { status: 'unchanged', id: row.id, slug: row.slug, rev: row.current_rev };
         write(db, row.id, f);
         const rev = commit(db, row.id, { source: publishedNow != null && changed.length === 1 ? 'publish' : 'edit', actor, note: given.note ? String(given.note).slice(0, 200) : null });
@@ -903,7 +909,7 @@ function getCard(db, ref, { includeNotes = false, includePage = false } = {}) {
 }
 
 // Puts the project back to how it was at `rev` (default: as it is now). `published`, `public_id` and the slug never move.
-function restore(db, ref, rev, actor, { admin = false } = {}) {
+function restore(db, ref, rev, actor, { admin = false, visible = null } = {}) {
     return db.transaction(() => {
         const row = need(db, ref);
         const target = rev == null || rev === '' ? row.current_rev : toId(rev);
@@ -918,6 +924,7 @@ function restore(db, ref, rev, actor, { admin = false } = {}) {
         if (!changed.length) return { status: 'unchanged', id: row.id, slug: row.slug, rev: row.current_rev };
         if (!admin && row.published && changed.some((k) => PUBLIC_FIELDS.includes(k))) throw bad('published_locked', PUBLIC_LOCKED, 403);
         write(db, row.id, was);
+        if (changed.includes('collaborators')) names.sync(db, 'projects', row.slug, was.collaborators, { visible });
         return { status: 'updated', id: row.id, slug: row.slug, rev: commit(db, row.id, { source: 'restore', actor, note: `Restored revision ${old.rev}` }), fields: changed };
     })();
 }

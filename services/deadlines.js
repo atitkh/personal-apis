@@ -25,6 +25,7 @@
 // It is never in audit rows (auditDetail names fields only), errors or stats(). Notes and amounts stay out of
 // audit rows and the briefing too.
 const { HubError } = require('./errors');
+const names = require('./names');
 const { today, dayDiff } = require('./briefing');
 const { hubTz } = require('./lib/tz');
 const validate = require('./lib/validate');
@@ -312,25 +313,30 @@ const auditDetail = (result) => {
     return out;
 };
 
-function create(db, input, actor) {
+function create(db, input, actor, { admin = false, visible = null } = {}) {
     const f = build(input);
+    f.issuer = names.resolve(db, 'deadlines', f.issuer, { anyName: admin, visible });
     return db.transaction(() => {
         checkTrip(db, f, null);
         const at = stamp();
         const id = Number(db.prepare(`INSERT INTO deadlines (${FIELDS.join(', ')}, current_rev, created_at, updated_at, updated_by)
             VALUES (${FIELDS.map((k) => `@${k}`).join(', ')}, 0, @at, @at, @actor)`).run({ ...f, at, actor: who(actor) }).lastInsertRowid);
+        names.sync(db, 'deadlines', id, f.issuer, { visible });
         return { status: 'created', id, title: f.title, rev: commit(db, id, { source: 'create', actor }) };
     })();
 }
 
-function update(db, id, input, actor) {
+function update(db, id, input, actor, { admin = false, visible = null } = {}) {
     const given = input || {};
     if (!Object.keys(given).some((k) => FIELDS.includes(k))) throw bad('bad_request', `Send at least one of: ${FIELDS.join(', ')}.`);
     return db.transaction(() => {
         const row = need(db, id);
         const f = build(given, row);
         const was = editable(row);
+        const named = 'issuer' in given;
+        if (named) f.issuer = names.resolve(db, 'deadlines', f.issuer, { stored: was.issuer, anyName: admin, visible });
         const changed = FIELDS.filter((k) => f[k] !== was[k]);
+        if (named) names.sync(db, 'deadlines', row.id, f.issuer, { visible });
         if (!changed.length) return { status: 'unchanged', id: row.id, title: row.title, rev: row.current_rev };
         checkTrip(db, f, was);
         write(db, row.id, f);
@@ -371,7 +377,7 @@ function end(db, id, actor) {
 }
 
 // Puts the item back to how it was at `rev`, as a new revision.
-function restore(db, id, rev, actor) {
+function restore(db, id, rev, actor, { visible = null } = {}) {
     return db.transaction(() => {
         const row = need(db, id);
         const old = findRevision(db, REVISIONS, row.id, rev);
@@ -383,6 +389,7 @@ function restore(db, id, rev, actor) {
         const changed = FIELDS.filter((k) => was[k] !== now[k]);
         if (!changed.length) return { status: 'unchanged', id: row.id, title: row.title, rev: row.current_rev };
         write(db, row.id, was);
+        if (changed.includes('issuer')) names.sync(db, 'deadlines', row.id, was.issuer, { visible });
         if (row.status === 'done' && was.status === 'active') db.prepare('UPDATE deadlines SET done_at = NULL WHERE id = ?').run(row.id);
         return { status: 'updated', id: row.id, title: was.title, rev: commit(db, row.id, { source: 'restore', actor, note: `Restored revision ${old.rev}` }), fields: changed };
     })();

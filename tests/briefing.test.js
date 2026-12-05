@@ -208,7 +208,7 @@ describe('briefing: deadlines hook', () => {
 
     const collect = (o = {}) => briefing.collect(conn, { now: NOW, ...o });
     // Today in Chicago is 2026-11-11.
-    const add = (extra) => deadlines.create(conn, { title: 'Passport renewal', kind: 'document', due_date: '2026-12-30', ...extra }, 'tester').id;
+    const add = (extra) => deadlines.create(conn, { title: 'Passport renewal', kind: 'document', due_date: '2026-12-30', ...extra }, 'tester', { admin: true }).id;
     const all = (out) => [...out.attention, ...out.upcoming];
 
     test('windows are per item: urgent, attention, and upcoming only inside the horizon', () => {

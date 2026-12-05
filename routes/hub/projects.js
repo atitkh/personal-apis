@@ -8,6 +8,7 @@
 // dashboard's (403 admin_only). The public fields of a published project cannot be changed here either (403 published_locked).
 // Changes are audited with projects.auditDetail: id, rev and field names, never titles, paths or notes.
 const express = require('express');
+const briefing = require('../../services/briefing');
 const projects = require('../../services/projects');
 const projectsGitea = require('../../services/projectsGitea');
 const { keyChanged } = require('../lib/changed');
@@ -36,7 +37,7 @@ module.exports = (handle) => {
     }));
 
     router.post('/', write, handle((req, res, conn) => {
-        changed(req, res, conn, 'project_created', projects.create(conn, req.body, req.apiKey.name), 201);
+        changed(req, res, conn, 'project_created', projects.create(conn, req.body, req.apiKey.name, { visible: briefing.visibleDomainsFor(conn, req.apiKey) }), 201);
     }));
 
     router.get('/:slug', read, handle((req, res, conn) => {
@@ -57,7 +58,7 @@ module.exports = (handle) => {
     }));
 
     router.patch('/:slug', write, handle((req, res, conn) => {
-        changed(req, res, conn, 'project_updated', projects.update(conn, req.params.slug, req.body, req.apiKey.name));
+        changed(req, res, conn, 'project_updated', projects.update(conn, req.params.slug, req.body, req.apiKey.name, { visible: briefing.visibleDomainsFor(conn, req.apiKey) }));
     }));
 
     router.post('/:slug/note', write, handle((req, res, conn) => {
@@ -65,7 +66,7 @@ module.exports = (handle) => {
     }));
 
     router.post('/:slug/restore', write, handle((req, res, conn) => {
-        changed(req, res, conn, 'project_restored', projects.restore(conn, req.params.slug, (req.body || {}).rev, req.apiKey.name));
+        changed(req, res, conn, 'project_restored', projects.restore(conn, req.params.slug, (req.body || {}).rev, req.apiKey.name, { visible: briefing.visibleDomainsFor(conn, req.apiKey) }));
     }));
 
     return router;
