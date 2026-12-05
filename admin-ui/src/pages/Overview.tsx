@@ -4,7 +4,7 @@ import { useQuery, UseQueryResult } from '@tanstack/react-query';
 import {
   IconActivity, IconAlertTriangle, IconBook2, IconCircleCheck, IconDatabase, IconFolders, IconKey, IconRobot, IconSettings, IconShieldCheck,
 } from '@tabler/icons-react';
-import { ChannelBoard } from '../components/channels';
+import { AccessSummary } from '../components/channels';
 import { Fragment, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
@@ -268,7 +268,7 @@ export function Overview() {
   return (
     <Stack gap="lg">
       <PageHeader title="Overview" description={today} />
-      <ChannelBoard />
+      <AccessSummary />
       <Stats q={overview} projects={projects} />
       <Grid gutter="md">
         <Grid.Col span={{ base: 12, lg: 8 }}><Calls /></Grid.Col>

@@ -16,7 +16,7 @@ export const CATALOGUE = [
         title: 'Links',
         scopes: [
             { scope: 'links:read', label: 'Read', text: 'See which records are linked to a record (a preference for a trip, a deadline for a flight), through the agent endpoint and /hub. Links to domains the key cannot read are only counted.' },
-            { scope: 'links:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). Lets an agent add and take away links between records of domains it can read. The records themselves never change.', write: true },
+            { scope: 'links:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write under Agents, Access). Lets an agent add and take away links between records of domains it can read. The records themselves never change.', write: true },
             { scope: 'links:api-write', label: 'API write', text: 'Write through the API (jobs and scripts). Add and remove links through the /hub REST API.', write: true },
         ],
     },
@@ -39,7 +39,7 @@ export const CATALOGUE = [
         title: 'Digests',
         scopes: [
             { scope: 'digests:read', label: 'Read', text: 'Read daily and weekly digests and search their text, through the agent endpoint and /hub.' },
-            { scope: 'digests:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). Correct the text of an existing digest through the agent endpoint. Every earlier version is kept.', write: true },
+            { scope: 'digests:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write under Agents, Access). Correct the text of an existing digest through the agent endpoint. Every earlier version is kept.', write: true },
             { scope: 'digests:publish', label: 'Publish', text: 'Store new generated digests through the agent endpoint, as the nightly job does.', write: true },
             { scope: 'digests:api-write', label: 'API write', text: 'Write through the API (jobs and scripts). Create, edit and restore digests through the /hub REST API (the nightly job uses this).', write: true },
         ],
@@ -57,7 +57,7 @@ export const CATALOGUE = [
         scopes: [
             { scope: 'places:read', label: 'Read', text: 'Read your places and their rules (these include your home address) and ask which place a location is, through the agent endpoint and /hub.' },
             { scope: 'places:suggest', label: 'Suggest', text: 'File a street that no place claims yet into the "needs a name" queue, through the agent endpoint (write mode) and /hub. It cannot change any place.', write: true },
-            { scope: 'places:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). Lets an agent add new places and change existing ones (name, kind, notes and rules) through the agent endpoint. Every earlier version is kept; deleting, restoring and naming the queue stay with you.', write: true },
+            { scope: 'places:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write under Agents, Access). Lets an agent add new places and change existing ones (name, kind, notes and rules) through the agent endpoint. Every earlier version is kept; deleting, restoring and naming the queue stay with you.', write: true },
             { scope: 'places:api-write', label: 'API write', text: 'Write through the API (jobs and scripts). Create, edit, restore and delete places, and accept or dismiss suggestions, through the /hub REST API. It does not let an agent edit through the agent endpoint.', write: true },
         ],
     },
@@ -67,7 +67,7 @@ export const CATALOGUE = [
         scopes: [
             { scope: 'flights:read', label: 'Read', text: 'Read your flights (booking references included), trips, upcoming flights and the Passport stats through /hub.' },
             { scope: 'flights:suggest', label: 'Suggest', text: 'File a found flight (from email, the calendar or an agent) into the review queue, through the agent endpoint (write mode) and /hub. It cannot change any flight; accepting and dismissing stay with you.', write: true },
-            { scope: 'flights:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). Lets an agent add flights, change existing ones and ask the data sources for fresh flight data (refresh) through the agent endpoint. Every earlier version is kept; restoring and the review queue stay with you.', write: true },
+            { scope: 'flights:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write under Agents, Access). Lets an agent add flights, change existing ones and ask the data sources for fresh flight data (refresh) through the agent endpoint. Every earlier version is kept; restoring and the review queue stay with you.', write: true },
             { scope: 'flights:api-write', label: 'API write', text: 'Write through the API (jobs and scripts). Add and change flights and trips, restore older versions, change the flights settings and data sources, and ask the data sources for fresh flight data (refresh), through the /hub REST API. Needs Read as well.', write: true },
             { scope: 'flights:observe', label: 'Observe', text: 'Report what a data source read about a flight (gate, terminal, times, delay from status mails) through /hub; the hub merges it unless you locked that field. Needs Read as well. It cannot change anything else.', write: true },
         ],
@@ -77,7 +77,7 @@ export const CATALOGUE = [
         title: 'Deadlines',
         scopes: [
             { scope: 'deadlines:read', label: 'Read', text: 'Read your deadlines (documents, insurance, licences, subscriptions, bills and tasks) with days left, through the agent endpoint and /hub. Reference numbers are private: /hub answers one item with its number, and agents never see it unless they ask for one item and have this scope.' },
-            { scope: 'deadlines:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). Lets an agent add deadlines, change them, mark them done (a repeating one moves to its next date) and end them, through the agent endpoint. It does not let an agent restore older versions. It needs Read as well to see anything.', write: true },
+            { scope: 'deadlines:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write under Agents, Access). Lets an agent add deadlines, change them, mark them done (a repeating one moves to its next date) and end them, through the agent endpoint. It does not let an agent restore older versions. It needs Read as well to see anything.', write: true },
             { scope: 'deadlines:api-write', label: 'API write', text: 'Write through the API (jobs and scripts). Add and change deadlines, mark them done or ended, and restore older versions, through the /hub REST API. It does not let an agent edit through the agent endpoint; that is Edit. It needs Read as well, because the answer is the deadline.', write: true },
         ],
     },
@@ -86,7 +86,7 @@ export const CATALOGUE = [
         title: 'Trips',
         scopes: [
             { scope: 'trips:read', label: 'Read', text: 'Read your trips (where, when, what kind, days to go) with their flights, deadlines and items, and the suggested trips made from flights with no trip, through /hub and the agent endpoint. Booking references, deadline reference numbers and amounts are never part of a trip; item references only when asked for.' },
-            { scope: 'trips:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). Lets an agent add trips, change them, link or unlink flights and add, change or remove trip items, through the agent endpoint. Restoring, deleting, and accepting or dismissing suggested trips stay with you (the dashboard only). It needs Read as well to see anything.', write: true },
+            { scope: 'trips:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write under Agents, Access). Lets an agent add trips, change them, link or unlink flights and add, change or remove trip items, through the agent endpoint. Restoring, deleting, and accepting or dismissing suggested trips stay with you (the dashboard only). It needs Read as well to see anything.', write: true },
             { scope: 'trips:api-write', label: 'API write', text: 'Write through the API (jobs and scripts). Add and change trips, restore older versions, link or unlink flights and add, change or remove trip items, through the /hub REST API. Deleting a trip and accepting or dismissing suggested trips stay with you (the dashboard only). It needs Read as well, because the answer is the trip.', write: true },
         ],
     },
@@ -95,7 +95,7 @@ export const CATALOGUE = [
         title: 'Preferences',
         scopes: [
             { scope: 'preferences:read', label: 'Read', text: 'Read your preferences (seat, call hours, favourite airline, food and so on) through the agent endpoint and /hub. They are plain facts; passwords, numbers and keys are refused when stored.' },
-            { scope: 'preferences:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). Lets an agent set preferences (create or change them by area and key) and unset them, through the agent endpoint. Unset hides a preference and keeps its history. It does not let an agent restore older versions. It needs Read as well to see anything.', write: true },
+            { scope: 'preferences:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write under Agents, Access). Lets an agent set preferences (create or change them by area and key) and unset them, through the agent endpoint. Unset hides a preference and keeps its history. It does not let an agent restore older versions. It needs Read as well to see anything.', write: true },
             { scope: 'preferences:api-write', label: 'API write', text: 'Write through the API (jobs and scripts). Add and change preferences, unset them and restore older versions, through the /hub REST API. It does not let an agent edit through the agent endpoint; that is Edit. It needs Read as well, because the answer is the preference.', write: true },
         ],
     },
@@ -104,7 +104,7 @@ export const CATALOGUE = [
         title: 'Notes',
         scopes: [
             { scope: 'notes:read', label: 'Read', text: 'Read your notes (title, kind, tags and the markdown text, with the records they link to) through the agent endpoint and /hub, and find them in search.' },
-            { scope: 'notes:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). Lets an agent add notes, append text to a note and change a note. Every earlier version is kept; it cannot delete or restore.' },
+            { scope: 'notes:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write under Agents, Access). Lets an agent add notes, append text to a note and change a note. Every earlier version is kept; it cannot delete or restore.' },
             { scope: 'notes:api-write', label: 'API write', text: 'Write through the API (jobs and scripts). Add and change notes and restore older versions, through the /hub REST API. It cannot delete a note; that is done at the dashboard.' },
         ],
     },
@@ -114,7 +114,7 @@ export const CATALOGUE = [
         scopes: [
             { scope: 'entities:read', label: 'Read', text: 'Read your entities (the people, projects, organizations and topics your records are linked to: name, other names, notes) through the agent endpoint and /hub, and look a name up.' },
             { scope: 'entities:suggest', label: 'Suggest', text: 'File a name that is not an entity yet into the review queue, through the agent endpoint (write mode) and /hub. It cannot create or change any entity; accepting and dismissing stays with you.', write: true },
-            { scope: 'entities:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). Lets an agent add entities and change them (name, aliases, notes), through the agent endpoint. Earlier versions are kept. It cannot delete or restore an entity. It needs Read as well to see anything.', write: true },
+            { scope: 'entities:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write under Agents, Access). Lets an agent add entities and change them (name, aliases, notes), through the agent endpoint. Earlier versions are kept. It cannot delete or restore an entity. It needs Read as well to see anything.', write: true },
             { scope: 'entities:api-write', label: 'API write', text: 'Write through the API (jobs and scripts). Add and change entities and restore older versions, through the /hub REST API. It cannot delete an entity; that is done at the dashboard. It needs Read as well, because the answer is the entity.', write: true },
         ],
     },
@@ -123,7 +123,7 @@ export const CATALOGUE = [
         title: 'Projects',
         scopes: [
             { scope: 'projects:read', label: 'Read', text: 'Read your projects (status, next step, where the code lives per machine, repos, where it runs, run and test commands, working notes, and the public page text) through the agent endpoint and /hub, and look up where a project is. It cannot change whether a project is published.' },
-            { scope: 'projects:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). Lets an agent add projects, change their private fields, status, next step and notes, and append notes. Public fields (title, summary, page, tech, links ...) only while a project is unpublished. It can never publish, unpublish or delete.' },
+            { scope: 'projects:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write under Agents, Access). Lets an agent add projects, change their private fields, status, next step and notes, and append notes. Public fields (title, summary, page, tech, links ...) only while a project is unpublished. It can never publish, unpublish or delete.' },
             { scope: 'projects:api-write', label: 'API write', text: 'Write through the API (jobs and scripts). Add and change projects and restore older versions through the /hub REST API, with the same limits as the agent tool: no publish switch, no changes to the public fields of a published project, no delete (the dashboard does those).' },
         ],
     },
@@ -132,7 +132,7 @@ export const CATALOGUE = [
         title: 'Machines',
         scopes: [
             { scope: 'machines:read', label: 'Read', text: 'Read your machines (role, operating system, CPU, RAM, GPU, storage, site, owner, access notes, and whether Tailscale says it is online) and which projects live or run on each, through the agent endpoint and /hub. It never shows network addresses.' },
-            { scope: 'machines:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). Lets an agent change the fields of a machine. It cannot rename, add or delete one: machines follow their entity.' },
+            { scope: 'machines:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write under Agents, Access). Lets an agent change the fields of a machine. It cannot rename, add or delete one: machines follow their entity.' },
             { scope: 'machines:api-write', label: 'API write', text: 'Write through the API (jobs and scripts). Change the fields of a machine and restore older versions through the /hub REST API. It needs Read as well, because the answer is the machine. There is no delete.', write: true },
         ],
     },
@@ -142,7 +142,7 @@ export const CATALOGUE = [
         note: 'Unpublished research: a key with "*" (everything) does not get it. Grant Papers: everything or the scopes below on purpose.',
         scopes: [
             { scope: 'papers:read', label: 'Read', text: 'Read your papers (status, venue, deadline, co-authors, brief, log, linked projects) and their files (the paper text, context, notes: tree, read, search, history, citation check) through the agent endpoint and /hub.' },
-            { scope: 'papers:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). Lets an agent change a paper\'s facts and brief, add log entries, and edit, create, move, delete and restore paper files. Every file change is a git commit by the key, so nothing is lost. It cannot delete a paper or change its Overleaf link.', write: true },
+            { scope: 'papers:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write under Agents, Access). Lets an agent change a paper\'s facts and brief, add log entries, and edit, create, move, delete and restore paper files. Every file change is a git commit by the key, so nothing is lost. It cannot delete a paper or change its Overleaf link.', write: true },
             { scope: 'papers:api-write', label: 'API write', text: 'Write through the API (jobs and scripts). Add and change papers and restore older versions through the /hub REST API. It needs Read as well. No file access and no delete (the dashboard deletes records).', write: true },
         ],
     },
@@ -153,7 +153,7 @@ export const CATALOGUE = [
         scopes: [
             { scope: 'lifelog:push', label: 'Push', text: 'Add observations (what a camera, glasses, a sensor or a voice note saw or heard, as text) through POST /hub/lifelog/observations, only under the key\'s own name as the source. It cannot read anything back or change anything. Give this to capture devices and bridges.', write: true },
             { scope: 'lifelog:read', label: 'Read', text: 'Read the lifelog: days, episodes (meals, walks, sleep, places) and the raw observations, through /hub (and the agent endpoint once it has a lifelog tool).' },
-            { scope: 'lifelog:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). There is no lifelog agent tool yet. Lets an agent add and change episodes, add observations and link them. Forgetting a time range stays with you (the dashboard only).', write: true },
+            { scope: 'lifelog:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write under Agents, Access). There is no lifelog agent tool yet. Lets an agent add and change episodes, add observations and link them. Forgetting a time range stays with you (the dashboard only).', write: true },
             { scope: 'lifelog:api-write', label: 'API write', text: 'Write through the API (jobs and scripts). Add, change and restore episodes, link observations to them, and push observations under any source name, through the /hub REST API. Forgetting a time range stays with you (the dashboard only). It needs Read as well, because the answer is the episode.', write: true },
         ],
     },

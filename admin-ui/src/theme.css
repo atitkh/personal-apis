@@ -23,3 +23,48 @@ body { background: var(--app-bg); }
   .tab[data-active] { color: var(--mantine-primary-color-filled); font-weight: 600; }
   .mantine-AppShell-main { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
 }
+
+/* Domain access board: each domain is a cable from its data to the agents. */
+.channel { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(160px, 2fr) 70px 260px; grid-template-areas: "name route power mode"; align-items: center; gap: 8px 16px; padding: 10px 12px; border: 1px solid var(--app-border); border-radius: var(--mantine-radius-md); --c: #6e7f8e; }
+.channel[data-hue="amber"] { --c: #b07008; }
+[data-mantine-color-scheme="dark"] .channel[data-hue="amber"] { --c: #e8a93a; }
+.channel[data-hue="cobalt"] { --c: #2b6cb0; }
+[data-mantine-color-scheme="dark"] .channel[data-hue="cobalt"] { --c: #63a4e8; }
+.channel[data-hue="teal"] { --c: #0e8f7e; }
+[data-mantine-color-scheme="dark"] .channel[data-hue="teal"] { --c: #3cc4ae; }
+.channel[data-hue="plum"] { --c: #8a3fa0; }
+[data-mantine-color-scheme="dark"] .channel[data-hue="plum"] { --c: #c483d8; }
+.channel[data-hue="rose"] { --c: #c23b63; }
+[data-mantine-color-scheme="dark"] .channel[data-hue="rose"] { --c: #f08aa6; }
+.channel[data-hue="brick"] { --c: #b5472f; }
+[data-mantine-color-scheme="dark"] .channel[data-hue="brick"] { --c: #e58468; }
+.channel[data-hue="moss"] { --c: #5f7a12; }
+[data-mantine-color-scheme="dark"] .channel[data-hue="moss"] { --c: #a9c95a; }
+.channel[data-hue="sky"] { --c: #1f7ea8; }
+[data-mantine-color-scheme="dark"] .channel[data-hue="sky"] { --c: #6cc4ee; }
+.channel[data-hue="lime"] { --c: #3f8a1f; }
+[data-mantine-color-scheme="dark"] .channel[data-hue="lime"] { --c: #8fd25a; }
+.channel[data-hue="indigo"] { --c: #5b4fc4; }
+[data-mantine-color-scheme="dark"] .channel[data-hue="indigo"] { --c: #a99bff; }
+.ch-name { grid-area: name; min-width: 0; }
+.ch-swatch { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 3px; background: var(--c); }
+.ch-route { grid-area: route; min-width: 0; }
+.ch-power { grid-area: power; }
+.ch-mode { grid-area: mode; }
+.ch-cable { display: flex; align-items: center; height: 18px; font-size: 11px; color: var(--mantine-color-dimmed); }
+.ch-cable span { margin-left: 6px; }
+.ch-plug { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--c); background: var(--c); }
+.ch-wire { flex: 1; height: 4px; background: repeating-linear-gradient(90deg, var(--c) 0 12px, color-mix(in srgb, var(--c) 45%, transparent) 12px 20px); }
+.channel[data-reach="write"] .ch-wire { height: 6px; }
+.channel[data-reach="read"] .ch-wire { background: repeating-linear-gradient(90deg, var(--c) 0 6px, transparent 6px 20px); }
+.channel[data-reach="off"], .channel[data-reach="none"] { border-style: dashed; }
+.channel[data-reach="off"] .ch-cable, .channel[data-reach="none"] .ch-cable { opacity: .35; }
+.channel[data-reach="off"] .ch-wire, .channel[data-reach="none"] .ch-wire { background: linear-gradient(90deg, var(--c) 0 40%, transparent 40% 60%, var(--c) 60%); }
+.channel[data-reach="off"] .ch-dst, .channel[data-reach="none"] .ch-dst { background: transparent; }
+@media (prefers-reduced-motion: no-preference) {
+  .channel[data-reach="read"] .ch-wire, .channel[data-reach="write"] .ch-wire { animation: ch-flow 1.2s linear infinite; }
+}
+@keyframes ch-flow { to { background-position: 20px 0; } }
+@media (max-width: 62em) {
+  .channel { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name power" "route route" "mode mode"; }
+}

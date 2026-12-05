@@ -1,9 +1,10 @@
-import { Alert, Anchor, Badge, Button, Code, CopyButton, Drawer, Group, Skeleton, Stack, Table, Text, TextInput, UnstyledButton } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Code, CopyButton, Drawer, Group, Skeleton, Stack, Table, Tabs, Text, TextInput, UnstyledButton } from '@mantine/core';
 import { IconRobot } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
+import { ChannelBoard } from '../components/channels';
 import { when } from '../components/records';
 import { EmptyState, PageHeader, SectionCard } from '../components/ui';
 import { Key, KeyEditor } from './Keys';
@@ -49,6 +50,8 @@ export function Agents() {
   const url = (path: string) => `${window.location.origin}${path}`;
   const q = useQuery({ queryKey: ['keys', 'agents'], queryFn: () => api<Agents>('/agents') });
   const d = useQuery({ queryKey: ['domains'], queryFn: () => api<{ domains: Domain[] }>('/domains') });
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') === 'keys' ? 'keys' : 'access';
   const [cell, setCell] = useState<{ id: number; tool: string } | null>(null);
   const error = (q.error || d.error) as Error | null;
   const a = q.data;
@@ -59,10 +62,14 @@ export function Agents() {
   const tool = tools.find((t) => t.tool === cell?.tool);
   return (
     <Stack>
-      <PageHeader title="Agents" description="What each key can do through the agent endpoint right now." actions={<Button component={Link} to="/keys?new=1">New key</Button>} />
+      <PageHeader title="Agents" description="What agents may reach, and what each key can do through the agent endpoint." actions={<Button component={Link} to="/keys?new=1">New key</Button>} />
+      <Tabs value={tab} onChange={(v) => setParams(v === 'keys' ? { tab: 'keys' } : {}, { replace: true })} keepMounted={false}>
+        <Tabs.List mb="md"><Tabs.Tab value="access">Access</Tabs.Tab><Tabs.Tab value="keys">Keys and calls</Tabs.Tab></Tabs.List>
+        <Tabs.Panel value="access"><ChannelBoard /></Tabs.Panel>
+        <Tabs.Panel value="keys"><Stack>
       {error && <Alert color="red">{error.message}</Alert>}
       {!a || !d.data ? !error && <Skeleton h={200} /> : <>
-        <SectionCard title="Access" action={<Anchor component={Link} to="/overview" size="sm">Change domain access</Anchor>}>
+        <SectionCard title="Key access" action={<Anchor component={Link} to="/agents?tab=access" size="sm">Change domain access</Anchor>}>
           {!active.length || !tools.length ? <EmptyState icon={IconRobot}>No active keys or tools yet.</EmptyState> : (
             <Table.ScrollContainer minWidth={800}>
               <Table withColumnBorders>
@@ -101,6 +108,8 @@ export function Agents() {
           {a.tools.map((t) => <Text key={t.tool} size="sm"><Code>{t.tool}</Code> ({t.title}): {t.actions.map((x) => x.write ? `${x.name} (changes data, needs ${x.scope})` : x.name).join(', ')}</Text>)}
         </SectionCard>
       </>}
+        </Stack></Tabs.Panel>
+      </Tabs>
       <Drawer opened={!!key && !!tool} onClose={() => setCell(null)} position="right" size="md" title={`${key?.name}: ${tool?.title || tool?.domain}`}>
         {key && tool && <KeyEditor key={`${key.id}:${tool.tool}`} k={key} only={tool.domain} onSaved={() => setCell(null)} />}
       </Drawer>

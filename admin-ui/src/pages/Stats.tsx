@@ -52,7 +52,7 @@ function Section<T extends Off>({ sec, title, takeaway, children }: { sec: T | u
   return (
     <SectionCard title={title} h="auto">
       {!sec ? none('No data.')
-        : sec.skipped ? <Text size="sm" c="dimmed">Turned off. <Anchor component={Link} to="/overview">Turn it on in the Overview</Anchor>.</Text>
+        : sec.skipped ? <Text size="sm" c="dimmed">Turned off. <Anchor component={Link} to="/agents?tab=access">Turn it on under Agents, Access</Anchor>.</Text>
         : sec.error ? <Text size="sm" c="red">Could not work this out: {sec.error}</Text>
         : <Stack gap="xs">{line && <Text size="sm" fw={500}>{line}</Text>}{children(sec)}</Stack>}
     </SectionCard>

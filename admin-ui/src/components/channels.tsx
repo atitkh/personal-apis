@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Badge, Group, Paper, SegmentedControl, Skeleton, Stack, Switch, Text } from '@mantine/core';
+import { Alert, Button, Group, Paper, SegmentedControl, Skeleton, Stack, Switch, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { api } from '../api';
 import { ConfirmModal, type Ask } from './records';
+import { Link } from 'react-router-dom';
 import { SectionCard } from './ui';
 
 interface Domain { name: string; title: string; enabled: boolean; mcpMode: string; mcpTool?: string | boolean | null; confirmOff?: string }
@@ -47,14 +48,35 @@ const grouped = (domains: Domain[]) => {
     .map(([title, names]) => ({ title, rows: domains.filter((d) => names.includes(d.name)) }))
     .filter((g) => g.rows.length);
 };
-// Gray: paused or no access; teal: agents read; orange: agents can change.
-const tone = (d: Domain) => (!d.enabled || !d.mcpTool || d.mcpMode === 'off' ? 'gray' : d.mcpMode === 'write' ? 'orange' : 'teal');
+// One hue per domain, as on the old board.
+const HUES: Record<string, string> = { digests: 'amber', portfolio: 'cobalt', flights: 'teal', places: 'plum', deadlines: 'rose', preferences: 'brick', trips: 'indigo', lifelog: 'moss', entities: 'sky', notes: 'lime', links: 'neutral', projects: 'cobalt', papers: 'plum', machines: 'teal' };
+const reach = (d: Domain) => (!d.enabled ? 'off' : !d.mcpTool ? 'none' : d.mcpMode);
 
-// The power switch and agent access of every domain.
+const useDomains = () => useQuery({ queryKey: ['domains'], queryFn: () => api<{ domains: Domain[] }>('/domains'), refetchInterval: 60_000, refetchOnWindowFocus: true });
+
+// The one-line summary on the Overview.
+export function AccessSummary() {
+  const q = useDomains();
+  const all = q.data?.domains || [];
+  const on = all.filter((d) => d.enabled).length;
+  const writable = all.filter((d) => reach(d) === 'write').length;
+  return (
+    <Paper withBorder p="sm">
+      <Group justify="space-between" gap="sm">
+        <Text size="sm" c={q.error ? 'red' : undefined}>{q.error ? q.error.message : q.data ? `${on} of ${all.length} domains on, ${writable} writable by agents` : 'Loading domain access'}</Text>
+        <Button component={Link} to="/agents?tab=access" variant="default" size="xs">Manage access</Button>
+      </Group>
+    </Paper>
+  );
+}
+
+// The power switch and agent access of every domain: a cable from its data to the agents.
 export function ChannelBoard() {
   const qc = useQueryClient();
   const [ask, setAsk] = useState<Ask | null>(null);
-  const q = useQuery({ queryKey: ['domains'], queryFn: () => api<{ domains: Domain[] }>('/domains'), refetchInterval: 60_000, refetchOnWindowFocus: true });
+  const q = useDomains();
+  // Record counts come from the overview data; the board works without them.
+  const counts = useQuery({ queryKey: ['overview'], queryFn: () => api<{ domains: { name: string; records: number | null; label?: string }[] }>('/overview') });
   const change = useMutation({
     mutationFn: ({ path, body }: { path: string; body: object }) => api(path, { method: 'PUT', body: JSON.stringify(body) }),
     onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ['domains'] }), qc.invalidateQueries({ queryKey: ['overview'] })]),
@@ -70,27 +92,33 @@ export function ChannelBoard() {
     if (mode === 'write' && d.mcpMode !== 'write') setAsk(writeAsk(d, run));
     else run();
   };
+  const data = (d: Domain) => {
+    const c = counts.data?.domains.find((x) => x.name === d.name);
+    return c?.records == null ? 'Data' : `${c.records.toLocaleString()} ${c.records === 1 ? 'record' : 'records'}`;
+  };
   return (
-    <SectionCard title="Channels" description="The switch pauses a domain for every key and visitor; nothing is deleted. The selector sets what agents may do through the MCP endpoint." h="auto">
+    <SectionCard title="Domain access" description="The switch pauses a domain for every key and visitor; nothing is deleted. The selector sets what agents may do through the MCP endpoint." h="auto">
       {q.error && <Alert color="red">{q.error.message}</Alert>}
       {q.isLoading && <Skeleton h={200} />}
-      <Stack gap="md">
+      <Stack gap="lg">
         {grouped(q.data?.domains || []).map((g) => (
           <Stack key={g.title} gap={6} role="group" aria-label={g.title}>
             <Text size="xs" fw={700} tt="uppercase" c="dimmed">{g.title}</Text>
             {g.rows.map((d) => (
-              <Paper key={d.name} withBorder p="xs" style={{ borderLeft: `4px solid var(--mantine-color-${tone(d)}-6)` }}>
-                <Group justify="space-between" gap="sm">
-                  <Stack gap={2} align="flex-start" style={{ flex: '1 1 180px' }}>
-                    <Text size="sm" fw={600}>{d.title}</Text>
-                    <Badge size="sm" variant="light" color={tone(d)} tt="none">{caption(d)}</Badge>
-                  </Stack>
-                  <Switch w={70} color="teal" checked={d.enabled} disabled={change.isPending} onChange={(e) => power(d, e.currentTarget.checked)} aria-label={`${d.title} power`} label={d.enabled ? 'On' : 'Off'} />
-                  <Group w={260} justify="flex-end">
-                    {d.mcpTool ? <SegmentedControl size="xs" color={d.mcpMode === 'off' ? undefined : d.mcpMode === 'write' ? 'orange' : 'teal'} value={d.mcpMode} data={MODES} disabled={change.isPending} onChange={(m) => access(d, m)} aria-label={`Agent access for ${d.title}`} /> : <Text size="xs" c="dimmed">No agent tool</Text>}
-                  </Group>
-                </Group>
-              </Paper>
+              <div key={d.name} className="channel" data-reach={reach(d)} data-hue={HUES[d.name] || 'neutral'}>
+                <div className="ch-name">
+                  <Text size="sm" fw={600}><span className="ch-swatch" aria-hidden="true" />{d.title}</Text>
+                  <Text size="xs" c="dimmed">{data(d)}</Text>
+                </div>
+                <div className="ch-route">
+                  <div className="ch-cable" aria-hidden="true"><i className="ch-plug" /><i className="ch-wire" /><i className="ch-plug ch-dst" /><span>Agents</span></div>
+                  <Text size="xs" c="dimmed">{caption(d)}</Text>
+                </div>
+                <Switch className="ch-power" color="teal" checked={d.enabled} disabled={change.isPending} onChange={(e) => power(d, e.currentTarget.checked)} aria-label={`${d.title} power`} label={d.enabled ? 'On' : 'Off'} />
+                <div className="ch-mode">
+                  {d.mcpTool ? <SegmentedControl size="xs" fullWidth color={d.mcpMode === 'off' ? undefined : d.mcpMode === 'write' ? 'orange' : 'teal'} value={d.mcpMode} data={MODES} disabled={change.isPending} onChange={(m) => access(d, m)} aria-label={`Agent access for ${d.title}`} /> : <Text size="xs" c="dimmed">No agent tool</Text>}
+                </div>
+              </div>
             ))}
           </Stack>
         ))}
