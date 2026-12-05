@@ -5,6 +5,7 @@
 const entities = require('../../entities');
 const suggestions = require('../../entitySuggestions');
 const links = require('../../links');
+const nameIndex = require('../../nameIndex');
 const briefing = require('../../briefing');
 const { ToolError } = require('../util');
 
@@ -63,7 +64,11 @@ module.exports = {
         }
         case 'find': {
             const r = entities.find(db, need(args.name, 'a name'), { kind: args.kind });
-            return { count: r.count, entities: r.entities.map(clean) };
+            // `matches` adds the records that go by the name (a mirrored entity shows as its record), within what the key reads.
+            const visible = briefing.visibleDomainsFor(db, key);
+            const matches = nameIndex.resolve(db, args.name, { visible, kinds: args.kind ? [args.kind] : null })
+                .map((m) => ({ domain: m.domain, id: m.id, name: m.title || m.name, kind: m.kindLabel, ...(m.entityMatched ? { entity_id: Number(m.entityId) } : {}) }));
+            return { count: r.count, entities: r.entities.map(clean), matches };
         }
         case 'suggest': {
             need(args.name, 'a name');

@@ -34,8 +34,8 @@ describe('registry hooks', () => {
         expect(REGISTRY.machines.names(conn)).toMatchObject([{ domain: 'machines', name: 'Box', aliases: ['the box'], kindLabel: 'device' }]);
         expect(REGISTRY.projects.names(conn)[0]).toMatchObject({ name: 'Sample Rig', kindLabel: 'project' });
         expect(REGISTRY.projects.names(conn)[0].aliases).toContain('sample-rig');
-        expect(hits('sample-rig')).toContain('projects:1');
-        expect(hits('on sample rigs')).toContain('papers:1');
+        expect(hits('sample-rig')).toContain('projects:sample-rig');
+        expect(hits('on sample rigs')).toContain('papers:on-sample-rigs');
     });
 });
 
@@ -81,5 +81,44 @@ describe('compare script', () => {
         const r = compare(conn);
         expect(r).toMatchObject({ names: 2, same: 1, differ: [] });
         expect(r.ambiguous).toMatchObject([{ name: 'Twin' }]);
+    });
+});
+
+describe('mirror pairs', () => {
+    const wikiresolve = require('../services/lib/wikiresolve');
+    const projects = require('../services/projects');
+    const stored = () => conn.prepare("SELECT to_domain || ':' || to_id AS t FROM links WHERE rel = 'mentions' ORDER BY t").all().map((r) => r.t);
+    const mirror = () => {
+        const eid = entity('project', 'Atlas');
+        projects.create(conn, { title: 'Atlas' }, 'test');
+        conn.prepare('UPDATE projects SET entity_id = ?').run(eid);
+        return { eid, slug: conn.prepare('SELECT slug FROM projects').get().slug };
+    };
+
+    test('collapse into the record, and the link stays on the entity', () => {
+        const { eid, slug } = mirror();
+        expect(nameIndex.resolve(conn, 'atlas')).toMatchObject([{ domain: 'projects', id: slug, entityId: String(eid), entityMatched: true }]);
+        const note = require('../services/notes').create(conn, { title: 'Src', body: 'x' }, 'test').id;
+        const { res } = wikiresolve.syncMentions(conn, { domain: 'notes', id: String(note) }, '[[Atlas]]', 'test');
+        expect(res.resolved).toMatchObject([{ domain: 'projects', id: slug, title: 'Atlas' }]);
+        expect(res.ambiguous).toEqual([]);
+        expect(stored()).toEqual([`entities:${eid}`]);
+        expect(compare(conn)).toMatchObject({ differ: [], ambiguous: [] });
+    });
+
+    test('without the record domain the entity answers; without entities nothing does', () => {
+        const { eid } = mirror();
+        expect(hits('atlas', { visible: ['entities'] })).toEqual([`entities:${eid}`]);
+        expect(wikiresolve.resolveBody(conn, '[[Atlas]]', { visible: ['projects'] }).unresolved).toEqual(['Atlas']);
+    });
+
+    test('a real clash is reported with every match and its type', () => {
+        const { eid, slug } = mirror();
+        const topic = entity('topic', 'Atlas');
+        const res = wikiresolve.resolveBody(conn, '[[Atlas]]');
+        expect(res.ambiguous).toMatchObject([{ target: 'Atlas', candidates: 2 }]);
+        expect(res.ambiguous[0].matches.map((m) => `${m.domain}:${m.id}:${m.kind}`)).toEqual([`entities:${topic}:topic`, `projects:${slug}:project`]);
+        expect(wikiresolve.walk(conn, '[[Atlas]]').targets[0].domain).toBe('entities');
+        expect([String(eid), String(topic)]).toContain(wikiresolve.walk(conn, '[[Atlas]]').targets[0].id);
     });
 });

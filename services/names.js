@@ -3,6 +3,7 @@
 // An agent (API key) may not write a NEW name that matches no entity; the dashboard (and import scripts) may. A value
 // already stored on the record stays accepted, so unrelated edits keep working. Nothing here creates an entity.
 const links = require('./links');
+const nameIndex = require('./nameIndex');
 const { HubError } = require('./errors');
 
 const SPECS = {
@@ -27,13 +28,13 @@ const aliasesOf = (row) => { try { const a = JSON.parse(row.aliases); return Arr
 const candidates = (db, kinds) => db.prepare(`SELECT id, kind, name, aliases FROM entities WHERE kind IN (${kinds.map(() => '?').join(', ')}) ORDER BY id`)
     .all(...kinds).map((r) => ({ id: r.id, kind: r.kind, name: r.name, aliases: aliasesOf(r) }));
 
-// The entities a value means: those with that name, else those with that alias. Kinds are tried in order.
-function matching(all, value, kinds) {
-    const v = fold(value);
-    for (const test of [(e) => fold(e.name) === v, (e) => e.aliases.some((a) => fold(a) === v)]) {
+// The entities a value means (from the name index): those with that name, else those with that alias. Kinds are tried in order.
+function matching(db, all, value, kinds) {
+    const found = nameIndex.resolve(db, value, { kinds, visible: ['entities'] });
+    for (const isAlias of [false, true]) {
         for (const kind of kinds) {
-            const hit = all.filter((e) => e.kind === kind && test(e));
-            if (hit.length) return hit;
+            const ids = new Set(found.filter((m) => m.isAlias === isAlias && m.kindLabel === kind).map((m) => m.id));
+            if (ids.size) return all.filter((e) => ids.has(String(e.id)));
         }
     }
     return [];
@@ -73,7 +74,7 @@ function resolve(db, domain, value, { stored = null, anyName = false, visible = 
     const all = candidates(db, kinds);
     const kept = new Set(asList(stored).map(fold));
     const one = (v) => {
-        const hit = matching(all, v, kinds);
+        const hit = matching(db, all, v, kinds);
         if (hit.length === 1) return hit[0].name;
         if (anyName || kept.has(fold(v))) return v;
         const matches = sees(visible, 'entities') ? (hit.length ? hit.map((e) => e.name) : closeMatches(all, v)) : [];
@@ -91,7 +92,7 @@ function sync(db, domain, id, value, { visible = null } = {}) {
     if (!sees(visible, domain) || !sees(visible, 'entities')) return;
     const { kinds, rel } = SPECS[domain];
     const all = candidates(db, kinds);
-    const wanted = new Set(asList(value).map((v) => matching(all, v, kinds)).filter((h) => h.length === 1).map((h) => String(h[0].id)));
+    const wanted = new Set(asList(value).map((v) => matching(db, all, v, kinds)).filter((h) => h.length === 1).map((h) => String(h[0].id)));
     const mine = db.prepare("SELECT id, to_id FROM links WHERE from_domain = ? AND from_id = ? AND to_domain = 'entities' AND rel = ? AND actor = ?")
         .all(domain, String(id), rel, SYNC_ACTOR);
     for (const l of mine) if (!wanted.has(l.to_id)) links.remove(db, l.id);
@@ -115,7 +116,7 @@ function unmatched(db) {
             let values = asList(r.value);
             if (list) { try { values = asList(JSON.parse(r.value || '[]')); } catch (e) { values = []; } }
             for (const value of values) {
-                if (!matching(all, value, kinds).length) out.push({ field: `${domain}.${field}`, record: { domain, id: String(r.id), title: r.title }, value });
+                if (!matching(db, all, value, kinds).length) out.push({ field: `${domain}.${field}`, record: { domain, id: String(r.id), title: r.title }, value });
             }
         }
     }

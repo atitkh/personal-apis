@@ -22,6 +22,7 @@ const { HubError } = require('./errors');
 const validate = require('./lib/validate');
 const wikilinks = require('./lib/wikilinks');
 const wikiresolve = require('./lib/wikiresolve');
+const nameIndex = require('./nameIndex');
 const { needRow, commitRevision, findRevision } = require('./lib/revisions');
 const { limitOrDefault, clampOffset } = require('./lib/listing');
 const { needConfirm, count } = require('./lib/remove');
@@ -259,12 +260,11 @@ function resolvePending(db, title, actor) {
     for (const n of rows) syncLinks(db, n, n.body, actor);
 }
 
-// Titles used in notes that no note or entity answers to (any more), with how many notes use each. Admin and notes:read.
+// Titles used in notes that no record answers to (any more), with how many notes use each. Admin and notes:read.
 function missing(db, { limit = 100 } = {}) {
     const rows = db.prepare(`SELECT u.key, MIN(u.target) AS target, COUNT(DISTINCT u.note_id) AS count FROM note_unresolved u
         JOIN notes n ON n.id = u.note_id AND n.removed_at IS NULL GROUP BY u.key ORDER BY count DESC, u.key LIMIT 400`).all();
-    const gone = (k) => !db.prepare('SELECT 1 FROM notes WHERE title = ? COLLATE NOCASE AND removed_at IS NULL').get(k)
-        && !db.prepare('SELECT 1 FROM entities WHERE name = @n COLLATE NOCASE OR EXISTS (SELECT 1 FROM json_each(aliases) WHERE value = @n COLLATE NOCASE)').get({ n: k });
+    const gone = (k) => !nameIndex.resolve(db, k).length;
     const out = [];
     for (const r of rows) {
         if (!gone(r.key)) continue;

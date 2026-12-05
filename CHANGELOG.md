@@ -6,6 +6,8 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 ## Unreleased
 
 ### Changed
+
+- Name index S2: wikilinks, name fields and MCP `entities find` resolve through the name index; a mirror entity shows as its record. Stored link targets are unchanged.
 - Paper co-authors, project collaborators, machine owner and deadline issuer are stored under the matching entity's name (by name or alias) and linked to it. API keys and agents can no longer write a new name that matches no entity (`unknown_name`); the dashboard can. Papers also accept a linked project by exact title.
 
 ### Added
