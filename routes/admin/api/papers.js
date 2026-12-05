@@ -25,7 +25,10 @@ module.exports = (api) => {
     api.get('/papers', handler((req, res, conn) => {
         const { status, tag, project, q, limit, offset } = req.query;
         const out = papers.list(conn, { status, tag, project, q, limit: limit || 500, offset });
-        for (const row of out.papers || []) row.open_conflicts = papersOverleaf.conflictsOf(conn, row.slug).length; // saved state only, no git
+        for (const row of out.papers || []) {
+            row.open_conflicts = papersOverleaf.conflictsOf(conn, row.slug).length; // saved state only, no git
+            row.has_overleaf = !!papers.get(conn, row.slug).overleaf?.project_id;
+        }
         res.json({ ...out, totals: papers.boardStats(conn).totals });
     }));
 

@@ -31,6 +31,7 @@ interface Paper {
   tags: string[];
   co_authors: number;
   open_conflicts?: number;
+  has_overleaf?: boolean;
 }
 interface Repo {
   configured?: boolean;
@@ -62,6 +63,11 @@ export function DeadlineBadge({ p }: { p: { status: string; deadline: string | n
   const color = !open || n == null || n > 30 ? 'gray' : n < 0 ? 'red' : 'orange';
   const words = n == null ? p.deadline : n < 0 ? `Passed ${days(-n)} ago` : n === 0 ? 'Due today' : `${days(n)} left`;
   return <Badge size="sm" variant="light" color={color} tt="none" title={deadlineWords(p) ?? undefined}>{words}</Badge>;
+}
+
+// Whether the paper is linked to an Overleaf project. Not having one is normal, so it stays quiet.
+function OverleafMark({ linked }: { linked?: boolean }) {
+  return <Badge size="sm" w="fit-content" variant={linked ? 'light' : 'outline'} color={linked ? 'green' : 'gray'} tt="none">{linked ? 'Overleaf' : 'No Overleaf'}</Badge>;
 }
 
 function RepoStatus({ r }: { r: Repo }) {
@@ -116,6 +122,7 @@ function PaperCard({ p }: { p: Paper }) {
             <DeadlineBadge p={p} />
           </Group>
         )}
+        <OverleafMark linked={p.has_overleaf} />
         {!!p.open_conflicts && <Badge size="sm" color="yellow" variant="light" tt="none">Overleaf conflict{p.open_conflicts > 1 ? ` ×${p.open_conflicts}` : ''}</Badge>}
         {p.tags.length > 0 && <Group gap={4}>{p.tags.map((t) => <Badge key={t} size="xs" variant="light" color="gray">{t}</Badge>)}</Group>}
         {p.co_authors > 0 && <Text size="xs" c="dimmed">{p.co_authors} {p.co_authors === 1 ? 'co-author' : 'co-authors'}</Text>}
@@ -131,7 +138,7 @@ function PaperTable({ items }: { items: Paper[] }) {
       <Table.ScrollContainer minWidth={760}>
         <Table verticalSpacing="sm" horizontalSpacing="md">
           <Table.Thead>
-            <Table.Tr>{['Paper', 'Status', 'Venue', 'Deadline', 'Next step', 'Tags'].map((h) => <Table.Th key={h}>{h}</Table.Th>)}</Table.Tr>
+            <Table.Tr>{['Paper', 'Status', 'Venue', 'Deadline', 'Overleaf', 'Next step', 'Tags'].map((h) => <Table.Th key={h}>{h}</Table.Th>)}</Table.Tr>
           </Table.Thead>
           <Table.Tbody>
             {items.map((p) => {
@@ -148,6 +155,7 @@ function PaperTable({ items }: { items: Paper[] }) {
                     <Text size="xs" c="dimmed">{p.deadline || '-'}</Text>
                     <DeadlineBadge p={p} />
                   </Table.Td>
+                  <Table.Td><OverleafMark linked={p.has_overleaf} /></Table.Td>
                   <Table.Td maw={380}><Text size="sm" lineClamp={2}>{p.next_step || '-'}</Text></Table.Td>
                   <Table.Td><Text size="xs" c="dimmed">{p.tags.map((t) => `#${t}`).join(' ')}</Text></Table.Td>
                 </Table.Tr>

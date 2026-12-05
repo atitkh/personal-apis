@@ -109,6 +109,7 @@ function PaperView({ slug }: { slug: string }) {
       <PageHeader title={p.title}
         badges={<>
           <Badge variant="light" color={statusColor}>{statusLabel}</Badge>
+          <Badge variant={p.overleaf?.project_id ? 'light' : 'outline'} color={p.overleaf?.project_id ? 'green' : 'gray'} tt="none">{p.overleaf?.project_id ? 'Overleaf' : 'No Overleaf'}</Badge>
           {!!p.open_conflicts && <Badge variant="light" color="yellow" tt="none">Overleaf conflict{p.open_conflicts > 1 ? ` ×${p.open_conflicts}` : ''}</Badge>}
           {p.venue && <Badge variant="outline" color="gray" tt="none">{p.venue}</Badge>}
           <DeadlineBadge p={p} />
