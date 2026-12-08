@@ -261,6 +261,6 @@ const removedAuditDetail = (r) => ({ id: r.id, kind: r.kind, ...r.counts });
 
 module.exports = {
     removalPreview, remove, removedAuditDetail,
-    EntityError, KINDS, FIELDS, LIST_MAX, ALIAS_MAX, commit,
+    EntityError, KINDS, FIELDS, LIST_MAX, ALIAS_MAX, ALIAS_LEN, cleanAliases, commit,
     shape, list, get, find, history, stats, create, update, restore, auditDetail,
 };

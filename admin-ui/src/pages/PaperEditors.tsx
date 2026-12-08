@@ -1,4 +1,4 @@
-import { Button, Drawer, Group, Stack, TextInput } from '@mantine/core';
+import { Button, Drawer, Group, Stack, TextInput, TagsInput } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { api } from '../api';
@@ -7,21 +7,22 @@ import { EntityPicker, ProjectsPicker, SuggestTags } from '../components/pickers
 import { Ask, ConfirmModal, DeleteModal, Doomed, HistoryCompare, Revision, toast } from '../components/records';
 
 interface Pre { label: string; counts: { revisions: number; links: number; log: number } }
-interface Core { title: string; co_authors: string[]; tags: string[]; projects: { slug: string }[] }
+interface Core { title: string; aliases: string[]; co_authors: string[]; tags: string[]; projects: { slug: string }[] }
 
 const list = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
 
 // Title, co-authors, tags and linked project slugs; only what changed is sent.
 export function PaperCore({ slug, p }: { slug: string; p: Core }) {
   const client = useQueryClient();
-  const [d, setD] = useState<Partial<{ title: string; co: string[]; tags: string[]; projects: string[] }>>({});
+  const [d, setD] = useState<Partial<{ title: string; aliases: string[]; co: string[]; tags: string[]; projects: string[] }>>({});
   const [busy, setBusy] = useState(false);
   const [relink, setRelink] = useState(false);
-  const cur = { title: p.title, co: p.co_authors, tags: p.tags, projects: p.projects.map((x) => x.slug) };
+  const cur = { title: p.title, aliases: p.aliases, co: p.co_authors, tags: p.tags, projects: p.projects.map((x) => x.slug) };
   const v = { ...cur, ...d };
   const differs = (a: string[], b: string[]) => JSON.stringify(a) !== JSON.stringify(b);
   const body: Record<string, unknown> = {};
   if (v.title.trim() !== cur.title) body.title = v.title.trim();
+  if (differs(v.aliases, cur.aliases)) body.aliases = v.aliases;
   if (relink || differs(v.co, cur.co)) body.co_authors = v.co;
   if (differs(v.tags, cur.tags)) body.tags = v.tags;
   if (differs(v.projects, cur.projects)) body.projects = v.projects;
@@ -44,6 +45,7 @@ export function PaperCore({ slug, p }: { slug: string; p: Core }) {
     <form onSubmit={submit}>
       <Stack gap="xs">
         <TextInput label="Title" maxLength={160} value={v.title} onChange={(e) => { const title = e.currentTarget.value; setD((o) => ({ ...o, title })); }} />
+        <TagsInput label="Aliases" placeholder="Other names" maxTags={10} maxLength={60} value={v.aliases} onChange={(aliases) => setD((o) => ({ ...o, aliases }))} />
         <EntityPicker multi kinds={['person']} label="Co-authors" maxValues={30} value={v.co} onChange={(co) => setD((o) => ({ ...o, co }))} onCreated={() => setRelink(true)} />
         <SuggestTags field="paper_tags" label="Tags" value={v.tags} onChange={(tags) => setD((o) => ({ ...o, tags }))} />
         <ProjectsPicker label="Linked projects" value={v.projects} onChange={(projects) => setD((o) => ({ ...o, projects }))} />

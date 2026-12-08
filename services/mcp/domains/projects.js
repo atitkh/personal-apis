@@ -14,7 +14,7 @@ const clean = ({ created_at: _c, updated_by: _u, id: _i, ...out }) => out;
 
 const SCALAR = ['title', 'summary', 'page_md', 'date_text', 'date_sort', 'image', 'video', 'doi', 'status', 'stack_notes', 'gotchas', 'notes_md',
     'next_step', 'discord_thread_id', 'card_path', 'vault_ref', 'started_on', 'brief'];
-const LISTS = ['tech', 'categories', 'na', 'links', 'repos', 'locations', 'deployments', 'commands', 'collaborators'];
+const LISTS = ['tech', 'categories', 'na', 'links', 'repos', 'locations', 'deployments', 'commands', 'collaborators', 'aliases'];
 
 module.exports = {
     domain: 'projects',
@@ -30,7 +30,7 @@ module.exports = {
         get: { scope: 'projects:read', describe: 'get: one project by slug or Discord thread id (slug takes either), the start-here read: brief first, then status, next_step, gotchas and every fact (repos, locations, deployments, commands, stack notes, categories, entity_id/entity_name), the last 6 log entries cut to 300 characters (log_total says how many there are; the log action has the full text), notes_chars. The long working notes only with include_notes=true, the public page only with include_page=true. Plus a compact Gitea activity summary per repo (default branch, last commit, open PRs and issues, commits in 30 days; full lists with include_activity=true; cached, read-only, refreshing happens in the dashboard only)' },
         log: { scope: 'projects:read', describe: `log: the project\'s timeline, newest first (slug or thread id; limit 1-100, default 20; before = an entry id, next_before from the previous page; type = ${projects.LOG_TYPES.join(', ')}). Entries cannot be changed or removed here` },
         locate: { scope: 'projects:read', describe: 'locate: where is it? A title, slug, path (a file inside the folder works), repo or container fragment, or a machine name or alias (q) -> matching projects with their locations, repos, deployments and run commands' },
-        add: { scope: 'projects:agent-write', write: true, describe: 'add: file a project (title required; the slug is made from it unless given; optional status, categories (catalog names), na, repos [{url, host, owner, name, role}], locations [{host, path, note}; host is a device or network from Entities, by name or alias], deployments [{host (a device or network from Entities), url, port, container, note}], commands [{label, command}], stack_notes, gotchas, notes_md, next_step, collaborators, discord_thread_id, card_path, vault_ref (the vault item NAME, never a secret), started_on, and public draft fields summary, page_md, tech, categories, date_text, date_sort, image, video, links, doi). It starts unpublished' },
+        add: { scope: 'projects:agent-write', write: true, describe: 'add: file a project (title required; the slug is made from it unless given; optional status, categories (catalog names), na, repos [{url, host, owner, name, role}], locations [{host, path, note}; host is a device or network from Entities, by name or alias], deployments [{host (a device or network from Entities), url, port, container, note}], commands [{label, command}], stack_notes, gotchas, notes_md, next_step, collaborators, aliases, discord_thread_id, card_path, vault_ref (the vault item NAME, never a secret), started_on, and public draft fields summary, page_md, tech, categories, date_text, date_sort, image, video, links, doi). It starts unpublished' },
         edit: { scope: 'projects:agent-write', write: true, describe: 'edit: change one project (slug; only the fields sent change, null clears; optional note = why). Private fields, status, next_step and notes change freely; public fields (title, summary, page_md, tech, categories, date, image, video, links, doi) only while it is unpublished. Earlier versions are kept' },
         note: { scope: 'projects:agent-write', write: true, describe: `note: append an entry to the project's log (slug or thread id, text up to ${projects.NOTE_APPEND_MAX} characters, type = ${projects.LOG_TYPES.join(', ')}, default note); stamped now and by this key, never edited or removed. Use it for decisions, what shipped and what is blocked. The brief is set with edit` },
     },
@@ -78,6 +78,7 @@ module.exports = {
             shape.notes_md = str(100000, 'add/edit: working notes, markdown (standing sections; dated decisions and progress go in the log with the note action)');
             shape.brief = str(1500, 'add/edit: the brief an agent reads first: what the project is, where it stands, what to watch for (at most 1500 characters)');
             shape.next_step = str(500, 'add/edit: what to do next');
+            shape.aliases = z.array(z.string().max(60)).max(10).nullable().optional().describe('add/edit: other names the project goes by (replaces the list)');
             shape.collaborators = z.array(z.string().max(80)).max(20).nullable().optional().describe('add/edit: names');
             shape.discord_thread_id = str(30, 'add/edit: the Discord thread id (digits)');
             shape.card_path = str(200, 'add/edit: the memory card path, like memory/projects/dataecho.md');

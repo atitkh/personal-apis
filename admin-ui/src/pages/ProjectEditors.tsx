@@ -1,5 +1,5 @@
 import { EntityPicker } from '../components/pickers';
-import { ActionIcon, Alert, Button, Card, Drawer, Group, List, Modal, NumberInput, Select, SimpleGrid, Stack, Switch, Text, TextInput, Textarea, Title, TypographyStylesProvider as Typography } from '@mantine/core';
+import { ActionIcon, Alert, Button, Card, Drawer, Group, List, Modal, NumberInput, Select, SimpleGrid, Stack, Switch, Text, TextInput, Textarea, Title, TypographyStylesProvider as Typography, TagsInput } from '@mantine/core';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -106,6 +106,7 @@ export interface Lists {
   deployments: { host?: string | null; url?: string | null; port?: number | null; container?: string | null; note?: string | null }[];
   commands: { label: string; command: string }[];
   collaborators?: string[] | null;
+  aliases?: string[] | null;
 }
 
 function Collaborators({ stored, save }: { stored: string[]; save: Save }) {
@@ -131,9 +132,32 @@ function Collaborators({ stored, save }: { stored: string[]; save: Save }) {
   );
 }
 
+function Aliases({ stored, save }: { stored: string[]; save: Save }) {
+  const [draft, setDraft] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const value = draft ?? stored;
+  const dirty = JSON.stringify(value) !== JSON.stringify(stored);
+  useDirtyGuard(dirty);
+  const submit = async () => {
+    setBusy(true);
+    if ((await save({ aliases: value })) !== false) setDraft(null);
+    setBusy(false);
+  };
+  return (
+    <Stack gap="xs">
+      <TagsInput label="Aliases" placeholder="Other names" maxTags={10} maxLength={60} value={value} onChange={setDraft} />
+      <Group justify="flex-end" gap="xs">
+        {dirty && <Button size="xs" variant="default" disabled={busy} onClick={() => setDraft(null)}>Cancel</Button>}
+        <Button size="xs" loading={busy} disabled={!dirty} onClick={submit}>Save</Button>
+      </Group>
+    </Stack>
+  );
+}
+
 export function ListEditors({ p, save }: { p: Lists; save: Save }) {
   return (
     <Stack gap="md">
+      <Aliases stored={p.aliases ?? []} save={save} />
       <Collaborators stored={p.collaborators ?? []} save={save} />
       <RowEditor title="Repos" field="repos" rows={p.repos} save={save} required={['url']} empty={{ url: '', role: '' }} cols={[{ key: 'url', label: 'URL', wide: true }, { key: 'role', label: 'Role' }]} />
       <RowEditor title="Locations" field="locations" rows={p.locations} save={save} required={['host', 'path']} empty={{ host: '', path: '', note: '' }} cols={[{ key: 'host', label: 'Machine', machine: true }, { key: 'path', label: 'Path' }, { key: 'note', label: 'Note', wide: true }]} />

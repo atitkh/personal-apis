@@ -30,6 +30,7 @@ interface Detail {
   days_left: number | null;
   brief: string | null;
   next_step: string | null;
+  aliases: string[];
   co_authors: string[];
   tags: string[];
   projects: { slug: string; title?: string }[];
@@ -140,6 +141,9 @@ function PaperView({ slug }: { slug: string }) {
               <Facts p={p} save={save} />
               {p.deadline && <Text size="sm">{deadlineWords(p)}</Text>}
               <PaperCore key={p.rev} slug={slug} p={p} />
+              <Fact label="Aliases">
+                <Text size="sm" c={p.aliases.length ? undefined : 'dimmed'}>{p.aliases.join(', ') || 'None'}</Text>
+              </Fact>
               <Fact label="Co-authors">
                 <Text size="sm" c={p.co_authors.length ? undefined : 'dimmed'}>{p.co_authors.join(', ') || 'None'}</Text>
               </Fact>

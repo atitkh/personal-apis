@@ -15,6 +15,7 @@ import { STATUSES } from './Projects';
 import { ActivityPanel, Activity } from './ProjectTools';
 
 interface Detail {
+  aliases?: string[];
   slug: string;
   title: string;
   status: string;
@@ -182,7 +183,7 @@ function ProjectView({ slug }: { slug: string }) {
           <Badge variant="light" color={statusColor}>{statusLabel}</Badge>
           <Badge variant="outline" color={p.published ? 'green' : 'gray'}>{p.published ? 'Published' : 'Private'}</Badge>
         </>}
-        description={`${p.slug} · revision ${p.rev} · edited ${new Date(p.updated_at).toLocaleString()}`}
+        description={`${p.slug}${p.aliases?.length ? ` · also ${p.aliases.join(', ')}` : ''} · revision ${p.rev} · edited ${new Date(p.updated_at).toLocaleString()}`}
         actions={
           <Group gap="xs">
             {repo && <Button component="a" href={repo} target="_blank" rel="noreferrer" variant="default" leftSection={<IconGitBranch size={16} />}>Repo</Button>}

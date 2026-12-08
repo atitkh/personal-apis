@@ -16,6 +16,7 @@
 // PRIVACY: titles, briefs and logs are content. Audit rows carry id, rev and field NAMES only, never values.
 const { HubError } = require('./errors');
 const names = require('./names');
+const recordAliases = require('./lib/recordAliases');
 const validate = require('./lib/validate');
 const { commitRevision, findRevision } = require('./lib/revisions');
 const { limitOrDefault, clampOffset } = require('./lib/listing');
@@ -23,8 +24,8 @@ const { needConfirm, count } = require('./lib/remove');
 const { toId } = validate;
 
 const STATUSES = ['idea', 'drafting', 'submitted', 'revision', 'accepted', 'published', 'archived'];
-const FIELDS = ['title', 'status', 'venue', 'deadline', 'co_authors', 'tags', 'brief', 'next_step', 'overleaf', 'projects'];
-const JSON_FIELDS = ['co_authors', 'tags', 'overleaf'];
+const FIELDS = ['title', 'aliases', 'status', 'venue', 'deadline', 'co_authors', 'tags', 'brief', 'next_step', 'overleaf', 'projects'];
+const JSON_FIELDS = ['aliases', 'co_authors', 'tags', 'overleaf'];
 const BRIEF_MAX = 1500;
 const SLUG_MAX = 40;
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -144,6 +145,7 @@ const CLEAN = {
     status: (v) => { if (!STATUSES.includes(v)) throw fieldErr('bad_status', `status must be one of: ${STATUSES.join(', ')}.`, 'status'); return v; },
     venue: (v) => line(v, 'venue', 120),
     deadline: (v) => cleanDeadline(v),
+    aliases: (v) => recordAliases.clean(v),
     co_authors: (v) => strings(v, 'co_authors', 30, 80, false),
     tags: (v) => strings(v, 'tags', 20, 30, true),
     brief: (v) => {
@@ -155,7 +157,7 @@ const CLEAN = {
     projects: (v, ctx) => cleanProjects(v, ctx),
 };
 
-const DEFAULTS = { title: null, status: 'idea', venue: null, deadline: null, co_authors: [], tags: [], brief: null, next_step: null, overleaf: null, projects: [] };
+const DEFAULTS = { title: null, aliases: [], status: 'idea', venue: null, deadline: null, co_authors: [], tags: [], brief: null, next_step: null, overleaf: null, projects: [] };
 
 function build(input, current = DEFAULTS, { db, allow = [] } = {}) {
     const given = input || {};
@@ -175,7 +177,7 @@ const linkedSlugs = (db, id) => db.prepare('SELECT p.slug FROM paper_projects pp
 function editable(row, db) {
     return {
         title: row.title, status: row.status, venue: row.venue == null ? null : row.venue, deadline: row.deadline == null ? null : row.deadline,
-        co_authors: parse(row.co_authors, []), tags: parse(row.tags, []), brief: row.brief == null ? null : row.brief,
+        aliases: parse(row.aliases, []), co_authors: parse(row.co_authors, []), tags: parse(row.tags, []), brief: row.brief == null ? null : row.brief,
         next_step: row.next_step == null ? null : row.next_step, overleaf: parse(row.overleaf, null), projects: db ? linkedSlugs(db, row.id) : [],
     };
 }
@@ -223,7 +225,7 @@ function shape(db, row) {
     const proj = f.projects.map((s) => { const p = db.prepare('SELECT slug, title FROM projects WHERE slug = ? COLLATE NOCASE').get(s); return p ? { slug: p.slug, title: p.title } : { slug: s, title: null }; });
     return {
         slug: row.slug, id: row.id, title: f.title, status: f.status, venue: f.venue, deadline: f.deadline, days_left: daysLeft(f.deadline),
-        co_authors: f.co_authors, tags: f.tags, brief: f.brief, next_step: f.next_step, overleaf: f.overleaf, projects: proj,
+        aliases: f.aliases, co_authors: f.co_authors, tags: f.tags, brief: f.brief, next_step: f.next_step, overleaf: f.overleaf, projects: proj,
         ...entityOf(db, row), rev: row.current_rev, created_at: row.created_at, updated_at: row.updated_at, updated_by: row.updated_by,
     };
 }
@@ -231,7 +233,7 @@ function shape(db, row) {
 function brief(db, row) {
     const f = editable(row, db);
     return {
-        slug: row.slug, title: f.title, status: f.status, venue: f.venue, deadline: f.deadline, days_left: daysLeft(f.deadline), tags: f.tags,
+        slug: row.slug, title: f.title, aliases: f.aliases, status: f.status, venue: f.venue, deadline: f.deadline, days_left: daysLeft(f.deadline), tags: f.tags,
         co_authors: f.co_authors.length, projects: f.projects, next_step: f.next_step, updated_at: row.updated_at,
     };
 }
@@ -354,9 +356,9 @@ function insert(db, f, { slug, source, actor }) {
     const at = stamp();
     let id;
     try {
-        id = Number(db.prepare(`INSERT INTO papers (slug, title, status, venue, deadline, co_authors, tags, brief, next_step, overleaf, current_rev, created_at, updated_at, updated_by)
-            VALUES (@slug, @title, @status, @venue, @deadline, @co_authors, @tags, @brief, @next_step, @overleaf, 0, @at, @at, @actor)`).run({
-            slug, title: f.title, status: f.status, venue: f.venue, deadline: f.deadline, co_authors: JSON.stringify(f.co_authors), tags: JSON.stringify(f.tags),
+        id = Number(db.prepare(`INSERT INTO papers (slug, title, aliases, status, venue, deadline, co_authors, tags, brief, next_step, overleaf, current_rev, created_at, updated_at, updated_by)
+            VALUES (@slug, @title, @aliases, @status, @venue, @deadline, @co_authors, @tags, @brief, @next_step, @overleaf, 0, @at, @at, @actor)`).run({
+            slug, title: f.title, aliases: JSON.stringify(f.aliases), status: f.status, venue: f.venue, deadline: f.deadline, co_authors: JSON.stringify(f.co_authors), tags: JSON.stringify(f.tags),
             brief: f.brief, next_step: f.next_step, overleaf: f.overleaf == null ? null : JSON.stringify(f.overleaf), at, actor: who(actor),
         }).lastInsertRowid);
     } catch (err) {
@@ -380,7 +382,8 @@ function create(db, input, actor, { admin = false, source = 'create', visible = 
             if (db.prepare('SELECT 1 FROM papers WHERE slug = ? COLLATE NOCASE').get(slug)) throw bad('exists', 'There is already a paper with that slug.', 409, { slug });
         } else slug = freeSlug(db, slugify(f.title));
         const r = insert(db, f, { slug, source, actor });
-        linkEntity(db, db.prepare('SELECT * FROM papers WHERE id = ?').get(r.id), actor);
+        const entityId = linkEntity(db, db.prepare('SELECT * FROM papers WHERE id = ?').get(r.id), actor);
+        recordAliases.syncMirror(db, entityId, [], f.aliases, actor);
         names.sync(db, 'papers', slug, f.co_authors, { visible });
         return { status: 'created', id: r.id, slug, rev: r.rev };
     })();
@@ -400,6 +403,7 @@ function update(db, ref, input, actor, { admin = false, visible = null } = {}) {
         if (named) names.sync(db, 'papers', row.slug, f.co_authors, { visible });
         if (!changed.length) return { status: 'unchanged', id: row.id, slug: row.slug, rev: row.current_rev };
         write(db, row.id, f);
+        recordAliases.syncMirror(db, row.entity_id, was.aliases, f.aliases, actor);
         const rev = commit(db, row.id, { source: 'edit', actor, note: given.note ? String(given.note).slice(0, 200) : null });
         return { status: 'updated', id: row.id, slug: row.slug, rev, fields: changed };
     })();
@@ -421,6 +425,7 @@ function restore(db, ref, rev, actor, { admin = false, visible = null } = {}) {
         if (!changed.length) return { status: 'unchanged', id: row.id, slug: row.slug, rev: row.current_rev };
         if (!admin && changed.includes('overleaf')) throw bad('admin_only', 'Only the dashboard changes the Overleaf link.', 403);
         write(db, row.id, was);
+        recordAliases.syncMirror(db, row.entity_id, now.aliases, was.aliases, actor);
         if (changed.includes('co_authors')) names.sync(db, 'papers', row.slug, was.co_authors, { visible });
         return { status: 'updated', id: row.id, slug: row.slug, rev: commit(db, row.id, { source: 'restore', actor, note: `Restored revision ${old.rev}` }), fields: changed };
     })();

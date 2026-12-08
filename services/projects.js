@@ -44,6 +44,7 @@ const fs = require('fs');
 const path = require('path');
 const { HubError } = require('./errors');
 const names = require('./names');
+const recordAliases = require('./lib/recordAliases');
 const validate = require('./lib/validate');
 const { commitRevision, findRevision } = require('./lib/revisions');
 const { limitOrDefault, clampOffset } = require('./lib/listing');
@@ -56,9 +57,9 @@ const NA_VALUES = ['no_repo', 'no_location', 'not_deployed'];
 const cats = () => require('./projectCategories');
 const PUBLIC_FIELDS = ['title', 'summary', 'page_md', 'tech', 'categories', 'date_text', 'date_sort', 'image', 'video', 'links', 'doi', 'extras'];
 const PRIVATE_FIELDS = ['status', 'na', 'repos', 'locations', 'deployments', 'commands', 'stack_notes', 'gotchas', 'notes_md', 'next_step',
-    'collaborators', 'discord_thread_id', 'card_path', 'vault_ref', 'started_on', 'brief'];
+    'collaborators', 'discord_thread_id', 'card_path', 'vault_ref', 'started_on', 'brief', 'aliases'];
 const FIELDS = [...PUBLIC_FIELDS, ...PRIVATE_FIELDS];
-const JSON_FIELDS = ['tech', 'categories', 'links', 'extras', 'na', 'repos', 'locations', 'deployments', 'commands', 'collaborators'];
+const JSON_FIELDS = ['tech', 'categories', 'links', 'extras', 'na', 'repos', 'locations', 'deployments', 'commands', 'collaborators', 'aliases'];
 const LIST_MAX = 200;
 const PAGE_MAX = 100000;
 const NOTES_MAX = 100000;
@@ -388,6 +389,7 @@ const CLEAN = {
     gotchas: (v) => block(v, 'gotchas', 4000),
     notes_md: (v) => block(v, 'notes_md', NOTES_MAX),
     next_step: (v) => line(v, 'next_step', 500),
+    aliases: (v) => recordAliases.clean(v),
     collaborators: (v) => strings(v, 'collaborators', 20, 80, false),
     discord_thread_id: (v) => cleanDiscord(v),
     card_path: (v) => cleanCardPath(v),
@@ -400,7 +402,7 @@ const CLEAN = {
 const DEFAULTS = {
     title: null, summary: null, page_md: null, tech: [], categories: [], date_text: null, date_sort: null, image: null, video: null, links: [], doi: null,
     extras: {}, status: 'idea', na: [], repos: [], locations: [], deployments: [], commands: [], stack_notes: null, gotchas: null, notes_md: null,
-    next_step: null, collaborators: [], discord_thread_id: null, card_path: null, vault_ref: null, started_on: null, brief: null,
+    next_step: null, collaborators: [], discord_thread_id: null, card_path: null, vault_ref: null, started_on: null, brief: null, aliases: [],
 };
 
 function refuseKind(given, db) {
@@ -509,7 +511,7 @@ function shape(row, o = {}) {
 function brief(row, reg) {
     const f = editable(row);
     return {
-        id: row.id, slug: row.slug, public_id: row.public_id == null ? null : row.public_id, published: row.published ? 1 : 0, title: f.title,
+        id: row.id, slug: row.slug, public_id: row.public_id == null ? null : row.public_id, published: row.published ? 1 : 0, title: f.title, aliases: f.aliases,
         summary: f.summary == null ? null : clip(f.summary, 200), status: f.status, na: naOf(f), next_step: f.next_step, tech: f.tech, categories: f.categories,
         date_text: f.date_text, date_sort: f.date_sort, has_page: row.page_md != null && row.page_md !== '',
         repo_count: f.repos.length, location_count: f.locations.length, ...(reg ? { unlinked_hosts: countUnlinked(reg, f) } : {}), started_on: f.started_on, last_touched_at: row.last_touched_at || null, last_log_at: row.last_log_at || null,
@@ -734,6 +736,7 @@ function create(db, input, actor, { admin = false, file, visible = null, anyName
         }
         const r = insert(db, f, { slug, source: 'create', actor });
         require('./entityBridge').linkProjects(db, actor, { only: slug });
+        recordAliases.syncMirror(db, db.prepare('SELECT entity_id FROM projects WHERE id = ?').get(r.id).entity_id, [], f.aliases, actor);
         const published = 'published' in given ? applyPublished(db, { id: r.id, public_id: null }, given.published, { file }) : 0;
         names.sync(db, 'projects', slug, f.collaborators, { visible });
         return { status: 'created', id: r.id, slug, rev: r.rev, ...(published ? { published } : {}) };
@@ -787,6 +790,7 @@ function update(db, ref, input, actor, { admin = false, file, visible = null, an
         if (named) names.sync(db, 'projects', row.slug, f.collaborators, { visible });
         if (!changed.length) return { status: 'unchanged', id: row.id, slug: row.slug, rev: row.current_rev };
         write(db, row.id, f);
+        recordAliases.syncMirror(db, row.entity_id, was.aliases, f.aliases, actor);
         const rev = commit(db, row.id, { source: publishedNow != null && changed.length === 1 ? 'publish' : 'edit', actor, note: given.note ? String(given.note).slice(0, 200) : null });
         return { status: 'updated', id: row.id, slug: row.slug, rev, fields: changed, ...(publishedNow != null ? { published: publishedNow } : {}) };
     })();
@@ -924,6 +928,7 @@ function restore(db, ref, rev, actor, { admin = false, visible = null } = {}) {
         if (!changed.length) return { status: 'unchanged', id: row.id, slug: row.slug, rev: row.current_rev };
         if (!admin && row.published && changed.some((k) => PUBLIC_FIELDS.includes(k))) throw bad('published_locked', PUBLIC_LOCKED, 403);
         write(db, row.id, was);
+        recordAliases.syncMirror(db, row.entity_id, now.aliases, was.aliases, actor);
         if (changed.includes('collaborators')) names.sync(db, 'projects', row.slug, was.collaborators, { visible });
         return { status: 'updated', id: row.id, slug: row.slug, rev: commit(db, row.id, { source: 'restore', actor, note: `Restored revision ${old.rev}` }), fields: changed };
     })();

@@ -13,7 +13,7 @@ const LIST_MAX = 100;
 const CONTEXT_MAX = 12 * 1024;
 const PER_FILE = 4 * 1024;
 const CONTEXT_FILES = [['INSTRUCTIONS.md', 'instructions'], ['outline.md', 'outline'], ['claims.md', 'claims']];
-const EDITABLE = ['title', 'status', 'venue', 'deadline', 'co_authors', 'tags', 'brief', 'next_step', 'projects', 'note'];
+const EDITABLE = ['title', 'aliases', 'status', 'venue', 'deadline', 'co_authors', 'tags', 'brief', 'next_step', 'projects', 'note'];
 
 const WORKFLOW = [
     '1. Read this context first; the brief and INSTRUCTIONS.md say how this paper is written and what to avoid.',
@@ -65,6 +65,7 @@ module.exports = {
         if (has('edit')) {
             const str = (n, d) => z.string().max(n).nullable().optional().describe(d);
             shape.title = z.string().max(160).optional().describe('edit: the title');
+            shape.aliases = z.array(z.string().max(60)).max(10).nullable().optional().describe('edit: other names the paper goes by (replaces the list)');
             shape.venue = str(120, 'edit: venue, like "CHI 2027"');
             shape.deadline = str(10, 'edit: submission deadline YYYY-MM-DD (never guessed; null clears)');
             shape.co_authors = z.array(z.string().max(80)).max(30).nullable().optional().describe('edit: co-author names');
