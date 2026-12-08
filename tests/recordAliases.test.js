@@ -14,11 +14,14 @@ beforeEach(() => { conn = db.open(':memory:'); });
 afterEach(() => conn.close());
 
 const hits = (name) => nameIndex.resolve(conn, name).map((m) => `${m.domain}:${m.id}`);
+const { legacyMirror } = require('./fixtures/legacyMirror');
 const mirror = (rec) => entities.get(conn, rec.entity_id).aliases;
 
 test('the migration seeds each record with a copy of its mirror aliases', () => {
     const p = projects.create(conn, { title: 'Sample Rig' }, 'test', { admin: true }).slug;
     const q = papers.create(conn, { title: 'On Sample Rigs' }, 'test').slug;
+    legacyMirror(conn, 'projects', p);
+    legacyMirror(conn, 'papers', q);
     entities.update(conn, projects.get(conn, p).entity_id, { aliases: ['SR', 'the rig'] }, 'test');
     entities.update(conn, papers.get(conn, q).entity_id, { aliases: ['OSR'] }, 'test');
     // Back to the shape before 037, then run it.
@@ -33,8 +36,9 @@ test('the migration seeds each record with a copy of its mirror aliases', () => 
 });
 
 describe.each([
-    ['projects', projects, () => projects.create(conn, { title: 'Sample Rig', aliases: ['First'] }, 'test', { admin: true }).slug],
-    ['papers', papers, () => papers.create(conn, { title: 'On Sample Rigs', aliases: ['First'] }, 'test').slug],
+    // records with a legacy mirror that holds the copy of their aliases (new records get no mirror since S4b)
+    ['projects', projects, () => { const s = projects.create(conn, { title: 'Sample Rig', aliases: ['First'] }, 'test', { admin: true }).slug; legacyMirror(conn, 'projects', s, { aliases: ['First'] }); return s; }],
+    ['papers', papers, () => { const s = papers.create(conn, { title: 'On Sample Rigs', aliases: ['First'] }, 'test').slug; legacyMirror(conn, 'papers', s, { aliases: ['First'] }); return s; }],
 ])('%s aliases', (domain, service, make) => {
     test('round trip, history, restore, resolve and the one way copy to the mirror', () => {
         const slug = make();

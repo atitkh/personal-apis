@@ -735,8 +735,6 @@ function create(db, input, actor, { admin = false, file, visible = null, anyName
             slug = freeSlug(db, slugify(f.title));
         }
         const r = insert(db, f, { slug, source: 'create', actor });
-        require('./entityBridge').linkProjects(db, actor, { only: slug });
-        recordAliases.syncMirror(db, db.prepare('SELECT entity_id FROM projects WHERE id = ?').get(r.id).entity_id, [], f.aliases, actor);
         const published = 'published' in given ? applyPublished(db, { id: r.id, public_id: null }, given.published, { file }) : 0;
         names.sync(db, 'projects', slug, f.collaborators, { visible });
         return { status: 'created', id: r.id, slug, rev: r.rev, ...(published ? { published } : {}) };

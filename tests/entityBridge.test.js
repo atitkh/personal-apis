@@ -25,13 +25,12 @@ const err = (fn) => { try { fn(); } catch (e) { return e; } return null; };
 const ent = (name, o = {}) => entities.create(conn, { kind: 'project', name, ...o }, 't').id;
 // A record with no entity (as a database from before 030 has them).
 const bare = (title, slug) => {
-    const had = new Set(conn.prepare('SELECT id FROM entities').all().map((x) => x.id));
     const r = projects.create(conn, { title, ...(slug ? { slug } : {}) }, 't');
-    const e = conn.prepare('SELECT entity_id FROM projects WHERE slug = ?').get(r.slug).entity_id;
-    conn.prepare('UPDATE projects SET entity_id = NULL WHERE slug = ?').run(r.slug);
-    if (e != null && !had.has(e)) conn.prepare('DELETE FROM entities WHERE id = ?').run(e);
     return r.slug;
 };
+// New records get no mirror (name index S4b); these tests cover databases that still have them.
+const { legacyMirror } = require('./fixtures/legacyMirror');
+const mirrored = (input, actor, o) => { const r = projects.create(conn, input, actor || 't', o); legacyMirror(conn, 'projects', r.slug); return r; };
 const entityOf = (slug) => conn.prepare('SELECT entity_id FROM projects WHERE slug = ?').get(slug).entity_id;
 const ref = (domain, id) => ({ domain, id: String(id) });
 const link = (a, b, rel = 'related') => links.add(conn, { from: a, to: b, rel }, 't');
@@ -102,8 +101,8 @@ describe('migration 030', () => {
     });
 
     test('projects.entity_id exists, is nullable, and only one record can hold an entity', () => {
-        const a = projects.create(conn, { title: 'Alpha' }, 't').slug;
-        const b = projects.create(conn, { title: 'Beta' }, 't').slug;
+        const a = mirrored({ title: 'Alpha' }, 't').slug;
+        const b = mirrored({ title: 'Beta' }, 't').slug;
         expect(entityOf(a)).toBeGreaterThan(0);
         const e = entityOf(a);
         const e2 = err(() => conn.prepare('UPDATE projects SET entity_id = ? WHERE slug = ?').run(e, b));
@@ -114,84 +113,16 @@ describe('migration 030', () => {
     });
 
     test('deleting an entity leaves its record unlinked, not deleted', () => {
-        const a = projects.create(conn, { title: 'Alpha' }, 't').slug;
+        const a = mirrored({ title: 'Alpha' }, 't').slug;
         conn.prepare('DELETE FROM entities WHERE id = ?').run(entityOf(a));
         expect(entityOf(a)).toBeNull();
         expect(projects.get(conn, a).title).toBe('Alpha');
     });
 });
 
-describe('linking records to project entities', () => {
-    test('matches by name, alias or slug (any case); creates a project entity with the slug as alias when none matches', () => {
-        const byName = ent('Alpha Lab');
-        const byAlias = ent('Something Else', { aliases: ['Beta Thing'] });
-        const bySlug = ent('gamma-repo');
-        const a = bare('alpha lab');
-        const b = bare('BETA thing');
-        const c = bare('Gamma Project', 'gamma-repo');
-        const d = bare('Delta Project', 'delta');
-        const before = count('SELECT COUNT(*) AS n FROM entities');
-        const plan = bridge.plan(conn);
-        expect(plan.link.map((r) => [r.slug, r.entity_id])).toEqual([[a, byName], [b, byAlias], [c, bySlug]]);
-        expect(plan.create.map((r) => r.slug)).toEqual([d]);
-        expect(count('SELECT COUNT(*) AS n FROM entities')).toBe(before); // a plan writes nothing
-        const res = bridge.linkProjects(conn, 't');
-        expect(res.linked.length).toBe(3);
-        expect(res.created.length).toBe(1);
-        expect(entityOf(a)).toBe(byName);
-        expect(entityOf(c)).toBe(bySlug);
-        const made = entities.get(conn, entityOf(d));
-        expect(made).toMatchObject({ kind: 'project', name: 'Delta Project', aliases: ['delta'], rev: 1 });
-    });
-
-    test('never guesses: several matches, a match another record owns, and two records after one entity are reported and left alone', () => {
-        ent('Twin A', { aliases: ['twin'] });
-        ent('Twin B', { aliases: ['twin'] });
-        const amb = bare('Twin', 'twin-1');
-        ent('Owned');
-        const owner = bare('Owned', 'owned-rec');
-        conn.prepare('UPDATE projects SET entity_id = (SELECT id FROM entities WHERE name = ?) WHERE slug = ?').run('Owned', owner);
-        const second = bare('Owned', 'owned-rec-2');
-        ent('Shared');
-        const s1 = bare('Shared', 'shared-1');
-        const s2 = bare('Shared', 'shared-2');
-        const n = count('SELECT COUNT(*) AS n FROM entities');
-        const res = bridge.linkProjects(conn, 't');
-        const slugs = res.ambiguous.map((r) => r.slug).sort();
-        expect(slugs).toEqual([amb, second, s1, s2].sort());
-        for (const s of [amb, second, s1, s2]) expect(entityOf(s)).toBeNull();
-        expect(entityOf(owner)).not.toBeNull();
-        expect(count('SELECT COUNT(*) AS n FROM entities')).toBe(n + res.created.length); // nothing made for an ambiguous record
-        expect(res.ambiguous.find((r) => r.slug === amb).candidates.length).toBe(2);
-    });
-
-    test('two records with the same title get two entities (the second named "Title (slug)"); a second run changes nothing', () => {
-        const a = bare('Chabahil', 'chabahil');
-        const b = bare('Chabahil', 'chabahil-2');
-        const first = bridge.linkProjects(conn, 't');
-        expect(first.created.length).toBe(2);
-        expect(entities.get(conn, entityOf(a)).name).toBe('Chabahil');
-        expect(entities.get(conn, entityOf(b)).name).toBe('Chabahil (chabahil-2)');
-        expect(entityOf(a)).not.toBe(entityOf(b));
-        const snap = conn.prepare('SELECT id, slug, entity_id FROM projects ORDER BY id').all();
-        const ents = count('SELECT COUNT(*) AS n FROM entities');
-        const again = bridge.linkProjects(conn, 't');
-        expect(again.linked.length + again.created.length).toBe(0);
-        expect(again.already).toBe(snap.length);
-        expect(conn.prepare('SELECT id, slug, entity_id FROM projects ORDER BY id').all()).toEqual(snap);
-        expect(count('SELECT COUNT(*) AS n FROM entities')).toBe(ents);
-    });
-
-    test('a new project gets its entity at once (and an existing entity of that name is linked, not duplicated)', () => {
-        const existing = ent('Fresh Idea');
-        const r = projects.create(conn, { title: 'Fresh Idea' }, 't');
-        expect(entityOf(r.slug)).toBe(existing);
-        const r2 = projects.create(conn, { title: 'Totally New' }, 't');
-        expect(entities.get(conn, entityOf(r2.slug))).toMatchObject({ kind: 'project', name: 'Totally New', aliases: ['totally-new'] });
-    });
-
+describe('records and their (legacy) mirror entities', () => {
     test('projects get answers entity_id and entity_name (also for an old revision); the revision does not hold the pointer', () => {
-        const r = projects.create(conn, { title: 'Gamma' }, 't');
+        const r = mirrored({ title: 'Gamma' }, 't');
         const got = projects.get(conn, r.slug);
         expect(got).toMatchObject({ entity_id: entityOf(r.slug), entity_name: 'Gamma' });
         projects.update(conn, r.slug, { next_step: 'x' }, 't');
@@ -211,7 +142,7 @@ describe('merge', () => {
         link(ref('entities', to), ref('entities', org), 'owner');       // the target has it already
         link(ref('entities', from), ref('entities', org), 'owner');     // duplicate after the move
         link(ref('entities', from), ref('entities', other), 'worked-with'); // moves
-        const holder = projects.create(conn, { title: 'Holder' }, 't').slug;
+        const holder = mirrored({ title: 'Holder' }, 't').slug;
         link(ref('projects', holder), ref('entities', from), 'about');       // moves
         link(ref('entities', from), ref('entities', to), 'related');        // joins the two: disappears
         return { to, from, other, org };
@@ -313,7 +244,7 @@ describe('merge', () => {
 
 describe('one node per project in the graph and in search', () => {
     function world() {
-        const slug = projects.create(conn, { title: 'Glasshouse', next_step: 'ship', notes_md: 'tide notes' }, 't').slug;
+        const slug = mirrored({ title: 'Glasshouse', next_step: 'ship', notes_md: 'tide notes' }, 't').slug;
         const e = entityOf(slug);
         const org = entities.create(conn, { kind: 'organization', name: 'Harbour Lab' }, 't').id;
         const topic = entities.create(conn, { kind: 'topic', name: 'Tides' }, 't').id;
@@ -379,6 +310,7 @@ describe('admin API', () => {
         const to = entities.create(c, { kind: 'project', name: 'Route Target' }, 't').id;
         const from = entities.create(c, { kind: 'project', name: 'Route Old', aliases: ['ro'] }, 't').id;
         const rec = projects.create(c, { title: 'Route Target' }, 't').slug;
+        c.prepare('UPDATE projects SET entity_id = ? WHERE slug = ?').run(to, rec); // a legacy mirror
         expect(c.prepare('SELECT entity_id FROM projects WHERE slug = ?').get(rec).entity_id).toBe(to);
         const one = (await agent.get(`/admin/api/entities/${to}`).expect(200)).body;
         expect(one.project_record).toMatchObject({ slug: rec, title: 'Route Target' });

@@ -1,10 +1,8 @@
 // Entity bridge (stage 7a): every project record (services/projects.js) stands for one project-kind entity (projects.entity_id,
 // migration 030), so a person writing [[DataEcho]] and a record called DataEcho are the same thing to the graph and to search.
 //
-// LINKING (plan -> apply): a record matches the project-kind entities whose name or alias equals its title or its slug (any
-// case). One match is linked; none creates a project entity (name = title, alias = slug; a title another new entity already
-// took becomes "Title (slug)"); several matches, or a match another record owns, or two records after the same entity, are
-// reported as ambiguous and left alone. Never two records on one entity (unique index), never a guess.
+// LINKING records to project entities is gone (name index S4b): new projects and papers get no mirror entity, and
+// scripts/name-index-apply.js moves the old mirrors into their records (old ids resolve through entity_redirects).
 //
 // MERGE (admin only, preview -> apply): entity B is folded into entity A. B's links move to A (a link A already has is
 // dropped as a duplicate, a link between A and B disappears), B's name and aliases become aliases of A (so [[wikilinks]] to
@@ -25,72 +23,9 @@ class BridgeError extends HubError {
 const bad = (code, message, status = 400, extra) => new BridgeError(status, code, message, extra);
 
 const lc = (s) => String(s == null ? '' : s).toLowerCase();
-const NAME_MAX = 120;
-
-/* ---------- linking records to project entities ---------- */
-
-function plan(db) {
-    const ents = db.prepare("SELECT id, name, aliases FROM entities WHERE kind = 'project' ORDER BY id").all()
-        .map((e) => ({ id: e.id, name: e.name, keys: [e.name, ...entitiesAliases(e.aliases)].map(lc) }));
-    const byKey = new Map();
-    for (const e of ents) for (const k of new Set(e.keys)) (byKey.get(k) || byKey.set(k, []).get(k)).push(e.id);
-    const owner = new Map(db.prepare('SELECT entity_id, slug FROM projects WHERE entity_id IS NOT NULL').all().map((r) => [r.entity_id, r.slug]));
-    const records = db.prepare('SELECT id, slug, title, entity_id FROM projects ORDER BY id').all();
-    const out = { already: [], link: [], create: [], ambiguous: [] };
-    const claims = new Map(); // entity id -> records that would take it
-    const decisions = [];
-    for (const p of records) {
-        if (p.entity_id != null) { out.already.push({ slug: p.slug, entity_id: p.entity_id }); continue; }
-        const ids = [...new Set([...(byKey.get(lc(p.title)) || []), ...(byKey.get(lc(p.slug)) || [])])];
-        const free = ids.filter((id) => !owner.has(id));
-        if (ids.length === 0) decisions.push({ p, kind: 'create' });
-        else if (ids.length > 1 || free.length !== 1) {
-            decisions.push({ p, kind: 'ambiguous', candidates: ids, reason: ids.length > 1 ? 'several entities match' : `the entity belongs to record ${owner.get(ids[0])}` });
-        } else {
-            decisions.push({ p, kind: 'link', entity_id: free[0] });
-            (claims.get(free[0]) || claims.set(free[0], []).get(free[0])).push(p.slug);
-        }
-    }
-    const taken = new Set(ents.map((e) => lc(e.name)));
-    for (const d of decisions) {
-        const { p } = d;
-        if (d.kind === 'link' && claims.get(d.entity_id).length > 1) {
-            out.ambiguous.push({ slug: p.slug, title: p.title, candidates: [d.entity_id], reason: `records ${claims.get(d.entity_id).join(', ')} all match the same entity` });
-        } else if (d.kind === 'link') {
-            out.link.push({ slug: p.slug, title: p.title, entity_id: d.entity_id });
-        } else if (d.kind === 'ambiguous') {
-            out.ambiguous.push({ slug: p.slug, title: p.title, candidates: d.candidates, reason: d.reason });
-        } else {
-            let name = p.title.slice(0, NAME_MAX);
-            if (taken.has(lc(name))) name = `${p.title.slice(0, NAME_MAX - p.slug.length - 3)} (${p.slug})`;
-            taken.add(lc(name));
-            out.create.push({ slug: p.slug, title: p.title, name });
-        }
-    }
-    return out;
-}
 
 function entitiesAliases(v) { try { const a = JSON.parse(v); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
 
-// Writes the plan (dry-run is `plan`). `only` (a slug) restricts it to one record, as a new project needs. Returns counts and lists.
-function linkProjects(db, actor, { only } = {}) {
-    return db.transaction(() => {
-        const pl = plan(db);
-        const mine = (r) => !only || lc(r.slug) === lc(only);
-        const set = db.prepare('UPDATE projects SET entity_id = ? WHERE slug = ? COLLATE NOCASE AND entity_id IS NULL');
-        const linked = [];
-        for (const r of pl.link.filter(mine)) { set.run(r.entity_id, r.slug); linked.push({ slug: r.slug, entity_id: r.entity_id }); }
-        const created = [];
-        for (const r of pl.create.filter(mine)) {
-            const id = entities.create(db, { kind: 'project', name: r.name, aliases: [r.slug] }, actor).id;
-            set.run(id, r.slug);
-            created.push({ slug: r.slug, entity_id: id });
-        }
-        return { already: pl.already.length, linked, created, ambiguous: pl.ambiguous.filter(mine) };
-    })();
-}
-
-const linkedAuditDetail = (r) => ({ linked: r.linked.length, created: r.created.length, ambiguous: r.ambiguous.length, already: r.already });
 
 // The project record behind an entity, or null; and the entity behind a record.
 const recordOf = (db, entityId) => db.prepare('SELECT id, slug, title FROM projects WHERE entity_id = ?').get(entityId) || null;
@@ -208,4 +143,4 @@ function merge(db, fromId, intoId, actor, { confirm } = {}) {
 
 const mergeAuditDetail = (r) => ({ from_id: r.from_id, into_id: r.id, kind: r.kind, rev: r.rev, ...r.counts });
 
-module.exports = { BridgeError, plan, linkProjects, linkedAuditDetail, recordOf, entityOf, mergePreview, merge, mergeAuditDetail, REFUSALS };
+module.exports = { BridgeError, recordOf, entityOf, mergePreview, merge, mergeAuditDetail, REFUSALS };

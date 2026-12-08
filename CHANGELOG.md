@@ -7,6 +7,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ### Changed
 
+- Name index S4b: new papers and projects no longer get a mirror entity (the project entity bridge linking and `scripts/entity-bridge.js` are gone; admin merge stays). Migration 038 adds `entity_redirects` (old entity id -> record) and `entity_suggestions.resolved_domain/resolved_record_id`; a stored `entities:N` of a removed mirror reaches its record in links (list and add), `[[entities:N]]`, the graph and MCP `entities get` (`moved_to`, only for keys that read that domain). `scripts/name-index-apply.js --db <file> [--apply]` moves the mirrors into their records in one checked transaction (dry run by default, idempotent). Not applied to live data yet (S4c).
 - Name index S2: wikilinks, name fields and MCP `entities find` resolve through the name index; a mirror entity shows as its record. Stored link targets are unchanged.
 - Paper co-authors, project collaborators, machine owner and deadline issuer are stored under the matching entity's name (by name or alias) and linked to it. API keys and agents can no longer write a new name that matches no entity (`unknown_name`); the dashboard can. Papers also accept a linked project by exact title.
 

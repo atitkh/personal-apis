@@ -238,28 +238,6 @@ function brief(db, row) {
     };
 }
 
-/* ---------- entity link ---------- */
-
-// Every paper stands for one `paper` entity so [[wikilinks]] and the graph reach it. A match by title or slug (any case) among paper
-// entities no other record owns is linked; otherwise one is created. Never two records on one entity.
-function linkEntity(db, row, actor) {
-    if (row.entity_id != null) return row.entity_id;
-    const entities = require('./entities');
-    const keys = [row.title, row.slug].map((s) => s.toLowerCase());
-    const owned = new Set(db.prepare('SELECT entity_id FROM papers WHERE entity_id IS NOT NULL').all().map((r) => r.entity_id));
-    const hit = db.prepare("SELECT id, name, aliases FROM entities WHERE kind = 'paper'").all()
-        .filter((e) => !owned.has(e.id) && [e.name, ...parse(e.aliases, [])].some((k) => keys.includes(String(k).toLowerCase())));
-    let id;
-    if (hit.length === 1) id = hit[0].id;
-    else {
-        let name = row.title.slice(0, 120);
-        if (db.prepare("SELECT 1 FROM entities WHERE kind = 'paper' AND name = ? COLLATE NOCASE").get(name)) name = `${row.title.slice(0, 120 - row.slug.length - 3)} (${row.slug})`;
-        id = entities.create(db, { kind: 'paper', name, aliases: [row.slug] }, actor).id;
-    }
-    db.prepare('UPDATE papers SET entity_id = ? WHERE id = ?').run(id, row.id);
-    return id;
-}
-
 /* ---------- reads ---------- */
 
 const STATUS_ORDER = `CASE status ${['drafting', 'revision', 'submitted', 'idea', 'accepted', 'published', 'archived'].map((s, i) => `WHEN '${s}' THEN ${i}`).join(' ')} END`;
@@ -382,8 +360,6 @@ function create(db, input, actor, { admin = false, source = 'create', visible = 
             if (db.prepare('SELECT 1 FROM papers WHERE slug = ? COLLATE NOCASE').get(slug)) throw bad('exists', 'There is already a paper with that slug.', 409, { slug });
         } else slug = freeSlug(db, slugify(f.title));
         const r = insert(db, f, { slug, source, actor });
-        const entityId = linkEntity(db, db.prepare('SELECT * FROM papers WHERE id = ?').get(r.id), actor);
-        recordAliases.syncMirror(db, entityId, [], f.aliases, actor);
         names.sync(db, 'papers', slug, f.co_authors, { visible });
         return { status: 'created', id: r.id, slug, rev: r.rev };
     })();
@@ -509,5 +485,5 @@ const removedAuditDetail = (r) => ({ id: r.id, ...r.counts });
 module.exports = {
     PaperError, STATUSES, FIELDS, LIST_MAX, SLUG_MAX, BRIEF_MAX, LOG_TYPES, LOG_TEXT_MAX, CARD_LOG, CARD_LOG_CHARS, OVERLEAF_PUSH,
     build, editable, need, slugify, freeSlug, list, get, getCard, locate, history, stats, boardStats, create, update, restore, auditDetail,
-    logList, logAdd, linkEntity, removalPreview, remove, removedAuditDetail, daysLeft, clip,
+    logList, logAdd, removalPreview, remove, removedAuditDetail, daysLeft, clip,
 };

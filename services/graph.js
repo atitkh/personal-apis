@@ -22,6 +22,8 @@ function describe(db, domain, id) {
 // ONE NODE PER PROJECT (migration 030): a project record and the project entity it stands for are the same thing. An end that
 // is an entity with a record is drawn as the record; a record's own links and its entity's links are read together.
 function canon(db, domain, id) {
+    // A removed paper or project mirror entity is its record (migration 038, scripts/name-index-apply.js).
+    [domain, id] = require('./entityRedirects').canon(db, domain, id);
     if (domain === 'entities' && /^\d+$/.test(String(id)) && domains.exists('projects') && domains.isEnabled(db, 'projects')) {
         const r = db.prepare('SELECT slug FROM projects WHERE entity_id = ?').get(Number(id));
         if (r) return ['projects', r.slug];

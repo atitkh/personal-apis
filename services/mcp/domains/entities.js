@@ -58,6 +58,16 @@ module.exports = {
             return { count: r.entities.length, total: r.total, entities: r.entities.map(clean) };
         }
         case 'get': {
+            // An old paper or project mirror id answers with the record it became and that record's links (migration 038).
+            const moved = require('../../entityRedirects').target(db, need(args.id, 'an id'));
+            if (moved) {
+                const visible = briefing.visibleDomainsFor(db, key);
+                if (visible && !visible.includes(moved.domain)) { // not found, without saying where it went
+                    const { HubError } = require('../../errors');
+                    throw new HubError(404, 'not_found', `There is no entity ${String(args.id).slice(0, 20)}.`);
+                }
+                return { moved_to: moved, note: `Entity ${args.id} is now the record ${moved.domain}:${moved.id}; use that tool.`, ...links.listFor(db, moved.domain, moved.id, { visible }) };
+            }
             const e = entities.get(db, need(args.id, 'an id'));
             const ts = require('../../tailscaleSync').publicDetail(db, e.id);
             return { ...clean(e), ...(ts ? { online: ts.online, last_seen: ts.last_seen } : {}), ...links.listFor(db, 'entities', String(e.id), { visible: briefing.visibleDomainsFor(db, key) }) };

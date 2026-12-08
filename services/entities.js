@@ -89,6 +89,8 @@ const editable = (row) => ({
 const parseAliases = (v) => { try { const a = JSON.parse(v); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
 const same = (k, a, b) => (k === 'aliases' ? JSON.stringify(a) === JSON.stringify(b) : a === b);
 
+// A removed paper or project mirror is not found here; callers that know the reader's domains say where it went
+// (services/entityRedirects.js, the MCP entities get).
 const need = (db, id) => needRow(db, 'entities', id, () => bad('not_found', `There is no entity ${String(id).slice(0, 20)}.`, 404));
 
 const linkCount = (db, id) => count(db, `SELECT COUNT(*) AS n FROM links WHERE (from_domain = 'entities' AND from_id = ?) OR (to_domain = 'entities' AND to_id = ?)`, String(id), String(id));

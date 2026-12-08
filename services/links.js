@@ -47,10 +47,12 @@ const linkable = () => Object.keys(DESCRIBE).filter((n) => domains.exists(n));
 
 function endpoint(db, ref, what) {
     if (!ref || typeof ref !== 'object') throw bad('bad_request', `${what} must be { domain, id }.`);
-    const domain = String(ref.domain || '');
+    let domain = String(ref.domain || '');
     if (!DESCRIBE[domain] || !domains.exists(domain)) throw bad('bad_domain', `${what}: domain must be one of ${linkable().join(', ')}.`);
-    const id = String(ref.id == null ? '' : ref.id).trim();
+    let id = String(ref.id == null ? '' : ref.id).trim();
     if (!id || id.length > 40) throw bad('bad_request', `${what}: give the record id.`);
+    // An old paper or project mirror entity is its record now (migration 038).
+    [domain, id] = require('./entityRedirects').canon(db, domain, id);
     let d = null;
     try { d = DESCRIBE[domain](db, id); } catch (e) { d = null; }
     if (!d) throw bad('not_found', `${what}: there is no ${domain} record ${id.slice(0, 40)}.`, 404);

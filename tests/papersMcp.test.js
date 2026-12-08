@@ -261,12 +261,12 @@ describe('briefing, search, links', () => {
         expect(hidden.groups.find((x) => x.domain === 'papers')).toBeUndefined();
     });
 
-    test('links reach a paper by slug; its entity and the record are one graph node', () => {
+    test('links reach a paper by slug; a [[wikilink]] to its title links the record (no mirror entity)', () => {
         const links = require('../services/links');
         const graph = require('../services/graph');
         const demo = papers.get(db.get(), 'demo');
         expect(links.DESCRIBE.papers(db.get(), 'demo')).toMatchObject({ id: 'demo', title: 'Demo Paper' });
-        const n = require('../services/notes').create(db.get(), { title: 'Mention', body: `About [[${demo.entity_name}]]` }, 't');
+        const n = require('../services/notes').create(db.get(), { title: 'Mention', body: `About [[${demo.title}]]` }, 't');
         expect(n).toBeTruthy();
         const nb = graph.neighborhood(db.get(), { domain: 'papers', id: 'demo', depth: 1 });
         expect(nb.nodes.map((x) => x.key || x.id)).toEqual(expect.arrayContaining(['papers:demo']));

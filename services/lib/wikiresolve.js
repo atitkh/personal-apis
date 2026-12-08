@@ -28,7 +28,8 @@ const entityOf = (m) => (m.domain === 'entities' ? m.id : m.entityId);
 // store? (where the link goes when it is not the record shown) }.
 function resolveOne(db, t, { self, visible }) {
     if (t.ref) {
-        const { domain, id } = t.ref;
+        // [[entities:N]] of a removed paper or project mirror reaches the record (migration 038).
+        const [domain, id] = require('../entityRedirects').canon(db, t.ref.domain, t.ref.id);
         if (!canSee(visible, domain) || !links.DESCRIBE[domain]) return { status: 'missing' };
         if (self && domain === self.domain && String(self.id) === id) return { status: 'self' };
         let d = null;

@@ -25,6 +25,8 @@ const need = (db, id) => needRow(db, 'entity_suggestions', id, () => bad('not_fo
 const shape = (r) => ({
     id: r.id, name: r.name, kind: r.kind, example: r.example || null, count: r.count, status: r.status,
     first_seen: r.first_seen, last_seen: r.last_seen, resolved_entity_id: r.resolved_entity_id || null,
+    // Accepted as a paper or project mirror that is now the record itself (migration 038).
+    ...(r.resolved_domain && r.resolved_record_id ? { resolved: { domain: r.resolved_domain, id: r.resolved_record_id } } : {}),
     decided_at: r.decided_at || null, decided_by: r.decided_by || null,
 });
 

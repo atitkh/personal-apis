@@ -65,14 +65,14 @@ describe('migration 035', () => {
 });
 
 describe('create and read', () => {
-    test('slug from the title, defaults, entity linked, revision 1', () => {
+    test('slug from the title, defaults, no mirror entity, revision 1', () => {
         const r = mk('A Study of Things');
         expect(r).toMatchObject({ status: 'created', slug: 'a-study-of-things', rev: 1 });
         const p = papers.get(conn, 'A-Study-Of-Things');
         expect(p).toMatchObject({ title: 'A Study of Things', status: 'drafting', deadline: null, co_authors: [], tags: [], brief: null, overleaf: null, projects: [] });
-        expect(p.entity_id).toBeGreaterThan(0);
-        expect(p.entity_name).toBe('A Study of Things');
-        expect(conn.prepare("SELECT kind FROM entities WHERE id = ?").get(p.entity_id).kind).toBe('paper');
+        expect(p.entity_id).toBeNull();
+        expect(p.entity_name).toBeNull();
+        expect(conn.prepare("SELECT COUNT(*) AS n FROM entities WHERE kind = 'paper'").get().n).toBe(0);
     });
 
     test('an explicit slug, a taken slug (409) and a bad slug', () => {
@@ -186,7 +186,7 @@ describe('remove', () => {
     test('needs confirm; the record, its revisions, log and links go; the entity stays', () => {
         const { slug } = mk('Gone');
         papers.logAdd(conn, slug, { text: 'x' }, 'a');
-        const e = papers.get(conn, slug).entity_id;
+        const e = require('./fixtures/legacyMirror').legacyMirror(conn, 'papers', slug);
         expect(code(() => papers.remove(conn, slug, {}))).toBe('confirm_required');
         const r = papers.remove(conn, slug, { confirm: true });
         expect(r.counts).toMatchObject({ revisions: 1, log: 1 });
