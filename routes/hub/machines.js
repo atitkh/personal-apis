@@ -1,11 +1,10 @@
 // /hub/machines: the machines domain over REST. Mounted by hub.js, which supplies the rate limit, the JSON body parser, no-store and
-// `handle` (turns a MachineError into a JSON error). A machine is addressed by its id, its entity id, its name, an alias or the slug of
-// its name (a name two machines share is a 409).
+// `handle` (turns a MachineError into a JSON error). A machine is addressed by its id (for a machine made before migration 040, the id
+// of the device or network entity it was), its name, an alias or the slug of its name (a name two machines share is a 409).
 //   machines:read       list, locate, hosts, get, history
-//   machines:api-write  update the fields, restore (also needs machines:read: the answer is the machine)
-// There is no POST and no DELETE: a machine is made with its device or network entity and goes with it. Name, kind and aliases are
-// the entity's (Entities). hosts is computed from the projects on every read; the Tailscale state is online and last_seen only, never an
-// address. Changes are audited with machines.auditDetail: id, entity id, rev and field names, never a value.
+//   machines:api-write  create (POST), update name, aliases, kind, description and the fields, restore (also needs machines:read)
+// There is no DELETE here (the dashboard only). hosts is computed from the projects on every read; the Tailscale state is online and
+// last_seen only, never an address. Changes are audited with machines.auditDetail: id, kind, rev and field names, never a value.
 const express = require('express');
 const briefing = require('../../services/briefing');
 const machines = require('../../services/machines');
@@ -48,6 +47,10 @@ module.exports = (handle) => {
 
     router.get('/:ref/history', read, handle((req, res, conn) => {
         res.json({ revisions: machines.history(conn, req.params.ref) });
+    }));
+
+    router.post('/', write, handle((req, res, conn) => {
+        changed(req, res, conn, 'machine_created', machines.create(conn, req.body, req.apiKey.name, { visible: briefing.visibleDomainsFor(conn, req.apiKey) }), 201);
     }));
 
     router.patch('/:ref', write, handle((req, res, conn) => {

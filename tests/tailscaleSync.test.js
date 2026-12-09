@@ -5,6 +5,7 @@ const db = require('../db');
 const ts = require('../services/tailscaleSync');
 const adapter = require('../services/adapters/tailscale');
 const entities = require('../services/entities');
+const machines = require('../services/machines');
 const settings = require('../services/settings');
 const links = require('../services/links');
 const projects = require('../services/projects');
@@ -31,9 +32,9 @@ afterEach(() => { jest.restoreAllMocks(); conn.close(); });
 const self = () => peer('nSELF', 'hub-host', { online: true });
 const serve = (peers, s = self()) => fake.set(status(s, peers));
 const run = (o) => ts.sync(conn, { now: NOW, ...o });
-const device = (name, extra = {}) => entities.create(conn, { kind: 'device', name, ...extra }, 'test').id;
-const row = (id) => conn.prepare('SELECT * FROM machine_status WHERE entity_id = ?').get(id);
-const exists = (id) => Boolean(conn.prepare('SELECT 1 FROM entities WHERE id = ?').get(id));
+const device = (name, extra = {}) => machines.create(conn, { kind: 'device', name, ...extra }, 'test').id;
+const row = (id) => conn.prepare('SELECT * FROM machine_status WHERE machine_id = ?').get(id);
+const exists = (id) => Boolean(conn.prepare('SELECT 1 FROM machines WHERE id = ?').get(id));
 const auditRows = () => conn.prepare('SELECT action, detail FROM audit_log').all();
 
 describe('adapter: no Tailscale is a normal answer', () => {
@@ -81,7 +82,7 @@ describe('unavailable Tailscale: silent idleness', () => {
         const keep = device('keeper');
         const stale = device('old-box');
         const syncedBefore = await (async () => { serve([peer('n1', 'keeper', { online: true }), peer('n2', 'old-box', { online: false, lastSeen: daysAgo(30) })]); await run(); return JSON.stringify(row(keep)); })();
-        const before = JSON.stringify([entities.list(conn).entities, conn.prepare('SELECT * FROM machine_status').all(), conn.prepare('SELECT * FROM machine_suggestions').all(), auditRows()]);
+        const before = JSON.stringify([conn.prepare('SELECT * FROM machines').all(), conn.prepare('SELECT * FROM machine_status').all(), conn.prepare('SELECT * FROM machine_suggestions').all(), auditRows()]);
         const seeded = info.mock.calls.length;
         const logs = [jest.spyOn(console, 'log'), jest.spyOn(console, 'error'), jest.spyOn(console, 'warn')];
         if (mode === 'missing') settings.set(conn, 'tailscale_socket', '/nonexistent-dir/ts.sock');
@@ -91,7 +92,7 @@ describe('unavailable Tailscale: silent idleness', () => {
             const r = await run({ now: new Date(NOW.getTime() + i * 3600000) });
             expect(r).toMatchObject({ ran: true, ok: false, state: 'unavailable' });
         }
-        const after = JSON.stringify([entities.list(conn).entities, conn.prepare('SELECT * FROM machine_status').all(), conn.prepare('SELECT * FROM machine_suggestions').all(), auditRows()]);
+        const after = JSON.stringify([conn.prepare('SELECT * FROM machines').all(), conn.prepare('SELECT * FROM machine_status').all(), conn.prepare('SELECT * FROM machine_suggestions').all(), auditRows()]);
         expect(after).toBe(before);
         expect(JSON.stringify(row(keep))).toBe(syncedBefore);
         expect(exists(stale)).toBe(true); // nothing pruned while unavailable
@@ -142,20 +143,20 @@ describe('matching', () => {
         expect([a, b, c, s].map((id) => row(id).ts_node_id)).toEqual(['n1', 'n2', 'n3', 'nSELF']);
         expect(row(b)).toMatchObject({ online: 0, last_seen: daysAgo(2) });
         expect(row(a)).toMatchObject({ online: 1, last_seen: NOW.toISOString() });
-        expect(entities.get(conn, c).aliases).toContain('quest-3'); // added: not there before
-        expect(entities.get(conn, a).aliases).toEqual([]);          // same as the name: nothing to add
-        expect(entities.get(conn, b).aliases).toEqual(['dockerhost']);
+        expect(machines.get(conn, c).aliases).toContain('quest-3'); // added: not there before
+        expect(machines.get(conn, a).aliases).toEqual([]);          // same as the name: nothing to add
+        expect(machines.get(conn, b).aliases).toEqual(['dockerhost']);
     });
 
-    test('is idempotent: a second sync changes no entity and adds no revision', async () => {
+    test('is idempotent: a second sync changes no machine and adds no revision', async () => {
         device('Quest 3');
         serve([peer('n3', 'Quest 3', { online: true })]);
         await run();
-        const revs = conn.prepare('SELECT COUNT(*) AS n FROM entity_revisions').get().n;
+        const revs = conn.prepare('SELECT COUNT(*) AS n FROM machine_revisions').get().n;
         const keep = () => JSON.stringify(conn.prepare('SELECT ts_node_id, hostname, status FROM machine_suggestions').all());
         const suggestions = keep();
         await run({ now: new Date(NOW.getTime() + 60000) });
-        expect(conn.prepare('SELECT COUNT(*) AS n FROM entity_revisions').get().n).toBe(revs);
+        expect(conn.prepare('SELECT COUNT(*) AS n FROM machine_revisions').get().n).toBe(revs);
         expect(keep()).toBe(suggestions);
     });
 
@@ -163,7 +164,7 @@ describe('matching', () => {
         const id = device('lab-pc');
         serve([peer('n1', 'lab-pc', { online: true })]);
         await run();
-        entities.update(conn, id, { name: 'Lab Workstation' }, 'test');
+        machines.update(conn, id, { name: 'Lab Workstation' }, 'test');
         serve([peer('n1', 'renamed-on-tailnet', { online: true })]);
         const r = await run();
         expect(r.counts.matched).toBeGreaterThanOrEqual(1);
@@ -172,9 +173,10 @@ describe('matching', () => {
     });
 
     test('ambiguous matches are reported, never guessed, never suggested', async () => {
+        // one name, one machine: the clash comes from a hostname naming one device and the DNS label another
         const x = device('twin');
-        const y = device('Other Twin', { aliases: ['twin'] });
-        serve([peer('n1', 'twin', { online: true })]);
+        const y = device('Other Twin', { aliases: ['twin-dns'] });
+        serve([peer('n1', 'twin', { dns: 'twin-dns', online: true })]);
         const r = await run();
         expect(r.counts).toMatchObject({ ambiguous: 1, suggested: 1 }); // the one suggestion is this host itself
         expect(row(x)).toBeUndefined();
@@ -198,8 +200,8 @@ describe('matching', () => {
         expect(row(id).ts_node_id).toBe('nNEW');
     });
 
-    test('never touches a network or other kind of entity', async () => {
-        entities.create(conn, { kind: 'network', name: 'builder-box' }, 'test');
+    test('never touches a network', async () => {
+        machines.create(conn, { kind: 'network', name: 'builder-box' }, 'test');
         serve([peer('n1', 'builder-box', { online: true })]);
         const r = await run();
         expect(r.counts.matched).toBe(0);
@@ -255,14 +257,15 @@ describe('suggestions', () => {
         expect(ts.suggestions(conn).map((s) => s.hostname).sort()).toEqual(['hub-host', 'iphone-a']);
     });
 
-    test('accept creates a device (name = hostname, alias = DNS name, the notes) and a status row; never twice; names stay out of the audit detail', async () => {
+    test('accept creates a machine (a device: name = hostname, alias = DNS name, description, os) and a status row; never twice; names stay out of the audit detail', async () => {
         serve([peer('n1', 'Kiosk-Pi', { os: 'linux', online: true })]);
         await run();
         const s = ts.suggestions(conn).find((x) => x.hostname === 'Kiosk-Pi');
         const r = ts.accept(conn, s.id, 'admin');
         expect(r).toMatchObject({ status: 'accepted', kind: 'device' });
-        const e = entities.get(conn, r.id);
-        expect(e).toMatchObject({ kind: 'device', name: 'Kiosk-Pi', aliases: ['kiosk-pi.tail-test.ts.net'], notes: 'Device. Linux. On the tailnet as kiosk-pi.' });
+        const e = machines.get(conn, r.id);
+        expect(e).toMatchObject({ kind: 'device', name: 'Kiosk-Pi', aliases: ['kiosk-pi.tail-test.ts.net'], description: 'Device. Linux. On the tailnet as kiosk-pi.', os: 'Linux' });
+        expect(conn.prepare("SELECT COUNT(*) AS n FROM entities WHERE kind = 'device'").get().n).toBe(0);
         expect(row(r.id)).toMatchObject({ ts_node_id: 'n1', online: 1 });
         expect(() => ts.accept(conn, s.id, 'admin')).toThrow(expect.objectContaining({ code: 'already_accepted' }));
         expect(JSON.stringify(ts.auditDetail(r))).not.toMatch(/Kiosk/);
@@ -291,7 +294,7 @@ describe('suggestions', () => {
         expect(list).toHaveLength(1);
         expect(list[0].hostname).toBe('iphone-14');
         const r = ts.accept(conn, list[0].id, 'admin');
-        expect(entities.get(conn, r.id)).toMatchObject({ name: 'iphone-14', aliases: ['iphone-14.tail-test.ts.net'], notes: 'Device. iOS. On the tailnet as iphone-14.' });
+        expect(machines.get(conn, r.id)).toMatchObject({ name: 'iphone-14', aliases: ['iphone-14.tail-test.ts.net'], description: 'Device. iOS. On the tailnet as iphone-14.' });
     });
 
     test('dismiss hides it for good: later syncs keep it dismissed; a new node id is a new suggestion', async () => {
@@ -315,7 +318,7 @@ describe('suggestions', () => {
         serve([peer('n1', 'Taken2', { online: true })]);
         await run();
         const s = ts.suggestions(conn).find((x) => x.hostname === 'Taken2');
-        entities.create(conn, { kind: 'device', name: 'Taken2x' }, 'test');
+        device('Taken2x');
         conn.prepare("UPDATE machine_suggestions SET hostname = 'Taken' WHERE id = ?").run(s.id);
         expect(() => ts.accept(conn, s.id, 'admin')).toThrow(expect.objectContaining({ code: 'exists' }));
         expect(conn.prepare('SELECT status FROM machine_suggestions WHERE id = ?').get(s.id).status).toBe('new');
@@ -345,7 +348,7 @@ describe('auto-prune', () => {
         const a = auditRows().filter((x) => x.action === 'machine_pruned');
         expect(a).toHaveLength(1);
         expect(a[0].detail).not.toMatch(/ghost/);
-        expect(JSON.parse(a[0].detail)).toMatchObject({ entity_id: ids.ghost, reason: 'gone', count: 1 });
+        expect(JSON.parse(a[0].detail)).toMatchObject({ machine_id: ids.ghost, reason: 'gone', count: 1 });
     });
 
     test('offline longer than the stale days: pruned; offline for less: kept', async () => {
@@ -357,10 +360,10 @@ describe('auto-prune', () => {
         expect(conn.prepare('SELECT reason FROM machine_prunes').get().reason).toBe('stale');
     });
 
-    test('a device with any entity link, a project location or a deployment is never pruned', async () => {
+    test('a device with any link, a project location or a deployment is never pruned', async () => {
         const ids = await synced(['linked', 'hosts-a-project', 'deploys', 'free'], [1, 2, 3, 4].map((i) => peer(`n${i}`, ['linked', 'hosts-a-project', 'deploys', 'free'][i - 1], { online: true })));
         const person = entities.create(conn, { kind: 'person', name: 'Somebody' }, 'test').id;
-        links.add(conn, { from: { domain: 'entities', id: String(person) }, to: { domain: 'entities', id: String(ids.linked) }, rel: 'uses' }, 'test');
+        links.add(conn, { from: { domain: 'entities', id: String(person) }, to: { domain: 'machines', id: String(ids.linked) }, rel: 'uses' }, 'test');
         projects.create(conn, { title: 'Alpha', status: 'active', locations: [{ host: 'hosts-a-project', path: '/srv/a' }] }, 'test');
         projects.create(conn, { title: 'Beta', status: 'active', deployments: [{ host: 'deploys', url: 'http://x.test' }] }, 'test');
         serve([]);
@@ -412,7 +415,7 @@ describe('offline alert', () => {
         serve([peer('n1', 'rack-server', { online: false, lastSeen: '2026-11-26T09:00:00Z' })]);
         await run();
         const got = items(NOW);
-        expect(got).toEqual([expect.objectContaining({ id: `machines:${id}:offline-2026-11-26`, severity: 'attention', domain: 'entities', text: 'rack-server has been offline since 2026-11-26' })]);
+        expect(got).toEqual([expect.objectContaining({ id: `machines:${id}:offline-2026-11-26`, severity: 'attention', domain: 'machines', text: 'rack-server has been offline since 2026-11-26' })]);
         expect(JSON.stringify(got)).not.toMatch(/192\.0\.2/);
         serve([peer('n1', 'rack-server', { online: true })]);
         await run({ now: new Date(NOW.getTime() + 600000) });
@@ -422,12 +425,12 @@ describe('offline alert', () => {
         expect(items(new Date(NOW.getTime() + 3 * 86400000))[0].id).toBe(`machines:${id}:offline-2026-11-28`); // a new outage: a new id
     });
 
-    test('a device with only an entity link (it hosts nothing) never raises the alert', async () => {
+    test('a device with only a link (it hosts nothing) never raises the alert', async () => {
         const id = device('desk-quest');
         serve([peer('n9', 'desk-quest', { online: false, lastSeen: '2026-11-20T09:00:00Z' })]);
         await run({ now: new Date(NOW.getTime() - 3 * 86400000) });
         const person = entities.create(conn, { kind: 'person', name: 'Somebody' }, 'test').id;
-        links.add(conn, { from: { domain: 'entities', id: String(person) }, to: { domain: 'entities', id: String(id) }, rel: 'uses' }, 'test');
+        links.add(conn, { from: { domain: 'entities', id: String(person) }, to: { domain: 'machines', id: String(id) }, rel: 'uses' }, 'test');
         await run();
         expect(items(NOW)).toEqual([]);
         projects.create(conn, { title: 'Quest App', status: 'active', deployments: [{ host: 'desk-quest', url: 'http://q.test' }] }, 'test');

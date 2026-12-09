@@ -33,7 +33,7 @@ beforeAll(() => {
     machines.update(conn, 'Spare Box', { role: 'Spare', site: 'lab' }, 'seed');
     projects.create(conn, { title: 'Zorblax Console', locations: [{ host: 'rack1', path: '/srv/zorblax' }], deployments: [{ host: 'Rack One', url: 'http://zorblax.example', port: 8081, container: 'zorblax-web' }] }, 'seed');
     conn.prepare("UPDATE machine_sync SET state = 'available' WHERE id = 1").run();
-    conn.prepare(`INSERT INTO machine_status (entity_id, ts_node_id, ts_hostname, online, last_seen, tailnet_ips, synced_at) VALUES (?, 'nodeABC', 'tsname-xyz', 1, '2026-11-28T09:00:00Z', '["100.101.102.103"]', 'now')`).run(ids['Rack One']);
+    conn.prepare(`INSERT INTO machine_status (machine_id, ts_node_id, ts_hostname, online, last_seen, tailnet_ips, synced_at) VALUES (?, 'nodeABC', 'tsname-xyz', 1, '2026-11-28T09:00:00Z', '["100.101.102.103"]', 'now')`).run(ids['Rack One']);
 });
 afterAll(() => db.close());
 afterEach(() => domains.setMcpMode(db.get(), 'machines', 'read', 'test'));
@@ -55,7 +55,7 @@ describe('REST /hub/machines', () => {
         await request(app).get('/hub/machines').expect(401);
     });
 
-    test('list, filters, get by id | entity id | name | alias, hosts, locate, history', async () => {
+    test('list, filters, get by id | name | alias, hosts, locate, history', async () => {
         const l = (await as('reader').get('/hub/machines').expect(200)).body;
         expect(l.machines.map((m) => m.name)).toEqual(['Rack One', 'Spare Box', 'Mesh']);
         expect(l.machines[0]).toMatchObject({ role: 'Main Docker host', site: 'home', online: true, host_count: 1, kind: 'device' });
@@ -65,7 +65,8 @@ describe('REST /hub/machines', () => {
         expect((await as('reader').get('/hub/machines?kind=network').expect(200)).body.total).toBe(1);
         await as('reader').get('/hub/machines?site=moon').expect(400);
         const byAlias = (await as('reader').get('/hub/machines/RACK1.lan').expect(200)).body;
-        expect(byAlias).toMatchObject({ name: 'Rack One', entity_id: ids['Rack One'], description: 'Device. A test rack.', access_notes: 'SSH as docker, key in the vault', vault_ref: 'Rack One SSH', online: true, last_seen: '2026-11-28T09:00:00Z' });
+        expect(byAlias).not.toHaveProperty('entity_id');
+        expect(byAlias).toMatchObject({ id: ids['Rack One'], name: 'Rack One', description: 'Device. A test rack.', access_notes: 'SSH as docker, key in the vault', vault_ref: 'Rack One SSH', online: true, last_seen: '2026-11-28T09:00:00Z' });
         expect((await as('reader').get(`/hub/machines/${byAlias.id}`).expect(200)).body.name).toBe('Rack One');
         expect((await as('reader').get(`/hub/machines/${ids['Rack One']}`).expect(200)).body.name).toBe('Rack One');
         await as('reader').get('/hub/machines/nope').expect(404);
@@ -83,11 +84,12 @@ describe('REST /hub/machines', () => {
         expect(out.join('')).not.toMatch(/100\.101|nodeABC|tsname-xyz/);
     });
 
-    test('api-write: update fields, unchanged, restore; refuses entity fields and secrets; audited without values', async () => {
+    test('api-write: update fields, unchanged, restore; refuses old entity fields and secrets; audited without values', async () => {
         const r = (await as('api').patch('/hub/machines/spare-box', { gpu: 'None', note: 'checked' }).expect(200)).body;
         expect(r).toMatchObject({ status: 'updated', fields: ['gpu'], rev: 3 });
         expect((await as('api').patch('/hub/machines/spare-box', { gpu: 'None' }).expect(200)).body.status).toBe('unchanged');
-        await as('api').patch('/hub/machines/spare-box', { name: 'Renamed' }).expect(400);
+        await as('api').patch('/hub/machines/spare-box', { notes: 'Renamed' }).expect(400);
+        await as('api').patch('/hub/machines/spare-box', { name: 'Rack One' }).expect(409);
         const sec = await as('api').patch('/hub/machines/spare-box', { vault_ref: 'pak_abcdef0123456789' }).expect(400);
         expect(sec.body.error).toBe('secret_like');
         await as('api').patch('/hub/machines/spare-box', { site: 'moon' }).expect(400);
@@ -100,10 +102,14 @@ describe('REST /hub/machines', () => {
         expect(JSON.parse(rows[0].detail)).toMatchObject({ id: expect.any(Number), rev: 3, fields: ['gpu'] });
     });
 
-    test('there is no POST, no DELETE', async () => {
-        await as('api').post('/hub/machines', { name: 'X' }).expect(404);
+    test('POST creates with api-write (a taken name is a 409); there is no DELETE', async () => {
+        await as('reader').post('/hub/machines', { name: 'Fresh' }).expect(403);
+        await as('api').post('/hub/machines', { name: 'rack1' }).expect(409);
+        const made = (await as('api').post('/hub/machines', { name: 'Fresh Pi', kind: 'device', role: 'Sensor' }).expect(201)).body;
+        expect(made).toMatchObject({ status: 'created', kind: 'device', rev: 1 });
         await as('api').delete('/hub/machines/spare-box').expect(404);
-        expect((await as('reader').get('/hub/machines').expect(200)).body.total).toBe(3);
+        expect((await as('reader').get('/hub/machines').expect(200)).body.total).toBe(4);
+        db.get().prepare('DELETE FROM machines WHERE id = ?').run(made.id);
     });
 
     test('the domain switched off answers like the others', async () => {
@@ -125,24 +131,24 @@ describe('MCP tool machines', () => {
     const jsonOf = (r) => JSON.parse(r.content[0].text.replace(`${DATA_NOTE}\n`, ''));
     const errOf = (r) => { expect(r.isError).toBe(true); return JSON.parse(r.content[0].text).error; };
 
-    test('read mode lists the four reads; write mode adds edit only with agent-write', async () => {
+    test('read mode lists the four reads; write mode adds add and edit only with agent-write', async () => {
         expect(await actionsOf('reader')).toEqual(['get', 'hosts', 'list', 'locate']);
         expect(await actionsOf('write-only')).toBeNull();
         expect(await actionsOf('other')).toBeNull();
         expect(await actionsOf('editor')).toEqual(['get', 'hosts', 'list', 'locate']);
         domains.setMcpMode(db.get(), 'machines', 'write', 'test');
-        expect(await actionsOf('editor')).toEqual(['edit', 'get', 'hosts', 'list', 'locate']);
+        expect(await actionsOf('editor')).toEqual(['add', 'edit', 'get', 'hosts', 'list', 'locate']);
         expect(await actionsOf('api')).toEqual(['get', 'hosts', 'list', 'locate']); // api-write is not the tool's scope
         const t = await toolOf('editor');
-        expect(t.inputSchema.properties.action.enum.join(' ')).not.toMatch(/delete|remove|add|restore/);
-        expect(Object.keys(t.inputSchema.properties)).not.toEqual(expect.arrayContaining(['kind', 'aliases', 'new_name']));
+        expect(t.inputSchema.properties.action.enum.join(' ')).not.toMatch(/delete|remove|restore/);
+        expect(Object.keys(t.inputSchema.properties)).toEqual(expect.arrayContaining(['kind', 'aliases', 'new_name', 'description', 'id']));
         const r = await rpc('editor', 'tools/call', { name: 'machines', arguments: { action: 'delete', name: 'Rack One' } }).expect(200);
         expect(r.body.result.isError || r.body.error).toBeTruthy();
         domains.setMcpMode(db.get(), 'machines', 'off', 'test');
         expect(await actionsOf('reader')).toBeNull();
     });
 
-    test('results carry the data note; list, get by name | alias | entity_id, hosts, locate', async () => {
+    test('results carry the data note; list, get by name | alias | id | old entity_id, hosts, locate', async () => {
         const l = await call('reader', { action: 'list', site: 'home' });
         expect(l.content[0].text.startsWith(DATA_NOTE)).toBe(true);
         expect(jsonOf(l)).toMatchObject({ count: 1, total: 1, machines: [{ name: 'Rack One', online: true }] });
@@ -150,6 +156,7 @@ describe('MCP tool machines', () => {
         const g = jsonOf(await call('reader', { action: 'get', name: 'RACK1' }));
         expect(g).toMatchObject({ name: 'Rack One', role: 'Main Docker host', vault_ref: 'Rack One SSH', online: true, host_count: 1 });
         expect(jsonOf(await call('reader', { action: 'get', entity_id: ids['Rack One'] })).name).toBe('Rack One');
+        expect(jsonOf(await call('reader', { action: 'get', id: ids['Rack One'] })).name).toBe('Rack One');
         expect(errOf(await call('reader', { action: 'get', name: 'nope' }))).toBe('not_found');
         expect(errOf(await call('reader', { action: 'get' }))).toBe('bad_request');
         expect(jsonOf(await call('reader', { action: 'hosts', name: 'rack1' })).projects[0]).toMatchObject({ slug: 'zorblax-console', deployments: [{ port: 8081 }] });
@@ -159,16 +166,21 @@ describe('MCP tool machines', () => {
         expect(JSON.stringify(await call('reader', { action: 'get', name: 'rack1' }))).not.toMatch(/100\.101|nodeABC/);
     });
 
-    test('edit in write mode; entity fields are not in the schema; secrets refused; audit has no values', async () => {
+    test('add and edit in write mode (rename, aliases, kind); secrets refused; audit has no values', async () => {
         domains.setMcpMode(db.get(), 'machines', 'write', 'test');
         expect(jsonOf(await call('editor', { action: 'edit', name: 'Mesh', role: 'LAN', site: 'home', note: 'why' }))).toMatchObject({ status: 'updated', fields: ['role', 'site'] });
         expect(jsonOf(await call('editor', { action: 'edit', entity_id: ids.Mesh, site: null })).fields).toEqual(['site']);
         expect(machines.get(db.get(), 'Mesh')).toMatchObject({ role: 'LAN', site: null, updated_by: 'editor' });
         expect(errOf(await call('editor', { action: 'edit', name: 'Mesh', vault_ref: 'sk-live-abcdefghijklmnop' }))).toBe('secret_like');
         expect(errOf(await call('editor', { action: 'edit', name: 'Mesh' }))).toBe('bad_request');
-        const bad = await rpc('editor', 'tools/call', { name: 'machines', arguments: { action: 'edit', name: 'Mesh', kind: 'device' } }).expect(200);
-        expect(bad.body.result.isError || bad.body.error || bad.body.result.content[0].text).toBeTruthy();
-        expect(machines.get(db.get(), 'Mesh').kind).toBe('network');
+        expect(jsonOf(await call('editor', { action: 'edit', name: 'Mesh', new_name: 'Mesh Net', aliases: ['meshy'] })).fields).toEqual(['name', 'aliases']);
+        expect(machines.get(db.get(), 'meshy')).toMatchObject({ name: 'Mesh Net', kind: 'network' });
+        expect(jsonOf(await call('editor', { action: 'edit', name: 'meshy', new_name: 'Mesh' })).fields).toEqual(['name']);
+        expect(errOf(await call('editor', { action: 'add', name: 'rack1' }))).toBe('exists');
+        const added = jsonOf(await call('editor', { action: 'add', name: 'Agent Box', kind: 'device', aliases: ['abox'], role: 'Test' }));
+        expect(added).toMatchObject({ status: 'created', kind: 'device' });
+        expect(machines.get(db.get(), 'abox')).toMatchObject({ name: 'Agent Box', role: 'Test', updated_by: 'editor' });
+        db.get().prepare('DELETE FROM machines WHERE id = ?').run(added.id);
         const a = db.get().prepare("SELECT detail FROM audit_log WHERE action = 'mcp_call' ORDER BY id DESC LIMIT 1").get();
         expect(a.detail).not.toMatch(/LAN|sk-live/);
     });
@@ -184,26 +196,26 @@ describe('MCP tool machines', () => {
 describe('search, links, graph, embeddings', () => {
     const conn = () => db.get();
 
-    test('search finds machines by name, alias, role and spec; the entity hit folds into the machine; never the access notes', () => {
+    test('search finds machines by name, alias, role, spec and description; never the access notes', () => {
         const hit = (q, o) => search.search(conn(), q, { domains: ['machines', 'entities'], ...o }).groups.map((g) => [g.domain, g.results.map((r) => r.id)]);
         expect(hit('docker')).toEqual([['machines', [String(ids['Rack One'])]]]);
         expect(hit('rack1.lan')).toEqual([['machines', [String(ids['Rack One'])]]]);
         expect(hit('i5-6500')).toEqual([['machines', [String(ids['Rack One'])]]]);
-        expect(hit('test rack')).toEqual([['machines', [String(ids['Rack One'])]]]); // only the entity's notes match: folded
         expect(search.search(conn(), 'key in the vault').total).toBe(0);
         expect(search.search(conn(), 'Rack One SSH').total).toBe(0);
-        // not visible: the entity hit stays an entity hit
-        expect(hit('test rack', { domains: undefined, visible: ['entities'] })).toEqual([['entities', [ids['Rack One']]]]);
-        expect(search.search(conn(), 'rack', { domains: ['machines', 'entities'] }).groups[0].results[0]).toMatchObject({ title: 'Rack One', entity_id: ids['Rack One'] });
+        // a reader without machines finds no machine (there is no entity for it any more)
+        expect(hit('docker', { domains: undefined, visible: ['entities'] })).toEqual([]);
+        expect(search.search(conn(), 'rack', { domains: ['machines', 'entities'] }).groups[0].results[0]).toMatchObject({ title: 'Rack One', id: String(ids['Rack One']) });
     });
 
-    test('links describe a machine by its entity id; graph draws entity and machine as one node', () => {
+    test('links describe a machine by its id; graph draws it as one node', () => {
         const id = String(ids['Rack One']);
         expect(links.DESCRIBE.machines(conn(), id)).toMatchObject({ title: 'Rack One', kind: 'device' });
         expect(links.DESCRIBE.machines(conn(), String(ids['Spare Box']) + '0')).toBeFalsy();
         links.add(conn(), { from: { domain: 'machines', id }, to: { domain: 'projects', id: 'zorblax-console' }, rel: 'related' }, 'test');
-        links.add(conn(), { from: { domain: 'entities', id }, to: { domain: 'machines', id: String(ids['Spare Box']) }, rel: 'related' }, 'test');
-        const n = graph.neighborhood(conn(), { domain: 'entities', id, depth: 1 });
+        links.add(conn(), { from: { domain: 'machines', id }, to: { domain: 'machines', id: String(ids['Spare Box']) }, rel: 'related' }, 'test');
+        expect(() => links.add(conn(), { from: { domain: 'entities', id }, to: { domain: 'machines', id: String(ids['Spare Box']) }, rel: 'other' }, 'test')).toThrow(); // no such entity
+        const n = graph.neighborhood(conn(), { domain: 'machines', id, depth: 1 });
         const keys2 = n.nodes.map((x) => `${x.domain}:${x.id}`).sort();
         expect(keys2).toEqual([`machines:${id}`, 'projects:zorblax-console', `machines:${ids['Spare Box']}`].sort());
         expect(n.edges).toHaveLength(2);

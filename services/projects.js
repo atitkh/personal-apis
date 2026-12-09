@@ -9,7 +9,7 @@
 //   project_revisions every change stores the editable fields as a new revision (rev 1 = as first filed, never
 //                     rewritten); restore puts a project back to an earlier revision as a new revision.
 //
-// MACHINES (migration 028): a location or deployment `host` is a device or network entity (services/entities.js), matched by
+// MACHINES (migration 028): a location or deployment `host` is a machine record (services/machines.js; before migration 040 a device or network entity, same id), matched by
 // name or alias without regard to case. Each item stores { host_id, host } with host = the canonical name at save time; reads
 // resolve the current name from host_id (a rename follows) and add host_kind and host_aliases. An unknown host is refused (400
 // unknown_host, with the valid names). Rows saved before 028 keep their text with host_id null and are flagged `unlinked`
@@ -236,7 +236,7 @@ function cleanRepos(v, ctx = {}) {
     });
 }
 
-/* ---------- machine registry (migration 028): hosts are device or network entities ---------- */
+/* ---------- machine registry (migration 028, 040): hosts are machine records (services/machines.js) ---------- */
 
 const MACHINE_KINDS = ['device', 'network'];
 const HOST_LIST_MAX = 50;
@@ -245,7 +245,7 @@ const HOST_LIST_MAX = 50;
 function registry(db) {
     // Devices the Tailscale sync matched also carry `ts` ({ online (null while Tailscale is unavailable), last_seen }); no IPs.
     const ts = require('./tailscaleSync').statusMap(db);
-    const list = db.prepare("SELECT id, kind, name, aliases FROM entities WHERE kind IN ('device', 'network') ORDER BY kind, name COLLATE NOCASE").all()
+    const list = db.prepare("SELECT id, kind, name, aliases FROM machines WHERE kind IN ('device', 'network') ORDER BY kind, name COLLATE NOCASE").all()
         .map((r) => ({ id: r.id, kind: r.kind, name: r.name, aliases: parse(r.aliases, []).filter((a) => typeof a === 'string'), ...(ts.has(r.id) ? { ts: ts.get(r.id) } : {}) }));
     return { list, byId: new Map(list.map((m) => [m.id, m])) };
 }
@@ -263,8 +263,8 @@ function unknownHost(reg, text, field) {
     const names = reg.list.map((m) => m.name);
     const shown = names.slice(0, HOST_LIST_MAX).join(', ');
     const msg = names.length
-        ? `${text ? `"${String(text).slice(0, 60)}" is not a known machine.` : 'host_id is not a device or network.'} Valid hosts in ${field}: ${shown}${names.length > HOST_LIST_MAX ? ', ...' : ''}. A machine that is not listed has to be added in Entities first (kind device or network); then use its name or an alias here.`
-        : `There are no devices or networks yet. Add the machine in Entities first (kind device or network); then use its name or an alias in ${field}.`;
+        ? `${text ? `"${String(text).slice(0, 60)}" is not a known machine.` : 'host_id is not a machine.'} Valid hosts in ${field}: ${shown}${names.length > HOST_LIST_MAX ? ', ...' : ''}. A machine that is not listed has to be added in Machines first (a device or network); then use its name or an alias here.`
+        : `There are no machines yet. Add the machine in Machines first (a device or network); then use its name or an alias in ${field}.`;
     return bad('unknown_host', msg, 400, { field, valid: names.slice(0, HOST_LIST_MAX) });
 }
 
@@ -275,7 +275,7 @@ function linkHost(ctx, text, rawId, field) {
     let id = null;
     if (rawId != null && rawId !== '') {
         id = Number(rawId);
-        if (!Number.isInteger(id) || id < 1) throw fieldErr('bad_request', 'host_id is the id of a device or network entity.', field);
+        if (!Number.isInteger(id) || id < 1) throw fieldErr('bad_request', 'host_id is the id of a machine.', field);
     }
     if (!ctx.db) return { host_id: id, host: text };
     const reg = ctx.registry();
@@ -603,7 +603,7 @@ function locate(db, q, { limit = 10 } = {}) {
         for (const d of f.deployments) {
             if ([d.container, d.url].some((x) => x && String(x).toLowerCase().includes(n))) score = Math.max(score, 40);
         }
-        // Machines: by the entity's current name or any of its aliases (a hostname), also for old rows by their text.
+        // Machines: by the machine's current name or any of its aliases (a hostname), also for old rows by their text.
         for (const x of [...f.locations, ...f.deployments]) {
             const names = [x.host, ...(x.host_aliases || [])].filter(Boolean).map((t) => String(t).toLowerCase());
             if (names.includes(n)) score = Math.max(score, 65);

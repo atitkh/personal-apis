@@ -1,26 +1,27 @@
-// Machines: the specs and the role of every device and network in the registry (services/entities.js kinds `device` and `network`),
-// as fields instead of free text in the entity's notes.
+// Machines: the registry of devices and networks, a domain of its own (migration 040; before that each machine was a mirror of a
+// device/network entity). A project location or deployment host has to be one of them (projects.js stores the machine id).
 //
-// MODEL (migration 034)
-//   (migration 039)   the record also holds its own name, aliases, kind, slug and description, kept in step with the entity.
-//   machines          one row per device or network entity (entity_id UNIQUE, deleted with the entity). Fields, all optional:
+// MODEL (migration 034, 039, 040)
+//   machines          one row per device or network: name (unique among machines, any case), aliases (up to 10), kind (device |
+//                     network), slug, description. entity_id is only the LEGACY entity id of a machine made before 040 (the same
+//                     number as its id; old entities:N references resolve through it and entity_redirects). Fields, all optional:
 //                     role, os, cpu, ram, gpu, storage, site (home | lab | cloud | portable), owner, access_notes, vault_ref.
 //                     A field may simply stay empty: not every machine has a GPU or an owner, and nothing is marked missing.
-//   machine_revisions every change stores the fields as a new revision (rev 1 = the empty record as created, never rewritten);
-//                     restore puts the fields back to an earlier revision as a new revision.
-//   Records are made by triggers when an entity of kind device or network appears (a new entity, a Tailscale accept, a kind change),
-//   so nothing here has to create one. A kind change away from device/network keeps the row, hidden from every read here.
+//   machine_revisions every change stores the fields (and, from 040, name, aliases, kind and description) as a new revision;
+//                     restore puts them back to an earlier revision as a new revision (an older revision without the naming keys
+//                     leaves the name as it is). Rows of other kinds (left from an entity kind change before 040) stay hidden.
 //
 // COMPUTED, NEVER STORED: `hosts` (which projects have a location or a deployment on the machine, read from projects.locations and
 // projects.deployments by host_id, with the deployments' url, port and container) and the Tailscale state (online, last_seen, from
 // machine_status; services/tailscaleSync.js). The tailnet IPs, hostnames and node ids never leave the admin dashboard.
 //
-// ADDRESSING: a machine is read by its id, its entity id, its name, an alias or the slug of its name (any case). A name that two
-// machines share (a device and a network) is refused with 409 and the ids.
+// ADDRESSING: a machine is read by its id (= its old entity id for machines made before 040), its name, an alias or the slug of its
+// name (any case). A name or alias that two machines share is refused with 409 and the ids.
 //
-// WHO MAY WRITE WHAT: agents write fields only; the dashboard also name and aliases. kind and notes belong to the entity (Entities page). There is no
-// delete: a machine goes with its entity. access_notes and vault_ref are plain text and refuse anything that looks like a password,
-// a key or a number (vault_ref is the NAME of the vault item).
+// WHO MAY WRITE WHAT: create, rename, aliases, kind, description and the fields: the dashboard and agents with machines write
+// access (machines:agent-write). Delete: the dashboard only, and never while a project location or deployment names the machine.
+// access_notes and vault_ref are plain text and refuse anything that looks like a password, a key or a number (vault_ref is the
+// NAME of the vault item).
 // PRIVACY: names, specs and notes are content. Audit rows carry id, entity id, rev and field NAMES only.
 const { HubError } = require('./errors');
 const names = require('./names');
@@ -121,7 +122,7 @@ function need(db, ref) {
     throw bad('not_found', `There is no machine ${s.slice(0, 40)}.`, 404);
 }
 
-// Which projects have a location or deployment on which machine: Map(entity id -> [entry]). Computed on every read, never stored.
+// Which projects have a location or deployment on which machine: Map(machine id -> [entry]). Computed on every read, never stored.
 // entry: { slug, title, status, uses: ['location', 'deployment'], locations: [{ path, note }], deployments: [{ url, port, container, note }] }
 function hostIndex(db) {
     const out = new Map();
@@ -152,12 +153,12 @@ function hostIndex(db) {
 
 // A record as read. online/last_seen come from machine_status (null = Tailscale does not know this machine, or is unavailable); no IPs.
 function shape(row, ts, hosts) {
-    const t = ts && ts.get(row.entity_id);
+    const t = ts && ts.get(row.id);
     return {
-        id: row.id, entity_id: row.entity_id, name: row.name, kind: row.kind, slug: row.slug || slugOf(row.name), aliases: aliasesOf(row),
+        id: row.id, name: row.name, kind: row.kind, slug: row.slug || slugOf(row.name), aliases: aliasesOf(row),
         ...editable(row),
         online: t ? t.online : null, last_seen: t ? t.last_seen : null,
-        host_count: hosts ? (hosts.get(row.entity_id) || []).length : 0,
+        host_count: hosts ? (hosts.get(row.id) || []).length : 0,
         rev: row.current_rev, created_at: row.created_at, updated_at: row.updated_at, updated_by: row.updated_by,
     };
 }
@@ -192,7 +193,7 @@ function list(db, { kind, site, online, q, limit, offset } = {}) {
     return { total: all.length, offset: off, limit: lim, machines: all.slice(off, off + lim) };
 }
 
-// One machine by id, entity id, name, alias or slug. `rev` shows the fields as they were at that revision (name, kind and aliases are always the current ones).
+// One machine by id, name, alias or slug. `rev` shows the fields as they were at that revision (name, kind and aliases are always the current ones).
 function get(db, ref, { rev } = {}) {
     const row = need(db, ref);
     const ts = tsMap(db);
@@ -209,10 +210,10 @@ function get(db, ref, { rev } = {}) {
 // The projects that live or run on one machine, from projects.locations and projects.deployments (computed on read).
 function hosts(db, ref) {
     const row = need(db, ref);
-    const ts = tsMap(db).get(row.entity_id);
-    const projects = hostIndex(db).get(row.entity_id) || [];
+    const ts = tsMap(db).get(row.id);
+    const projects = hostIndex(db).get(row.id) || [];
     return {
-        machine: { id: row.id, entity_id: row.entity_id, name: row.name, kind: row.kind, online: ts ? ts.online : null, last_seen: ts ? ts.last_seen : null },
+        machine: { id: row.id, name: row.name, kind: row.kind, online: ts ? ts.online : null, last_seen: ts ? ts.last_seen : null },
         count: projects.length, projects,
     };
 }
@@ -222,9 +223,9 @@ function hostsAll(db) {
     const ts = tsMap(db);
     const idx = hostIndex(db);
     const machines = rows(db).map((r) => {
-        const t = ts.get(r.entity_id);
-        const ps = idx.get(r.entity_id) || [];
-        return { id: r.id, entity_id: r.entity_id, name: r.name, kind: r.kind, online: t ? t.online : null, last_seen: t ? t.last_seen : null, count: ps.length, projects: ps.map((p) => ({ slug: p.slug, title: p.title, uses: p.uses })) };
+        const t = ts.get(r.id);
+        const ps = idx.get(r.id) || [];
+        return { id: r.id, name: r.name, kind: r.kind, online: t ? t.online : null, last_seen: t ? t.last_seen : null, count: ps.length, projects: ps.map((p) => ({ slug: p.slug, title: p.title, uses: p.uses })) };
     });
     return { count: machines.length, machines };
 }
@@ -245,7 +246,7 @@ function locate(db, q, { limit = 10 } = {}) {
         if (name === n || slugOf(r.name) === slugOf(raw)) hit(100, 'name'); else if (name.includes(n)) hit(60, 'name');
         for (const a of aliasesOf(r).map(lc)) { if (a === n) hit(90, 'alias'); else if (a.includes(n)) hit(45, 'alias'); }
         for (const k of ['role', 'os', 'cpu', 'ram', 'gpu', 'storage', 'owner', 'site']) if (lc(r[k]).includes(n)) hit(30, k);
-        for (const p of idx.get(r.entity_id) || []) {
+        for (const p of idx.get(r.id) || []) {
             if (p.slug === n || lc(p.title) === n) hit(55, 'project'); else if (p.slug.includes(n) || lc(p.title).includes(n)) hit(40, 'project');
             for (const l of p.locations) if (lc(l.path).includes(n)) hit(50, 'path');
             for (const d of p.deployments) if ([d.container, d.url].some((x) => lc(x).includes(n))) hit(42, 'deployment');
@@ -258,7 +259,7 @@ function locate(db, q, { limit = 10 } = {}) {
         count: Math.min(found.length, max), total: found.length,
         machines: found.slice(0, max).map(({ row, why }) => {
             const m = brief(row, ts, idx);
-            const ps = idx.get(row.entity_id) || [];
+            const ps = idx.get(row.id) || [];
             return { ...m, matched: why, projects: ps.slice(0, 10).map((p) => ({ slug: p.slug, title: p.title, uses: p.uses })) };
         }),
     };
@@ -283,7 +284,7 @@ function totals(db) {
     const by_site = Object.fromEntries(SITES.map((s) => [s, 0]));
     for (const r of all) if (r.site in by_site) by_site[r.site]++;
     return { machines: all.length, devices: all.filter((r) => r.kind === 'device').length, networks: all.filter((r) => r.kind === 'network').length, by_site,
-        online: all.filter((r) => ts.get(r.entity_id) && ts.get(r.entity_id).online === true).length, tracked: all.filter((r) => ts.has(r.entity_id)).length };
+        online: all.filter((r) => ts.get(r.id) && ts.get(r.id).online === true).length, tracked: all.filter((r) => ts.has(r.id)).length };
 }
 
 /* ---------- writes ---------- */
@@ -300,47 +301,97 @@ function fillSlugs(db) {
     }
 }
 
-const auditDetail = (r) => ({ id: r.id, ...(r.entity_id != null ? { entity_id: r.entity_id } : {}), ...(r.rev != null ? { rev: r.rev } : {}), ...(r.fields ? { fields: r.fields } : {}) });
-const commit = (db, id, meta) => commitRevision(db, REVISIONS, id, meta, editable);
-
+const auditDetail = (r) => ({ id: r.id, ...(r.kind ? { kind: r.kind } : {}), ...(r.rev != null ? { rev: r.rev } : {}), ...(r.fields ? { fields: r.fields } : {}) });
+// What a revision stores: the naming fields and the fields.
+const snapshotOf = (row) => ({ name: row.name, aliases: aliasesOf(row), kind: row.kind, description: row.description == null ? null : row.description, ...editable(row) });
+const commit = (db, id, meta) => commitRevision(db, REVISIONS, id, meta, snapshotOf);
 function write(db, id, f) {
     db.prepare(`UPDATE machines SET ${FIELDS.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...f, id });
 }
-
-// Changes the fields sent (null clears). A person at the dashboard (admin) may also rename and set the aliases: that goes through the
-// entity service (same limits, name clash check and entity revision) and reaches the record in the same transaction.
-const NAMING = ['name', 'aliases'];
+const NAMING = ['name', 'aliases', 'kind', 'description'];
+const DESCRIPTION_MAX = 2000;
+// name, aliases, kind and description as sent over the current ones. The name is unique among machines (any case), and no name or
+// alias may be another machine's name or alias: one name, one machine.
+function buildNaming(db, given, current, selfId) {
+    const pick = (k) => (given[k] === undefined ? current[k] : given[k]);
+    const kind = lc(pick('kind') == null ? '' : String(pick('kind')).trim());
+    if (!KINDS.includes(kind)) throw fieldErr('bad_kind', `kind must be one of: ${KINDS.join(', ')}.`, 'kind');
+    const name = validate.text(bad, pick('name'), 'name', 120, { field: true, collapse: true });
+    if (!name) throw fieldErr('bad_name', 'name is required (1 to 120 characters).', 'name');
+    const entities = require('./entities');
+    const raw = pick('aliases');
+    let aliases;
+    try { aliases = entities.cleanAliases(typeof raw === 'string' && raw.trim().startsWith('[') ? JSON.parse(raw) : raw, name); } catch (err) {
+        if (err instanceof SyntaxError) throw fieldErr('bad_aliases', 'aliases must be a list of names.', 'aliases');
+        throw fieldErr(err.code || 'bad_aliases', err.message, 'aliases');
+    }
+    const description = block(pick('description'), 'description', DESCRIPTION_MAX);
+    const mine = [name, ...aliases].map(lc);
+    for (const r of db.prepare('SELECT id, name, aliases FROM machines WHERE id != ?').all(selfId == null ? -1 : selfId)) {
+        const theirs = [r.name, ...aliasesOf(r)].map(lc);
+        if (theirs.includes(lc(name))) throw bad('exists', 'There is already a machine with that name.', 409, { id: r.id, field: 'name' });
+        if (mine.some((x) => theirs.includes(x))) throw bad('exists', 'Another machine already goes by one of those names.', 409, { id: r.id, field: 'aliases' });
+    }
+    return { name, aliases, kind, description };
+}
+const currentNaming = (row) => ({ name: row.name, aliases: aliasesOf(row), kind: row.kind, description: row.description == null ? null : row.description });
+function writeNaming(db, id, n, wasName) {
+    db.prepare('UPDATE machines SET name = ?, aliases = ?, kind = ?, description = ?, slug = CASE WHEN ? = ? THEN slug ELSE NULL END WHERE id = ?')
+        .run(n.name, JSON.stringify(n.aliases), n.kind, n.description, n.name, wasName, id);
+    fillSlugs(db);
+}
+const stampNow = () => new Date().toISOString();
+// A new machine: name and kind (device, network) required; aliases, description and the fields optional. Admin and agents with
+// machines write access. -> { status: 'created', id, kind, rev }
+function create(db, input, actor, { visible = null, admin = false } = {}) {
+    const given = input || {};
+    for (const k of Object.keys(given)) {
+        if (![...NAMING, ...FIELDS, 'note'].includes(k)) throw fieldErr('bad_field', `Unknown field ${String(k).slice(0, 40)}.`, k);
+    }
+    return db.transaction(() => {
+        const n = buildNaming(db, { kind: 'device', ...given }, {}, null);
+        const f = build(given, EMPTY);
+        if (f.owner != null) f.owner = names.resolve(db, 'machines', f.owner, { stored: null, anyName: admin, visible });
+        const at = stampNow();
+        const id = Number(db.prepare(`INSERT INTO machines (name, aliases, kind, description, ${FIELDS.join(', ')}, current_rev, created_at, updated_at, updated_by)
+            VALUES (@name, @aliases, @kind, @description, ${FIELDS.map((k) => `@${k}`).join(', ')}, 0, @at, @at, @actor)`)
+            .run({ ...n, aliases: JSON.stringify(n.aliases), ...f, at, actor: String(actor || 'unknown') }).lastInsertRowid);
+        fillSlugs(db);
+        if (f.owner != null) names.sync(db, 'machines', id, f.owner, { visible });
+        const rev = commit(db, id, { source: 'create', actor, note: given.note ? String(given.note).slice(0, 200) : null });
+        return { status: 'created', id, kind: n.kind, rev };
+    })();
+}
+// Changes what is sent (null clears a field): name, aliases, kind, description and the fields, one revision for all of it.
 function update(db, ref, input, actor, { source = 'edit', admin = false, visible = null } = {}) {
     const given = input || {};
-    for (const k of [...(admin ? [] : NAMING), 'kind', 'notes', 'entity_id']) {
-        if (k in given) throw fieldErr('entity_field', `${k} belongs to the entity (Entities page); a machine only holds ${FIELDS.join(', ')}.`, k);
+    for (const k of ['notes', 'entity_id']) {
+        if (k in given) throw fieldErr('bad_field', `${k} is not a machine field; use ${k === 'notes' ? 'description' : 'the machine id'}.`, k);
     }
-    const allowed = admin ? [...NAMING, ...FIELDS] : FIELDS;
+    const allowed = [...NAMING, ...FIELDS];
     if (!Object.keys(given).some((k) => allowed.includes(k))) throw bad('bad_request', `Send at least one of: ${allowed.join(', ')}.`);
     const note = given.note ? String(given.note).slice(0, 200) : null;
     return db.transaction(() => {
         const row = need(db, ref);
-        let renamed = [];
-        const naming = Object.fromEntries(NAMING.filter((k) => given[k] !== undefined).map((k) => [k, given[k]]));
-        if (Object.keys(naming).length) renamed = require('./entities').update(db, row.entity_id, { ...naming, note }, actor).fields || [];
+        const wasN = currentNaming(row);
+        const nowN = NAMING.some((k) => given[k] !== undefined) ? buildNaming(db, given, wasN, row.id) : wasN;
+        const renamed = NAMING.filter((k) => !same(nowN[k], wasN[k]));
         const was = editable(row);
         const f = build(given, was);
         const named = 'owner' in given;
         if (named) f.owner = names.resolve(db, 'machines', f.owner, { stored: was.owner, anyName: admin, visible });
         const changed = FIELDS.filter((k) => !same(f[k], was[k]));
-        if (named) names.sync(db, 'machines', row.entity_id, f.owner, { visible });
+        if (named) names.sync(db, 'machines', row.id, f.owner, { visible });
         let rev = row.current_rev;
-        if (changed.length) {
-            write(db, row.id, f);
-            rev = commit(db, row.id, { source, actor, note });
-        }
+        if (renamed.length) writeNaming(db, row.id, nowN, row.name);
+        if (changed.length) write(db, row.id, f);
         const fields = [...renamed, ...changed];
-        if (!fields.length) return { status: 'unchanged', id: row.id, entity_id: row.entity_id, rev };
-        return { status: 'updated', id: row.id, entity_id: row.entity_id, rev, fields };
+        if (!fields.length) return { status: 'unchanged', id: row.id, rev };
+        rev = commit(db, row.id, { source, actor, note });
+        return { status: 'updated', id: row.id, rev, fields };
     })();
 }
-
-// Puts the fields back to how they were at `rev` as a new revision.
+// Puts the fields (and the name, aliases, kind and description when the revision has them) back to how they were at `rev`.
 function restore(db, ref, rev, actor, { visible = null } = {}) {
     return db.transaction(() => {
         const row = need(db, ref);
@@ -351,14 +402,43 @@ function restore(db, ref, rev, actor, { visible = null } = {}) {
         const snap = JSON.parse(old.snapshot);
         const was = Object.fromEntries(FIELDS.map((k) => [k, k in snap && snap[k] != null ? snap[k] : null]));
         const changed = FIELDS.filter((k) => !same(was[k], now[k]));
-        if (!changed.length) return { status: 'unchanged', id: row.id, entity_id: row.entity_id, rev: row.current_rev };
-        write(db, row.id, was);
-        if (changed.includes('owner')) names.sync(db, 'machines', row.entity_id, was.owner, { visible });
-        return { status: 'updated', id: row.id, entity_id: row.entity_id, rev: commit(db, row.id, { source: 'restore', actor, note: `Restored revision ${old.rev}` }), fields: changed };
+        const wasN = currentNaming(row);
+        const back = Object.fromEntries(NAMING.filter((k) => k in snap).map((k) => [k, snap[k]]));
+        const nowN = Object.keys(back).length ? buildNaming(db, back, wasN, row.id) : wasN;
+        const renamed = NAMING.filter((k) => !same(nowN[k], wasN[k]));
+        if (!changed.length && !renamed.length) return { status: 'unchanged', id: row.id, rev: row.current_rev };
+        if (renamed.length) writeNaming(db, row.id, nowN, row.name);
+        if (changed.length) write(db, row.id, was);
+        if (changed.includes('owner')) names.sync(db, 'machines', row.id, was.owner, { visible });
+        return { status: 'updated', id: row.id, rev: commit(db, row.id, { source: 'restore', actor, note: `Restored revision ${old.rev}` }), fields: [...renamed, ...changed] };
     })();
 }
-
+// Permanent delete (dashboard only, and the Tailscale prune). Refused while a project location or deployment names the machine. Its
+// links, Tailscale state and revisions go with it (an accepted Tailscale suggestion stays accepted, as before).
+function removalPreview(db, ref) {
+    const row = need(db, ref);
+    const count = (sql) => db.prepare(sql).get(String(row.id), String(row.id)).n;
+    return {
+        id: row.id, kind: row.kind, label: row.name,
+        counts: {
+            links: count("SELECT COUNT(*) AS n FROM links WHERE (from_domain = 'machines' AND from_id = ?) OR (to_domain = 'machines' AND to_id = ?)"),
+            revisions: db.prepare('SELECT COUNT(*) AS n FROM machine_revisions WHERE machine_id = ?').get(row.id).n,
+            hosts: (hostIndex(db).get(row.id) || []).length,
+        },
+    };
+}
+function remove(db, ref, input) {
+    if (!input || input.confirm !== true) throw bad('confirm_required', 'Send confirm: true to delete permanently.', 400);
+    return db.transaction(() => {
+        const pre = removalPreview(db, ref);
+        if (pre.counts.hosts) throw bad('in_use', `${pre.counts.hosts === 1 ? 'A project names' : `${pre.counts.hosts} projects name`} this machine as a location or deployment host; change ${pre.counts.hosts === 1 ? 'it' : 'them'} first.`, 409);
+        db.prepare('DELETE FROM machines WHERE id = ?').run(pre.id);
+        return { status: 'deleted', ...pre };
+    })();
+}
+const removedAuditDetail = (r) => ({ id: r.id, kind: r.kind, links: r.counts.links, revisions: r.counts.revisions });
 module.exports = {
     MachineError, SITES, FIELDS, SPEC_FIELDS, KINDS, LENGTHS, LIST_MAX, slugOf, clip,
-    need, fillSlugs, list, get, hosts, hostsAll, hostIndex, locate, history, stats, totals, update, restore, auditDetail, build, editable,
+    need, fillSlugs, list, get, hosts, hostsAll, hostIndex, locate, history, stats, totals, create, update, restore, removalPreview, remove, removedAuditDetail,
+    auditDetail, build, editable, NAMING, DESCRIPTION_MAX,
 };

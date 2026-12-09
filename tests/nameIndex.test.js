@@ -28,7 +28,7 @@ describe('registry hooks', () => {
     });
 
     test('machines, projects and papers are named records', () => {
-        entity('device', 'Box', ['the box']);
+        require('../services/machines').create(conn, { kind: 'device', name: 'Box', aliases: ['the box'] }, 'test');
         projects.create(conn, { title: 'Sample Rig' }, 'test', { admin: true });
         papers.create(conn, { title: 'On Sample Rigs', status: 'drafting' }, 'test');
         expect(REGISTRY.machines.names(conn)).toMatchObject([{ domain: 'machines', name: 'Box', aliases: ['the box'], kindLabel: 'device' }]);

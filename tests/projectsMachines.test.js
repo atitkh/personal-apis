@@ -1,12 +1,13 @@
 process.env.HUB_DB_FILE = ':memory:';
 
-// Machine registry (stage 5a): project hosts are device or network entities. Every project in this file is invented.
+// Machine registry (stage 5a; migration 040): project hosts are machine records (before 040 device or network entities). Every project in this file is invented.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const Database = require('better-sqlite3');
 const db = require('../db');
 const projects = require('../services/projects');
+const machines = require('../services/machines');
 const entities = require('../services/entities');
 const briefingHooks = require('../services/briefingHooks');
 const { seedMachines } = require('./fixtures/machines');
@@ -24,7 +25,7 @@ const fileLegacy = (slug, locations, deployments = []) => {
     return id;
 };
 
-describe('hosts are validated against device and network entities', () => {
+describe('hosts are validated against the machines', () => {
     test('name or alias, any case: stores the entity id and the canonical name', () => {
         const ids = seedMachines(conn, ['Dev Box', 'tailnet:network'], { 'Dev Box': { aliases: ['devbox-1', 'builder'] } });
         mk({ locations: [{ host: 'dev box', path: '/srv/a' }, { host: 'BUILDER', path: '/srv/b' }], deployments: [{ host: 'Tailnet', url: 'http://x.example', container: 'c' }] });
@@ -55,7 +56,7 @@ describe('hosts are validated against device and network entities', () => {
         expect(projects.get(conn, 'frobnicator-lab').locations.map((l) => l.host)).toEqual(['Beta', 'Alpha']);
     });
 
-    test('an unknown host is refused with the valid names and a hint to add the device in Entities', () => {
+    test('an unknown host is refused with the valid names and a hint to add the machine in Machines', () => {
         seedMachines(conn, ['Dev Box', 'tailnet:network']);
         entities.create(conn, { kind: 'person', name: 'Mira Delgado' }, 't'); // a person is not a machine
         entities.create(conn, { kind: 'other', name: 'Old Server' }, 't');
@@ -64,7 +65,7 @@ describe('hosts are validated against device and network entities', () => {
             expect(e).toMatchObject({ status: 400, code: 'unknown_host', extra: { field, valid: ['Dev Box', 'tailnet'] } });
             expect(e.message).toMatch(/"Typo Box" is not a known machine/);
             expect(e.message).toMatch(/Valid hosts in .*: Dev Box, tailnet/);
-            expect(e.message).toMatch(/added in Entities first/);
+            expect(e.message).toMatch(/added in Machines first/);
             expect(e.message).not.toMatch(/Mira|Old Server/);
         }
         expect(err(() => mk({ locations: [{ host: 'Old Server', path: '/p' }] })).code).toBe('unknown_host');
@@ -75,7 +76,7 @@ describe('hosts are validated against device and network entities', () => {
     test('with no machines at all the message says to add one first; update refuses too', () => {
         const e = err(() => mk({ locations: [{ host: 'x', path: '/p' }] }));
         expect(e.code).toBe('unknown_host');
-        expect(e.message).toMatch(/no devices or networks yet/);
+        expect(e.message).toMatch(/no machines yet/);
         seedMachines(conn, ['Dev Box']);
         mk({ locations: [{ host: 'Dev Box', path: '/p' }] });
         expect(err(() => projects.update(conn, 'frobnicator-lab', { deployments: [{ host: 'nope' }] }, 't')).code).toBe('unknown_host');
@@ -90,17 +91,19 @@ describe('hosts are validated against device and network entities', () => {
     });
 
     test('an alias that two machines share is refused as ambiguous, the exact name still works', () => {
-        seedMachines(conn, ['Alpha', 'Beta'], { Alpha: { aliases: ['shared'] }, Beta: { aliases: ['shared'] } });
+        // machines refuse a shared alias now (migration 040); an older pair that shares one is still read as ambiguous
+        seedMachines(conn, ['Alpha', 'Beta'], { Alpha: { aliases: ['shared'] } });
+        conn.prepare("UPDATE machines SET aliases = '[\"shared\"]' WHERE name = 'Beta'").run();
         expect(err(() => mk({ locations: [{ host: 'shared', path: '/p' }] })).code).toBe('ambiguous_host');
         mk({ locations: [{ host: 'alpha', path: '/p' }] });
     });
 });
 
-describe('a rename of the entity follows', () => {
+describe('a rename of the machine follows', () => {
     test('get, list-level checks and locate show the new name; the saved name is the old one until the next save', () => {
         const ids = seedMachines(conn, ['Dev Box'], { 'Dev Box': { aliases: ['devbox-1'] } });
         mk({ locations: [{ host: 'Dev Box', path: '/srv/a' }], deployments: [{ host: 'devbox-1', container: 'c' }] });
-        entities.update(conn, ids['Dev Box'], { name: 'Workshop PC' }, 't');
+        machines.update(conn, ids['Dev Box'], { name: 'Workshop PC' }, 't');
         const p = projects.get(conn, 'frobnicator-lab');
         expect(p.locations[0]).toMatchObject({ host: 'Workshop PC', host_id: ids['Dev Box'] });
         expect(p.deployments[0]).toMatchObject({ host: 'Workshop PC' });
@@ -115,8 +118,9 @@ describe('a rename of the entity follows', () => {
     test('a machine that is deleted (or no longer a device or network) turns the row into an unlinked one with its saved text', () => {
         const ids = seedMachines(conn, ['Dev Box', 'Lab Rack']);
         mk({ locations: [{ host: 'Dev Box', path: '/a' }, { host: 'Lab Rack', path: '/b' }] });
-        entities.remove(conn, ids['Dev Box'], { confirm: true });
-        entities.update(conn, ids['Lab Rack'], { kind: 'other' }, 't');
+        // machines.remove refuses while a project names the machine; a row gone by other means (or an old kind change) is what this covers
+        conn.prepare('DELETE FROM machines WHERE id = ?').run(ids['Dev Box']);
+        conn.prepare("UPDATE machines SET kind = 'other' WHERE id = ?").run(ids['Lab Rack']);
         const p = projects.get(conn, 'frobnicator-lab');
         expect(p.locations).toEqual([
             { host: 'Dev Box', host_id: null, unlinked: true, path: '/a', note: null },
@@ -317,9 +321,9 @@ describe('migration 028', () => {
     });
 
     test('entities accept the new kinds through the service and refuse others', () => {
-        expect(entities.create(conn, { kind: 'device', name: 'Box' }, 't').kind).toBe('device');
-        expect(entities.create(conn, { kind: 'network', name: 'Mesh' }, 't').kind).toBe('network');
-        expect(entities.list(conn, { kind: 'device' }).entities.map((e) => e.name)).toEqual(['Box']);
+        // since migration 040 the kinds stay in the table for old rows but are machines: the service refuses them
+        expect(err(() => entities.create(conn, { kind: 'device', name: 'Box' }, 't')).code).toBe('machine_kind');
+        expect(err(() => entities.create(conn, { kind: 'network', name: 'Mesh' }, 't')).code).toBe('machine_kind');
         expect(err(() => entities.create(conn, { kind: 'gadget', name: 'x' }, 't')).code).toBe('bad_kind');
         expect(entities.KINDS).toEqual(['person', 'project', 'organization', 'topic', 'device', 'network', 'service', 'paper', 'other']);
     });

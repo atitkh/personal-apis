@@ -17,8 +17,8 @@ afterEach(() => conn.close());
 const err = (fn) => { try { fn(); } catch (e) { return e; } return null; };
 const count = (sql, ...a) => conn.prepare(sql).get(...a).n;
 
-describe('a record follows its entity', () => {
-    test('created for every device and network entity, not for other kinds', () => {
+describe('machines are records of their own (migration 040)', () => {
+    test('made by create, not by entities; a new machine starts at revision 1 with empty fields', () => {
         seedMachines(conn, ['Zed Box', 'Lan:network']);
         entities.create(conn, { kind: 'person', name: 'Somebody' }, 't');
         entities.create(conn, { kind: 'service', name: 'Some Service' }, 't');
@@ -26,29 +26,49 @@ describe('a record follows its entity', () => {
         const m = machines.get(conn, 'Zed Box');
         expect(m).toMatchObject({ role: null, os: null, cpu: null, ram: null, gpu: null, storage: null, site: null, owner: null, access_notes: null, vault_ref: null, rev: 1, online: null });
         expect(machines.history(conn, m.id)).toEqual([expect.objectContaining({ rev: 1, source: 'create', current: true })]);
+        expect(count("SELECT COUNT(*) AS n FROM entities WHERE kind IN ('device', 'network')")).toBe(0);
+        expect(err(() => entities.create(conn, { kind: 'device', name: 'Old Style' }, 't')).code).toBe('machine_kind');
     });
 
-    test('a kind change into device creates one; a change away hides it and back restores it with its fields', () => {
-        const e = entities.create(conn, { kind: 'person', name: 'Shifty' }, 't');
-        expect(machines.list(conn).total).toBe(0);
-        entities.update(conn, e.id, { kind: 'device' }, 't');
-        expect(machines.list(conn).total).toBe(1);
-        machines.update(conn, 'Shifty', { role: 'Test rig' }, 't');
-        entities.update(conn, e.id, { kind: 'topic' }, 't');
-        expect(machines.list(conn).total).toBe(0);
-        expect(err(() => machines.get(conn, 'Shifty')).status).toBe(404);
-        expect(count('SELECT COUNT(*) AS n FROM machines')).toBe(1);
-        entities.update(conn, e.id, { kind: 'network' }, 't');
-        expect(machines.get(conn, 'Shifty')).toMatchObject({ role: 'Test rig', kind: 'network', rev: 2 });
-        expect(count('SELECT COUNT(*) AS n FROM machines')).toBe(1);
+    test('name and kind are checked; one name or alias belongs to one machine, any kind, any case', () => {
+        seedMachines(conn, ['Dock Host'], { 'Dock Host': { aliases: ['dock'] } });
+        expect(err(() => machines.create(conn, { kind: 'device' }, 't')).code).toBe('bad_name');
+        expect(err(() => machines.create(conn, { name: 'X', kind: 'phone' }, 't')).code).toBe('bad_kind');
+        expect(err(() => machines.create(conn, { name: 'X', colour: 'red' }, 't')).code).toBe('bad_field');
+        for (const input of [{ name: 'dock host', kind: 'network' }, { name: 'DOCK' }, { name: 'Other', aliases: ['Dock Host'] }]) {
+            const e = err(() => machines.create(conn, input, 't'));
+            expect([e.status, e.code]).toEqual([409, 'exists']);
+        }
+        const o = machines.create(conn, { name: 'Other', aliases: ['other.lan'], description: 'A spare.', role: 'Spare' }, 't');
+        expect(machines.get(conn, o.id)).toMatchObject({ name: 'Other', kind: 'device', aliases: ['other.lan'], description: 'A spare.', role: 'Spare', rev: 1 });
+        expect(err(() => machines.update(conn, o.id, { name: 'Dock' }, 't')).code).toBe('exists');
     });
 
-    test('deleting the entity removes the record and its revisions; links go too', () => {
-        const ids = seedMachines(conn, ['Gone Box']);
+    test('rename, aliases, kind and description are one revision each and restore brings them back', () => {
+        seedMachines(conn, ['Shifty']);
+        const r = machines.update(conn, 'Shifty', { name: 'Shifty Two', aliases: ['s2'], kind: 'network', description: 'Moved.', role: 'Rig' }, 't');
+        expect(r).toMatchObject({ status: 'updated', rev: 2, fields: ['name', 'aliases', 'kind', 'description', 'role'] });
+        expect(machines.get(conn, 's2')).toMatchObject({ name: 'Shifty Two', slug: 'shifty-two', kind: 'network', description: 'Moved.' });
+        expect(machines.get(conn, 's2', { rev: 1 })).toMatchObject({ role: null, rev: 1 });
+        const back = machines.restore(conn, 's2', 2, 't');
+        expect(back.status).toBe('unchanged');
+        expect(machines.update(conn, 's2', { name: 'Shifty Three' }, 't').fields).toEqual(['name']);
+        expect(machines.restore(conn, 'Shifty Three', 2, 't').fields).toEqual(['name']);
+        expect(machines.get(conn, 's2').name).toBe('Shifty Two');
+    });
+
+    test('delete: refused while a project names it; links, status and revisions go with it', () => {
+        const ids = seedMachines(conn, ['Gone Box', 'Busy Box']);
         machines.update(conn, 'Gone Box', { role: 'x' }, 't');
-        entities.remove(conn, ids['Gone Box'], { confirm: true });
-        expect(count('SELECT COUNT(*) AS n FROM machines')).toBe(0);
-        expect(count('SELECT COUNT(*) AS n FROM machine_revisions')).toBe(0);
+        const p = entities.create(conn, { kind: 'person', name: 'Somebody' }, 't').id;
+        require('../services/links').add(conn, { from: { domain: 'entities', id: String(p) }, to: { domain: 'machines', id: String(ids['Gone Box']) }, rel: 'owner' }, 't');
+        projects.create(conn, { title: 'Busy', locations: [{ host: 'Busy Box', path: '/srv' }] }, 't', { admin: true });
+        expect(err(() => machines.remove(conn, 'Gone Box', {})).code).toBe('confirm_required');
+        expect(machines.removalPreview(conn, 'Gone Box').counts).toEqual({ links: 1, revisions: 2, hosts: 0 });
+        expect(machines.remove(conn, 'Gone Box', { confirm: true }).status).toBe('deleted');
+        expect(count('SELECT COUNT(*) AS n FROM machine_revisions WHERE machine_id = ?', ids['Gone Box'])).toBe(0);
+        expect(count("SELECT COUNT(*) AS n FROM links WHERE to_domain = 'machines'")).toBe(0);
+        expect([err(() => machines.remove(conn, 'Busy Box', { confirm: true })).status, err(() => machines.remove(conn, 'Busy Box', { confirm: true })).code]).toEqual([409, 'in_use']);
     });
 
     test('the migration backfills existing entities and is safe to run on a database that has some', () => {
@@ -75,14 +95,16 @@ describe('a record follows its entity', () => {
 });
 
 describe('addressing', () => {
-    test('by id, entity id, name, alias and slug, any case; ambiguity is a 409', () => {
-        const ids = seedMachines(conn, ['Dock Host', 'Twin:network', 'Twin'], { 'Dock Host': { aliases: ['dock', 'dock.lan'] } });
+    test('by id, name, alias and slug, any case; a name two old rows share is a 409', () => {
+        const ids = seedMachines(conn, ['Dock Host', 'Twin'], { 'Dock Host': { aliases: ['dock', 'dock.lan'] } });
         const m = machines.get(conn, 'dock');
+        expect(m.id).toBe(ids['Dock Host']);
         expect(machines.get(conn, String(m.id)).id).toBe(m.id);
-        expect(machines.get(conn, String(ids['Dock Host'])).id).toBe(m.id);
         expect(machines.get(conn, 'DOCK HOST').id).toBe(m.id);
         expect(machines.get(conn, 'dock-host').id).toBe(m.id);
         expect(machines.get(conn, 'DOCK.LAN').id).toBe(m.id);
+        // data from before the unique-name rule can still hold a shared name: reads refuse to guess
+        conn.prepare("INSERT INTO machines (name, aliases, kind, current_rev, created_at, updated_at, updated_by) VALUES ('Twin', '[]', 'network', 1, 'x', 'x', 'x')").run();
         const e = err(() => machines.get(conn, 'twin'));
         expect([e.status, e.code]).toEqual([409, 'ambiguous']);
         expect(err(() => machines.get(conn, 'nope')).status).toBe(404);
@@ -90,7 +112,7 @@ describe('addressing', () => {
 });
 
 describe('fields', () => {
-    test('update, unchanged, clear and a blank field; the entity notes stay untouched', () => {
+    test('update, unchanged, clear and a blank field; the description stays untouched', () => {
         seedMachines(conn, ['Box'], { Box: { notes: 'Device. Plain description.' } });
         const r = machines.update(conn, 'Box', { role: '  Docker   host ', os: 'Ubuntu 24.04', cpu: 'i5-6500', ram: '16 GB', site: 'HOME', owner: 'Atit', note: 'first fill' }, 'tester', { admin: true });
         expect(r).toMatchObject({ status: 'updated', rev: 2, fields: ['role', 'os', 'cpu', 'ram', 'site', 'owner'] });
@@ -98,14 +120,15 @@ describe('fields', () => {
         expect(machines.update(conn, 'Box', { role: 'Docker host' }, 'tester').status).toBe('unchanged');
         expect(machines.update(conn, 'Box', { cpu: null, ram: '' }, 'tester').fields).toEqual(['cpu', 'ram']);
         expect(machines.get(conn, 'Box')).toMatchObject({ cpu: null, ram: null, os: 'Ubuntu 24.04' });
-        expect(conn.prepare("SELECT notes FROM entities WHERE name = 'Box'").get().notes).toBe('Device. Plain description.');
+        expect(machines.get(conn, 'Box').description).toBe('Device. Plain description.');
     });
 
-    test('bad input: site, empty body, entity fields, long text', () => {
+    test('bad input: site, empty body, old entity fields, long text', () => {
         seedMachines(conn, ['Box']);
         expect(err(() => machines.update(conn, 'Box', { site: 'moon' }, 't')).code).toBe('bad_site');
         expect(err(() => machines.update(conn, 'Box', {}, 't')).code).toBe('bad_request');
-        expect(err(() => machines.update(conn, 'Box', { name: 'X' }, 't')).code).toBe('entity_field');
+        expect(err(() => machines.update(conn, 'Box', { notes: 'X' }, 't')).code).toBe('bad_field');
+        expect(err(() => machines.update(conn, 'Box', { entity_id: 3 }, 't')).code).toBe('bad_field');
         expect(err(() => machines.update(conn, 'Box', { role: 'x'.repeat(201) }, 't')).code).toBe('bad_request');
         expect(err(() => machines.update(conn, 'Box', { cpu: ['x'] }, 't')).code).toBe('bad_request');
     });
@@ -178,13 +201,13 @@ describe('hosts are computed from the projects', () => {
         expect(h.count).toBe(2);
         expect(h.projects.map((p) => p.slug)).toEqual(['apple-app', 'pear-tool']);
         expect(h.projects[0]).toMatchObject({ title: 'Apple App', status: expect.any(String), uses: ['location', 'deployment'], locations: [{ path: '/home/a/apple', note: 'main copy' }], deployments: [{ url: 'https://apple.example', port: 3000, container: 'apple', note: null }] });
-        expect(h.machine).toMatchObject({ id: expect.any(Number), entity_id: ids.Builder, name: 'Builder', online: null });
+        expect(h.machine).toMatchObject({ id: ids.Builder, name: 'Builder', online: null });
         expect(machines.get(conn, 'Builder').host_count).toBe(2);
         expect(machines.get(conn, 'Idle').host_count).toBe(1);
         const all = machines.hostsAll(conn);
         expect(all.machines.map((m) => [m.name, m.count])).toEqual([['Builder', 2], ['Idle', 1]]);
-        // a rename of the entity follows; deleting a project drops it from the view at once
-        entities.update(conn, ids.Builder, { name: 'Builder Two' }, 't');
+        // a rename follows; deleting a project drops it from the view at once
+        machines.update(conn, ids.Builder, { name: 'Builder Two' }, 't');
         expect(machines.hosts(conn, 'Builder Two').count).toBe(2);
         projects.remove(conn, 'pear-tool', { confirm: true });
         expect(machines.hosts(conn, 'Builder Two').count).toBe(1);
@@ -194,7 +217,7 @@ describe('hosts are computed from the projects', () => {
     test('Tailscale state is read, not copied; the IPs stay out', () => {
         const ids = seedMachines(conn, ['Tsbox']);
         conn.prepare("UPDATE machine_sync SET state = 'available' WHERE id = 1").run();
-        conn.prepare(`INSERT INTO machine_status (entity_id, ts_node_id, ts_hostname, online, last_seen, tailnet_ips, synced_at) VALUES (?, 'n1', 'tsbox', 1, '2026-11-28T10:00:00Z', '["100.64.1.2","fd7a:115c::1"]', 'now')`).run(ids.Tsbox);
+        conn.prepare(`INSERT INTO machine_status (machine_id, ts_node_id, ts_hostname, online, last_seen, tailnet_ips, synced_at) VALUES (?, 'n1', 'tsbox', 1, '2026-11-28T10:00:00Z', '["100.64.1.2","fd7a:115c::1"]', 'now')`).run(ids.Tsbox);
         const m = machines.get(conn, 'Tsbox');
         expect(m).toMatchObject({ online: true, last_seen: '2026-11-28T10:00:00Z' });
         expect(machines.list(conn, { online: '1' }).total).toBe(1);

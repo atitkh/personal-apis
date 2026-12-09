@@ -131,7 +131,7 @@ test('links and graph know projects by slug', () => {
 
 test('locate by a machine alias; an unknown host in add is refused with the valid names', async () => {
     const entities = require('../services/entities');
-    entities.create(db.get(), { kind: 'device', name: 'Rack Server', aliases: ['rack-1'] }, 'test');
+    require('../services/machines').create(db.get(), { kind: 'device', name: 'Rack Server', aliases: ['rack-1'] }, 'test');
     domains.setMcpMode(db.get(), 'projects', 'write', 'test');
     expect(jsonOf(await call('editor', { action: 'add', title: 'Rack Thing', new_slug: 'rack-thing', locations: [{ host: 'rack-1', path: '/srv/rack' }] })).status).toBe('created');
     expect(jsonOf(await call('reader', { action: 'locate', q: 'rack-1' })).projects[0]).toMatchObject({ slug: 'rack-thing', locations: [{ host: 'Rack Server' }] });

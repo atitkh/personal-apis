@@ -159,14 +159,20 @@ function trips(db, { now, days }) {
     return { attention, upcoming };
 }
 
-// Names waiting in the entities review queue: a count only, never a name. Also (stage 8): a linked device the Tailscale sync has
-// seen offline longer than the alert hours, one attention item per outage (machines:<id>:offline-<since>); nothing while Tailscale
-// is unavailable, so the webhooks (which read the briefing) pick it up like any other item.
-function entities(db, { now } = {}) {
+// Names waiting in the entities review queue: a count only, never a name.
+function entities(db) {
     const waiting = require('./entitySuggestions').counts(db).pending;
     const attention = [];
     if (waiting) attention.push({ id: 'entities:suggestions:pending', severity: 'attention', text: `${plural(waiting, 'name')} ${waiting === 1 ? 'waits' : 'wait'} for review in Entities` });
-    try { attention.push(...require('./tailscaleSync').offlineItems(db, now || new Date())); } catch (err) { /* a machine problem must not hide the review count */ }
+    return { attention, upcoming: [] };
+}
+
+// A device that hosts something and the Tailscale sync has seen offline longer than the alert hours: one attention item per outage
+// (machines:<id>:offline-<since>; the same ids as before migration 040, when this hook was part of entities); nothing while Tailscale
+// is unavailable, so the webhooks (which read the briefing) pick it up like any other item.
+function machines(db, { now } = {}) {
+    let attention = [];
+    try { attention = require('./tailscaleSync').offlineItems(db, now || new Date()); } catch (err) { attention = []; }
     return { attention, upcoming: [] };
 }
 
@@ -245,4 +251,4 @@ function overleafItems(db, attention) {
     }
 }
 
-module.exports = { flights, places, digests, deadlines, trips, entities, projects, papers };
+module.exports = { flights, places, digests, deadlines, trips, entities, machines, projects, papers };

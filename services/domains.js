@@ -80,9 +80,9 @@ const REGISTRY = {
         stats: (db) => require('./projects').stats(db),
         briefing: (db, o) => require('./briefingHooks').projects(db, o),
     },
-    // The specs and role of every device and network (services/machines.js): one record per device/network entity, created with the
-    // entity. Hosts (the projects on a machine) and the Tailscale state are computed on read. Agent tool services/mcp/domains/machines.js.
-    // No briefing hook: nothing here is ever "missing", and a long-offline linked device already reaches the briefing through entities.
+    // The machine registry (services/machines.js): every device and network with its name, aliases, role and specs, a domain of its
+    // own since migration 040. Hosts (the projects on a machine) and the Tailscale state are computed on read. Agent tool
+    // services/mcp/domains/machines.js. Briefing hook: a device that hosts something and has been offline too long (Tailscale).
     machines: {
         title: 'Machines',
         sensitivity: 'private',   // what runs where, how to reach a machine
@@ -90,6 +90,7 @@ const REGISTRY = {
         defaultEnabled: true,
         names: (db) => require('./lib/namehooks').machines(db),
         stats: (db) => require('./machines').stats(db),
+        briefing: (db, o) => require('./briefingHooks').machines(db, o),
     },
     // Papers Atit writes (services/papers.js): the index card per paper (status, venue, deadline, brief, log, linked projects); the files live in the
     // Papers-Hub git clone (services/papersGit.js) and are reached with the MCP tool paper_files. SENSITIVE: a "*" key does not reach it

@@ -19,10 +19,9 @@ describe('migration 035', () => {
         const e = require('../services/entities').create(conn, { kind: 'paper', name: 'P' }, 't');
         expect(conn.prepare('SELECT kind FROM entities WHERE id = ?').get(e.id).kind).toBe('paper');
         const names = conn.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'entities' ORDER BY name").all().map((r) => r.name);
-        expect(names).toEqual(['links_gone_entities', 'machines_from_entity_insert', 'machines_from_entity_kind',
-            'name_index_entities_delete', 'name_index_entities_insert', 'name_index_entities_update']);
-        const d = require('../services/entities').create(conn, { kind: 'device', name: 'Box' }, 't');
-        expect(conn.prepare('SELECT COUNT(*) AS n FROM machines WHERE entity_id = ?').get(d.id).n).toBe(1);
+        // migration 040 dropped the triggers that made a machine for a device or network entity
+        expect(names).toEqual(['links_gone_entities', 'name_index_entities_delete', 'name_index_entities_insert', 'name_index_entities_update']);
+        expect(() => require('../services/entities').create(conn, { kind: 'device', name: 'Box' }, 't')).toThrow(/machines/i);
     });
 
     test('upgrades a database at 034 and keeps ids, revisions, links and machines', () => {

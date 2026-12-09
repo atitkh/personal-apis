@@ -125,10 +125,10 @@ const ADAPTERS = {
     },
 
     // Name, aliases, role, specs, site and owner of a device or network. Never the access notes, the vault name or anything about hosts or Tailscale.
-    // The id is the entity's id (a machine and its entity are one node).
+    // The id is the machine id (for a machine made before migration 040, the id of the entity it was).
     machines(db, terms, limit) {
         const w = where(['m.name', 'm.kind', 'm.aliases', 'm.role', 'm.os', 'm.cpu', 'm.ram', 'm.gpu', 'm.storage', 'm.site', 'm.owner'], terms);
-        return db.prepare(`SELECT m.entity_id AS id, m.name, m.kind, m.aliases, m.role, m.os, m.cpu, m.site FROM machines m
+        return db.prepare(`SELECT m.id, m.name, m.kind, m.aliases, m.role, m.os, m.cpu, m.site FROM machines m
             WHERE m.kind IN ('device', 'network') AND ${w.sql} ORDER BY m.kind, m.name COLLATE NOCASE LIMIT ?`).all(...w.args, limit).map((r) => {
             let al = [];
             try { al = JSON.parse(r.aliases); } catch (e) { al = []; }
@@ -310,27 +310,14 @@ function oneNodePerPaper(db, groups, visible, asked) {
     return { groups: out, total: out.reduce((n, g) => n + g.count, 0) };
 }
 
-// A device or network entity that has a machine record is that record (migration 034): its entity hit is shown once, as the machine.
-// Every device and network has one, so this only does something while the machines group is searched, visible and on.
-function oneNodePerMachine(db, groups, visible, asked) {
-    const done = () => ({ groups, total: groups.reduce((n, g) => n + g.count, 0) });
+// Devices and networks are machines (migration 040): a device or network entity left over before scripts/machines-apply.js is never
+// an entity hit (the machines group finds the machine itself, when that group is searched and visible).
+function oneNodePerMachine(db, groups) {
     const eg = groups.find((g) => g.domain === 'entities');
-    if (!eg || !eg.results.some((r) => r.kind === 'device' || r.kind === 'network')) return done();
-    if ((visible && !visible.includes('machines')) || (asked && !asked.has('machines')) || !domains.isEnabled(db, 'machines')) return done();
-    let mg = groups.find((g) => g.domain === 'machines');
-    const keep = [];
-    for (const r of eg.results) {
-        if (r.kind !== 'device' && r.kind !== 'network') { keep.push(r); continue; }
-        const hit = mg && mg.results.find((x) => String(x.id) === String(r.id));
-        if (hit) { hit.entity_id = r.id; continue; }
-        const m = db.prepare('SELECT m.id FROM machines m WHERE m.entity_id = ?').get(r.id);
-        if (!m) { keep.push(r); continue; }
-        if (!mg) { mg = { domain: 'machines', title: domains.REGISTRY.machines.title, count: 0, results: [] }; groups.splice(groups.indexOf(eg) + 1, 0, mg); }
-        mg.results.push({ domain: 'machines', id: String(r.id), title: r.title, snippet: r.snippet, kind: r.kind, entity_id: r.id });
+    if (eg) {
+        eg.results = eg.results.filter((r) => r.kind !== 'device' && r.kind !== 'network');
+        eg.count = eg.results.length;
     }
-    eg.results = keep;
-    eg.count = keep.length;
-    for (const g of groups) g.count = g.results.length;
     const out = groups.filter((g) => g.count);
     return { groups: out, total: out.reduce((n, g) => n + g.count, 0) };
 }

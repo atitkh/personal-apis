@@ -33,8 +33,8 @@ beforeAll(async () => {
     agent = request.agent(app);
     await agent.post('/admin/api/login').set(H).send({ key: KEY }).expect(200);
     const conn = db.get();
-    key = apiKeys.create(conn, { name: 'ts-reader', scopes: 'entities:read, projects:read, search:read, graph:read, overview:read, briefing:read' }).key;
-    boxId = entities.create(conn, { kind: 'device', name: 'rack-box' }, 'seed').id;
+    key = apiKeys.create(conn, { name: 'ts-reader', scopes: 'entities:read, machines:read, projects:read, search:read, graph:read, overview:read, briefing:read' }).key;
+    boxId = require('../services/machines').create(conn, { kind: 'device', name: 'rack-box' }, 'seed').id;
     projects.create(conn, { title: 'Rack App', slug: 'rack-app', status: 'active', deployments: [{ host: 'rack-box', url: 'http://x.test' }] }, 'seed');
     fake.set(status(peer('nSELF', 'hub-host', { online: true }), [peer('n1', 'rack-box', { online: false, lastSeen: '2026-11-25T08:00:00Z', ip: IP }), peer('n2', 'new-laptop', { os: 'macOS', online: true })]));
 });
@@ -77,11 +77,11 @@ describe('admin endpoints', () => {
         expect(rows.map((r) => r.detail).join()).not.toMatch(/new-laptop|hub-host/);
     });
 
-    test('the admin entity page has the Tailscale state and the IPs (admin only)', async () => {
-        const e = (await agent.get(`/admin/api/entities/${boxId}`).expect(200)).body;
+    test('the admin machine page has the Tailscale state and the IPs (admin only); entities carry none', async () => {
+        const e = (await agent.get(`/admin/api/machines/${boxId}`).expect(200)).body;
         expect(e.tailscale).toMatchObject({ online: false, in_peer_list: true, hostname: 'rack-box', ips: [IP] });
         const plain = entities.create(db.get(), { kind: 'person', name: 'Plain Person' }, 'seed').id;
-        expect((await agent.get(`/admin/api/entities/${plain}`).expect(200)).body.tailscale).toBeNull();
+        expect((await agent.get(`/admin/api/entities/${plain}`).expect(200)).body).not.toHaveProperty('tailscale');
     });
 });
 
@@ -91,9 +91,9 @@ describe('what REST, MCP, search and the graph show', () => {
     const callTool = async (name, args) => (await rpc('tools/call', { name, arguments: args }).expect(200)).body.result.content[0].text;
 
     test('a linked device carries online and last_seen, nothing else from Tailscale', async () => {
-        const e = (await request(app).get(`/hub/entities/${boxId}`).set('Authorization', `Bearer ${key}`).expect(200)).body;
+        const e = (await request(app).get(`/hub/machines/${boxId}`).set('Authorization', `Bearer ${key}`).expect(200)).body;
         expect(e).toMatchObject({ name: 'rack-box', online: false, last_seen: '2026-11-25T08:00:00.000Z' });
-        expect(Object.keys(e).filter((k) => /ip|node|dns|tailnet|ts_/i.test(k))).toEqual([]);
+        expect(Object.keys(e).filter((k) => k !== 'description' && /ip|node|dns|tailnet|ts_/i.test(k))).toEqual([]);
         const p = (await request(app).get('/hub/projects/rack-app').set('Authorization', `Bearer ${key}`).expect(200)).body;
         expect(p.deployments[0]).toMatchObject({ host: 'rack-box', host_online: false, host_last_seen: '2026-11-25T08:00:00.000Z' });
         const plain = entities.create(db.get(), { kind: 'person', name: 'Other Person' }, 'seed').id;
@@ -103,15 +103,15 @@ describe('what REST, MCP, search and the graph show', () => {
 
     test('no tailnet IP or node id anywhere (the MagicDNS name is only an alias a person accepted) in REST, MCP, search or graph output', async () => {
         const out = [];
-        out.push(JSON.stringify((await request(app).get('/hub/entities?kind=device').set('Authorization', `Bearer ${key}`).expect(200)).body));
-        out.push(JSON.stringify((await request(app).get('/hub/entities/' + boxId).set('Authorization', `Bearer ${key}`).expect(200)).body));
+        out.push(JSON.stringify((await request(app).get('/hub/machines').set('Authorization', `Bearer ${key}`).expect(200)).body));
+        out.push(JSON.stringify((await request(app).get('/hub/machines/' + boxId).set('Authorization', `Bearer ${key}`).expect(200)).body));
         out.push(JSON.stringify((await request(app).get('/hub/projects/rack-app').set('Authorization', `Bearer ${key}`).expect(200)).body));
-        out.push(await callTool('entities', { action: 'get', id: boxId }));
+        out.push(await callTool('machines', { action: 'get', id: boxId }));
         out.push(await callTool('projects', { action: 'get', slug: 'rack-app' }));
         out.push(JSON.stringify(search.search(db.get(), 'rack-box')));
         expect(search.search(db.get(), IP)).toMatchObject({ total: 0, groups: [] }); // the query is echoed back, so check the hits instead
         out.push(JSON.stringify(graph.overview(db.get(), {})));
-        out.push(JSON.stringify(graph.neighborhood(db.get(), { domain: 'entities', id: String(boxId) })));
+        out.push(JSON.stringify(graph.neighborhood(db.get(), { domain: 'machines', id: String(boxId) })));
         for (const text of out) expect(text).not.toMatch(/192\.0\.2\.|nSELF|"n1"|tailnet_ips|ts_node/);
         expect(JSON.parse(out[3].replace(`${DATA_NOTE}\n`, ''))).toMatchObject({ name: 'rack-box', online: false });
         expect(JSON.parse(out[4].replace(`${DATA_NOTE}\n`, '')).deployments[0]).toMatchObject({ host_online: false });
@@ -120,7 +120,7 @@ describe('what REST, MCP, search and the graph show', () => {
     test('while Tailscale is unavailable online is null (unknown) and the last seen stays', async () => {
         fake.mode('http500');
         await ts.sync(db.get(), { now: NOW });
-        const e = (await request(app).get(`/hub/entities/${boxId}`).set('Authorization', `Bearer ${key}`).expect(200)).body;
+        const e = (await request(app).get(`/hub/machines/${boxId}`).set('Authorization', `Bearer ${key}`).expect(200)).body;
         expect(e).toMatchObject({ online: null, last_seen: '2026-11-25T08:00:00.000Z' });
         fake.mode('ok');
         await ts.sync(db.get(), { now: NOW });
@@ -142,7 +142,7 @@ describe('webhooks pick up the offline item', () => {
         const fetchImpl = async (url, opts) => { sent.push(JSON.parse(opts.body)); return { status: 202, headers: { get: () => null } }; };
         await webhooks.deliver(conn, { now: NOW, fetchImpl, gapMs: 0 });
         expect(sent).toHaveLength(1);
-        expect(sent[0]).toMatchObject({ domain: 'entities', severity: 'attention', state: 'new', priority: 'normal', body: 'rack-box has been offline since 2026-11-26', key: `machines:${boxId}:offline-2026-11-26` });
+        expect(sent[0]).toMatchObject({ domain: 'machines', severity: 'attention', state: 'new', priority: 'normal', body: 'rack-box has been offline since 2026-11-26', key: `machines:${boxId}:offline-2026-11-26` });
         expect(JSON.stringify(sent[0])).not.toContain(IP);
         // nothing again for the same outage, nothing while Tailscale is unreachable
         fake.mode('http500');

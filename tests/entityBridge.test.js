@@ -217,8 +217,9 @@ describe('merge', () => {
     test('refuses itself, other kinds, machines and an alias overflow; nothing changes', () => {
         const a = ent('A');
         const p = entities.create(conn, { kind: 'person', name: 'P' }, 't').id;
-        const d1 = entities.create(conn, { kind: 'device', name: 'Box 1' }, 't').id;
-        const d2 = entities.create(conn, { kind: 'device', name: 'Box 2' }, 't').id;
+        // device entities left over before scripts/machines-apply.js (none can be made any more)
+        const d1 = require('./fixtures/legacyMirror').legacyMachine(conn, 'Box 1');
+        const d2 = require('./fixtures/legacyMirror').legacyMachine(conn, 'Box 2');
         expect(bridge.mergePreview(conn, a, a).blockers).toEqual(['same_entity']);
         expect(bridge.mergePreview(conn, a, p).blockers).toEqual(['kind_mismatch']);
         expect(bridge.mergePreview(conn, d1, d2).blockers).toEqual(['machine_kind']);

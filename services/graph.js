@@ -28,10 +28,6 @@ function canon(db, domain, id) {
         const r = db.prepare('SELECT slug FROM projects WHERE entity_id = ?').get(Number(id));
         if (r) return ['projects', r.slug];
     }
-    // The same for a device or network entity and its machine record (migration 034): the node is the machine, id = the entity id.
-    if (domain === 'entities' && /^\d+$/.test(String(id)) && domains.exists('machines') && domains.isEnabled(db, 'machines')) {
-        if (db.prepare(`SELECT 1 FROM machines m WHERE m.entity_id = ? AND m.kind IN ('device', 'network')`).get(Number(id))) return ['machines', String(id)];
-    }
     // And a paper entity and its paper record (migration 035): the node is the record, id = the slug.
     if (domain === 'entities' && /^\d+$/.test(String(id)) && domains.exists('papers') && domains.isEnabled(db, 'papers')) {
         const r = db.prepare('SELECT slug FROM papers WHERE entity_id = ?').get(Number(id));
@@ -46,7 +42,11 @@ function identities(db, domain, id) {
         const r = db.prepare('SELECT entity_id FROM projects WHERE slug = ? COLLATE NOCASE').get(String(id));
         if (r && r.entity_id != null) out.push(['entities', String(r.entity_id)]);
     }
-    if (domain === 'machines') out.push(['entities', String(id)]);
+    if (domain === 'machines') {
+        // a device/network entity not yet moved by scripts/machines-apply.js (same number as the machine)
+        const r = /^\d+$/.test(String(id)) && db.prepare('SELECT entity_id FROM machines WHERE id = ?').get(Number(id));
+        if (r && r.entity_id != null) out.push(['entities', String(r.entity_id)]);
+    }
     if (domain === 'papers') {
         const r = db.prepare('SELECT entity_id FROM papers WHERE slug = ? COLLATE NOCASE').get(String(id));
         if (r && r.entity_id != null) out.push(['entities', String(r.entity_id)]);
@@ -225,8 +225,8 @@ function hubs(db, { limit = 12 } = {}) {
 // Listers for the domains that live in the database (portfolio is a file, digests are linked by the nightly job).
 const LISTERS = {
     entities: (db) => db.prepare(`SELECT id, name AS title, kind FROM entities WHERE id NOT IN (SELECT entity_id FROM projects WHERE entity_id IS NOT NULL) AND id NOT IN (SELECT entity_id FROM papers WHERE entity_id IS NOT NULL)
-        ${domains.isEnabled(db, 'machines') ? "AND id NOT IN (SELECT entity_id FROM machines)" : ''} ORDER BY kind, name`).all(),
-    machines: (db) => db.prepare(`SELECT m.entity_id AS id, m.name AS title, m.kind FROM machines m WHERE m.kind IN ('device', 'network') ORDER BY m.kind, m.name`).all(),
+        AND kind NOT IN ('device', 'network') ORDER BY kind, name`).all(),
+    machines: (db) => db.prepare(`SELECT m.id, m.name AS title, m.kind FROM machines m WHERE m.kind IN ('device', 'network') ORDER BY m.kind, m.name`).all(),
     projects: (db) => db.prepare('SELECT slug AS id, title, (SELECT value FROM json_each(categories) LIMIT 1) AS kind, date_sort AS date FROM projects ORDER BY title COLLATE NOCASE').all(),
     papers: (db) => db.prepare('SELECT slug AS id, title, status AS kind, deadline AS date FROM papers ORDER BY title COLLATE NOCASE').all(),
     notes: (db) => db.prepare('SELECT id, title, kind, substr(updated_at, 1, 10) AS date FROM notes WHERE removed_at IS NULL ORDER BY updated_at DESC').all(),
@@ -251,8 +251,8 @@ function unlinked(db, { domain, limit = 50 } = {}) {
     for (const p of db.prepare('SELECT slug, entity_id FROM papers WHERE entity_id IS NOT NULL').all()) {
         if (linked.entities && linked.entities.has(String(p.entity_id))) (linked.papers || (linked.papers = new Set())).add(p.slug);
     }
-    for (const m of db.prepare(`SELECT m.entity_id AS id FROM machines m WHERE m.kind IN ('device', 'network')`).all()) {
-        if (linked.entities && linked.entities.has(String(m.id))) (linked.machines || (linked.machines = new Set())).add(String(m.id));
+    for (const m of db.prepare(`SELECT m.id, m.entity_id FROM machines m WHERE m.kind IN ('device', 'network') AND m.entity_id IS NOT NULL`).all()) {
+        if (linked.entities && linked.entities.has(String(m.entity_id))) (linked.machines || (linked.machines = new Set())).add(String(m.id));
     }
     const counts = {};
     let list = [];

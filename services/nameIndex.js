@@ -1,6 +1,6 @@
 // The shared name index: which records go by a name. Derived from the registry's `names` hooks into name_index and
 // rebuilt lazily when a source table changed (migration 036). resolve() returns ALL matches and never picks one.
-// A mirror entity (the entity_id of a paper, project or machine) is collapsed into its record.
+// A mirror entity (the entity_id of a paper or project) is collapsed into its record. Machines have none (migration 040).
 
 const norm = (s) => String(s == null ? '' : s).trim().toLowerCase();
 
@@ -38,7 +38,7 @@ function refresh(db) {
 const MIRRORED = {
     papers: 'SELECT slug AS id, title, entity_id FROM papers WHERE id = ?',
     projects: 'SELECT slug AS id, title, entity_id FROM projects WHERE id = ?',
-    machines: 'SELECT entity_id AS id, name AS title, entity_id FROM machines WHERE id = ?',
+    machines: 'SELECT id, name AS title FROM machines WHERE id = ?',
 };
 
 // Every record called `name` (name or alias, any case) -> [{ domain, id (as links use it), name (the matched text), isAlias,

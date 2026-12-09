@@ -1,6 +1,6 @@
 process.env.HUB_DB_FILE = ':memory:';
 
-// Machines S5a: the record owns name, aliases, kind, slug and description. Every machine here is invented.
+// Machines S5a/S5b: the record owns name, aliases, kind, slug and description (no entity since migration 040). Every machine here is invented.
 const fs = require('fs');
 const path = require('path');
 const Database = require('better-sqlite3');
@@ -31,29 +31,31 @@ test('migration 039 copies the entity into existing records and slugs are unique
     old.close();
 });
 
-test('rename and aliases from the dashboard reach the record, the entity and the name index', () => {
-    const e = entities.create(conn, { kind: 'device', name: 'Zed Box' }, 't');
-    expect(record(conn, e.id)).toMatchObject({ name: 'Zed Box', slug: 'zed-box', kind: 'device' });
+const byId = (c, id) => c.prepare('SELECT name, aliases, kind, slug, description FROM machines WHERE id = ?').get(id);
+
+test('rename and aliases reach the record and the name index; no entity is involved (migration 040)', () => {
+    const m = machines.create(conn, { kind: 'device', name: 'Zed Box' }, 't');
+    expect(byId(conn, m.id)).toMatchObject({ name: 'Zed Box', slug: 'zed-box', kind: 'device' });
     const r = machines.update(conn, 'Zed Box', { name: 'Big Rig', aliases: ['rig', 'tower'] }, 'admin', { admin: true });
     expect(r).toMatchObject({ status: 'updated', fields: ['name', 'aliases'] });
-    expect(record(conn, e.id)).toMatchObject({ name: 'Big Rig', aliases: '["rig","tower"]', slug: 'big-rig' });
-    expect(entities.get(conn, e.id)).toMatchObject({ name: 'Big Rig', aliases: ['rig', 'tower'] });
+    expect(byId(conn, m.id)).toMatchObject({ name: 'Big Rig', aliases: '["rig","tower"]', slug: 'big-rig' });
+    expect(conn.prepare('SELECT COUNT(*) AS n FROM entities').get().n).toBe(0);
     for (const ref of ['tower', 'big-rig', 'BIG RIG']) expect(machines.get(conn, ref)).toMatchObject({ name: 'Big Rig', slug: 'big-rig' });
     expect(nameIndex.machines(conn)).toEqual([expect.objectContaining({ name: 'Big Rig', aliases: ['rig', 'tower'] })]);
 });
 
-test('an edit on the entity reaches the record too; agents cannot rename', () => {
-    const e = entities.create(conn, { kind: 'device', name: 'Zed Box' }, 't');
-    entities.update(conn, e.id, { name: 'Other', aliases: ['o'], notes: 'Now described.' }, 't');
-    expect(record(conn, e.id)).toEqual({ name: 'Other', aliases: '["o"]', kind: 'device', slug: 'other', description: 'Now described.' });
-    expect(() => machines.update(conn, 'o', { name: 'Nope' }, 'agent')).toThrow(/belongs to the entity/);
+test('agents with write access may rename and describe (machines:agent-write); a device entity cannot be made', () => {
+    const m = machines.create(conn, { kind: 'device', name: 'Zed Box' }, 't');
+    machines.update(conn, m.id, { name: 'Other', aliases: ['o'], description: 'Now described.' }, 'agent');
+    expect(byId(conn, m.id)).toEqual({ name: 'Other', aliases: '["o"]', kind: 'device', slug: 'other', description: 'Now described.' });
+    expect(() => entities.create(conn, { kind: 'device', name: 'Zed Box' }, 't')).toThrow(/machines/i);
 });
 
 test('a name another device has is refused and nothing changes', () => {
-    entities.create(conn, { kind: 'device', name: 'One' }, 't');
-    const two = entities.create(conn, { kind: 'device', name: 'Two' }, 't');
+    machines.create(conn, { kind: 'device', name: 'One' }, 't');
+    const two = machines.create(conn, { kind: 'device', name: 'Two' }, 't');
     expect(() => machines.update(conn, 'Two', { name: 'one', role: 'x' }, 'admin', { admin: true })).toThrow(/already/);
-    expect(record(conn, two.id).name).toBe('Two');
+    expect(byId(conn, two.id).name).toBe('Two');
     expect(machines.get(conn, 'Two').role).toBeNull();
 });
 
@@ -66,5 +68,7 @@ test('accepting a Tailscale or an entity suggestion fills the record, and its al
     const suggestions = require('../services/entitySuggestions');
     suggestions.suggest(conn, { name: 'Attic Net' }, 't');
     suggestions.accept(conn, conn.prepare("SELECT id FROM entity_suggestions WHERE name = 'Attic Net'").get().id, { kind: 'network' }, 'admin');
-    expect(machines.get(conn, 'attic-net')).toMatchObject({ name: 'Attic Net', kind: 'network' });
+    const m = machines.get(conn, 'attic-net');
+    expect(m).toMatchObject({ name: 'Attic Net', kind: 'network' });
+    expect(suggestions.list(conn, { status: 'accepted' })[0]).toMatchObject({ resolved: { domain: 'machines', id: String(m.id) } });
 });

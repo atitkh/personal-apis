@@ -18,9 +18,9 @@ module.exports = {
     readScope: 'entities:read',
     // Names, aliases and notes are free text written by people and agents, so results are marked as data.
     untrusted: true,
-    description: "Atit's entities: the people, projects, organizations, topics and machines (devices and networks) his records can point at (links). "
-        + `Each has a kind (${entities.KINDS.join(', ')}), a name, optional aliases (other names it goes by) and notes. `
-        + 'Devices and networks are the machine registry: a project location or deployment host must be one of them (by name or alias). '
+    description: "Atit's entities: the people, organizations, topics and services his records can point at (links). "
+        + `Each has a kind (${entities.WRITABLE_KINDS.join(', ')}), a name, optional aliases (other names it goes by) and notes. `
+        + 'Devices and networks are not entities: they are machines (the machines tool), and a project location or deployment host is one of them. '
         + 'Use find to turn a name such as "Mira" into an id, then get to see what is linked to it.',
     actions: {
         list: { scope: 'entities:read', describe: `list: entities by kind then name (optional kind, q = part of the name, an alias or the notes; limit 1-${LIST_MAX})` },
@@ -34,7 +34,7 @@ module.exports = {
     input(z, actions) {
         const shape = {};
         const has = (...names) => names.some((n) => actions.includes(n));
-        if (has('list', 'add', 'edit', 'find', 'suggest')) shape.kind = z.string().max(20).optional().describe(`${entities.KINDS.join(', ')}`);
+        if (has('list', 'add', 'edit', 'find', 'suggest')) shape.kind = z.string().max(20).optional().describe(`${entities.WRITABLE_KINDS.join(', ')}`);
         if (has('list')) {
             shape.q = z.string().max(80).optional().describe('list: part of the name, an alias or the notes');
             shape.limit = z.number().int().min(1).max(LIST_MAX).optional().describe('list: how many');
@@ -69,8 +69,7 @@ module.exports = {
                 return { moved_to: moved, note: `Entity ${args.id} is now the record ${moved.domain}:${moved.id}; use that tool.`, ...links.listFor(db, moved.domain, moved.id, { visible }) };
             }
             const e = entities.get(db, need(args.id, 'an id'));
-            const ts = require('../../tailscaleSync').publicDetail(db, e.id);
-            return { ...clean(e), ...(ts ? { online: ts.online, last_seen: ts.last_seen } : {}), ...links.listFor(db, 'entities', String(e.id), { visible: briefing.visibleDomainsFor(db, key) }) };
+            return { ...clean(e), ...links.listFor(db, 'entities', String(e.id), { visible: briefing.visibleDomainsFor(db, key) }) };
         }
         case 'find': {
             const r = entities.find(db, need(args.name, 'a name'), { kind: args.kind });

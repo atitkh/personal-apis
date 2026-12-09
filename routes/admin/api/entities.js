@@ -44,7 +44,8 @@ module.exports = (api) => {
     })));
 
     // Tailscale sync (admin only). Unavailable is a normal answer, never an error. Audit rows: counts and ids only (a prune is audited by the service).
-    const tsHandler = adminHandler(tailscale.TailscaleError, 'admin tailscale error:', { extra: true, async: true });
+    // HubError: an Add can also be refused by the machines service (a name another machine has).
+    const tsHandler = adminHandler(require('../../../services/errors').HubError, 'admin tailscale error:', { extra: true, async: true });
     const tsPayload = (conn) => ({
         ...tailscale.state(conn),
         settings: Object.fromEntries(['sync', 'refresh_minutes', 'ignore_mobile', 'stale_days', 'offline_alert_hours', 'auto_prune', 'socket'].map((k) => [k, settings.get(conn, `tailscale_${k}`)])),
@@ -77,7 +78,7 @@ module.exports = (api) => {
     }));
 
     api.get('/entities/:id', entityHandler((req, res, conn) => {
-        res.json({ ...entities.get(conn, req.params.id, { rev: req.query.rev }), history: entities.history(conn, req.params.id), project_record: bridge.recordOf(conn, Number(req.params.id)), tailscale: tailscale.detail(conn, Number(req.params.id)) });
+        res.json({ ...entities.get(conn, req.params.id, { rev: req.query.rev }), history: entities.history(conn, req.params.id), project_record: bridge.recordOf(conn, Number(req.params.id)) });
     }));
 
     api.get('/entities/:id/history', entityHandler((req, res, conn) => {

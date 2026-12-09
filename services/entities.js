@@ -4,9 +4,10 @@
 // SERVICES (migration 030): kind `service` is the hub's own infrastructure (Gitea, Home Assistant, Pi-hole ...), apart from
 // the projects Atit builds. A project record points at its project entity (projects.entity_id; services/entityBridge.js).
 //
-// MACHINE REGISTRY (migration 028): kinds `device` and `network` are the registry of machines. A project location or
-// deployment host has to be one of them, by name or alias (services/projects.js stores its id and follows a rename).
-// Specs stay in the notes ("Device. ..."); there is no separate devices table.
+// MACHINES (migration 040): devices and networks are their own domain (services/machines.js). The kinds `device` and `network`
+// stay in the table's CHECK for the old rows until scripts/machines-apply.js moves them, but no entity of those kinds can be
+// created, edited or restored here any more (400 machine_kind: use Machines). Old entities:N of a moved machine resolve through
+// services/entityRedirects.js.
 //
 // MODEL (migration 022)
 //   entities          one row per (kind, name), names compared without regard to case. aliases is a JSON array of up to
@@ -25,6 +26,9 @@ const { needConfirm, count } = require('./lib/remove');
 const { toId } = validate;
 
 const KINDS = ['person', 'project', 'organization', 'topic', 'device', 'network', 'service', 'paper', 'other'];
+// Kinds that are records of another domain now: never written here.
+const MACHINE_KINDS = ['device', 'network'];
+const WRITABLE_KINDS = KINDS.filter((k) => !MACHINE_KINDS.includes(k));
 const FIELDS = ['kind', 'name', 'aliases', 'notes'];
 const LIST_MAX = 200;
 const ALIAS_MAX = 10;
@@ -70,7 +74,8 @@ function build(input, current = {}) {
     const pick = (k) => (given[k] === undefined ? current[k] : given[k]);
     const f = {};
     const kind = pick('kind');
-    if (!KINDS.includes(kind)) throw bad('bad_kind', `kind must be one of: ${KINDS.join(', ')}.`, 400, { field: 'kind' });
+    if (MACHINE_KINDS.includes(kind)) throw bad('machine_kind', 'Devices and networks are machines now: add or edit them in Machines (the machines tool), not as entities.', 400, { field: 'kind' });
+    if (!KINDS.includes(kind)) throw bad('bad_kind', `kind must be one of: ${WRITABLE_KINDS.join(', ')}.`, 400, { field: 'kind' });
     f.kind = kind;
     f.name = text(pick('name'), 'name', 120, { collapse: true });
     if (!f.name) throw bad('bad_name', 'name is required (1 to 120 characters).', 400, { field: 'name' });
@@ -203,7 +208,6 @@ function create(db, input, actor) {
             const other = db.prepare('SELECT id FROM entities WHERE kind = ? AND name = ? COLLATE NOCASE').get(f.kind, f.name);
             throw bad('exists', `There is already a ${f.kind} with that name.`, 409, { id: other ? other.id : undefined });
         }
-        require('./machines').fillSlugs(db);
         return { status: 'created', id, kind: f.kind, rev: commit(db, id, { source: 'create', actor }) };
     })();
 }
@@ -218,7 +222,6 @@ function update(db, id, input, actor) {
         const changed = FIELDS.filter((k) => !same(k, f[k], was[k]));
         if (!changed.length) return { status: 'unchanged', id: row.id, kind: row.kind, rev: row.current_rev };
         write(db, row.id, f);
-        require('./machines').fillSlugs(db);
         const rev = commit(db, row.id, { source: 'edit', actor, note: given.note ? String(given.note).slice(0, 200) : null });
         return { status: 'updated', id: row.id, kind: f.kind, rev, fields: changed };
     })();
@@ -236,7 +239,6 @@ function restore(db, id, rev, actor) {
         const changed = FIELDS.filter((k) => !same(k, was[k], now[k]));
         if (!changed.length) return { status: 'unchanged', id: row.id, kind: row.kind, rev: row.current_rev };
         write(db, row.id, was);
-        require('./machines').fillSlugs(db);
         return { status: 'updated', id: row.id, kind: was.kind, rev: commit(db, row.id, { source: 'restore', actor, note: `Restored revision ${old.rev}` }), fields: changed };
     })();
 }
@@ -266,6 +268,6 @@ const removedAuditDetail = (r) => ({ id: r.id, kind: r.kind, ...r.counts });
 
 module.exports = {
     removalPreview, remove, removedAuditDetail,
-    EntityError, KINDS, FIELDS, LIST_MAX, ALIAS_MAX, ALIAS_LEN, cleanAliases, commit,
+    EntityError, KINDS, MACHINE_KINDS, WRITABLE_KINDS, FIELDS, LIST_MAX, ALIAS_MAX, ALIAS_LEN, cleanAliases, commit,
     shape, list, get, find, history, stats, create, update, restore, auditDetail,
 };

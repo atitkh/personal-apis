@@ -90,6 +90,16 @@ function accept(db, id, input, actor) {
             }
             return { status: 'accepted', suggestion: shape(decide(db, s, 'accepted', e.id, actor)), entity: { id: e.id, kind: e.kind, name: e.name }, alias: true };
         }
+        // A device or network is a machine (migration 040): the suggestion resolves to the new machine record.
+        if (entities.MACHINE_KINDS.includes(given.kind || s.kind)) {
+            const machines = require('./machines');
+            const m = machines.create(db, { kind: given.kind || s.kind, name: given.name || s.name, ...(given.aliases ? { aliases: given.aliases } : {}),
+                ...(given.notes ? { description: given.notes } : {}) }, actor, { admin: true });
+            decide(db, s, 'accepted', null, actor);
+            db.prepare('UPDATE entity_suggestions SET resolved_domain = ?, resolved_record_id = ? WHERE id = ?').run('machines', String(m.id), s.id);
+            const row = machines.get(db, m.id);
+            return { status: 'accepted', suggestion: shape(db.prepare('SELECT * FROM entity_suggestions WHERE id = ?').get(s.id)), machine: { id: row.id, kind: row.kind, name: row.name }, alias: false };
+        }
         const made = entities.create(db, {
             kind: given.kind || s.kind, name: given.name || s.name, aliases: given.aliases, notes: given.notes,
         }, actor);
@@ -136,7 +146,7 @@ function removeWhere(db, status, input) {
 const auditDetail = (r) => {
     if (r.count != null && r.suggestion == null) return { count: r.count, status: r.suggestion_status };
     const s = r.suggestion || {};
-    return { suggestion_id: s.id || r.id, kind: s.kind, entity_id: r.entity ? r.entity.id : undefined, status: s.status || r.suggestion_status };
+    return { suggestion_id: s.id || r.id, kind: s.kind, entity_id: r.entity ? r.entity.id : undefined, machine_id: r.machine ? r.machine.id : undefined, status: s.status || r.suggestion_status };
 };
 
 module.exports = { suggest, list, counts, accept, dismiss, dismissAllPending, remove, removeWhere, auditDetail, STATUSES, LIST_MAX };

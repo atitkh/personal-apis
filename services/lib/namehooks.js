@@ -4,7 +4,8 @@
 const list = (json) => { try { const a = JSON.parse(json); return Array.isArray(a) ? a.filter((x) => typeof x === 'string') : []; } catch (e) { return []; } };
 const row = (domain, r, name, aliases, kindLabel) => ({ domain, id: String(r.id), name, aliases, kindLabel });
 
-const entities = (db) => db.prepare('SELECT id, kind, name, aliases FROM entities ORDER BY id').all()
+// Devices and networks are machines (migration 040); one not yet moved by scripts/machines-apply.js is named by its machine only.
+const entities = (db) => db.prepare("SELECT id, kind, name, aliases FROM entities WHERE kind NOT IN ('device', 'network') ORDER BY id").all()
     .map((r) => row('entities', r, r.name, list(r.aliases), r.kind));
 
 // A mirror entity under another name than the record's title is one more alias of the record.
@@ -22,7 +23,7 @@ const projects = (db) => db.prepare(`SELECT p.id, p.slug, p.title, p.aliases, e.
     FROM projects p LEFT JOIN entities e ON e.id = p.entity_id ORDER BY p.id`).all()
     .map((r) => row('projects', r, r.title, [r.slug, ...mirrored(r)], 'project'));
 
-const machines = (db) => db.prepare('SELECT id, name, aliases, kind FROM machines ORDER BY id').all()
+const machines = (db) => db.prepare("SELECT id, name, aliases, kind FROM machines WHERE kind IN ('device', 'network') ORDER BY id").all()
     .map((r) => row('machines', r, r.name, list(r.aliases), r.kind));
 
 module.exports = { entities, notes, papers, projects, machines };

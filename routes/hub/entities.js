@@ -54,9 +54,8 @@ module.exports = (handle) => {
     }));
 
     router.get('/:id', read, handle((req, res, conn) => {
-        const e = entities.get(conn, req.params.id, { rev: req.query.rev });
-        const ts = require('../../services/tailscaleSync').publicDetail(conn, e.id);
-        res.json(ts ? { ...e, online: ts.online, last_seen: ts.last_seen } : e);
+        // No Tailscale state here: devices are machines (migration 040, /hub/machines), and entity ids are not machine ids.
+        res.json(entities.get(conn, req.params.id, { rev: req.query.rev }));
     }));
 
     router.get('/:id/history', read, handle((req, res, conn) => {

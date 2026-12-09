@@ -16,9 +16,9 @@ beforeAll(async () => {
     agent = request.agent(app);
     await agent.post('/admin/api/login').set(H).send({ key: KEY }).expect(200);
     const c = db.get();
-    entities.create(c, { kind: 'device', name: 'Dev Box' }, 'seed');
-    entities.create(c, { kind: 'network', name: 'Mesh Net' }, 'seed');
-    entities.create(c, { kind: 'device', name: 'Spare Pi' }, 'seed');
+    require('../services/machines').create(c, { kind: 'device', name: 'Dev Box' }, 'seed');
+    require('../services/machines').create(c, { kind: 'network', name: 'Mesh Net' }, 'seed');
+    require('../services/machines').create(c, { kind: 'device', name: 'Spare Pi' }, 'seed');
     const mk = (o) => projects.create(c, o, 'seed', { admin: true });
     mk({ title: 'Alpha', status: 'active', repos: [{ url: 'https://github.com/x/alpha' }], locations: [{ host: 'dev box', path: '/secret/path/alpha' }], deployments: [{ host: 'Mesh Net', url: 'http://10.0.0.9:8080', container: 'alpha-web' }], notes_md: 'PRIVATE-NOTE-TEXT', published: 1 });
     mk({ title: 'Beta', status: 'paused' });

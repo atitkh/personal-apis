@@ -100,12 +100,12 @@ test('the domain switch: off answers 503 on /hub', async () => {
 
 test('machine hosts: locate by an alias, and an unknown host is a 400 that lists the valid names', async () => {
     const entities = require('../services/entities');
-    entities.create(db.get(), { kind: 'device', name: 'Rack Server', aliases: ['rack-1'] }, 'test');
+    require('../services/machines').create(db.get(), { kind: 'device', name: 'Rack Server', aliases: ['rack-1'] }, 'test');
     await request(app).post('/hub/projects').set(auth(writer)).send({ title: 'Rack Thing', locations: [{ host: 'RACK-1', path: '/srv/rack' }] }).expect(201);
     const found = (await request(app).get('/hub/projects/locate').query({ q: 'rack-1' }).set(auth(reader)).expect(200)).body;
     expect(found.projects[0]).toMatchObject({ slug: 'rack-thing', locations: [{ host: 'Rack Server', host_kind: 'device', host_aliases: ['rack-1'] }] });
     const bad = (await request(app).post('/hub/projects').set(auth(writer)).send({ title: 'Typo', locations: [{ host: 'rakc-1', path: '/p' }] }).expect(400)).body;
     expect(JSON.stringify(bad)).toMatch(/unknown_host/);
     expect(JSON.stringify(bad)).toMatch(/Rack Server/);
-    expect(JSON.stringify(bad)).toMatch(/added in Entities first/);
+    expect(JSON.stringify(bad)).toMatch(/added in Machines first/);
 });

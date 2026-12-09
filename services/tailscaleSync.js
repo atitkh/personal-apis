@@ -1,5 +1,5 @@
 // Tailscale sync (stage 8, migration 033, services/adapters/tailscale.js): the hub reads Tailscale's local status socket and keeps
-// the device entities (the machine registry, services/entityBridge.js / projects.js) in step with the tailnet: online or not, last seen.
+// the device records (the machine registry, services/machines.js; migration 040) in step with the tailnet: online or not, last seen.
 //
 // NO TAILSCALE ON THE HOST IS A NORMAL STATE. Nothing here throws for it: sync/tick/start answer a state ('unavailable' and a plain
 // reason), write no audit row, raise no briefing item, prune nothing, and log one info line only when a working setup stops (or comes
@@ -9,17 +9,18 @@
 // its DNS name against a device's name or alias (any case). Exactly one device that no other node wants is taken and the tailnet
 // hostname becomes an alias when missing; several are 'ambiguous' and left alone (counted, never suggested). Peers no device
 // claims become suggestions (Add creates a device, Dismiss hides it for good: the node id is the key). Nothing creates or deletes
-// an entity on its own except the prune below.
+// a machine on its own except the prune below.
 //
 // PRUNE (tailscale_auto_prune): only after a SUCCESSFUL read with at least one peer. A device that has a machine_status row (the
 // sync matched it), zero links, no project location or deployment host naming it, and that is no longer in the peer list or has been
 // offline longer than tailscale_stale_days, is deleted (at most 5 per sync). Its last state and revisions are kept in machine_prunes
 // so it can be put back by hand; the audit row `machine_pruned` has ids and the reason, never a name. A device with any link or
 // project is never pruned: it stays, shows offline with its last seen, and raises the offline briefing item.
-// PRIVACY: tailnet IPs live only in machine_status.tailnet_ips and in the admin entity detail; no REST, MCP, search or graph output.
+// PRIVACY: tailnet IPs live only in machine_status.tailnet_ips and in the admin machine detail; no REST, MCP, search or graph output.
 const tailscale = require('./adapters/tailscale');
 const settings = require('./settings');
 const entities = require('./entities');
+const machines = require('./machines');
 const audit = require('./audit');
 const { hubTz, todayIn } = require('./lib/tz');
 
@@ -78,19 +79,19 @@ function setState(conn, st, reason, at, extra) {
 const nodeKeys = (n) => [...new Set([lc(n.hostname), lc(n.dns_name), label(n.hostname), label(n.dns_name)].filter(Boolean))];
 const deviceKeys = (d) => [...new Set([lc(d.name), ...d.aliases.map(lc)].filter(Boolean))];
 
-// nodes: [Node]; devices: [{ id, name, aliases }]; byNode: Map node_id -> entity_id (existing machine_status). Pure.
-// -> { matches: [{ node, entity_id, by: 'id'|'name' }], ambiguous: [Node], unmatched: [Node] }
-function matchNodes(nodes, devices, byNode, byEntity) {
+// nodes: [Node]; devices: [{ id, name, aliases }]; byNode: Map node_id -> machine_id (existing machine_status). Pure.
+// -> { matches: [{ node, machine_id, by: 'id'|'name' }], ambiguous: [Node], unmatched: [Node] }
+function matchNodes(nodes, devices, byNode, byMachine) {
     const matches = [];
     const claimed = new Set();
     const rest = [];
     const present = new Set(nodes.map((n) => n.node_id));
     for (const n of nodes) {
         const id = byNode.get(n.node_id);
-        if (id != null && devices.some((d) => d.id === id)) { matches.push({ node: n, entity_id: id, by: 'id' }); claimed.add(id); } else rest.push(n);
+        if (id != null && devices.some((d) => d.id === id)) { matches.push({ node: n, machine_id: id, by: 'id' }); claimed.add(id); } else rest.push(n);
     }
     // A device whose old node left the list (re-registered machine) can be claimed again by name.
-    const free = devices.filter((d) => !claimed.has(d.id) && !(byEntity.has(d.id) && present.has(byEntity.get(d.id))));
+    const free = devices.filter((d) => !claimed.has(d.id) && !(byMachine.has(d.id) && present.has(byMachine.get(d.id))));
     const cand = new Map();
     for (const n of rest) {
         const keys = new Set(nodeKeys(n));
@@ -103,7 +104,7 @@ function matchNodes(nodes, devices, byNode, byEntity) {
     for (const n of rest) {
         const ids = cand.get(n.node_id);
         if (ids.length === 0) unmatched.push(n);
-        else if (ids.length === 1 && wanted.get(ids[0]) === 1) matches.push({ node: n, entity_id: ids[0], by: 'name' });
+        else if (ids.length === 1 && wanted.get(ids[0]) === 1) matches.push({ node: n, machine_id: ids[0], by: 'name' });
         else ambiguous.push(n);
     }
     return { matches, ambiguous, unmatched };
@@ -134,7 +135,12 @@ function eligible(n, cfg, nowMs) {
 
 const pendingCount = (conn) => conn.prepare("SELECT COUNT(*) AS n FROM machine_suggestions WHERE status = 'new'").get().n;
 
-const linkCount = (conn, id) => conn.prepare(`SELECT COUNT(*) AS n FROM links WHERE (from_domain = 'entities' AND from_id = ?) OR (to_domain = 'entities' AND to_id = ?)`).get(String(id), String(id)).n;
+// Links on the machine, and on its old device entity while scripts/machines-apply.js has not moved them yet.
+const linkCount = (conn, id) => {
+    const m = conn.prepare('SELECT entity_id FROM machines WHERE id = ?').get(id);
+    const one = (d, i) => conn.prepare('SELECT COUNT(*) AS n FROM links WHERE (from_domain = ? AND from_id = ?) OR (to_domain = ? AND to_id = ?)').get(d, String(i), d, String(i)).n;
+    return one('machines', id) + (m && m.entity_id != null ? one('entities', m.entity_id) : 0);
+};
 
 // Ids of devices some project names as a location or deployment host (by host_id, or by the name text of an old row).
 function referencedIds(conn, devices) {
@@ -151,33 +157,35 @@ function referencedIds(conn, devices) {
     return out;
 }
 
-const deviceRows = (conn) => conn.prepare("SELECT id, name, aliases FROM entities WHERE kind = 'device' ORDER BY id").all().map((r) => ({ id: r.id, name: r.name, aliases: parse(r.aliases, []).filter((a) => typeof a === 'string') }));
+const deviceRows = (conn) => conn.prepare("SELECT id, name, aliases FROM machines WHERE kind = 'device' ORDER BY id").all().map((r) => ({ id: r.id, name: r.name, aliases: parse(r.aliases, []).filter((a) => typeof a === 'string') }));
 
 /* ---------- sync ---------- */
 
 let busy = false;
 
-function upsertStatus(conn, entityId, n, nowIso) {
+function upsertStatus(conn, machineId, n, nowIso) {
     const lastSeen = n.online ? nowIso : n.last_seen;
     const vals = [n.node_id, n.hostname, n.dns_name, n.os, n.online ? 1 : 0, lastSeen, JSON.stringify(n.ips), n.exit_node ? 1 : 0, nowIso];
-    const have = conn.prepare('SELECT id FROM machine_status WHERE entity_id = ?').get(entityId);
+    const have = conn.prepare('SELECT id FROM machine_status WHERE machine_id = ?').get(machineId);
     if (have) {
         conn.prepare(`UPDATE machine_status SET ts_node_id = ?, ts_hostname = ?, dns_name = ?, os = ?, online = ?, last_seen = COALESCE(?, last_seen),
             tailnet_ips = ?, exit_node = ?, in_peer_list = 1, synced_at = ? WHERE id = ?`).run(...vals, have.id);
     } else {
-        conn.prepare(`INSERT INTO machine_status (ts_node_id, ts_hostname, dns_name, os, online, last_seen, tailnet_ips, exit_node, in_peer_list, synced_at, entity_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`).run(...vals, entityId);
+        conn.prepare(`INSERT INTO machine_status (ts_node_id, ts_hostname, dns_name, os, online, last_seen, tailnet_ips, exit_node, in_peer_list, synced_at, machine_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`).run(...vals, machineId);
     }
 }
 
 // The tailnet hostname as an alias when the device does not have it yet (name matches count).
-function addAlias(conn, entityId, n) {
+function addAlias(conn, machineId, n) {
     const alias = label(n.dns_name || n.hostname).slice(0, ALIAS_CAP);
     if (!alias) return;
     try {
-        const e = entities.get(conn, entityId);
-        if (lc(e.name) === alias || e.aliases.some((a) => lc(a) === alias) || e.aliases.length >= entities.ALIAS_MAX) return;
-        entities.update(conn, entityId, { aliases: [...e.aliases, alias], note: 'tailnet hostname from the Tailscale sync' }, 'tailscale');
+        const m = machines.need(conn, machineId);
+        const have = parse(m.aliases, []);
+        if (lc(m.name) === alias || have.some((a) => lc(a) === alias) || have.length >= entities.ALIAS_MAX) return;
+        // a savepoint: an alias another machine holds is refused, and that must not undo the sync
+        conn.transaction(() => machines.update(conn, machineId, { aliases: [...have, alias], note: 'tailnet hostname from the Tailscale sync' }, 'tailscale', { admin: true }))();
     } catch (e) { /* an alias that does not fit is not worth a failed sync */ }
 }
 
@@ -187,21 +195,21 @@ function prune(conn, cfg, nodes, nowIso, nowMs) {
     const devices = deviceRows(conn);
     const refs = referencedIds(conn, devices);
     const present = new Set(nodes.map((n) => n.node_id));
-    const rows = conn.prepare(`SELECT s.*, e.name, e.kind FROM machine_status s JOIN entities e ON e.id = s.entity_id WHERE e.kind = 'device' ORDER BY s.last_seen, s.id`).all();
+    const rows = conn.prepare(`SELECT s.* FROM machine_status s JOIN machines m ON m.id = s.machine_id WHERE m.kind = 'device' ORDER BY s.last_seen, s.id`).all();
     for (const s of rows) {
         if (done.length >= PRUNE_MAX) break;
-        if (refs.has(s.entity_id) || linkCount(conn, s.entity_id) > 0) continue;
+        if (refs.has(s.machine_id) || linkCount(conn, s.machine_id) > 0) continue;
         const gone = !present.has(s.ts_node_id);
         const stale = !s.online && s.last_seen && nowMs - Date.parse(s.last_seen) > cfg.staleDays * DAY_MS;
         if (!gone && !stale) continue;
-        const e = conn.prepare('SELECT * FROM entities WHERE id = ?').get(s.entity_id);
-        const revisions = conn.prepare('SELECT rev, snapshot, source, actor, note, at FROM entity_revisions WHERE entity_id = ? ORDER BY rev').all(s.entity_id);
-        const { name, kind, ...statusRow } = s;
-        const ledger = Number(conn.prepare('INSERT INTO machine_prunes (entity_id, reason, snapshot, revisions, status_row, at) VALUES (?, ?, ?, ?, ?, ?)')
-            .run(s.entity_id, gone ? 'gone' : 'stale', JSON.stringify({ kind: e.kind, name: e.name, aliases: parse(e.aliases, []), notes: e.notes, rev: e.current_rev, created_at: e.created_at }),
-                JSON.stringify(revisions), JSON.stringify(statusRow), nowIso).lastInsertRowid);
-        entities.remove(conn, s.entity_id, { confirm: true });
-        done.push({ entity_id: s.entity_id, reason: gone ? 'gone' : 'stale', ledger_id: ledger });
+        const m = conn.prepare('SELECT * FROM machines WHERE id = ?').get(s.machine_id);
+        const revisions = conn.prepare('SELECT rev, snapshot, source, actor, note, at FROM machine_revisions WHERE machine_id = ? ORDER BY rev').all(s.machine_id);
+        const { access_notes: _a, vault_ref: _v, ...kept } = m;
+        const ledger = Number(conn.prepare('INSERT INTO machine_prunes (machine_id, reason, snapshot, revisions, status_row, at) VALUES (?, ?, ?, ?, ?, ?)')
+            .run(s.machine_id, gone ? 'gone' : 'stale', JSON.stringify({ ...kept, aliases: parse(m.aliases, []), access_notes: m.access_notes, vault_ref: m.vault_ref }),
+                JSON.stringify(revisions), JSON.stringify(s), nowIso).lastInsertRowid);
+        machines.remove(conn, s.machine_id, { confirm: true });
+        done.push({ machine_id: s.machine_id, reason: gone ? 'gone' : 'stale', ledger_id: ledger });
     }
     return done;
 }
@@ -209,23 +217,23 @@ function prune(conn, cfg, nodes, nowIso, nowMs) {
 function apply(conn, cfg, read, nowIso, nowMs) {
     const nodes = withNodeNames([...(read.self ? [read.self] : []), ...read.peers]);
     const devices = deviceRows(conn);
-    const rows = conn.prepare('SELECT entity_id, ts_node_id FROM machine_status').all();
-    const byNode = new Map(rows.map((r) => [r.ts_node_id, r.entity_id]));
-    const byEntity = new Map(rows.map((r) => [r.entity_id, r.ts_node_id]));
-    const { matches, ambiguous, unmatched } = matchNodes(nodes, devices, byNode, byEntity);
+    const rows = conn.prepare('SELECT machine_id, ts_node_id FROM machine_status').all();
+    const byNode = new Map(rows.map((r) => [r.ts_node_id, r.machine_id]));
+    const byMachine = new Map(rows.map((r) => [r.machine_id, r.ts_node_id]));
+    const { matches, ambiguous, unmatched } = matchNodes(nodes, devices, byNode, byMachine);
     for (const m of matches) {
         if (m.by === 'name') {
             // a node id another device row still holds (it was re-pointed above in this run) would break the unique key: free it first
-            conn.prepare('DELETE FROM machine_status WHERE ts_node_id = ? AND entity_id != ?').run(m.node.node_id, m.entity_id);
+            conn.prepare('DELETE FROM machine_status WHERE ts_node_id = ? AND machine_id != ?').run(m.node.node_id, m.machine_id);
         }
-        upsertStatus(conn, m.entity_id, m.node, nowIso);
-        if (m.by === 'name') addAlias(conn, m.entity_id, m.node);
+        upsertStatus(conn, m.machine_id, m.node, nowIso);
+        if (m.by === 'name') addAlias(conn, m.machine_id, m.node);
     }
-    const seen = new Set(matches.map((m) => m.entity_id));
+    const seen = new Set(matches.map((m) => m.machine_id));
     const present = new Set(nodes.map((n) => n.node_id));
     // devices the tailnet no longer lists: kept (offline, last seen as it was), marked out of the peer list
-    for (const r of conn.prepare('SELECT id, entity_id, ts_node_id FROM machine_status').all()) {
-        if (seen.has(r.entity_id) || present.has(r.ts_node_id)) continue;
+    for (const r of conn.prepare('SELECT id, machine_id, ts_node_id FROM machine_status').all()) {
+        if (seen.has(r.machine_id) || present.has(r.ts_node_id)) continue;
         conn.prepare('UPDATE machine_status SET online = 0, in_peer_list = 0, synced_at = ? WHERE id = ?').run(nowIso, r.id);
     }
     // suggestions
@@ -261,7 +269,7 @@ async function sync(conn, opts = {}) {
         }
         let out;
         conn.transaction(() => { out = apply(conn, cfg, read, nowIso, now.getTime()); })();
-        for (const p of out.pruned) audit.record(conn, 'tailscale', 'machine_pruned', { entity_id: p.entity_id, reason: p.reason, ledger_id: p.ledger_id, count: out.pruned.length });
+        for (const p of out.pruned) audit.record(conn, 'tailscale', 'machine_pruned', { machine_id: p.machine_id, reason: p.reason, ledger_id: p.ledger_id, count: out.pruned.length });
         setState(conn, 'available', null, nowIso, { synced_at: nowIso, peers: out.nodes, matched: out.matched, suggested: pendingCount(conn), ambiguous: out.ambiguous, pruned: out.pruned.length });
         return { ran: true, ok: true, state: 'available', counts: { peers: out.nodes, matched: out.matched, suggested: pendingCount(conn), ambiguous: out.ambiguous, pruned: out.pruned.length } };
     } catch (e) {
@@ -299,7 +307,7 @@ function start(getDb) {
 
 const shapeSuggestion = (r) => ({
     id: r.id, hostname: r.hostname, dns_name: r.dns_name || null, os: r.os || null, online: r.online === 1, last_seen: r.last_seen || null,
-    status: r.status, entity_id: r.entity_id || null, seen_at: r.seen_at,
+    status: r.status, machine_id: r.machine_id || null, seen_at: r.seen_at,
 });
 
 function suggestions(conn, { status = 'new' } = {}) {
@@ -317,21 +325,21 @@ const needSuggestion = (conn, id) => {
 
 const osWord = (os) => ({ ios: 'iOS', macos: 'macOS', linux: 'Linux', windows: 'Windows', android: 'Android', freebsd: 'FreeBSD' }[lc(os)] || (os ? String(os) : null));
 
-// Add: creates the device entity (name = hostname, alias = DNS name, notes) and its machine_status row. Admin only; one tap.
+// Add: creates the device (name = hostname, alias = DNS name, description) and its machine_status row. Admin only; one tap.
 function accept(conn, id, actor) {
     return conn.transaction(() => {
         const s = needSuggestion(conn, id);
         if (s.status === 'accepted') throw bad('already_accepted', 'That device was already added.', 409);
         const os = osWord(s.os);
-        const notes = `Device.${os ? ` ${os}.` : ''} On the tailnet as ${label(s.dns_name || s.hostname) || s.hostname}.`;
+        const description = `Device.${os ? ` ${os}.` : ''} On the tailnet as ${label(s.dns_name || s.hostname) || s.hostname}.`;
         const aliases = s.dns_name && lc(s.dns_name) !== lc(s.hostname) ? [s.dns_name.slice(0, ALIAS_CAP)] : [];
-        const made = entities.create(conn, { kind: 'device', name: s.hostname, aliases, notes }, actor);
+        const made = machines.create(conn, { kind: 'device', name: s.hostname, aliases, description, ...(os ? { os } : {}) }, actor, { admin: true });
         const nowIso = new Date().toISOString();
         const known = conn.prepare('SELECT ts_node_id FROM machine_status WHERE ts_node_id = ?').get(s.ts_node_id);
         if (known) conn.prepare('DELETE FROM machine_status WHERE ts_node_id = ?').run(s.ts_node_id);
-        conn.prepare(`INSERT INTO machine_status (entity_id, ts_node_id, ts_hostname, dns_name, os, online, last_seen, tailnet_ips, exit_node, in_peer_list, synced_at)
+        conn.prepare(`INSERT INTO machine_status (machine_id, ts_node_id, ts_hostname, dns_name, os, online, last_seen, tailnet_ips, exit_node, in_peer_list, synced_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, '[]', 0, 1, ?)`).run(made.id, s.ts_node_id, s.hostname, s.dns_name, s.os, s.online, s.last_seen, nowIso);
-        conn.prepare("UPDATE machine_suggestions SET status = 'accepted', entity_id = ?, decided_at = ? WHERE id = ?").run(made.id, nowIso, s.id);
+        conn.prepare("UPDATE machine_suggestions SET status = 'accepted', machine_id = ?, decided_at = ? WHERE id = ?").run(made.id, nowIso, s.id);
         return { status: 'accepted', id: made.id, kind: 'device', rev: made.rev, suggestion_id: s.id };
     })();
 }
@@ -345,28 +353,28 @@ function dismiss(conn, id) {
     })();
 }
 
-const auditDetail = (r) => ({ suggestion_id: r.suggestion_id, ...(r.id != null ? { entity_id: r.id } : {}), status: r.status });
+const auditDetail = (r) => ({ suggestion_id: r.suggestion_id, ...(r.id != null ? { machine_id: r.id } : {}), status: r.status });
 
 /* ---------- reading status for the surfaces ---------- */
 
-// Per device entity id: { online (true/false; null while Tailscale is unavailable/unknown), last_seen }. No IPs, safe for REST and MCP.
+// Per machine id: { online (true/false; null while Tailscale is unavailable/unknown), last_seen }. No IPs, safe for REST and MCP.
 function statusMap(conn) {
     const st = syncRow(conn).state === 'available';
     const m = new Map();
-    for (const r of conn.prepare('SELECT entity_id, online, last_seen FROM machine_status').all()) m.set(r.entity_id, { online: st ? r.online === 1 : null, last_seen: r.last_seen || null });
+    for (const r of conn.prepare('SELECT machine_id, online, last_seen FROM machine_status').all()) m.set(r.machine_id, { online: st ? r.online === 1 : null, last_seen: r.last_seen || null });
     return m;
 }
 
 // One device for REST and MCP `get`: { online, last_seen } or null (not a synced device). No IPs, no hostnames, no node ids.
-function publicDetail(conn, entityId) {
-    const r = conn.prepare('SELECT online, last_seen FROM machine_status WHERE entity_id = ?').get(entityId);
+function publicDetail(conn, machineId) {
+    const r = conn.prepare('SELECT online, last_seen FROM machine_status WHERE machine_id = ?').get(machineId);
     if (!r) return null;
     return { online: syncRow(conn).state === 'available' ? r.online === 1 : null, last_seen: r.last_seen || null };
 }
 
-// The admin entity page: everything the sync knows about one device (the IPs only here), or null.
-function detail(conn, entityId) {
-    const r = conn.prepare('SELECT * FROM machine_status WHERE entity_id = ?').get(entityId);
+// The admin machine page: everything the sync knows about one device (the IPs only here), or null.
+function detail(conn, machineId) {
+    const r = conn.prepare('SELECT * FROM machine_status WHERE machine_id = ?').get(machineId);
     if (!r) return null;
     const ok = syncRow(conn).state === 'available';
     return {
@@ -375,7 +383,7 @@ function detail(conn, entityId) {
     };
 }
 
-// Briefing items (domain entities): a device that HOSTS something (a project location or deployment names it; an entity link alone does
+// Briefing items (domain machines): a device that HOSTS something (a project location or deployment names it; an entity link alone does
 // not count) that has been offline
 // longer than tailscale_offline_alert_hours. Only while the last read worked; ids carry the outage's start date, so a webhook fires once
 // per outage and again for a new one; the item goes by itself when the device is back. No IPs.
@@ -383,16 +391,17 @@ function offlineItems(conn, now = new Date()) {
     const cfg = config(conn);
     if (!cfg.alertHours || syncRow(conn).state !== 'available') return [];
     const tz = hubTz(conn);
-    const rows = conn.prepare(`SELECT s.entity_id, s.last_seen, e.name FROM machine_status s JOIN entities e ON e.id = s.entity_id
-        WHERE e.kind = 'device' AND s.online = 0 AND s.last_seen IS NOT NULL ORDER BY s.last_seen, s.entity_id`).all();
+    const rows = conn.prepare(`SELECT s.machine_id, s.last_seen, m.name FROM machine_status s JOIN machines m ON m.id = s.machine_id
+        WHERE m.kind = 'device' AND s.online = 0 AND s.last_seen IS NOT NULL ORDER BY s.last_seen, s.machine_id`).all();
     if (!rows.length) return [];
     const refs = referencedIds(conn, deviceRows(conn));
     const out = [];
     for (const r of rows) {
         if (now.getTime() - Date.parse(r.last_seen) < cfg.alertHours * 3600000) continue;
-        if (!refs.has(r.entity_id)) continue; // only machines that host something raise an alert
+        if (!refs.has(r.machine_id)) continue; // only machines that host something raise an alert
         const since = todayIn(tz, new Date(r.last_seen));
-        out.push({ id: `machines:${r.entity_id}:offline-${since}`, severity: 'attention', text: `${r.name} has been offline since ${since}`, date: since, ref: { domain: 'entities', id: r.entity_id } });
+        // The id is unchanged by migration 040 (a machine kept its entity's number), so a webhook does not send an outage twice.
+        out.push({ id: `machines:${r.machine_id}:offline-${since}`, severity: 'attention', text: `${r.name} has been offline since ${since}`, date: since, ref: { domain: 'machines', id: String(r.machine_id) } });
     }
     return out;
 }
