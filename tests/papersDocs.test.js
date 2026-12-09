@@ -78,6 +78,16 @@ test('a PDF is stored; a missing text tool is reported, not fatal', async () => 
     expect(read(`${DOCS}/paper.pdf`)).toContain('%PDF');
 });
 
+test('a Word file is stored with its text copy and INDEX.md lines in one commit', async () => {
+    const zip = require('./fixtures/miniZip');
+    const docx = zip({ 'word/document.xml': '<w:document><w:body><w:p><w:r><w:t>Interview protocol v2</w:t></w:r></w:p></w:body></w:document>' });
+    const r = await post({ name: 'protocol.docx', data: docx.toString('base64'), description: 'the protocol' }).expect(201);
+    expect(r.body).toMatchObject({ kind: 'office', text_status: 'ok', text_copy: 'context/docs/protocol.docx.txt' });
+    expect(read(`${DOCS}/protocol.docx.txt`)).toBe('Interview protocol v2\n');
+    expect(read(`${DOCS}/INDEX.md`)).toContain('- protocol.docx — the protocol\n');
+    expect(hub.git('status', '--porcelain')).toBe('');
+});
+
 test('raw serves images and PDFs from context/docs only, to a signed-in admin', async () => {
     await post({ name: 'dot.png', data: b64('png-bytes') }).expect(201);
     const raw = (p) => agent.get('/admin/api/papers/demo/raw').query({ path: p });

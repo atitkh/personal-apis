@@ -10,7 +10,8 @@ const FILE_MAX = 25 * 1024 * 1024;
 const TOTAL_MAX = 200 * 1024 * 1024;
 const NAME_MAX = 120;
 const DESC_MAX = 300;
-const KINDS = { pdf: 'pdf', png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', webp: 'image', md: 'markdown', txt: 'text', csv: 'text', bib: 'text', tex: 'text' };
+const OFFICE_RE = /\.(docx|pptx|xlsx)\.txt$/i;
+const KINDS = { docx: 'office', pptx: 'office', xlsx: 'office', pdf: 'pdf', png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', webp: 'image', md: 'markdown', txt: 'text', csv: 'text', bib: 'text', tex: 'text' };
 const PARTICIPANT_RE = /\b(participants?|consent|interviews?|transcripts?|demographics?|respondents?|subject ?\d+|p\d{1,3}|raw data|survey responses?|pii)\b/i;
 
 const bad = (code, message, status = 400) => new pg.PaperGitError(status, code, message);
@@ -52,6 +53,7 @@ function walk(abs, sub = '', out = []) {
 
 // Text of a PDF through pdftotext when the machine has it; { status: 'ok' | 'unavailable' | 'failed' | 'empty', text }.
 const { withLine, without } = require('./papersDocsIndex');
+const { officeText } = require('./officeText');
 
 function pdfText(abs) {
     return new Promise((resolve) => {
@@ -84,12 +86,12 @@ function upload(cfg, base, { name, data, description, overwrite } = {}, author) 
 
         const files = [{ name: file, g, buf }];
         let textStatus;
-        if (kindOf(file) === 'pdf') {
+        if (kindOf(file) === 'pdf' || kindOf(file) === 'office') {
             const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'paperdoc-'));
             try {
-                const src = path.join(tmp, 'in.pdf');
+                const src = path.join(tmp, 'in' + path.extname(file).toLowerCase());
                 fs.writeFileSync(src, buf);
-                const out = await pdfText(src);
+                const out = kindOf(file) === 'pdf' ? await pdfText(src) : officeText(buf, path.extname(file));
                 textStatus = out.status;
                 if (out.status === 'ok') {
                     const copy = target(`${file}.txt`);
@@ -118,7 +120,7 @@ function upload(cfg, base, { name, data, description, overwrite } = {}, author) 
 
         const warnings = [];
         if (PARTICIPANT_RE.test(`${file} ${desc}`.replace(/[._-]+/g, ' '))) warnings.push('This looks like it may be participant data. The repo is pushed to Gitea and git keeps every version.');
-        if (textStatus && textStatus !== 'ok') warnings.push(`No text copy of the PDF was made (${textStatus === 'unavailable' ? 'pdftotext is not installed' : textStatus}).`);
+        if (textStatus && textStatus !== 'ok') warnings.push(`No text copy of the ${kindOf(file) === 'pdf' ? 'PDF' : 'Office file'} was made (${textStatus === 'unavailable' ? 'pdftotext is not installed' : textStatus}).`);
         return {
             status: !commit ? 'unchanged' : exists ? 'replaced' : 'created',
             path: `${DIR}/${file}`, size: buf.length, kind: kindOf(file), commit,
@@ -134,7 +136,7 @@ function reconcile(index, subs) {
     const files = new Set(subs.filter((s) => s !== INDEX));
     const listed = index.split('\n').map((l) => (/^- (.+?\.[A-Za-z0-9]+) — /.exec(l) || [])[1]).filter(Boolean);
     return {
-        missing_from_index: [...files].filter((f) => !listed.includes(f) && !(/\.pdf\.txt$/i.test(f) && files.has(f.slice(0, -4)))),
+        missing_from_index: [...files].filter((f) => !listed.includes(f) && !((/\.pdf\.txt$/i.test(f) || OFFICE_RE.test(f)) && files.has(f.slice(0, -4)))),
         index_without_file: [...new Set(listed.filter((n) => !files.has(n)))],
     };
 }
