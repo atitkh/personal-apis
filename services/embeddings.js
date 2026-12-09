@@ -166,7 +166,7 @@ const SOURCES = {
         return { id: r.slug, title: r.title, text: [r.title, r.venue, r.status, tags.join(', '), r.brief, r.next_step].filter(Boolean).join('. '), snippet: r.brief || r.next_step || r.venue || r.status, date: r.deadline || undefined, kind: r.status };
     }),
     // Name, aliases, role, specs, site and owner. Never the access notes or the vault name. Keyed by the entity id.
-    machines: (db) => db.prepare(`SELECT e.id, e.name, e.kind, e.aliases, m.role, m.os, m.cpu, m.ram, m.gpu, m.storage, m.site, m.owner FROM machines m JOIN entities e ON e.id = m.entity_id WHERE e.kind IN ('device', 'network')`).all().map((r) => {
+    machines: (db) => db.prepare(`SELECT m.entity_id AS id, m.name, m.kind, m.aliases, m.role, m.os, m.cpu, m.ram, m.gpu, m.storage, m.site, m.owner FROM machines m WHERE m.kind IN ('device', 'network')`).all().map((r) => {
         let al = [];
         try { al = JSON.parse(r.aliases); } catch (e) { al = []; }
         return { id: String(r.id), title: r.name, text: [r.name, r.kind, al.join(', '), r.role, r.os, r.cpu, r.ram, r.gpu, r.storage, r.site, r.owner].filter(Boolean).join('. '), snippet: r.role || r.os || r.kind, kind: r.site || r.kind };

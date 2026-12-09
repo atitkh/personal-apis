@@ -104,7 +104,7 @@ function unmatched(db) {
     const sources = {
         papers: 'SELECT slug AS id, title, co_authors AS value FROM papers ORDER BY slug',
         projects: 'SELECT slug AS id, title, collaborators AS value FROM projects ORDER BY slug',
-        machines: 'SELECT m.entity_id AS id, e.name AS title, m.owner AS value FROM machines m JOIN entities e ON e.id = m.entity_id ORDER BY e.name',
+        machines: 'SELECT m.entity_id AS id, m.name AS title, m.owner AS value FROM machines m ORDER BY m.name',
         deadlines: 'SELECT id, title, issuer AS value FROM deadlines ORDER BY id',
     };
     const out = [];

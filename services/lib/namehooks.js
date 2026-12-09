@@ -1,6 +1,6 @@
 // The `names` registry hook of each domain: every record that can be referred to by name, as
 // [{ domain, id (string), name, aliases: [], kindLabel }]. Read only. services/nameIndex.js collects them.
-// Papers and projects use their own aliases plus (for now) their mirror entity's; machines take their entity's.
+// Papers and projects use their own aliases plus (for now) their mirror entity's; machines use their own.
 const list = (json) => { try { const a = JSON.parse(json); return Array.isArray(a) ? a.filter((x) => typeof x === 'string') : []; } catch (e) { return []; } };
 const row = (domain, r, name, aliases, kindLabel) => ({ domain, id: String(r.id), name, aliases, kindLabel });
 
@@ -22,7 +22,7 @@ const projects = (db) => db.prepare(`SELECT p.id, p.slug, p.title, p.aliases, e.
     FROM projects p LEFT JOIN entities e ON e.id = p.entity_id ORDER BY p.id`).all()
     .map((r) => row('projects', r, r.title, [r.slug, ...mirrored(r)], 'project'));
 
-const machines = (db) => db.prepare(`SELECT m.id, e.name, e.aliases, e.kind FROM machines m JOIN entities e ON e.id = m.entity_id ORDER BY m.id`).all()
+const machines = (db) => db.prepare('SELECT id, name, aliases, kind FROM machines ORDER BY id').all()
     .map((r) => row('machines', r, r.name, list(r.aliases), r.kind));
 
 module.exports = { entities, notes, papers, projects, machines };

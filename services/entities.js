@@ -203,6 +203,7 @@ function create(db, input, actor) {
             const other = db.prepare('SELECT id FROM entities WHERE kind = ? AND name = ? COLLATE NOCASE').get(f.kind, f.name);
             throw bad('exists', `There is already a ${f.kind} with that name.`, 409, { id: other ? other.id : undefined });
         }
+        require('./machines').fillSlugs(db);
         return { status: 'created', id, kind: f.kind, rev: commit(db, id, { source: 'create', actor }) };
     })();
 }
@@ -217,6 +218,7 @@ function update(db, id, input, actor) {
         const changed = FIELDS.filter((k) => !same(k, f[k], was[k]));
         if (!changed.length) return { status: 'unchanged', id: row.id, kind: row.kind, rev: row.current_rev };
         write(db, row.id, f);
+        require('./machines').fillSlugs(db);
         const rev = commit(db, row.id, { source: 'edit', actor, note: given.note ? String(given.note).slice(0, 200) : null });
         return { status: 'updated', id: row.id, kind: f.kind, rev, fields: changed };
     })();
@@ -234,6 +236,7 @@ function restore(db, id, rev, actor) {
         const changed = FIELDS.filter((k) => !same(k, was[k], now[k]));
         if (!changed.length) return { status: 'unchanged', id: row.id, kind: row.kind, rev: row.current_rev };
         write(db, row.id, was);
+        require('./machines').fillSlugs(db);
         return { status: 'updated', id: row.id, kind: was.kind, rev: commit(db, row.id, { source: 'restore', actor, note: `Restored revision ${old.rev}` }), fields: changed };
     })();
 }

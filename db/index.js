@@ -54,6 +54,7 @@ function open(file = process.env.HUB_DB_FILE || DEFAULT_FILE) {
         ? require('../services/backup').snapshotBeforeMigration(db, file, { existed, pending: pending.length })
         : null;
     migrate(db);
+    require('../services/machines').fillSlugs(db);   // slugs of records a migration or plain SQL made
     if (pre && pre.error) require('../services/backup').recordFailure(db, pre.error, 'migration');
     require('./seed').run(db);
     require('../services/domains').sync(db);

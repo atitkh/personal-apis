@@ -127,9 +127,9 @@ const ADAPTERS = {
     // Name, aliases, role, specs, site and owner of a device or network. Never the access notes, the vault name or anything about hosts or Tailscale.
     // The id is the entity's id (a machine and its entity are one node).
     machines(db, terms, limit) {
-        const w = where(['e.name', 'e.kind', 'e.aliases', 'm.role', 'm.os', 'm.cpu', 'm.ram', 'm.gpu', 'm.storage', 'm.site', 'm.owner'], terms);
-        return db.prepare(`SELECT e.id, e.name, e.kind, e.aliases, m.role, m.os, m.cpu, m.site FROM machines m JOIN entities e ON e.id = m.entity_id
-            WHERE e.kind IN ('device', 'network') AND ${w.sql} ORDER BY e.kind, e.name COLLATE NOCASE LIMIT ?`).all(...w.args, limit).map((r) => {
+        const w = where(['m.name', 'm.kind', 'm.aliases', 'm.role', 'm.os', 'm.cpu', 'm.ram', 'm.gpu', 'm.storage', 'm.site', 'm.owner'], terms);
+        return db.prepare(`SELECT m.entity_id AS id, m.name, m.kind, m.aliases, m.role, m.os, m.cpu, m.site FROM machines m
+            WHERE m.kind IN ('device', 'network') AND ${w.sql} ORDER BY m.kind, m.name COLLATE NOCASE LIMIT ?`).all(...w.args, limit).map((r) => {
             let al = [];
             try { al = JSON.parse(r.aliases); } catch (e) { al = []; }
             return { id: String(r.id), title: clip(r.name, TITLE_CHARS), snippet: snippetOf([r.role, r.os, r.cpu, al.join(', ')].filter(Boolean).join(' · '), terms) || clip(r.kind, 40), kind: r.site || r.kind };

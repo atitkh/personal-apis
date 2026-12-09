@@ -1,8 +1,8 @@
-import { Alert, Anchor, Badge, Button, Card, Code, Group, Modal, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Tabs, Text, TextInput } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Card, Code, Group, Modal, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Tabs, TagsInput, Text, TextInput } from '@mantine/core';
 import { IconDeviceDesktop, IconSearch, IconWifi } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { Linked } from '../components/notes';
 import { Field, RecordForm, valuesOf } from '../components/fields';
@@ -124,6 +124,19 @@ export function Machines() {
   );
 }
 
+function Naming({ name, aliases, onSave }: { name: string; aliases: string[]; onSave: (body: { name?: string; aliases?: string[] }) => unknown }) {
+  const [n, setN] = useState(name);
+  const [a, setA] = useState(aliases);
+  const changed = { ...(n.trim() !== name ? { name: n.trim() } : {}), ...(JSON.stringify(a) !== JSON.stringify(aliases) ? { aliases: a } : {}) };
+  return (
+    <Stack gap="sm">
+      <TextInput label="Name" maxLength={120} value={n} onChange={(e) => setN(e.currentTarget.value)} />
+      <TagsInput label="Aliases" placeholder="Other names" maxTags={10} maxLength={60} value={a} onChange={setA} />
+      <Group><Button disabled={!n.trim() || !Object.keys(changed).length} onClick={() => onSave(changed)}>Save name</Button></Group>
+    </Stack>
+  );
+}
+
 export function MachineDetail() {
   const { ref = '' } = useParams();
   const [params, setParams] = useSearchParams();
@@ -137,6 +150,7 @@ export function MachineDetail() {
   if (!m) return <Stack>{back}<Alert color="red">{(item.error as Error | null)?.message ?? 'That machine is gone or never existed.'}</Alert></Stack>;
 
   const base = `/machines/${m.id}`;
+  const navigate = useNavigate();
   const tab = params.get('tab') ?? 'hosts';
   const initial = valuesOf(FIELDS, m);
   initial.site = m.site ?? 'none';
@@ -224,9 +238,19 @@ export function MachineDetail() {
           </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="specs">
+          <Stack>
+          <SectionCard title="Name" description="The entity follows what you save here." h="auto">
+            <Naming key={`${m.id}:${m.name}:${m.aliases.join('|')}`} name={m.name} aliases={m.aliases}
+              onSave={(body) => act(async () => {
+                await api(base, { method: 'PATCH', body: JSON.stringify(body) });
+                // The address may have been the old name or slug: go to the id, which does not change.
+                navigate({ pathname: `/machines/${m.id}`, search: '?tab=specs' }, { replace: true });
+              }, 'Changes saved')} />
+          </SectionCard>
           <SectionCard title="Specs" description="Every field is optional: leave what does not apply empty." h="auto">
             <RecordForm key={`${m.id}:${m.rev}`} fields={FIELDS} initial={initial} submit="Save changes" onSave={save} />
           </SectionCard>
+          </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="history">
           <History history={m.history} onRestore={restore} onCompare={compare} />

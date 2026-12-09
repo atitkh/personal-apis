@@ -48,7 +48,7 @@ test('patch, unchanged, refusals, restore, history; audited with field names onl
     const r = (await agent.patch('/admin/api/machines/rack1').set(H).send({ role: 'canary-role-granite', os: 'Ubuntu 24.04', site: 'home' }).expect(200)).body;
     expect(r).toMatchObject({ status: 'updated', rev: 2, fields: ['role', 'os', 'site'] });
     expect((await agent.patch('/admin/api/machines/rack1').set(H).send({ site: 'home' }).expect(200)).body.status).toBe('unchanged');
-    expect((await agent.patch('/admin/api/machines/rack1').set(H).send({ name: 'x' }).expect(400)).body.code).toBe('entity_field');
+    expect((await agent.patch('/admin/api/machines/rack1').set(H).send({ kind: 'network' }).expect(400)).body.code).toBe('entity_field');
     expect((await agent.patch('/admin/api/machines/rack1').set(H).send({ vault_ref: 'sk-live-abcdefghijkl' }).expect(400)).body.code).toBe('secret_like');
     expect((await agent.patch('/admin/api/machines/rack1').set(H).send({ site: 'moon' }).expect(400)).body.code).toBe('bad_site');
     expect((await agent.get('/admin/api/machines/rack1?rev=1').expect(200)).body).toMatchObject({ role: null, rev: 1 });

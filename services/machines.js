@@ -2,6 +2,7 @@
 // as fields instead of free text in the entity's notes.
 //
 // MODEL (migration 034)
+//   (migration 039)   the record also holds its own name, aliases, kind, slug and description, kept in step with the entity.
 //   machines          one row per device or network entity (entity_id UNIQUE, deleted with the entity). Fields, all optional:
 //                     role, os, cpu, ram, gpu, storage, site (home | lab | cloud | portable), owner, access_notes, vault_ref.
 //                     A field may simply stay empty: not every machine has a GPU or an owner, and nothing is marked missing.
@@ -17,7 +18,7 @@
 // ADDRESSING: a machine is read by its id, its entity id, its name, an alias or the slug of its name (any case). A name that two
 // machines share (a device and a network) is refused with 409 and the ids.
 //
-// WHO MAY WRITE WHAT: fields only; name, aliases, kind and the entity's notes belong to the entity (Entities page). There is no
+// WHO MAY WRITE WHAT: agents write fields only; the dashboard also name and aliases. kind and notes belong to the entity (Entities page). There is no
 // delete: a machine goes with its entity. access_notes and vault_ref are plain text and refuse anything that looks like a password,
 // a key or a number (vault_ref is the NAME of the vault item).
 // PRIVACY: names, specs and notes are content. Audit rows carry id, entity id, rev and field NAMES only.
@@ -97,9 +98,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /* ---------- reading ---------- */
 
-const SELECT = `SELECT m.*, e.name AS name, e.kind AS kind, e.aliases AS aliases, e.notes AS description
-    FROM machines m JOIN entities e ON e.id = m.entity_id WHERE e.kind IN ('device', 'network')`;
-const rows = (db) => db.prepare(`${SELECT} ORDER BY CASE e.kind WHEN 'device' THEN 0 ELSE 1 END, e.name COLLATE NOCASE`).all();
+const SELECT = "SELECT * FROM machines WHERE kind IN ('device', 'network')";
+const rows = (db) => db.prepare(`${SELECT} ORDER BY CASE kind WHEN 'device' THEN 0 ELSE 1 END, name COLLATE NOCASE`).all();
 const aliasesOf = (row) => parse(row.aliases, []).filter((a) => typeof a === 'string');
 const tsMap = (db) => require('./tailscaleSync').statusMap(db);
 
@@ -114,7 +114,7 @@ function need(db, ref) {
     }
     const n = lc(s);
     const by = (fn) => all.filter(fn);
-    for (const hits of [by((r) => lc(r.name) === n), by((r) => aliasesOf(r).some((a) => lc(a) === n)), by((r) => slugOf(r.name) === slugOf(s) && slugOf(s))]) {
+    for (const hits of [by((r) => lc(r.name) === n), by((r) => aliasesOf(r).some((a) => lc(a) === n)), by((r) => slugOf(r.name) === slugOf(s) && slugOf(s)), by((r) => r.slug === n)]) {
         if (hits.length > 1) throw bad('ambiguous', `More than one machine goes by that name (${hits.map((h) => `${h.id}: ${h.kind}`).join(', ')}). Use the id.`, 409, { ids: hits.map((h) => h.id) });
         if (hits.length) return hits[0];
     }
@@ -154,7 +154,7 @@ function hostIndex(db) {
 function shape(row, ts, hosts) {
     const t = ts && ts.get(row.entity_id);
     return {
-        id: row.id, entity_id: row.entity_id, name: row.name, kind: row.kind, slug: slugOf(row.name), aliases: aliasesOf(row),
+        id: row.id, entity_id: row.entity_id, name: row.name, kind: row.kind, slug: row.slug || slugOf(row.name), aliases: aliasesOf(row),
         ...editable(row),
         online: t ? t.online : null, last_seen: t ? t.last_seen : null,
         host_count: hosts ? (hosts.get(row.entity_id) || []).length : 0,
@@ -192,7 +192,7 @@ function list(db, { kind, site, online, q, limit, offset } = {}) {
     return { total: all.length, offset: off, limit: lim, machines: all.slice(off, off + lim) };
 }
 
-// One machine by id, entity id, name, alias or slug. `rev` shows the fields as they were at that revision (name, kind and aliases are the entity's).
+// One machine by id, entity id, name, alias or slug. `rev` shows the fields as they were at that revision (name, kind and aliases are always the current ones).
 function get(db, ref, { rev } = {}) {
     const row = need(db, ref);
     const ts = tsMap(db);
@@ -288,6 +288,18 @@ function totals(db) {
 
 /* ---------- writes ---------- */
 
+// Gives every record without a slug (new, or just renamed) one from its name, with -2, -3... when it is taken.
+function fillSlugs(db) {
+    const taken = db.prepare('SELECT 1 FROM machines WHERE slug = ?');
+    const set = db.prepare('UPDATE machines SET slug = ? WHERE id = ?');
+    for (const r of db.prepare('SELECT id, name FROM machines WHERE slug IS NULL ORDER BY id').all()) {
+        const base = slugOf(r.name) || 'machine';
+        let slug = base;
+        for (let i = 2; taken.get(slug); i++) slug = `${base}-${i}`;
+        set.run(slug, r.id);
+    }
+}
+
 const auditDetail = (r) => ({ id: r.id, ...(r.entity_id != null ? { entity_id: r.entity_id } : {}), ...(r.rev != null ? { rev: r.rev } : {}), ...(r.fields ? { fields: r.fields } : {}) });
 const commit = (db, id, meta) => commitRevision(db, REVISIONS, id, meta, editable);
 
@@ -295,25 +307,36 @@ function write(db, id, f) {
     db.prepare(`UPDATE machines SET ${FIELDS.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...f, id });
 }
 
-// Changes the fields sent (null clears). Name, kind, aliases and the entity's notes are the entity's: refused with a pointer.
+// Changes the fields sent (null clears). A person at the dashboard (admin) may also rename and set the aliases: that goes through the
+// entity service (same limits, name clash check and entity revision) and reaches the record in the same transaction.
+const NAMING = ['name', 'aliases'];
 function update(db, ref, input, actor, { source = 'edit', admin = false, visible = null } = {}) {
     const given = input || {};
-    for (const k of ['name', 'kind', 'aliases', 'notes', 'entity_id']) {
+    for (const k of [...(admin ? [] : NAMING), 'kind', 'notes', 'entity_id']) {
         if (k in given) throw fieldErr('entity_field', `${k} belongs to the entity (Entities page); a machine only holds ${FIELDS.join(', ')}.`, k);
     }
-    if (!Object.keys(given).some((k) => FIELDS.includes(k))) throw bad('bad_request', `Send at least one of: ${FIELDS.join(', ')}.`);
+    const allowed = admin ? [...NAMING, ...FIELDS] : FIELDS;
+    if (!Object.keys(given).some((k) => allowed.includes(k))) throw bad('bad_request', `Send at least one of: ${allowed.join(', ')}.`);
+    const note = given.note ? String(given.note).slice(0, 200) : null;
     return db.transaction(() => {
         const row = need(db, ref);
+        let renamed = [];
+        const naming = Object.fromEntries(NAMING.filter((k) => given[k] !== undefined).map((k) => [k, given[k]]));
+        if (Object.keys(naming).length) renamed = require('./entities').update(db, row.entity_id, { ...naming, note }, actor).fields || [];
         const was = editable(row);
         const f = build(given, was);
         const named = 'owner' in given;
         if (named) f.owner = names.resolve(db, 'machines', f.owner, { stored: was.owner, anyName: admin, visible });
         const changed = FIELDS.filter((k) => !same(f[k], was[k]));
         if (named) names.sync(db, 'machines', row.entity_id, f.owner, { visible });
-        if (!changed.length) return { status: 'unchanged', id: row.id, entity_id: row.entity_id, rev: row.current_rev };
-        write(db, row.id, f);
-        const rev = commit(db, row.id, { source, actor, note: given.note ? String(given.note).slice(0, 200) : null });
-        return { status: 'updated', id: row.id, entity_id: row.entity_id, rev, fields: changed };
+        let rev = row.current_rev;
+        if (changed.length) {
+            write(db, row.id, f);
+            rev = commit(db, row.id, { source, actor, note });
+        }
+        const fields = [...renamed, ...changed];
+        if (!fields.length) return { status: 'unchanged', id: row.id, entity_id: row.entity_id, rev };
+        return { status: 'updated', id: row.id, entity_id: row.entity_id, rev, fields };
     })();
 }
 
@@ -337,5 +360,5 @@ function restore(db, ref, rev, actor, { visible = null } = {}) {
 
 module.exports = {
     MachineError, SITES, FIELDS, SPEC_FIELDS, KINDS, LENGTHS, LIST_MAX, slugOf, clip,
-    need, list, get, hosts, hostsAll, hostIndex, locate, history, stats, totals, update, restore, auditDetail, build, editable,
+    need, fillSlugs, list, get, hosts, hostsAll, hostIndex, locate, history, stats, totals, update, restore, auditDetail, build, editable,
 };

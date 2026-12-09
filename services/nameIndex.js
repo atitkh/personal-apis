@@ -38,7 +38,7 @@ function refresh(db) {
 const MIRRORED = {
     papers: 'SELECT slug AS id, title, entity_id FROM papers WHERE id = ?',
     projects: 'SELECT slug AS id, title, entity_id FROM projects WHERE id = ?',
-    machines: 'SELECT m.entity_id AS id, e.name AS title, m.entity_id FROM machines m JOIN entities e ON e.id = m.entity_id WHERE m.id = ?',
+    machines: 'SELECT entity_id AS id, name AS title, entity_id FROM machines WHERE id = ?',
 };
 
 // Every record called `name` (name or alias, any case) -> [{ domain, id (as links use it), name (the matched text), isAlias,
