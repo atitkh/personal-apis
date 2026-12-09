@@ -1,9 +1,10 @@
-import { Button, Drawer, Group, Stack, TextInput, TagsInput } from '@mantine/core';
+import { Button, Drawer, Group, Stack, Tabs, TextInput, TagsInput } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { api } from '../api';
 import { useDirtyGuard } from '../components/dirty';
 import { EntityPicker, ProjectsPicker, SuggestTags } from '../components/pickers';
+import { PaperActivity } from './PaperActivity';
 import { Ask, ConfirmModal, DeleteModal, Doomed, HistoryCompare, Revision, toast } from '../components/records';
 
 interface Pre { label: string; counts: { revisions: number; links: number; log: number } }
@@ -89,8 +90,15 @@ export function PaperAdmin({ slug, current, history, onGone }: { slug: string; c
         <Button variant="default" onClick={() => setDrawer(true)}>History</Button>
         <Button variant="light" color="red" onClick={del}>Delete…</Button>
       </Group>
-      <Drawer opened={drawer} onClose={() => setDrawer(false)} position="right" size="lg" title="Paper history">
-        <HistoryCompare path={base} current={current} history={history} onRestore={restore} />
+      <Drawer opened={drawer} onClose={() => setDrawer(false)} position="right" size="lg" title="Paper activity">
+        <Tabs defaultValue="activity" keepMounted={false}>
+          <Tabs.List mb="sm">
+            <Tabs.Tab value="activity">Activity</Tabs.Tab>
+            <Tabs.Tab value="versions">Record versions</Tabs.Tab>
+          </Tabs.List>
+          <Tabs.Panel value="activity"><PaperActivity slug={slug} /></Tabs.Panel>
+          <Tabs.Panel value="versions"><HistoryCompare path={base} current={current} history={history} onRestore={restore} /></Tabs.Panel>
+        </Tabs>
       </Drawer>
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
       <DeleteModal doomed={doomed} queryKey="papers" onClose={() => setDoomed(null)} />

@@ -201,6 +201,10 @@ module.exports = (api) => {
         res.json(await papersOverleaf.state(papersGit.config(conn), slug, { db: conn }));
     }));
 
+    // Everything that happened to a paper in one feed: file commits (paper/ and context/), record edits and the log.
+    api.get('/papers/:slug/activity', handler(async (req, res, conn) => {
+        res.json(await require('../../../services/papersActivity').feed(conn, papersGit.config(conn), req.params.slug, { limit: req.query.limit }));
+    }));
     api.get('/papers/:slug/history', handler((req, res, conn) => {
         res.json({ revisions: papers.history(conn, req.params.slug) });
     }));
