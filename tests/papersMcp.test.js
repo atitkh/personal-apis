@@ -47,12 +47,12 @@ const files = (args) => call('editor', 'paper_files', args);
 describe('scopes and modes', () => {
     test('read key: papers and paper_files read actions; write needs agent-write AND write mode; no key without papers:read', async () => {
         expect(await actionsOf('reader', 'papers')).toEqual(['get', 'get_context', 'list', 'locate', 'log', 'sync_status']);
-        expect(await actionsOf('reader', 'paper_files')).toEqual(['changes', 'check', 'diff', 'history', 'read', 'search', 'status', 'tree']);
-        expect(await actionsOf('editor', 'paper_files')).toEqual(['changes', 'check', 'diff', 'history', 'read', 'search', 'status', 'tree']);
+        expect(await actionsOf('reader', 'paper_files')).toEqual(['changes', 'check', 'diff', 'history', 'read', 'search', 'status', 'tree', 'view']);
+        expect(await actionsOf('editor', 'paper_files')).toEqual(['changes', 'check', 'diff', 'history', 'read', 'search', 'status', 'tree', 'view']);
         domains.setMcpMode(db.get(), 'papers', 'write', 'test');
         expect(await actionsOf('editor', 'papers')).toEqual(['edit', 'get', 'get_context', 'list', 'locate', 'log', 'note', 'publish_now', 'sync', 'sync_status']);
-        expect(await actionsOf('editor', 'paper_files')).toEqual(['changes', 'check', 'delete', 'diff', 'edit', 'history', 'move', 'read', 'restore', 'search', 'status', 'tree', 'write']);
-        expect(await actionsOf('reader', 'paper_files')).toEqual(['changes', 'check', 'diff', 'history', 'read', 'search', 'status', 'tree']);
+        expect(await actionsOf('editor', 'paper_files')).toEqual(['changes', 'check', 'delete', 'diff', 'edit', 'history', 'move', 'read', 'restore', 'search', 'status', 'tree', 'view', 'write']);
+        expect(await actionsOf('reader', 'paper_files')).toEqual(['changes', 'check', 'diff', 'history', 'read', 'search', 'status', 'tree', 'view']);
         expect(await actionsOf('write-only', 'papers')).toBeNull();
         expect(await actionsOf('other', 'papers')).toBeNull();
         domains.setMcpMode(db.get(), 'papers', 'off', 'test');
@@ -272,5 +272,33 @@ describe('briefing, search, links', () => {
         expect(nb.nodes.map((x) => x.key || x.id)).toEqual(expect.arrayContaining(['papers:demo']));
         expect(nb.nodes.some((x) => /Mention/.test(x.title))).toBe(true);
         expect(graph.unlinked(db.get()).counts.papers).toBeDefined();
+    });
+});
+
+describe('view: an agent looks at an image', () => {
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64');
+    const put = (rel, buf) => { const f = require('path').join(hub.repo, 'papers/demo', rel); require('fs').mkdirSync(require('path').dirname(f), { recursive: true }); require('fs').writeFileSync(f, buf); };
+    const view = (path) => call('reader', 'paper_files', { action: 'view', paper: 'demo', path });
+    test('returns the image block with its size and hash, from paper/ and context/docs', async () => {
+        put('paper/figs/a.png', PNG); put('context/docs/b.png', PNG);
+        for (const path of ['paper/figs/a.png', 'context/docs/b.png']) {
+            const r = await view(path);
+            expect(r.isError).toBeUndefined();
+            expect(r.content).toHaveLength(2);
+            expect(JSON.parse(r.content[0].text)).toMatchObject({ paper: 'demo', path, size: PNG.length, mime: 'image/png' });
+            expect(r.content[1]).toEqual({ type: 'image', data: PNG.toString('base64'), mimeType: 'image/png' });
+        }
+    });
+    test('refuses non-images, fake images, oversize files and paths outside the paper', async () => {
+        put('context/docs/n.txt', Buffer.from('hello')); put('context/docs/fake.png', Buffer.from('this is not a png at all, just text')); put('context/docs/big.png', Buffer.alloc(4 * 1024 * 1024 + 1, 1));
+        expect(errOf(await view('context/docs/n.txt')).error).toBe('not_an_image');
+        expect(errOf(await view('context/docs/fake.png')).error).toBe('not_an_image');
+        expect(errOf(await view('context/docs/big.png')).error).toBe('too_large');
+        expect(errOf(await view('../other/paper/x.png')).error).toBeTruthy();
+        expect(errOf(await view('context/docs/missing.png')).error).toBeTruthy();
+    });
+    test('read of an image points to view', async () => {
+        put('context/docs/c.png', PNG);
+        expect(jsonOf(await call('reader', 'paper_files', { action: 'read', paper: 'demo', path: 'context/docs/c.png' })).note).toContain('view');
     });
 });

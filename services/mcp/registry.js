@@ -202,6 +202,7 @@ function buildServer(conn, key, report = () => {}) {
                 }
                 const data = await def.run(args.action, args, { db: live, key });
                 report(extra.requestId, { ok: true });
+                if (data && data.__mcpContent) return { content: data.__mcpContent }; // a tool that returns an image
                 return textResult(data, def.untrusted, def.maxResultChars);
             } catch (err) {
                 const result = toError(err);

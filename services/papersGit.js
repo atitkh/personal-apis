@@ -378,6 +378,25 @@ function listFiles(cfg, base, { depth = 0, sub } = {}) {
     return { files: out, truncated };
 }
 
+// An image of the paper (png, jpg, gif, webp) for an agent to look at: base64 and mime type, checked against its first bytes.
+const IMAGE_MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
+const IMAGE_MAX = 4 * 1024 * 1024;
+const imageMagic = (b) => (b.length > 12 && ((b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) ? 'image/png'
+    : (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) ? 'image/jpeg'
+        : b.toString('latin1', 0, 4) === 'GIF8' ? 'image/gif'
+            : (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') ? 'image/webp' : null)) || null;
+function viewImage(cfg, base, sub) {
+    const g = guard(cfg, base, sub, { mustExist: true });
+    const st = fs.lstatSync(g.abs);
+    if (!st.isFile()) throw bad('not_a_file', `${g.rel} is a folder: use tree.`);
+    const mime = IMAGE_MIME[path.extname(g.abs).toLowerCase()];
+    if (!mime) throw bad('not_an_image', `${g.sub} is not a png, jpg, gif or webp image. Text files go through read; a PDF has a .txt copy next to it.`);
+    if (st.size > IMAGE_MAX) throw bad('too_large', `${g.sub} is ${(st.size / 1024 / 1024).toFixed(1)} MB; images above ${IMAGE_MAX / 1024 / 1024} MB are not sent. Ask Atit for a smaller copy.`, 413);
+    const buf = fs.readFileSync(g.abs);
+    if (imageMagic(buf) !== mime) throw bad('not_an_image', `${g.sub} does not look like a real ${mime} file.`);
+    return { path: g.sub, size: st.size, sha256: sha256(buf), mime, data: buf.toString('base64') };
+}
+
 // One file: text (windowed by from_line and lines, or cut at max_bytes) with the sha256 of the WHOLE file.
 function readFile(cfg, base, sub, { from_line, lines, max_bytes } = {}) {
     const g = guard(cfg, base, sub, { mustExist: true });
@@ -386,7 +405,7 @@ function readFile(cfg, base, sub, { from_line, lines, max_bytes } = {}) {
     if (st.size > HASH_MAX) throw bad('too_large', `${g.rel} is larger than ${HASH_MAX / 1024 / 1024} MB: it is not read here.`, 413);
     const buf = fs.readFileSync(g.abs);
     const hash = sha256(buf);
-    if (isBinaryName(g.abs) || looksBinary(buf)) return { path: g.sub, kind: 'binary', size: st.size, sha256: hash, content: null, note: 'Binary file: listed with its size and hash, never returned as text.' };
+    if (isBinaryName(g.abs) || looksBinary(buf)) return { path: g.sub, kind: 'binary', size: st.size, sha256: hash, content: null, note: `Binary file: listed with its size and hash, never returned as text.${/\.(png|jpe?g|gif|webp)$/i.test(g.abs) ? ' It is an image: use the view action to look at it.' : ''}` };
     const cap = Math.min(Math.max(parseInt(max_bytes, 10) || READ_DEFAULT, 1024), READ_MAX);
     let text = buf.toString('utf8');
     const total = lineCount(text);
@@ -797,7 +816,7 @@ const resetForTests = () => { states.clear(); queues.clear(); lastRun.clear(); }
 
 module.exports = {
     commitPaths, revertPaths, writeAtomic,
-    PaperGitError, config, remoteChanged, testRemote, redact, git, status, sync, ensureRepo, fetchNow, pushNow, precheck, idle, tick, start, paperDir, guard, listFiles, readFile, searchFiles,
+    PaperGitError, config, remoteChanged, testRemote, redact, git, status, sync, ensureRepo, fetchNow, pushNow, precheck, idle, tick, start, paperDir, guard, listFiles, readFile, viewImage, searchFiles,
     editFile, writeFile, moveFile, deleteFile, history, diffFile, restoreFile, authorEnv, hasRepo, isBinaryName, looksBinary, sha256, state, locked, resetForTests, afterCommit,
     READ_DEFAULT, READ_MAX, WRITE_MAX, EMAIL_DOMAIN,
 };

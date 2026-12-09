@@ -38,6 +38,7 @@ module.exports = {
         status: { scope: 'papers:read', describe: 'status: the state of the Papers-Hub clone (branch, head commit, ahead/behind the remote, last fetch, needs_merge, push state). Say this to Atit when edits do not seem to arrive' },
         tree: { scope: 'papers:read', describe: `tree: the files of a paper (paper) with sizes and kinds (text or binary); optional path = a subfolder, depth = how deep (default all). ${ANY}` },
         read: { scope: 'papers:read', describe: 'read: one file (paper, path): content and sha256 of the whole file; optional from_line and lines for a window, max_bytes (default 200 KB, at most 1 MB). Binary files return size and hash only' },
+        view: { scope: 'papers:read', describe: 'view: look at an image of a paper (paper, path to a png, jpg, gif or webp, at most 4 MB): the image itself comes back, plus its size and hash. Works for figures in paper/ and pictures in context/docs. PDFs are read through their .txt copy instead' },
         search: { scope: 'papers:read', describe: 'search: find text in one paper (paper) or in all papers (no paper): query literal or regex = true, optional path (a folder or file inside the paper), context (0-5 lines), max_results (default 50, at most 200), ignore_case (default true)' },
         check: { scope: 'papers:read', describe: 'check: citation and reference check of a paper\'s paper/ folder (paper): \\cite keys vs .bib entries (missing, unused, placeholder TODO/FIXME/XXX, duplicates), \\ref vs \\label (undefined, unused, duplicate). No TeX needed' },
         changes: { scope: 'papers:read', describe: 'changes: the files of a paper that differ (paper, against = unpublished (hub vs the Overleaf mirror) | commit:<sha> | last, default last): path, status added/modified/deleted, binary, size, additions, deletions, last_author, last_at' },
@@ -53,10 +54,10 @@ module.exports = {
     input(z, actions) {
         const shape = {};
         const has = (...names) => names.some((n) => actions.includes(n));
-        const files = ['tree', 'read', 'search', 'check', 'changes', 'history', 'diff', 'edit', 'write', 'move', 'delete', 'restore'];
+        const files = ['tree', 'read', 'view', 'search', 'check', 'changes', 'history', 'diff', 'edit', 'write', 'move', 'delete', 'restore'];
         if (has(...files)) shape.paper = z.string().max(40).optional().describe('the paper slug (or _shared); search without it covers all papers');
         if (has(...files)) shape.slug = z.string().max(40).optional().describe('same as paper (the name the papers tool uses)');
-        if (has('tree', 'read', 'search', 'history', 'diff', 'edit', 'write', 'move', 'delete', 'restore')) shape.path = z.string().max(400).optional().describe('path relative to the paper folder, like paper/main.tex (tree/search: a folder or file inside it)');
+        if (has('tree', 'read', 'view', 'search', 'history', 'diff', 'edit', 'write', 'move', 'delete', 'restore')) shape.path = z.string().max(400).optional().describe('path relative to the paper folder, like paper/main.tex (tree/search: a folder or file inside it)');
         if (has('tree')) shape.depth = z.number().int().min(1).max(20).optional().describe('tree: how many levels (default all)');
         if (has('read')) {
             shape.from_line = z.number().int().min(1).optional().describe('read: first line of the window');
@@ -95,7 +96,7 @@ module.exports = {
         const cfg = papersGit.config(db);
         try {
             if (action === 'status') return await papersGit.status(cfg);
-            if (['tree', 'read', 'search'].includes(action) && args.paper && String(args.paper).toLowerCase() !== '_shared') {
+            if (['tree', 'read', 'view', 'search'].includes(action) && args.paper && String(args.paper).toLowerCase() !== '_shared') {
                 try { await auto.freshen(db, papers.need(db, args.paper).slug); } catch (e) { /* the read goes on */ }
             }
             const warnings = await papersGit.precheck(cfg);
@@ -114,6 +115,11 @@ module.exports = {
             }
             case 'read':
                 return withWarnings({ paper: args.paper, ...papersGit.readFile(cfg, baseOf(args.paper), need(args.path, 'a path'), { from_line: args.from_line, lines: args.lines, max_bytes: args.max_bytes }) });
+            case 'view': {
+                const v = papersGit.viewImage(cfg, baseOf(args.paper), need(args.path, 'a path'));
+                const { data, ...meta } = v;
+                return { __mcpContent: [{ type: 'text', text: JSON.stringify({ paper: args.paper, ...meta }) }, { type: 'image', data, mimeType: v.mime }] };
+            }
             case 'search': {
                 if (args.paper) return withWarnings(papersGit.searchFiles(cfg, [baseOf(args.paper)], { query: args.query, regex: args.regex, context: args.context, max_results: args.max_results, ignore_case: args.ignore_case !== false, sub: args.path }));
                 const bases = papers.list(db, {}).papers.map((p) => { try { return papersGit.paperDir(cfg, p.slug); } catch (e) { return null; } }).filter(Boolean);
