@@ -1,4 +1,5 @@
 const KEY = 'k'.repeat(40);
+process.env.ADMIN_CLASSIC_UI = 'on'; // these tests cover the classic pages, which are retired by default
 process.env.ADMIN_KEY = KEY;
 
 const express = require('express');

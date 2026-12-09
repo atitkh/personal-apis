@@ -6,7 +6,7 @@ import { useDisclosure, useLocalStorage } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { spotlight } from '@mantine/spotlight';
 import {
-  IconExternalLink, IconHexagonLetterH, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconLogout, IconMoon, IconSearch,
+  IconHexagonLetterH, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconLogout, IconMoon, IconSearch,
   IconSettings, IconSun,
 } from '@tabler/icons-react';
 import { ReactNode, Suspense, useEffect } from 'react';
@@ -51,7 +51,6 @@ function AccountMenu() {
       <Menu.Dropdown>
         <Menu.Label>Admin</Menu.Label>
         <Menu.Item component={Link} to="/settings" leftSection={<IconSettings size={16} />}>Settings</Menu.Item>
-        <Menu.Item component="a" href="/admin/" leftSection={<IconExternalLink size={16} />}>Classic admin</Menu.Item>
         <Menu.Divider />
         <Menu.Item color="red" onClick={signOut} leftSection={<IconLogout size={16} />}>Sign out</Menu.Item>
       </Menu.Dropdown>

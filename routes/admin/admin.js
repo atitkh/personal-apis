@@ -64,6 +64,14 @@ function createAdminRouter({ loginMax = 5, loginWindowMs = 15 * 60 * 1000 } = {}
         skip: (req) => !req.path.startsWith('/api/'),
     }));
 
+    // The classic pages are retired: /admin/ goes to /admin-next/. /admin/api stays (the new UI uses it). Rollback: ADMIN_CLASSIC_UI=on;
+    // the classic OAuth consent page stays reachable while OAUTH_CONSENT_UI=classic.
+    router.use((req, res, next) => {
+        if (req.path.startsWith('/api/') || req.path === '/api') return next();
+        const on = (v) => ['on', '1', 'true', 'yes'].includes(String(process.env[v] || '').trim().toLowerCase());
+        if (on('ADMIN_CLASSIC_UI') || String(process.env.OAUTH_CONSENT_UI || '').trim().toLowerCase() === 'classic') return next();
+        return res.redirect(302, '/admin-next/');
+    });
     // The page uses relative URLs, so /admin must become /admin/ first.
     router.use((req, res, next) => {
         if (req.path === '/' && !req.originalUrl.split('?')[0].endsWith('/')) {
