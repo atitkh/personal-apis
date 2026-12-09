@@ -256,7 +256,7 @@ export function MachineDetail() {
           <History history={m.history} onRestore={restore} onCompare={compare} />
         </Tabs.Panel>
       </Tabs>
-      <Linked domain="machines" id={m.slug} />
+      <Linked domain="entities" id={m.entity_id} />
       <Modal opened={!!diff} onClose={() => setDiff(null)} title={diff ? `Revision ${diff.rev} → current` : ''}>
         <Stack gap={4}>
           {diff?.lines.length ? diff.lines.map((l) => <Text key={l} size="sm">{l}</Text>) : <Text size="sm">No field differs.</Text>}
