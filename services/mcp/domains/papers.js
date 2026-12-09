@@ -36,6 +36,7 @@ module.exports = {
         list: { scope: 'papers:read', describe: `list: papers, drafting first (optional status, tag, project = a project slug, q = words in title, slug, venue, brief, next step or tags; limit 1-${LIST_MAX}). Rows are short` },
         get: { scope: 'papers:read', describe: 'get: one paper by slug: brief, status, venue, deadline (days_left), co-authors, tags, next_step, linked projects, entity, and the last 6 log entries cut to 300 characters (log_total says how many; the log action has the full text)' },
         get_context: { scope: 'papers:read', describe: 'get_context: start here for a paper (slug): the card plus INSTRUCTIONS.md, outline.md and claims.md (12 KB in all, the head of each, with truncation notes), open items (next step, recent blockers), the sync health of the files and a short how-to-work workflow' },
+        activity: { scope: 'papers:read', describe: 'activity: everything that happened to a paper in one newest-first feed (slug; limit 1-100, default 50): file commits for paper/ and context/ (who, message, touched files, areas), edits to the paper record, and log entries. Each entry has kind files, record or log. Use it to see what other agents or Atit changed' },
         log: { scope: 'papers:read', describe: `log: the paper's dated log, newest first (slug; limit 1-100, default 20; before = an entry id, next_before from the previous page; type = ${papers.LOG_TYPES.join(', ')}). Entries cannot be changed or removed here` },
         locate: { scope: 'papers:read', describe: 'locate: which paper is it? A title, slug, venue, tag or co-author fragment (q) -> matching papers, best first' },
         sync_status: { scope: 'papers:read', describe: 'sync_status: the Overleaf pull state of one paper that has an Overleaf link (slug): last pull, Overleaf commit, branch, ahead/behind main, last error, conflicts (where Overleaf overrode a hub edit, with the branch that keeps the old main)' },
@@ -55,11 +56,12 @@ module.exports = {
         }
         if (has('list', 'edit')) shape.status = z.enum(papers.STATUSES).optional().describe(`${papers.STATUSES.join(', ')}`);
         if (has('list', 'locate')) shape.q = z.string().max(200).optional().describe('list: words in title, slug, venue, brief, next step or tags; locate: a name, slug, venue, tag or co-author fragment');
-        if (has('get', 'get_context', 'log', 'note', 'edit', 'sync_status', 'sync', 'publish_now')) shape.slug = z.string().max(40).optional().describe('the paper slug');
+        if (has('get', 'get_context', 'log', 'activity', 'note', 'edit', 'sync_status', 'sync', 'publish_now')) shape.slug = z.string().max(40).optional().describe('the paper slug');
         if (has('log')) {
             shape.before = z.number().int().min(1).optional().describe('log: only entries older than this entry id (next_before of the previous page)');
             if (!shape.limit) shape.limit = z.number().int().min(1).max(100).optional().describe('log: how many (default 20)');
         }
+        if (has('activity') && !shape.limit) shape.limit = z.number().int().min(1).max(100).optional().describe('activity: how many entries (default 50)');
         if (has('log', 'note')) shape.type = z.enum(papers.LOG_TYPES).optional().describe('log: only this type; note: the entry type (default note)');
         if (has('note')) shape.text = z.string().max(papers.LOG_TEXT_MAX).optional().describe('note: the text to add');
         if (has('edit')) {
@@ -89,6 +91,8 @@ module.exports = {
             return papers.getCard(db, need(args.slug, 'a slug'));
         case 'get_context':
             return context(db, need(args.slug, 'a slug'));
+        case 'activity':
+            return require('../../papersActivity').feed(db, require('../../papersGit').config(db), need(args.slug, 'a slug'), { limit: args.limit });
         case 'log':
             return papers.logList(db, need(args.slug, 'a slug'), { before: args.before, limit: args.limit, type: args.type });
         case 'locate':

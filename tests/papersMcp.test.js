@@ -46,11 +46,11 @@ const files = (args) => call('editor', 'paper_files', args);
 
 describe('scopes and modes', () => {
     test('read key: papers and paper_files read actions; write needs agent-write AND write mode; no key without papers:read', async () => {
-        expect(await actionsOf('reader', 'papers')).toEqual(['get', 'get_context', 'list', 'locate', 'log', 'sync_status']);
+        expect(await actionsOf('reader', 'papers')).toEqual(['activity', 'get', 'get_context', 'list', 'locate', 'log', 'sync_status']);
         expect(await actionsOf('reader', 'paper_files')).toEqual(['changes', 'check', 'diff', 'history', 'read', 'search', 'status', 'tree', 'view']);
         expect(await actionsOf('editor', 'paper_files')).toEqual(['changes', 'check', 'diff', 'history', 'read', 'search', 'status', 'tree', 'view']);
         domains.setMcpMode(db.get(), 'papers', 'write', 'test');
-        expect(await actionsOf('editor', 'papers')).toEqual(['edit', 'get', 'get_context', 'list', 'locate', 'log', 'note', 'publish_now', 'sync', 'sync_status']);
+        expect(await actionsOf('editor', 'papers')).toEqual(['activity', 'edit', 'get', 'get_context', 'list', 'locate', 'log', 'note', 'publish_now', 'sync', 'sync_status']);
         expect(await actionsOf('editor', 'paper_files')).toEqual(['changes', 'check', 'delete', 'diff', 'edit', 'history', 'move', 'read', 'restore', 'search', 'status', 'tree', 'view', 'write']);
         expect(await actionsOf('reader', 'paper_files')).toEqual(['changes', 'check', 'diff', 'history', 'read', 'search', 'status', 'tree', 'view']);
         expect(await actionsOf('write-only', 'papers')).toBeNull();
@@ -300,5 +300,18 @@ describe('view: an agent looks at an image', () => {
     test('read of an image points to view', async () => {
         put('context/docs/c.png', PNG);
         expect(jsonOf(await call('reader', 'paper_files', { action: 'read', paper: 'demo', path: 'context/docs/c.png' })).note).toContain('view');
+    });
+});
+
+describe('activity: an agent reads what happened to a paper', () => {
+    test('returns the merged feed for a read key; unknown paper and missing slug are errors', async () => {
+        papers.logAdd(db.get(), 'demo', { type: 'decision', text: 'Feed check.' }, 'tester');
+        const r = jsonOf(await call('reader', 'papers', { action: 'activity', slug: 'demo', limit: 5 }));
+        expect(r.slug).toBe('demo');
+        expect(r.entries.length).toBeGreaterThan(0);
+        expect(r.entries.length).toBeLessThanOrEqual(5);
+        expect(r.entries.find((e) => e.kind === 'log' && e.text === 'Feed check.')).toMatchObject({ actor: 'tester', type: 'decision' });
+        expect(errOf(await call('reader', 'papers', { action: 'activity', slug: 'nope' })).error).toBeTruthy();
+        expect(errOf(await call('reader', 'papers', { action: 'activity' })).error).toBe('bad_request');
     });
 });
