@@ -146,11 +146,11 @@ export function MachineDetail() {
   const item = useQuery({ queryKey: ['machines', 'item', ref], queryFn: () => api<Detail>(`/machines/${encodeURIComponent(ref)}`), retry: false });
   const m = item.data;
   const back = <Anchor component={Link} to={{ pathname: '/machines', search: lastSearch }} size="sm" w="fit-content">All machines</Anchor>;
+  const navigate = useNavigate();
   if (item.isLoading) return <Skeleton h={300} />;
   if (!m) return <Stack>{back}<Alert color="red">{(item.error as Error | null)?.message ?? 'That machine is gone or never existed.'}</Alert></Stack>;
 
   const base = `/machines/${m.id}`;
-  const navigate = useNavigate();
   const tab = params.get('tab') ?? 'hosts';
   const initial = valuesOf(FIELDS, m);
   initial.site = m.site ?? 'none';
