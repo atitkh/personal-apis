@@ -69,7 +69,8 @@ describe('Machines page: calls and content', () => {
     test('a machine page: header, facts rail, tabs Hosts, Specs, Tailscale, History; deep link by ?tab=', () => {
         const p = src.machinesPage;
         expect(p).toContain("const TABS = [['hosts', 'Hosts'], ['specs', 'Specs'], ['tailscale', 'Tailscale'], ['history', 'History']]");
-        for (const key of ["'machine-header'", "'rail'", "'form:specs'", "'save:specs'", "'tailscale'", "'history'", "'hosts'", '`tab:${id}`', "'back-to-board'", "'entity-link'"]) expect(p).toContain(key);
+        for (const key of ["'machine-header'", "'rail'", "'form:specs'", "'save:specs'", "'tailscale'", "'history'", "'hosts'", '`tab:${id}`', "'back-to-board'"]) expect(p).toContain(key);
+        expect(p).not.toContain("'entity-link'");
         expect(p).toContain("ctx.route.query.get('tab')");
         expect(p).toContain('setQuery({ tab:');
         expect(src.machines).toContain('ref ? renderPage(ctx, ref) : renderBoard(ctx)');

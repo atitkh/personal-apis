@@ -85,14 +85,14 @@ export async function renderBoard(ctx) {
         filtered ? h('a', { class: 'pj-clear', href: href('machines'), 'data-key': 'clear-filters', text: 'Clear filters' }) : null);
 
     let body;
-    if (!all.length) body = emptyState({ title: 'No machines yet.', text: 'A machine appears here when a device or a network is added in Entities (or accepted from Tailscale).', iconName: 'device', action: h('a', { class: 'btn quiet small', href: href('entities'), text: 'Open Entities' }) });
+    if (!all.length) body = emptyState({ title: 'No machines yet.', text: 'A machine appears here when it is added here or in the Machines API (or accepted from Tailscale).', iconName: 'device', action: h('a', { class: 'btn quiet small', href: href('entities'), text: 'Open Entities' }) });
     else if (!shown.length) body = emptyState({ title: 'No machine matches.', text: 'Try other words or clear a filter.', iconName: 'search', action: h('a', { class: 'btn quiet small', href: href('machines'), text: 'Show every machine' }) });
     else body = h('ul', { class: 'pj-grid', 'data-key': 'machines' }, shown.map((m) => card(m, all)));
 
     return h('div', { class: 'view projects pj-home machines' },
         h('header', { class: 'page-header pj-topbar' },
             h('div', { class: 'page-header-main' }, strip),
-            h('div', { class: 'page-header-actions' }, h('a', { class: 'btn quiet', href: href('entities'), 'data-key': 'open-entities', title: 'Machines are made with their device or network entity' }, h('span', { text: 'Entities' }), icon('next')))),
+            h('div', { class: 'page-header-actions' }, h('a', { class: 'btn quiet', href: href('settings'), 'data-key': 'open-entities', title: 'Tailscale finds devices to add (Settings)' }, h('span', { text: 'Tailscale' }), icon('next')))),
         all.length ? h('div', { class: 'pj-figrow' }, figures, h('p', { class: 'note pj-count', 'aria-live': 'polite', 'data-key': 'm-count', text: `${filtered ? `${shown.length} of ` : ''}${plural(all.length, 'machine')}` })) : null,
         all.length ? form : null,
         body);

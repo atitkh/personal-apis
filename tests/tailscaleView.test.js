@@ -39,7 +39,7 @@ describe('Tailscale dashboard pieces', () => {
         expect(kit).toContain('(online)');
         const ent = read('views/entities.js');
         expect(ent).toContain("data-key': 'ts-detail'");
-        expect(ent).toMatch(/kind === 'device' && tab === 'entities'/);
+        expect(ent).not.toMatch(/kind === 'device' && tab === 'entities'/); // devices are machines (migration 040): no suggestions on Entities
         expect(read('views/projectsPage.js')).toContain("api('/entities/tailscale')");
     });
 

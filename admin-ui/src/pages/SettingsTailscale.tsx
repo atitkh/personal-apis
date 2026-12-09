@@ -91,7 +91,7 @@ export function SettingsTailscale() {
       </SectionCard>
       <Form s={ts.settings} />
       {ts.suggestions.length > 0 && (
-        <SectionCard h="auto" title={`On your tailnet, not in the registry (${ts.suggestions.length})`} description={<>Machines Tailscale knows that no device claims yet. Add makes a device entity for it; Dismiss keeps it out for good.</>}>
+        <SectionCard h="auto" title={`On your tailnet, not in the registry (${ts.suggestions.length})`} description={<>Machines Tailscale knows that no device claims yet. Add makes a machine (a device) for it; Dismiss keeps it out for good.</>}>
           <Stack gap="xs">
             {ts.suggestions.map((p) => (
               <Group key={p.id} justify="space-between">

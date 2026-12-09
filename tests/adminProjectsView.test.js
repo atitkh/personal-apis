@@ -222,9 +222,8 @@ describe('Projects pages: board home and a project as its own page (stage 5b)', 
         expect(src.projectsPage).toContain('clearGuard(guard)');
     });
 
-    test('where it lives: the machine picker is filled from the registry (device and network entities); legacy hosts are marked and can be linked; an unknown host error is shown', () => {
-        expect(src.projectsPage).toContain("api('/entities?limit=200')");
-        expect(src.projectsPage).toMatch(/e\.kind === 'device' \|\| e\.kind === 'network'/);
+    test('where it lives: the machine picker is filled from the registry (machines); legacy hosts are marked and can be linked; an unknown host error is shown', () => {
+        expect(src.projectsPage).toContain("api('/machines?limit=500')");
         expect(src.projectsKit).toContain('if (c.machine)');
         expect(src.projectsPanels).toContain('machine: true');
         expect(src.projectsKit).toContain('(not registered)');

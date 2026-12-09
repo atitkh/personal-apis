@@ -8,9 +8,9 @@ import { Field, RecordForm, valuesOf } from '../components/fields';
 import { Linked } from '../components/notes';
 import { Ask, ConfirmModal, DeleteModal, Doomed, HistoryCompare, Revision, toast, useAct, when } from '../components/records';
 import { guard } from '../components/dirty';
-import { EmptyState, PageHeader, SectionCard } from '../components/ui';
+import { EmptyState, PageHeader } from '../components/ui';
 
-const KINDS: [string, string][] = [['person', 'Person'], ['project', 'Project'], ['organization', 'Organization'], ['topic', 'Topic'], ['device', 'Device'], ['network', 'Network'], ['service', 'Service'], ['other', 'Other']];
+const KINDS: [string, string][] = [['person', 'Person'], ['project', 'Project'], ['organization', 'Organization'], ['topic', 'Topic'], ['service', 'Service'], ['other', 'Other']];
 const KIND = Object.fromEntries(KINDS);
 const FIELDS: Field[] = [
   { name: 'kind', label: 'Kind', type: 'select', options: KINDS },
@@ -26,11 +26,10 @@ const REFUSALS: Record<string, string> = {
 interface Entity {
   id: number; kind: string; name: string; aliases: string[]; notes?: string | null; link_count?: number; rev?: number;
   created_at: string; updated_at: string; history?: Revision[];
-  tailscale?: { online: boolean | null; last_seen?: string | null } | null; project_record?: { slug: string } | null;
+  project_record?: { slug: string } | null;
 }
 interface Suggestion { id: number; name: string; kind?: string; status: string; count: number; last_seen: string; example?: string | null; resolved_entity_id?: number | null }
 interface Suggestions { suggestions: Suggestion[]; counts: { pending: number; accepted: number; dismissed: number } }
-interface Peer { id: number; hostname: string; os?: string }
 interface MergePreview { blockers: string[]; from: { label: string }; into: { id: number; label: string }; links: { moved: number; deduped: number; dropped: number }; aliases_added: string[]; revisions_kept: number; project_record?: { moves?: boolean; from?: string } | null }
 
 const send = <T,>(method: string, path: string, body: object = {}) => api<T>(path, { method, body: JSON.stringify(body) });
@@ -83,7 +82,6 @@ export function Entities() {
 
   const list = useQuery({ queryKey: ['entities', 'list'], queryFn: () => api<{ entities: Entity[] }>('/entities?limit=200') });
   const sugg = useQuery({ queryKey: ['entities', 'queue', show], queryFn: () => api<Suggestions>(`/entities/suggestions?status=${show}&limit=200`) });
-  const tail = useQuery({ queryKey: ['entities', 'tailscale'], queryFn: () => api<{ suggestions?: Peer[] }>('/entities/tailscale'), enabled: kind === 'device' && tab === 'entities', retry: false });
   const item = useQuery({ queryKey: ['entities', 'item', openId], queryFn: () => api<Entity>(`/entities/${openId}`), enabled: !!openId });
 
   const all = list.data?.entities ?? [];
@@ -144,21 +142,6 @@ export function Entities() {
 
       {tab === 'entities' ? (
         <Stack>
-          {kind === 'device' && !!tail.data?.suggestions?.length && (
-            <SectionCard title={`On your tailnet, not in the registry (${tail.data.suggestions.length})`} h="auto">
-              <Stack gap="xs">
-                {tail.data.suggestions.map((p) => (
-                  <Group key={p.id} justify="space-between">
-                    <Text size="sm">{p.hostname} <Text span c="dimmed" size="xs">{p.os}</Text></Text>
-                    <Group gap={4}>
-                      <Button size="compact-sm" variant="light" onClick={() => act(() => send('POST', `/entities/tailscale/suggestions/${p.id}/accept`), `Added ${p.hostname}`)}>Add</Button>
-                      <Button size="compact-sm" variant="subtle" color="gray" onClick={() => act(() => send('POST', `/entities/tailscale/suggestions/${p.id}/dismiss`), `Dismissed ${p.hostname}`)}>Dismiss</Button>
-                    </Group>
-                  </Group>
-                ))}
-              </Stack>
-            </SectionCard>
-          )}
           {list.error && <Alert color="red">{(list.error as Error).message}</Alert>}
           {list.isLoading && <Skeleton h={200} />}
           {list.data && !shown.length && <EmptyState icon={IconUsers} action={all.length ? undefined : <Button size="xs" onClick={() => set({ new: '1' })}>New entity</Button>}>{all.length ? 'No entity matches.' : 'No entities yet.'}</EmptyState>}
@@ -253,7 +236,6 @@ export function Entities() {
             <RecordForm key={`${d.id}-${d.rev}`} fields={FIELDS} initial={valuesOf(FIELDS, { ...d, aliases: d.aliases.join(', ') })} submit="Save changes"
               onSave={async (c) => { if (!Object.keys(c).length) { toast('Nothing changed'); return; } await act(() => send('PATCH', `/entities/${d.id}`, bodyOf(c)), 'Changes saved'); }} />
             <Text size="xs" c="dimmed">Added {when(d.created_at)}. Last changed {when(d.updated_at)}.</Text>
-            {d.tailscale && <Text size="sm">Tailscale: {d.tailscale.online === true ? 'Online' : d.tailscale.online === false ? 'Offline' : 'Unknown'}{d.tailscale.last_seen && d.tailscale.online !== true && `, last seen ${when(d.tailscale.last_seen)}`}</Text>}
             {d.project_record && <Anchor size="sm" href={`#/projects/${d.project_record.slug}`}>Project record</Anchor>}
             <Linked domain="entities" id={d.id} />
             <HistoryCompare path={`/entities/${d.id}`} current={d} only={['kind', 'name', 'aliases', 'notes']} history={d.history ?? []} onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'It becomes current, as a new revision.', confirm: 'Restore', run: () => act(() => send('POST', `/entities/${d.id}/restore`, { rev }), `Revision ${rev} restored`) })} />

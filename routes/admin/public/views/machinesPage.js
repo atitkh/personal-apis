@@ -1,10 +1,10 @@
 // One machine as its own page: #/machines/<id | name | alias | slug> (?tab=hosts|specs|tailscale|history opens a tab). A header (name, the
-// online dot in words, kind, site, the role) and a facts rail (the fields it has, aliases, its entity) over real panels:
+// online dot in words, kind, site, the role) and a facts rail (the fields it has, aliases, the description) over real panels:
 //   Hosts      the projects with a location or a deployment on this machine (computed from the projects, never stored)
 //   Specs      the fields as a form: role, OS, CPU, RAM, GPU, storage, site, owner, access notes, vault item name. Any may stay empty.
 //   Tailscale  admin only: what the sync knows (state, last seen, hostname, tailnet name, OS, exit node, tailnet addresses)
 //   History    every change, with Compare and Restore (restoring adds a new revision)
-// The name, aliases, kind and description belong to the entity (Entities). Leaving the Specs form with unsaved edits asks first.
+// The name, aliases, kind and description are edited in the dashboard's Machines page (admin-ui). Leaving the Specs form with unsaved edits asks first.
 import { h, icon, button, plural, ago, when, emptyState, errorState, toast, confirmDialog, actorName, hidden } from '../ui.js';
 import { href, navigate, setGuard, clearGuard, setQuery } from '../router.js';
 import { tsDot, tsWords } from './tailscaleUi.js';
@@ -65,7 +65,6 @@ export async function renderPage(ctx, ref) {
         const item2 = (text, iconName, onClick, extra = {}) => button({ text, variant: 'ghost', iconName, onClick: () => { menu.open = false; onClick(); }, ...extra });
         menu.replaceChildren(h('summary', { class: 'btn quiet icon-only', 'aria-label': 'More actions for this machine', 'data-key': 'machine-menu-button' }, icon('more')),
             h('div', { class: 'pj-menu-list', role: 'group', 'aria-label': 'Machine actions' },
-                item2('Open the entity', 'next', () => navigate(href('entities', [String(it.entity_id)])), { 'data-key': 'open-entity' }),
                 item2('Open the history', 'history', () => show('history', { focus: true }))));
         head.replaceChildren(
             h('nav', { class: 'pj-crumbs', 'aria-label': 'Breadcrumb' }, h('a', { class: 'pj-back', href: boardHref(), 'data-key': 'back-to-board' }, icon('prev'), h('span', { text: 'All machines' }))),
@@ -92,8 +91,7 @@ export async function renderPage(ctx, ref) {
         ].filter(Boolean);
         rail.replaceChildren(h('section', { class: 'pj-fact', 'data-key': 'rail-facts' },
             h('dl', { class: 'pj-dl' }, rows.flatMap(([k, v, tip]) => [h('dt', { text: k }), h('dd', { title: tip || null, text: v })])),
-            it.description ? h('p', { class: 'muted mc-desc', 'data-key': 'entity-notes', text: it.description }) : null,
-            h('p', { class: 'pj-inline' }, h('a', { class: 'pj-textlink', href: href('entities', [String(it.entity_id)]), 'data-key': 'entity-link', title: 'The name, other names and description are kept on the entity', text: 'Entity' }))));
+            it.description ? h('p', { class: 'muted mc-desc', 'data-key': 'entity-notes', text: it.description }) : null));
     }
 
     /* ---- Hosts ---- */

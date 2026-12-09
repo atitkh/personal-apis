@@ -4,7 +4,7 @@
 //   #/entities?new=1          the New entity dialog (the palette uses it)
 // Names, aliases and notes are your own text and go in as text. Deleting is permanent and takes the entity's links with it;
 // the records themselves stay.
-import { tsDot, suggestionsPanel } from './tailscaleUi.js';
+import { tsDot } from './tailscaleUi.js';
 import { linkedSection } from './linked.js';
 import { tabBar, suggestionsTab, takeFocus } from './entitySuggestions.js';
 import {
@@ -13,7 +13,7 @@ import {
 import { href, navigate, parse } from '../router.js';
 
 const KINDS = [['person', 'Person', 'People'], ['project', 'Project', 'Projects'], ['organization', 'Organization', 'Organizations'],
-    ['topic', 'Topic', 'Topics'], ['device', 'Device', 'Devices'], ['network', 'Network', 'Networks'], ['service', 'Service', 'Services'], ['other', 'Other', 'Other']];
+    ['topic', 'Topic', 'Topics'], ['service', 'Service', 'Services'], ['other', 'Other', 'Other']]; // devices and networks are Machines (migration 040)
 const KIND = Object.fromEntries(KINDS.map(([k, one]) => [k, one]));
 const FIELDS = ['kind', 'name', 'aliases', 'notes'];
 const entHref = (id) => href('entities', [String(id)]);
@@ -362,7 +362,6 @@ export async function render(ctx) {
     const tab = q.get('tab') === 'suggested' ? 'suggested' : 'entities';
     const showRaw = q.get('show');
     // The Devices filter shows the Tailscale peers no device claims yet (Add / Dismiss); with no Tailscale there is nothing to show.
-    const tsData = kind === 'device' && tab === 'entities' ? await ctx.api('/entities/tailscale').catch(() => null) : null;
     const [data, sug] = await Promise.all([
         ctx.api('/entities?limit=200'),
         ctx.api(`/entities/suggestions?status=${tab === 'suggested' && ['accepted', 'dismissed', 'all'].includes(showRaw) ? showRaw : 'pending'}&limit=${tab === 'suggested' ? 200 : 1}`),
@@ -428,7 +427,6 @@ export async function render(ctx) {
         pageHeader({ lede: 'The people, projects, organizations and topics your records can be linked to. Search finds them by name or any other name.', actions: add }),
         tabBar('entities', pending),
         all.length ? h('div', { class: 'toolbar filter-bar' }, h('div', { class: 'filters' }, chips), searchForm) : null,
-        tsData ? suggestionsPanel(ctx, tsData, () => ctx.rerender()) : null,
         h('div', { class: 'entity-panel' },
             all.length ? h('p', { class: 'note entity-total', 'aria-live': 'polite', text: kind || text ? `${shown.length} of ${plural(all.length, 'entity', 'entities')}` : plural(all.length, 'entity', 'entities') }) : null,
             body));

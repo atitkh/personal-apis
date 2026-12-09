@@ -3,7 +3,7 @@ import { api } from '../api';
 
 // Shared by the Machines pages and Cmd+K, kept apart so the pages stay a lazy chunk.
 export interface Machine {
-  id: number; entity_id: number; slug: string; name: string; kind: string; aliases: string[];
+  id: number; slug: string; name: string; kind: string; aliases: string[];
   role?: string | null; os?: string | null; cpu?: string | null; ram?: string | null; gpu?: string | null; storage?: string | null;
   site?: string | null; owner?: string | null; online: boolean | null; last_seen?: string | null; host_count: number;
 }

@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Card, Code, Group, Modal, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Tabs, TagsInput, Text, TextInput } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Card, Code, Group, Modal, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Tabs, TagsInput, Text, Textarea, TextInput } from '@mantine/core';
 import { IconDeviceDesktop, IconSearch, IconWifi } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -77,11 +77,13 @@ export function Machines() {
     && (!needle || [m.name, m.slug, m.kind, ...m.aliases, m.role, m.os, m.cpu, m.gpu, m.owner, m.site].some((x) => x && x.toLowerCase().includes(needle))));
   const filtered = !!(kind || site || online || q);
   const only = (patch: Record<string, string>) => () => set({ kind: '', site: '', online: '', q: '', ...patch });
+  const [adding, setAdding] = useState(false);
 
   return (
     <Stack>
       <PageHeader title="Machines" description="What each device and network is, and which projects live or run on it."
-        actions={<Button component={Link} to="/entities" variant="default">Entities</Button>} />
+        actions={<Button onClick={() => setAdding(true)}>Add a machine</Button>} />
+      <AddMachine opened={adding} onClose={() => setAdding(false)} />
       {list.error && <Alert color="red">{(list.error as Error).message}</Alert>}
       {t && all.length > 0 && (
         <SimpleGrid cols={{ base: 2, md: 4 }}>
@@ -102,7 +104,7 @@ export function Machines() {
         {all.length > 0 && <Text size="sm" c="dimmed">{filtered ? `${shown.length} of ` : ''}{plural(all.length, 'machine')}</Text>}
       </Group>
       {list.isLoading ? <Skeleton h={200} />
-        : !shown.length ? <EmptyState icon={IconDeviceDesktop}>{all.length ? 'No machine matches. Try other words or clear a filter.' : 'No machines yet. One appears when a device or a network is added in Entities.'}</EmptyState>
+        : !shown.length ? <EmptyState icon={IconDeviceDesktop}>{all.length ? 'No machine matches. Try other words or clear a filter.' : 'No machines yet. Add one, or accept a device Tailscale found (Settings).'}</EmptyState>
         : (
           <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
             {shown.map((m) => (
@@ -124,15 +126,46 @@ export function Machines() {
   );
 }
 
-function Naming({ name, aliases, onSave }: { name: string; aliases: string[]; onSave: (body: { name?: string; aliases?: string[] }) => unknown }) {
+const KIND_DATA = [{ value: 'device', label: 'Device' }, { value: 'network', label: 'Network' }];
+
+function AddMachine({ opened, onClose }: { opened: boolean; onClose: () => void }) {
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState('device');
+  const act = useAct('machines');
+  const navigate = useNavigate();
+  const add = async () => {
+    let id = 0;
+    const ok = await act(async () => { id = (await api<{ id: number }>('/machines', { method: 'POST', body: JSON.stringify({ name: name.trim(), kind }) })).id; }, 'Machine added');
+    if (ok) { onClose(); setName(''); navigate({ pathname: `/machines/${id}`, search: '?tab=specs' }); }
+  };
+  return (
+    <Modal opened={opened} onClose={onClose} title="Add a machine">
+      <Stack gap="sm">
+        <TextInput label="Name" maxLength={120} value={name} onChange={(e) => setName(e.currentTarget.value)} data-autofocus />
+        <SegmentedControl value={kind} onChange={setKind} data={KIND_DATA} />
+        <Group><Button disabled={!name.trim()} onClick={add}>Add</Button></Group>
+      </Stack>
+    </Modal>
+  );
+}
+
+type NamingBody = { name?: string; aliases?: string[]; kind?: string; description?: string | null };
+function Naming({ name, aliases, kind, description, onSave }: { name: string; aliases: string[]; kind: string; description: string | null; onSave: (body: NamingBody) => unknown }) {
   const [n, setN] = useState(name);
   const [a, setA] = useState(aliases);
-  const changed = { ...(n.trim() !== name ? { name: n.trim() } : {}), ...(JSON.stringify(a) !== JSON.stringify(aliases) ? { aliases: a } : {}) };
+  const [k, setK] = useState(kind);
+  const [d, setD] = useState(description ?? '');
+  const changed: NamingBody = {
+    ...(n.trim() !== name ? { name: n.trim() } : {}), ...(JSON.stringify(a) !== JSON.stringify(aliases) ? { aliases: a } : {}),
+    ...(k !== kind ? { kind: k } : {}), ...(d.trim() !== (description ?? '') ? { description: d.trim() || null } : {}),
+  };
   return (
     <Stack gap="sm">
       <TextInput label="Name" maxLength={120} value={n} onChange={(e) => setN(e.currentTarget.value)} />
       <TagsInput label="Aliases" placeholder="Other names" maxTags={10} maxLength={60} value={a} onChange={setA} />
-      <Group><Button disabled={!n.trim() || !Object.keys(changed).length} onClick={() => onSave(changed)}>Save name</Button></Group>
+      <SegmentedControl value={k} onChange={setK} data={KIND_DATA} w="fit-content" />
+      <Textarea label="Description" autosize minRows={2} maxLength={2000} value={d} onChange={(e) => setD(e.currentTarget.value)} />
+      <Group><Button disabled={!n.trim() || !Object.keys(changed).length} onClick={() => onSave(changed)}>Save</Button></Group>
     </Stack>
   );
 }
@@ -200,7 +233,12 @@ export function MachineDetail() {
       {back}
       <PageHeader title={m.name} description={m.role}
         badges={<><Online online={m.online} lastSeen={m.last_seen} /><Badge variant="light">{cap(m.kind)}</Badge>{m.site && <Badge variant="light" color="gray">{SITE[m.site]}</Badge>}</>}
-        actions={<Button component={Link} to={`/entities/${m.entity_id}`} variant="default">Open the entity</Button>} />
+        actions={<Button variant="default" color="red" onClick={() => setAsk({
+          title: `Delete ${m.name}?`, confirm: 'Delete', danger: true,
+          body: m.hosts.count ? 'A project still names this machine as a location or deployment host: change those first, or the delete is refused.'
+            : 'The machine, its links, its Tailscale state and its history go for good (a backup is taken first).',
+          run: async () => { if (await act(() => api(base, { method: 'DELETE', body: JSON.stringify({ confirm: true, backup: true }) }), 'Machine deleted')) navigate('/machines'); },
+        })}>Delete</Button>} />
       <SimpleGrid cols={{ base: 1, md: 2 }}>
         <SectionCard title="Facts">
           {rows(facts)}
@@ -239,8 +277,8 @@ export function MachineDetail() {
         </Tabs.Panel>
         <Tabs.Panel value="specs">
           <Stack>
-          <SectionCard title="Name" description="The entity follows what you save here." h="auto">
-            <Naming key={`${m.id}:${m.name}:${m.aliases.join('|')}`} name={m.name} aliases={m.aliases}
+          <SectionCard title="Name" description="Name, other names, kind and description. A name another machine goes by is refused." h="auto">
+            <Naming key={`${m.id}:${m.rev}`} name={m.name} aliases={m.aliases} kind={m.kind} description={m.description ?? null}
               onSave={(body) => act(async () => {
                 await api(base, { method: 'PATCH', body: JSON.stringify(body) });
                 // The address may have been the old name or slug: go to the id, which does not change.
@@ -256,7 +294,7 @@ export function MachineDetail() {
           <History history={m.history} onRestore={restore} onCompare={compare} />
         </Tabs.Panel>
       </Tabs>
-      <Linked domain="entities" id={m.entity_id} />
+      <Linked domain="machines" id={m.id} />
       <Modal opened={!!diff} onClose={() => setDiff(null)} title={diff ? `Revision ${diff.rev} → current` : ''}>
         <Stack gap={4}>
           {diff?.lines.length ? diff.lines.map((l) => <Text key={l} size="sm">{l}</Text>) : <Text size="sm">No field differs.</Text>}

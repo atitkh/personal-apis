@@ -32,7 +32,7 @@ export function suggestionsPanel(ctx, ts, onChange) {
     };
     return h('section', { class: 'panel ts-suggest', 'data-key': 'ts-suggestions', 'aria-labelledby': 'ts-sug-h' },
         h('h2', { id: 'ts-sug-h', text: `On your tailnet, not in the registry (${list.length})` }),
-        h('p', { class: 'note', text: 'Machines Tailscale knows that no device claims yet. Add makes a device entity for it; Dismiss keeps it out for good.' }),
+        h('p', { class: 'note', text: 'Machines Tailscale knows that no device claims yet. Add makes a machine (a device) for it; Dismiss keeps it out for good.' }),
         h('ul', { class: 'ts-sug-list' }, list.map((s) => {
             const addBtn = button({ text: 'Add', size: 'small', 'data-key': `ts-add:${s.id}`, label: `Add ${s.hostname} as a device` });
             const skipBtn = button({ text: 'Dismiss', variant: 'quiet', size: 'small', 'data-key': `ts-dismiss:${s.id}`, label: `Dismiss ${s.hostname}` });

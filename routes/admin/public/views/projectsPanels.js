@@ -375,7 +375,7 @@ export function whereSection(page) {
             const intro = h('div', { class: `pj-where-intro${unlinked.length ? ' has-warning' : ''}`, 'data-key': 'where-intro' },
                 unlinked.length
                     ? [h('p', {}, h('strong', { text: `${plural(unlinked.length, 'machine')} not in the registry. ` }), 'These rows still hold free text from before the registry. Pick the machine each one means (or use Link to) and save.')]
-                      : [h('p', { text: reg.length ? `Machines are kept in the registry: ${plural(reg.length, 'device or network', 'devices and networks')}. Add a new one under Entities first.` : 'The registry has no devices or networks yet. Add them under Entities (kind device or network).' })]);
+                      : [h('p', { text: reg.length ? `Machines are kept in the registry: ${plural(reg.length, 'device or network', 'devices and networks')}. Add a new one under Machines first.` : 'The registry has no devices or networks yet. Add them under Machines.' })]);
             return [intro, f.repos.el, f.locations.el, f.deployments.el, f.commands.el];
         },
     });

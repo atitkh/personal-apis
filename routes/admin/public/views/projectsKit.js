@@ -265,7 +265,7 @@ export function listEditor({ name, label, hint, cols, items, addText, max, keep,
             const sel = inputs.host;
             const near = matchLegacy(reg, legacy);
             notice.append(h('p', {}, h('strong', { text: `"${legacy}" is not a registered machine. ` }),
-                reg.length ? 'Pick the machine it means, or add it in Entities (kind device or network) first.' : 'There are no devices or networks yet: add the machine in Entities (kind device or network) first.'),
+                reg.length ? 'Pick the machine it means, or add it in Machines first.' : 'There are no machines yet: add the machine in Machines first.'),
             near ? button({ text: `Link to ${near.name}`, variant: 'quiet', size: 'small', 'data-key': `link-machine:${near.name}`, onClick: () => { sel.value = near.name; notice.hidden = true; onChange(); } }) : null,
             h('a', { class: 'btn quiet small', href: href('entities'), text: 'Open Entities' }));
             sel.addEventListener('change', () => { notice.hidden = sel.value !== legacy; });

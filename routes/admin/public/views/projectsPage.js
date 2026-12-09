@@ -30,7 +30,7 @@ export async function renderPage(ctx, slug) {
     }
     const [lint, ents, catalog, ts] = await Promise.all([
         api(`${base}/lint`).then((r) => r.findings, () => null),
-        api('/entities?limit=200').then((r) => r.entities, () => null),
+        api('/machines?limit=500').then((r) => r.machines, () => null),
         api('/projects/categories').then((r) => r.categories, () => []),
         api('/entities/tailscale').then((r) => r.devices, () => []),
     ]);
@@ -38,7 +38,7 @@ export async function renderPage(ctx, slug) {
 
     const page = {
         item, lint, api, categories: catalog,
-        reg: (ents || []).filter((e) => e.kind === 'device' || e.kind === 'network').map((e) => ({ id: e.id, kind: e.kind, name: e.name, aliases: e.aliases || [], ...(tsOf.has(e.id) ? tsOf.get(e.id) : {}) })),
+        reg: (ents || []).map((e) => ({ id: e.id, kind: e.kind, name: e.name, aliases: e.aliases || [], ...(tsOf.has(e.id) ? tsOf.get(e.id) : {}) })),
         sections: [],
         anyDirty: () => page.sections.some((s) => s.dirty()),
     };
