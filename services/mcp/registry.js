@@ -21,6 +21,7 @@ const db = require('../../db');
 const domains = require('../domains');
 const briefing = require('../briefing');
 const search = require('../search');
+const { instructionsFor } = require('./instructions');
 const apiKeys = require('../apiKeys');
 const { version } = require('../../package.json');
 const { DATA_NOTE, MAX_RESULT_CHARS, ToolError, truncMarker } = require('./util');
@@ -127,7 +128,8 @@ function describe(def, actions) {
 // A fresh server for one request, holding only what `key` may use. `report(requestId, outcome)` hears how
 // each call ended, for the audit log.
 function buildServer(conn, key, report = () => {}, ip = null) {
-    const server = new McpServer({ name: 'personal-hub', version });
+    const visible = new Map(visibleTools(conn, key).map(({ def, actions }) => [def.tool || def.domain, actions]));
+    const server = new McpServer({ name: 'personal-hub', version }, { instructions: instructionsFor(visible) });
 
     if (mayUseGeneral(key, 'hub_overview')) server.registerTool('hub_overview', {
         title: 'Hub overview',

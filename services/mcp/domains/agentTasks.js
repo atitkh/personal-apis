@@ -78,7 +78,8 @@ module.exports = {
                     machine_id: machineId(args.machine),
                 }, caller, now);
             case 'claim':
-                return agentTasks.claim(db, need(args.id, 'an id'), caller, now);
+                return { ...agentTasks.claim(db, need(args.id, 'an id'), caller, now),
+                    reminder: 'When you stop: done (with result_commit and a short note) or block (with the reason). If unfinished, add a note: done, left, branch, watch out for.' };
             case 'note':
                 return agentTasks.addNote(db, need(args.id, 'an id'), need(args.text, 'text'), caller, now);
             case 'block':
