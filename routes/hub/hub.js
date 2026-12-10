@@ -51,22 +51,31 @@ router.get('/digests/:kind/:period', read, handle((req, res, conn) => {
     res.json(digests.get(conn, req.params.kind, req.params.period, { rev: req.query.rev, visible: briefing.visibleDomainsFor(conn, req.apiKey) }));
 }));
 
-// The nightly job, the weekly review and the importer write here.
+const audit = require('../../services/audit');
+
+// The nightly job, the weekly review and the importer write here. Identifiers only in the audit row (kind, period, rev).
 router.put('/digests/:kind/:period', write, handle((req, res, conn) => {
     const { body, source, model, meta, force, at } = req.body || {};
     const result = digests.put(conn, req.params.kind, req.params.period, {
         body, source, model, meta, at, force: force === true, actor: req.apiKey.name,
     }, { visible: briefing.visibleDomainsFor(conn, req.apiKey) });
+    if (result.status === 'created' || result.status === 'updated') {
+        audit.recordKey(conn, req.apiKey, result.status === 'created' ? 'digest_published' : 'digest_edited', { kind: req.params.kind, period: req.params.period, rev: result.rev }, req.ip);
+    }
     res.status(result.status === 'created' ? 201 : 200).json(result);
 }));
 
 router.patch('/digests/:kind/:period', write, handle((req, res, conn) => {
     const { body, note } = req.body || {};
-    res.json(digests.edit(conn, req.params.kind, req.params.period, { body, note, actor: req.apiKey.name }, { visible: briefing.visibleDomainsFor(conn, req.apiKey) }));
+    const result = digests.edit(conn, req.params.kind, req.params.period, { body, note, actor: req.apiKey.name }, { visible: briefing.visibleDomainsFor(conn, req.apiKey) });
+    if (result.status === 'updated') audit.recordKey(conn, req.apiKey, 'digest_edited', { kind: req.params.kind, period: req.params.period, rev: result.rev }, req.ip);
+    res.json(result);
 }));
 
 router.post('/digests/:kind/:period/restore', write, handle((req, res, conn) => {
-    res.json(digests.restore(conn, req.params.kind, req.params.period, (req.body || {}).rev, req.apiKey.name, { visible: briefing.visibleDomainsFor(conn, req.apiKey) }));
+    const result = digests.restore(conn, req.params.kind, req.params.period, (req.body || {}).rev, req.apiKey.name, { visible: briefing.visibleDomainsFor(conn, req.apiKey) });
+    if (result.status === 'updated') audit.recordKey(conn, req.apiKey, 'digest_restored', { kind: req.params.kind, period: req.params.period, rev: result.rev }, req.ip);
+    res.json(result);
 }));
 
 // Needs briefing:read; what it shows follows the key's domain scopes and each domain's MCP mode, exactly as hub_overview does.

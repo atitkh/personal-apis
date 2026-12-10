@@ -21,13 +21,15 @@ function keyIdOf(detail) {
 }
 
 // Newest first. `before` (a row id) pages back through older rows; `actions` keeps only those kinds of event.
-function recent(db, limit = 50, { before, actions } = {}) {
+function recent(db, limit = 50, { before, actions, hideOkReads } = {}) {
     const n = clampLimit(limit, 50, 200);
     const where = [];
     const args = [];
     const cursor = parseInt(before, 10);
     if (Number.isInteger(cursor) && cursor > 0) { where.push('id < ?'); args.push(cursor); }
     if (Array.isArray(actions) && actions.length) { where.push(`action IN (${actions.map(() => '?').join(', ')})`); args.push(...actions); }
+    // Successful agent calls are reads: hidden from the default feed. Failed ones stay visible.
+    if (hideOkReads) where.push("NOT (action = 'mcp_call' AND json_extract(detail, '$.ok') = 1)");
     const sql = `SELECT id, at, actor, action, detail, ip FROM audit_log ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`;
     return db.prepare(sql).all(...args, n)
         .map((r) => ({ ...r, detail: r.detail ? JSON.parse(r.detail) : null }));

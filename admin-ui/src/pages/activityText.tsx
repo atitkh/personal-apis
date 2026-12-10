@@ -14,6 +14,7 @@ export const TYPES: [string, string][] = [
     ['all', 'All'],
     ['keys', 'Keys'],
     ['agents', 'Agents'],
+    ['reads', 'Agent calls'],
     ['backups', 'Backups'],
     ['domains', 'Domains'],
     ['digests', 'Digests'],
@@ -36,7 +37,7 @@ const SETTING_NAME: Record<string, string> = {
     'backup.keep': 'copies to keep', 'backup.verify_after': 'check each new backup', gitea_base_url: 'Gitea address', gitea_public_url: 'Gitea public address', gitea_refresh_hours: 'Gitea refresh interval',
 };
 const settingChange = (d: D) => (d.from === undefined || d.to === undefined ? '' : ` from ${d.from === null ? 'default' : d.from} to ${d.to === null ? 'default' : d.to}`);
-export const NONE: Record<string, string> = { papers: 'No paper changes yet.', agent_tasks: 'No agent task changes yet.', keys: 'No key changes yet.', agents: 'No agent calls yet.', backups: 'No backups yet.', domains: 'No domain changes yet.', digests: 'No digest edits yet.', places: 'No place changes yet.', flights: 'No flight changes yet.', deadlines: 'No deadline changes yet.', trips: 'No trip changes yet.', projects: 'No project changes yet.', preferences: 'No preference changes yet.', lifelog: 'No lifelog changes yet.', settings: 'No settings changes yet.', signins: 'No sign-ins yet.' };
+export const NONE: Record<string, string> = { papers: 'No paper changes yet.', agent_tasks: 'No agent task changes yet.', keys: 'No key changes yet.', agents: 'No agent calls yet.', reads: 'No agent calls yet.', backups: 'No backups yet.', domains: 'No domain changes yet.', digests: 'No digest edits yet.', places: 'No place changes yet.', flights: 'No flight changes yet.', deadlines: 'No deadline changes yet.', trips: 'No trip changes yet.', projects: 'No project changes yet.', preferences: 'No preference changes yet.', lifelog: 'No lifelog changes yet.', settings: 'No settings changes yet.', signins: 'No sign-ins yet.' };
 const DOMAIN_TITLE: Record<string, string> = { digests: 'Digests', portfolio: 'Portfolio', places: 'Places', flights: 'Flights', deadlines: 'Deadlines', trips: 'Trips', projects: 'Projects', machines: 'Machines', papers: 'Papers', preferences: 'Preferences', entities: 'Entities', notes: 'Notes', lifelog: 'Lifelog' };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -123,6 +124,8 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'paper_deleted': return [who, ' deleted a paper record (the files stay in git)'];
     case 'papers_doc_uploaded': return [who, d.replaced ? ' replaced a context document of a paper' : ' uploaded a context document to a paper'];
     case 'papers_file_changed': return [who, ' changed a file in ', d.slug ? strong(d.slug) : 'a paper', d.op ? `: ${d.op}` : ''];
+    case 'papers_overleaf_auto_publish': return [who, ` published ${d.slug || 'a paper'} to Overleaf automatically`];
+    case 'papers_overleaf_auto_pull': return [who, ` pulled ${d.files || 0} file(s) for ${d.slug || 'a paper'} from Overleaf automatically`];
     case 'papers_synced': return [who, d.updated ? ' fetched new commits into the Papers-Hub clone' : ' checked the Papers-Hub clone against Gitea'];
     case 'machine_updated': return [who, ' changed a machine', d.fields && d.fields.length ? `: ${d.fields.join(', ')}` : ''];
     case 'machine_restored': return [who, ' restored an earlier version of a machine'];

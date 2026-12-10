@@ -57,6 +57,9 @@ async function tick(db, opts = {}) {
         try {
             const r = await pull(cfg, slug, { db });
             record(slug, r, now);
+            // Only a pull that brought files in is a record change; identifiers only, never the files' content.
+            const files = Array.isArray(r.changed_files) ? r.changed_files.length : Number(r.changed_files) || 0;
+            if (files > 0) { try { require('./audit').record(db, 'system', 'papers_overleaf_auto_pull', { slug, state: r.state, files }); } catch (e) { /* best effort: the pull stands */ } }
             ran.push({ slug, state: r.state });
         } catch (e) {
             record(slug, { state: 'error', error: String(e && e.message) }, now);

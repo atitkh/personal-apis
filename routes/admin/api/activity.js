@@ -8,6 +8,7 @@ const ACTIVITY_TYPES = {
     all: null,
     keys: ['key_created', 'key_updated', 'key_revoked', 'oauth_client_registered', 'oauth_grant', 'oauth_revoke'],
     agents: ['mcp_call', 'domain_mcp_changed'],
+    reads: ['mcp_call'], // every agent call; the default 'all' feed leaves out the successful ones
     backups: ['backup_run', 'backup_failed', 'backup_verified'],
     settings: ['setting_changed'],
     domains: ['domain_enabled', 'domain_disabled', 'domain_mcp_changed'],
@@ -26,7 +27,8 @@ const ACTIVITY_TYPES = {
         'project_category_created', 'project_category_renamed', 'project_category_reordered', 'project_category_deleted'],
     machines: ['machine_created', 'machine_updated', 'machine_restored'],
     papers: ['paper_published', 'paper_created', 'paper_updated', 'paper_logged', 'paper_restored', 'paper_deleted', 'papers_synced',
-        'paper_file_uploaded', 'paper_file_written', 'paper_file_edited', 'paper_file_moved', 'paper_file_deleted', 'paper_file_restored'],
+        'paper_file_uploaded', 'paper_file_written', 'paper_file_edited', 'paper_file_moved', 'paper_file_deleted', 'paper_file_restored',
+        'papers_overleaf_auto_publish', 'papers_overleaf_auto_pull'],
     agent_tasks: ['agent_task_created', 'agent_task_claimed', 'agent_task_noted', 'agent_task_blocked', 'agent_task_done', 'agent_task_released'],
     notes: ['note_created', 'note_updated', 'note_restored', 'note_trashed', 'note_untrashed', 'note_deleted'],
     lifelog: ['lifelog_pushed', 'lifelog_observation_added', 'lifelog_episode_created', 'lifelog_episode_updated', 'lifelog_episode_restored',
@@ -51,7 +53,7 @@ module.exports = (api, ctx) => {
             return res.status(400).json({ error: `type must be one of: ${Object.keys(ACTIVITY_TYPES).join(', ')}.` });
         }
         const limit = clampLimit(req.query.limit, 50, 199);
-        const rows = audit.recent(db.get(), limit + 1, { before: req.query.before, actions: ACTIVITY_TYPES[type] });
+        const rows = audit.recent(db.get(), limit + 1, { before: req.query.before, actions: ACTIVITY_TYPES[type], hideOkReads: type === 'all' });
         // Rows made by a key carry its id: show the key's current name, so a rename does not split the feed.
         const names = new Map(apiKeys.list(db.get()).map((k) => [k.id, k.name]));
         const events = rows.slice(0, limit).map((e) => {
