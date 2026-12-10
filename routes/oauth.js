@@ -43,8 +43,7 @@ function build(base) {
 
 function createOAuthRouter() {
     let built = null; // { base, router }
-    return (req, res, next) => {
-        if (!oauth.isEnabled()) return next();
+    const current = () => {
         const base = oauth.publicUrl();
         if (!built || built.base !== base) {
             try {
@@ -54,8 +53,15 @@ function createOAuthRouter() {
                 built = { base, router: null };
             }
         }
-        if (!built.router) return next();
-        return built.router(req, res, next);
+        return built.router;
+    };
+    // Built at startup: the SDK router creates its rate limiters, which express-rate-limit refuses to see created inside a request.
+    if (oauth.isEnabled()) current();
+    return (req, res, next) => {
+        if (!oauth.isEnabled()) return next();
+        const router = current();
+        if (!router) return next();
+        return router(req, res, next);
     };
 }
 
