@@ -9,7 +9,7 @@ const NAMES = {
     papers: { edit: 'paper_updated', note: 'paper_logged', sync: 'papers_synced', publish_now: 'paper_published' },
     paper_files: { edit: 'paper_file_edited', write: 'paper_file_written', move: 'paper_file_moved', delete: 'paper_file_deleted', restore: 'paper_file_restored' },
     preferences: { set: 'preference_set', unset: 'preference_unset' },
-    agent_tasks: { add: 'agent_task_created', claim: 'agent_task_claimed', note: 'agent_task_noted', block: 'agent_task_blocked', done: 'agent_task_done', release: 'agent_task_released' },
+    agent_tasks: { add: 'agent_task_created', claim: 'agent_task_claimed', note: 'agent_task_noted', handoff: 'agent_task_noted', block: 'agent_task_blocked', done: 'agent_task_done', release: 'agent_task_released' },
     deadlines: { add: 'deadline_created', edit: 'deadline_updated', done: 'deadline_done', end: 'deadline_ended' },
     notes: { add: 'note_created', append: 'note_updated', edit: 'note_updated' },
     entities: { add: 'entity_created', edit: 'entity_updated', suggest: 'entity_suggested' },

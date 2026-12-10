@@ -240,3 +240,30 @@ test('every change adds one log row', () => {
     tasks.release(conn, id, null, BUILDER);
     expect(tasks.get(conn, id).log.map((l) => l.status)).toEqual(['proposed', 'open', 'claimed', 'claimed', 'blocked', 'open']);
 });
+
+describe('handoff: what an agent leaves when it stops', () => {
+    const me = { name: 'gemini', admin: false };
+    const other = { name: 'claude', admin: false };
+    test('the claimer writes it; the next claimer sees it first; a handoff needs a field and a claimed or blocked task', () => {
+        const d = conn;
+        const t = tasks.create(d, { title: 'Hand this over' }, ADMIN);
+        expect(() => tasks.handoff(d, t.id, { done: 'x' }, me)).toThrow(/claimed or blocked|open/);
+        tasks.claim(d, t.id, me);
+        expect(() => tasks.handoff(d, t.id, {}, me)).toThrow(/at least one/);
+        expect(() => tasks.handoff(d, t.id, { done: 'x' }, other)).toThrow();
+        const after = tasks.handoff(d, t.id, { done: 'Parser works', left: 'Tests for edge cases', branch: 'agent/parser', watch: 'Line 40 changed\nsee note' }, me);
+        expect(after.handoff).toMatchObject({ done: 'Parser works', left: 'Tests for edge cases', branch: 'agent/parser', watch: 'Line 40 changed see note', by: 'gemini' });
+        expect(after.status).toBe('claimed');
+        expect(tasks.parseHandoff('not a handoff')).toBeNull();
+    });
+    test('a later handoff replaces the one shown, and the log keeps both', () => {
+        const d = conn;
+        const t = tasks.create(d, { title: 'Two handoffs' }, ADMIN);
+        tasks.claim(d, t.id, me);
+        tasks.handoff(d, t.id, { done: 'first' }, me);
+        tasks.handoff(d, t.id, { done: 'second' }, me);
+        const g = tasks.get(d, t.id);
+        expect(g.handoff.done).toBe('second');
+        expect(g.log.filter((e) => /^Handoff/.test(e.text || '')).length).toBe(2);
+    });
+});

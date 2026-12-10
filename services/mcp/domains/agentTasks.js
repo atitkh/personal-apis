@@ -25,6 +25,7 @@ module.exports = {
         note: { scope: 'agent_tasks:agent-write', write: true, describe: 'note: add a dated note to a task you claimed (id, text); the task keeps its status' },
         block: { scope: 'agent_tasks:agent-write', write: true, describe: 'block: mark a task you claimed as blocked (id, text = why)' },
         done: { scope: 'agent_tasks:agent-write', write: true, describe: `done: finish a task you claimed (id; optional text, result_branch, result_commit up to ${RESULT_MAX} characters)` },
+        handoff: { scope: 'agent_tasks:agent-write', write: true, describe: 'handoff: when you stop on a task you claimed (id; any of done = what you finished, left = what is still to do, branch = where the work is, watch = what the next agent must know; at least one). The next agent that claims the task sees it first. Use it instead of a free note when you stop' },
         release: { scope: 'agent_tasks:agent-write', write: true, describe: 'release: give a task you claimed back to open (id, text = why)' },
     },
 
@@ -44,6 +45,12 @@ module.exports = {
             shape.brief = z.string().max(4000).optional().describe('add: the details an agent needs to do it');
             shape.project = z.string().max(40).optional().describe('add: a project slug');
             shape.machine = z.string().max(120).optional().describe('add: a machine name');
+        }
+        if (has('handoff')) {
+            shape.done = z.string().max(500).optional().describe('handoff: what you finished');
+            shape.left = z.string().max(500).optional().describe('handoff: what is still to do');
+            shape.branch = z.string().max(200).optional().describe('handoff: branch or worktree where the work is');
+            shape.watch = z.string().max(500).optional().describe('handoff: what the next agent must know or avoid');
         }
         if (has('note', 'block', 'done', 'release')) shape.text = z.string().max(2000).optional().describe('note, block, release: the text; done: an optional summary');
         if (has('done')) {
@@ -82,6 +89,8 @@ module.exports = {
                     reminder: 'When you stop: done (with result_commit and a short note) or block (with the reason). If unfinished, add a note: done, left, branch, watch out for.' };
             case 'note':
                 return agentTasks.addNote(db, need(args.id, 'an id'), need(args.text, 'text'), caller, now);
+            case 'handoff':
+                return agentTasks.handoff(db, need(args.id, 'an id'), { done: args.done, left: args.left, branch: args.branch, watch: args.watch }, caller, now);
             case 'block':
                 return agentTasks.block(db, need(args.id, 'an id'), need(args.text, 'text (why it is blocked)'), caller, now);
             case 'done':

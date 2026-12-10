@@ -118,7 +118,28 @@ function create(db, input = {}, caller, { now } = {}) {
 function get(db, id, { now } = {}) {
     const row = load(db, id);
     const log = db.prepare('SELECT id, at, actor, status, text FROM agent_task_log WHERE task_id = ? ORDER BY id').all(id);
-    return { ...shape(row, now ? new Date(now) : new Date()), log };
+    return { ...shape(row, now ? new Date(now) : new Date()), log, handoff: latestHandoff(log) };
+}
+
+// A handoff: what an agent leaves when it stops (done, left, branch, watch out for). Stored as a note whose text starts with HANDOFF_HEAD,
+// so it needs no new column. get() returns the newest one as `handoff`, and claim() returns it, so the next agent sees it first.
+const HANDOFF_HEAD = 'Handoff';
+const HANDOFF_FIELDS = [['done', 'Done'], ['left', 'Left'], ['branch', 'Branch'], ['watch', 'Watch out']];
+function parseHandoff(text) {
+    if (typeof text !== 'string' || !text.startsWith(`${HANDOFF_HEAD}\n`)) return null;
+    const out = {};
+    for (const [key, label] of HANDOFF_FIELDS) {
+        const m = new RegExp(`^${label}: (.*)$`, 'm').exec(text);
+        if (m) out[key] = m[1];
+    }
+    return out;
+}
+function latestHandoff(log) {
+    for (let i = log.length - 1; i >= 0; i--) {
+        const h = parseHandoff(log[i].text);
+        if (h) return { ...h, at: log[i].at, by: log[i].actor };
+    }
+    return null;
 }
 
 // Tasks, newest first. Filters: status, project_id, machine_id, assignee, stale (true = only stale claims).
@@ -191,6 +212,29 @@ function addNote(db, id, text, caller, { now } = {}) {
 }
 
 // Claimed -> blocked. A note says what blocks the task.
+// The claimer's handoff. Allowed while the task is claimed or blocked. Any field may be left out; at least one is needed.
+function handoff(db, id, fields = {}, caller, { now } = {}) {
+    const c = needCaller(caller);
+    const parts = [];
+    for (const [key, label] of HANDOFF_FIELDS) {
+        const v = fields[key];
+        if (v == null || v === '') continue;
+        const t = cleanText(v, { name: key, max: 500 });
+        if (t) parts.push(`${label}: ${t.replace(/\s*\n\s*/g, ' ')}`);
+    }
+    if (!parts.length) throw bad('bad_request', 'A handoff needs at least one of done, left, branch or watch.');
+    const text = `${HANDOFF_HEAD}\n${parts.join('\n')}`;
+    return db.transaction(() => {
+        const row = load(db, id);
+        if (row.status !== 'claimed' && row.status !== 'blocked') throw conflict('bad_state', `A task that is ${row.status} takes no handoff.`);
+        needClaimer(row, c);
+        const at = stamp(now);
+        db.prepare('UPDATE agent_tasks SET updated_at = ? WHERE id = ?').run(at, id);
+        addLog(db, id, at, c.name, row.status, text);
+        return get(db, id, { now });
+    })();
+}
+
 function block(db, id, text, caller, { now } = {}) {
     const c = needCaller(caller);
     const note = cleanText(text, { name: 'text', max: TEXT_MAX, required: true });
@@ -244,5 +288,5 @@ function stats(db) {
 
 module.exports = {
     AgentTaskError, stats, STATUSES, STALE_MS,
-    create, get, list, approve, claim, addNote, block, done, release, cancel,
+    create, get, list, approve, claim, addNote, handoff, block, done, release, cancel, parseHandoff,
 };

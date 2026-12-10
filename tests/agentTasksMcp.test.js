@@ -47,7 +47,7 @@ describe('scopes and modes', () => {
     test('write actions appear only with agent-write scope and write mode', async () => {
         expect(await actionsOf('worker', 'agent_tasks')).toEqual(['get', 'list']);
         domains.setMcpMode(db.get(), 'agent_tasks', 'write', 'test');
-        expect(await actionsOf('worker', 'agent_tasks')).toEqual(['add', 'block', 'claim', 'done', 'get', 'list', 'note', 'release']);
+        expect(await actionsOf('worker', 'agent_tasks')).toEqual(['add', 'block', 'claim', 'done', 'get', 'handoff', 'list', 'note', 'release']);
         expect(await actionsOf('reader', 'agent_tasks')).toEqual(['get', 'list']);
     });
 
