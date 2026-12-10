@@ -90,15 +90,15 @@ describe('indexing and querying', () => {
     });
 
     test('hybrid search finds a record by meaning that keywords miss, and labels the match', async () => {
-        const kw = search.search(conn(), 'seat preference aisle');
+        const kw = search.search(conn(), 'preference aisle window seat never');
         expect(kw.total).toBe(0); // "preference" is not in the record text
-        const out = await search.searchHybrid(conn(), 'seat preference aisle');
+        const out = await search.searchHybrid(conn(), 'preference aisle window seat never');
         expect(out.semantic).toBe(true);
         const pref = out.groups.find((g) => g.domain === 'preferences');
         expect(pref.results[0]).toMatchObject({ title: 'travel: airline_seat', match: 'semantic' });
-        const both = await search.searchHybrid(conn(), 'aisle window');
+        const both = await search.searchHybrid(conn(), 'airline seat aisle');
         expect(both.groups.find((g) => g.domain === 'preferences').results[0].match).toBe('both');
-        expect((await search.searchHybrid(conn(), 'aisle window', { mode: 'keyword' })).semantic).toBe(false);
+        expect((await search.searchHybrid(conn(), 'airline seat aisle', { mode: 'keyword' })).semantic).toBe(false);
     });
 
     test('an unreachable endpoint falls back to keywords with a short reason, and the key is not in it', async () => {

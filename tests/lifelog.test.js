@@ -230,6 +230,8 @@ describe('delete all cancelled episodes (admin only)', () => {
         const e = lifelog.createEpisode(conn(), { kind: 'work', title: 'Fresh cancel', start_at: '2026-11-13T09:00:00Z' }, 'test', { now: NOW });
         lifelog.updateEpisode(conn(), e.id, { status: 'cancelled' }, 'test');
         expect(lifelog.removeCancelledPreview(conn(), { older_than_days: 7 }).counts.episodes).toBe(0);
+        // "older than 0 days" means changed before now: step the stamp back so a same-millisecond run cannot miss it.
+        conn().prepare('UPDATE lifelog_episodes SET updated_at = ? WHERE id = ?').run(new Date(Date.now() - 1000).toISOString(), e.id);
         expect(lifelog.removeCancelledPreview(conn(), { older_than_days: 0 }).counts.episodes).toBe(1);
         expect(code(() => lifelog.removeCancelledPreview(conn(), { older_than_days: 'x' }))).toBe('bad_older_than');
         expect(code(() => lifelog.removeCancelledPreview(conn(), { older_than_days: -1 }))).toBe('bad_older_than');
