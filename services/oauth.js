@@ -1,7 +1,7 @@
 // OAuth 2.1 for /hub/mcp, so MCP clients (custom connectors and the like) can connect with the standard flow instead of a
 // pak_ key. The protocol endpoints come from the MCP SDK (routes/oauth.js); this file is the provider behind them:
 //   register   public clients only (PKCE S256, no secret); redirect URIs https, or http on a loopback host
-//   authorize  stores the request and sends the browser to the dashboard's consent page (/admin/consent.html)
+//   authorize  stores the request and sends the browser to the dashboard's consent page (/admin/#/consent)
 //   consent    Atit picks the scopes (never `*`); approve makes a grant and a 10 minute single-use code
 //   token      hat_ access tokens (1 hour) and hrt_ refresh tokens (30 days, rotated; reusing an old one revokes the grant)
 // Codes and tokens are random and stored only as SHA-256 hashes. An access token works only on /hub/mcp, where it
@@ -50,15 +50,15 @@ const isEnabled = () => publicUrl() !== null && adminAuth.isEnabled();
 const resourceUrl = () => `${publicUrl()}/hub/mcp`;
 const resourceMetadataUrl = () => `${publicUrl()}/.well-known/oauth-protected-resource/hub/mcp`;
 
-// Where /authorize sends the browser to answer. OAUTH_CONSENT_UI=classic keeps the old page (/admin/consent.html);
-// anything else uses the React admin (/admin-next, #/consent), unless that has not been built. Read on every call.
+// Where /authorize sends the browser to answer. OAUTH_CONSENT_UI=classic keeps the old page (/admin-classic/consent.html);
+// anything else uses the React admin (/admin, #/consent), unless that has not been built. Read on every call.
 function consentUiChoice() {
     if (String(process.env.OAUTH_CONSENT_UI || '').trim().toLowerCase() === 'classic') return 'classic';
     return require('../routes/admin/nextUi').isBuilt() ? 'next' : 'classic';
 }
 function consentUrl(id) {
     const req = encodeURIComponent(id);
-    return consentUiChoice() === 'classic' ? `${publicUrl()}/admin/consent.html?req=${req}` : `${publicUrl()}/admin-next/#/consent?req=${req}`;
+    return consentUiChoice() === 'classic' ? `${publicUrl()}/admin-classic/consent.html?req=${req}` : `${publicUrl()}/admin/#/consent?req=${req}`;
 }
 
 function redirectUriAllowed(uri) {

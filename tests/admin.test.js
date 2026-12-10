@@ -14,7 +14,7 @@ const H = { 'X-Requested-With': 'hub-admin' };
 
 function buildApp(opts) {
     const app = express();
-    app.use('/admin', createAdminRouter(opts));
+    app.use(['/admin', '/admin-classic'], createAdminRouter(opts));
     return app;
 }
 
@@ -69,13 +69,13 @@ describe('dashboard API', () => {
 
     test('is invisible when ADMIN_KEY is not set', async () => {
         delete process.env.ADMIN_KEY;
-        await request(app).get('/admin/').expect(404);
+        await request(app).get('/admin-classic/').expect(404);
         await request(app).get('/admin/api/session').expect(404);
         process.env.ADMIN_KEY = KEY;
     });
 
     test('serves the page with a strict CSP and no caching', async () => {
-        const res = await request(app).get('/admin/').expect(200);
+        const res = await request(app).get('/admin-classic/').expect(200);
         expect(res.headers['content-security-policy']).toMatch(/script-src 'self'/);
         expect(res.headers['content-security-policy']).toMatch(/frame-ancestors 'none'/);
         expect(res.headers['cache-control']).toBe('no-store');
@@ -83,21 +83,21 @@ describe('dashboard API', () => {
     });
 
     test('the CSP allows self-hosted fonts and nothing from elsewhere', async () => {
-        const csp = (await request(app).get('/admin/').expect(200)).headers['content-security-policy'];
+        const csp = (await request(app).get('/admin-classic/').expect(200)).headers['content-security-policy'];
         expect(csp).toMatch(/default-src 'none'/);
         expect(csp).toMatch(/font-src 'self'(;|$)/);
         expect(csp).not.toMatch(/https?:|\*|unsafe-inline|unsafe-eval/);
     });
 
     test('serves fonts and ES modules with the right types', async () => {
-        const font = await request(app).get('/admin/fonts/instrument-sans-latin-wght-normal.woff2').expect(200);
+        const font = await request(app).get('/admin-classic/fonts/instrument-sans-latin-wght-normal.woff2').expect(200);
         expect(font.headers['content-type']).toMatch(/font\/woff2/);
-        await request(app).get('/admin/fonts/source-serif-4-latin-wght-normal.woff2').expect(200);
+        await request(app).get('/admin-classic/fonts/source-serif-4-latin-wght-normal.woff2').expect(200);
         for (const file of ['app.js', 'router.js', 'ui.js', 'views/overview.js']) {
-            const res = await request(app).get(`/admin/${file}`).expect(200);
+            const res = await request(app).get(`/admin-classic/${file}`).expect(200);
             expect(res.headers['content-type']).toMatch(/javascript/);
         }
-        const page = await request(app).get('/admin/').expect(200);
+        const page = await request(app).get('/admin-classic/').expect(200);
         expect(page.text).toMatch(/<script type="module" src="app.js">/);
     });
 
@@ -118,13 +118,13 @@ describe('dashboard API', () => {
                 const target = path.join(path.dirname(path.join(root, file)), spec);
                 expect({ file, spec, exists: fs.existsSync(target) }).toEqual({ file, spec, exists: true });
             }
-            const res = await request(app).get(`/admin/${file}`).expect(200);
+            const res = await request(app).get(`/admin-classic/${file}`).expect(200);
             expect(res.headers['content-type']).toMatch(/javascript/);
         }
     });
 
     test('the CSP allows only the expected directives', async () => {
-        const csp = (await request(app).get('/admin/').expect(200)).headers['content-security-policy'];
+        const csp = (await request(app).get('/admin-classic/').expect(200)).headers['content-security-policy'];
         expect(csp).toMatch(/manifest-src 'self'(;|$)/);
         const sources = csp.split(';').map((d) => d.trim().split(/\s+/)[0]).sort();
         expect(sources).toEqual(['base-uri', 'connect-src', 'default-src', 'font-src', 'form-action', 'frame-ancestors', 'frame-src',
@@ -134,11 +134,11 @@ describe('dashboard API', () => {
     });
 
     test('serves the web app manifest and its icons', async () => {
-        const page = await request(app).get('/admin/').expect(200);
+        const page = await request(app).get('/admin-classic/').expect(200);
         expect(page.text).toMatch(/<link rel="manifest" href="manifest.webmanifest">/);
         expect(page.text).toMatch(/<meta name="theme-color" content="#[0-9A-F]{6}" media="\(prefers-color-scheme: light\)">/);
         expect(page.text).toMatch(/<meta name="theme-color" content="#[0-9A-F]{6}" media="\(prefers-color-scheme: dark\)">/);
-        const res = await request(app).get('/admin/manifest.webmanifest').expect(200);
+        const res = await request(app).get('/admin-classic/manifest.webmanifest').expect(200);
         expect(res.headers['content-type']).toMatch(/application\/manifest\+json/);
         expect(res.headers['content-security-policy']).toMatch(/default-src 'none'/);
         const manifest = JSON.parse(res.text);
@@ -147,7 +147,7 @@ describe('dashboard API', () => {
         expect(manifest.display).toBe('standalone');
         for (const icon of manifest.icons) {
             expect(icon.src).not.toMatch(/^(https?:)?\/\//);
-            const file = await request(app).get(`/admin/${icon.src}`).expect(200);
+            const file = await request(app).get(`/admin-classic/${icon.src}`).expect(200);
             expect(file.headers['content-type']).toMatch(icon.type === 'image/png' ? /image\/png/ : /image\/svg\+xml/);
         }
         expect(manifest.icons.some((i) => i.sizes === '512x512')).toBe(true);
@@ -383,15 +383,15 @@ describe('mounted in the real app', () => {
     const realApp = require('../app');
 
     test('/admin redirects to /admin/, which serves the page without CORS headers', async () => {
-        await request(realApp).get('/admin').expect(302).expect('Location', '/admin/');
-        const res = await request(realApp).get('/admin/').set('Origin', 'https://evil.example').expect(200);
+        await request(realApp).get('/admin-classic').expect(302).expect('Location', '/admin-classic/');
+        const res = await request(realApp).get('/admin-classic/').set('Origin', 'https://evil.example').expect(200);
         expect(res.headers['access-control-allow-origin']).toBeUndefined();
         expect(res.text).toMatch(/Personal hub/);
     });
 
     test('the page, script and styles are all served', async () => {
-        await request(realApp).get('/admin/app.js').expect(200);
-        await request(realApp).get('/admin/style.css').expect(200);
+        await request(realApp).get('/admin-classic/app.js').expect(200);
+        await request(realApp).get('/admin-classic/style.css').expect(200);
     });
 });
 

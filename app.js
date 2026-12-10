@@ -59,14 +59,14 @@ const limiter = rateLimit({
     // of them. Only the ORCID lookup (it calls an outside service) stays limited.
     // The admin dashboard has its own limits (a generous one for the page and a strict one for sign-in),
     // because one page view makes several calls.
-    skip: (req) => req.path === '/admin' || req.path.startsWith('/admin/') || req.path === '/admin-next' || req.path.startsWith('/admin-next/') || req.path.startsWith('/hub/') ||
+    skip: (req) => req.path === '/admin' || req.path.startsWith('/admin/') || req.path === '/admin-classic' || req.path.startsWith('/admin-classic/') || req.path === '/admin-next' || req.path.startsWith('/admin-next/') || req.path.startsWith('/hub/') ||
         (req.path.startsWith('/portfolio/') && !req.path.includes('/publications')),
 });
 app.use(limiter);
 
 // A paper doc upload or file write is large: its route parses the body itself, only after the admin session check.
-const DOC_UPLOAD = /^\/admin\/api\/papers\/[^/]+\/docs\/?$/i;
-const FILE_WRITE = /^\/admin\/api\/papers\/[^/]+\/file(\/move)?\/?$/i;
+const DOC_UPLOAD = /^\/admin(?:-classic)?\/api\/papers\/[^/]+\/docs\/?$/i;
+const FILE_WRITE = /^\/admin(?:-classic)?\/api\/papers\/[^/]+\/file(\/move)?\/?$/i;
 const exceptDocUpload = (parse) => (req, res, next) => ((req.method === 'POST' && DOC_UPLOAD.test(req.path)) || (req.method !== 'GET' && FILE_WRITE.test(req.path)) ? next() : parse(req, res, next));
 app.use(exceptDocUpload(express.json({ limit: '10mb' })));
 app.use(exceptDocUpload(express.urlencoded({ extended: true, limit: '10mb' })));
@@ -89,9 +89,11 @@ if (process.env.NODE_ENV === 'test') {
 app.use(express.static("html"));
 
 // Admin dashboard (off unless ADMIN_KEY is set in .env)
-app.use('/admin', createAdminRouter());
+app.use(['/admin', '/admin-classic'], createAdminRouter()); // one router: shared sign-in limit
 const nextUi = createNextUiRouter();
-if (nextUi) app.use('/admin-next', nextUi);
+if (nextUi) app.use('/admin', nextUi);
+// Old address of the React admin. The browser keeps the #/ part across the redirect.
+app.use('/admin-next', (req, res) => res.redirect(302, '/admin/'));
 
 // OAuth for /hub/mcp (off unless HUB_PUBLIC_URL and ADMIN_KEY are set): well-known metadata, /authorize, /token,
 // /register and /revoke at the root, as the MCP SDK requires. Consent happens on the dashboard.

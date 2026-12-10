@@ -1,4 +1,4 @@
-// Serves the built React admin (admin-ui/, output routes/admin/dist-next) at /admin-next, only when it has been built.
+// Serves the built React admin (admin-ui/, output routes/admin/dist-next) at /admin, only when it has been built.
 // The shell is plain static assets; every data call goes to /admin/api, which needs the admin session cookie.
 const express = require('express');
 const fs = require('fs');
@@ -41,7 +41,7 @@ function createNextUiRouter(dir = DIST_DIR) {
     const router = express.Router();
     router.use(securityHeaders);
     router.use(express.static(dir, { index: 'index.html', maxAge: '1h' }));
-    router.get('*', (req, res) => res.sendFile(path.join(dir, 'index.html')));
+    router.get('*', (req, res, next) => (/^\/api(\/|$)/i.test(req.path) ? next() : res.sendFile(path.join(dir, 'index.html'))));
     return router;
 }
 

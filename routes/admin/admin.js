@@ -34,8 +34,15 @@ function readCookie(req, name) {
     return null;
 }
 
+// One router serves both mounts: /admin (the API; the React admin is served after it) and /admin-classic (the old pages and their
+// API calls). The cookie is scoped to the mount that signed in.
+const isClassic = (req) => String(req.baseUrl || '').toLowerCase().startsWith('/admin-classic');
+// /admin-classic exists only when asked for: ADMIN_CLASSIC_UI=on, or OAUTH_CONSENT_UI=classic (its consent page lives there).
+const classicEnabled = () => ['on', '1', 'true', 'yes'].includes(String(process.env.ADMIN_CLASSIC_UI || '').trim().toLowerCase())
+    || String(process.env.OAUTH_CONSENT_UI || '').trim().toLowerCase() === 'classic';
+
 function setSessionCookie(req, res, token, maxAgeSeconds) {
-    const parts = [`${COOKIE}=${encodeURIComponent(token)}`, 'Path=/admin', 'HttpOnly', 'SameSite=Strict', `Max-Age=${maxAgeSeconds}`];
+    const parts = [`${COOKIE}=${encodeURIComponent(token)}`, `Path=${isClassic(req) ? '/admin-classic' : '/admin'}`, 'HttpOnly', 'SameSite=Strict', `Max-Age=${maxAgeSeconds}`];
     if (req.secure) parts.push('Secure');
     res.setHeader('Set-Cookie', parts.join('; '));
 }
@@ -45,6 +52,9 @@ function createAdminRouter({ loginMax = 5, loginWindowMs = 15 * 60 * 1000 } = {}
 
     router.use((req, res, next) => {
         if (!adminAuth.isEnabled()) return res.status(404).json({ error: 'Not found' });
+        if (isClassic(req) && !classicEnabled()) return res.status(404).json({ error: 'Not found' });
+        // Outside the API, /admin belongs to the React admin (routes/admin/nextUi.js).
+        if (!isClassic(req) && !/^\/api(\/|$)/i.test(req.path)) return next('router');
         res.removeHeader('Access-Control-Allow-Origin'); // the global CORS rule must not apply here
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('X-Robots-Tag', 'noindex, nofollow');
@@ -64,14 +74,6 @@ function createAdminRouter({ loginMax = 5, loginWindowMs = 15 * 60 * 1000 } = {}
         skip: (req) => !req.path.startsWith('/api/'),
     }));
 
-    // The classic pages are retired: /admin/ goes to /admin-next/. /admin/api stays (the new UI uses it). Rollback: ADMIN_CLASSIC_UI=on;
-    // the classic OAuth consent page stays reachable while OAUTH_CONSENT_UI=classic.
-    router.use((req, res, next) => {
-        if (req.path.startsWith('/api/') || req.path === '/api') return next();
-        const on = (v) => ['on', '1', 'true', 'yes'].includes(String(process.env[v] || '').trim().toLowerCase());
-        if (on('ADMIN_CLASSIC_UI') || String(process.env.OAUTH_CONSENT_UI || '').trim().toLowerCase() === 'classic') return next();
-        return res.redirect(302, '/admin-next/');
-    });
     // The page uses relative URLs, so /admin must become /admin/ first.
     router.use((req, res, next) => {
         if (req.path === '/' && !req.originalUrl.split('?')[0].endsWith('/')) {

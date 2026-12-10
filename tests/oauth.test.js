@@ -192,7 +192,7 @@ describe('oauth: authorize and consent', () => {
     test('authorize sends the browser to the new consent view by default', async () => {
         delete process.env.OAUTH_CONSENT_UI;
         const res = await authorize(client.client_id, { challenge: pkce().challenge }).expect(302);
-        expect(res.headers.location).toMatch(new RegExp(`^${BASE}/admin-next/#/consent\\?req=[^&]+$`));
+        expect(res.headers.location).toMatch(new RegExp(`^${BASE}/admin/#/consent\\?req=[^&]+$`));
         expect(reqIdOf(res.headers.location)).toBeTruthy();
     });
 
@@ -200,14 +200,14 @@ describe('oauth: authorize and consent', () => {
         process.env.OAUTH_CONSENT_UI = 'classic';
         try {
             const res = await authorize(client.client_id, { challenge: pkce().challenge }).expect(302);
-            expect(res.headers.location).toMatch(new RegExp(`^${BASE}/admin/consent\\.html\\?req=`));
+            expect(res.headers.location).toMatch(new RegExp(`^${BASE}/admin-classic/consent\\.html\\?req=`));
         } finally {
             delete process.env.OAUTH_CONSENT_UI;
         }
     });
 
     test('the new admin is served with framing and content-type protection', async () => {
-        for (const path of ['/admin-next/', '/admin-next/index.html']) {
+        for (const path of ['/admin/', '/admin/index.html']) {
             const res = await request(app).get(path).expect(200);
             expect(res.headers['content-security-policy']).toMatch(/frame-ancestors 'none'/);
             expect(res.headers['content-security-policy']).toMatch(/frame-src 'self'/);
@@ -219,9 +219,11 @@ describe('oauth: authorize and consent', () => {
     });
 
     test('the consent page itself is served by the dashboard', async () => {
-        const res = await request(app).get('/admin/consent.html').expect(200);
+        process.env.OAUTH_CONSENT_UI = 'classic';
+        const res = await request(app).get('/admin-classic/consent.html').expect(200);
         expect(res.text).toMatch(/consent\.js/);
-        await request(app).get('/admin/consent.js').expect(200);
+        await request(app).get('/admin-classic/consent.js').expect(200);
+        delete process.env.OAUTH_CONSENT_UI;
     });
 
     test('PKCE is required (S256)', async () => {
