@@ -213,7 +213,7 @@ function addNote(db, id, text, caller, { now } = {}) {
 
 // Claimed -> blocked. A note says what blocks the task.
 // The claimer's handoff. Allowed while the task is claimed or blocked. Any field may be left out; at least one is needed.
-function handoff(db, id, fields = {}, caller, { now } = {}) {
+function handoff(db, id, fields = {}, caller, { now, release: free = false } = {}) {
     const c = needCaller(caller);
     const parts = [];
     for (const [key, label] of HANDOFF_FIELDS) {
@@ -231,6 +231,8 @@ function handoff(db, id, fields = {}, caller, { now } = {}) {
         const at = stamp(now);
         db.prepare('UPDATE agent_tasks SET updated_at = ? WHERE id = ?').run(at, id);
         addLog(db, id, at, c.name, row.status, text);
+        // Handing off means stopping: free the task so the next agent can claim it.
+        if (free) move(db, id, c, { from: ['claimed', 'blocked'], to: 'open', at, text: null, extra: { claimed_by: null, claimed_at: null } });
         return get(db, id, { now });
     })();
 }

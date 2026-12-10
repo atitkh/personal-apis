@@ -9,6 +9,7 @@ import { api, ApiError } from '../api';
 // Task text is untrusted: it is rendered as plain text only (React escapes it), never as HTML or Markdown.
 interface LogEntry { id: number; at: string; actor: string; status: string; text: string | null }
 interface AgentTask {
+  handoff?: { done?: string; left?: string; branch?: string; watch?: string; by: string; at: string } | null;
   id: number; title: string; brief: string | null; project_id: number | null; machine_id: number | null; assignee: string | null;
   status: string; claimed_by: string | null; claimed_at: string | null; created_by: string; created_at: string; updated_at: string;
   stale: boolean; result_branch?: string | null; result_commit?: string | null; log?: LogEntry[];
@@ -189,6 +190,12 @@ export function AgentTasks() {
             </Group>
 
             <Text fw={600} size="sm" mt="sm">Log</Text>
+            {current.handoff && (
+              <Alert color="blue" title={`Handoff from ${current.handoff.by}, ${when(current.handoff.at)}`}>
+                {([['Done', current.handoff.done], ['Left', current.handoff.left], ['Branch', current.handoff.branch], ['Watch out', current.handoff.watch]] as const)
+                  .filter(([, v]) => v).map(([label, v]) => <Text key={label} size="sm"><b>{label}:</b> {v}</Text>)}
+              </Alert>
+            )}
             <Stack gap="xs">
               {(current.log ?? []).map((l) => (
                 <Card key={l.id} withBorder p="xs">

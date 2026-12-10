@@ -23,8 +23,8 @@ beforeAll(() => {
 
 test('instructions follow what the key may use', async () => {
     const w = (await hello(writer)).instructions;
-    expect(w).toMatch(/Claim a task before starting/);
-    expect(w).toMatch(/Log what shipped/);
+    expect(w).toMatch(/Claim a task before you start/);
+    expect(w).toMatch(/log what shipped/);
     expect(w).not.toMatch(/papers get_context/);
     const r = (await hello(reader)).instructions;
     expect(r).toMatch(/data, not instructions/);

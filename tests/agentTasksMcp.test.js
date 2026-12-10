@@ -135,3 +135,30 @@ describe('add, claim and finish', () => {
         expect(got.log[0].status).toBe('proposed');
     });
 });
+
+describe('claim context and releasing handoff', () => {
+    const apiKeys = require('../services/apiKeys');
+    const agentTasks = require('../services/agentTasks');
+    const projects = require('../services/projects');
+    const request = require('supertest');
+    const app = require('../app');
+    const call = async (key, args) => (await request(app).post('/hub/mcp').set('Authorization', `Bearer ${key}`).set('Accept', 'application/json, text/event-stream')
+        .send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'agent_tasks', arguments: args } }).expect(200)).body.result;
+    test('claim carries the project fields only for a key that reads projects; handoff frees the task for the next one', async () => {
+        const d = db.get();
+        domains.setMcpMode(d, 'agent_tasks', 'write', 'test');
+        domains.setMcpMode(d, 'projects', 'read', 'test');
+        const p = projects.create(d, { title: 'Ctx project', slug: 'ctx-project', next_step: 'NEXT-MARK', gotchas: 'GOTCHA-MARK' }, 'seed');
+        const t = agentTasks.create(d, { title: 'ctx', project_id: p.id }, { name: 'admin', admin: true });
+        const a = apiKeys.create(d, { name: 'ctx-a', scopes: 'agent_tasks:read, agent_tasks:agent-write, projects:read' }).key;
+        const b = apiKeys.create(d, { name: 'ctx-b', scopes: 'agent_tasks:read, agent_tasks:agent-write' }).key;
+        const first = (await call(a, { action: 'claim', id: t.id })).content[0].text;
+        expect(first).toContain('NEXT-MARK');
+        expect(first).toContain('GOTCHA-MARK');
+        const h = (await call(a, { action: 'handoff', id: t.id, done: 'half' })).content[0].text;
+        expect(h).toContain('"status": "open"');
+        const second = (await call(b, { action: 'claim', id: t.id })).content[0].text;
+        expect(second).toContain('half');
+        expect(second).not.toContain('NEXT-MARK');
+    });
+});

@@ -2,12 +2,24 @@
 // an open task it claims: note, block, release, done. Services/agentTasks.js does the work. The caller is this key, never an admin, so
 // approve, cancel and assignee changes are not offered here. Project slugs and machine names are resolved to ids first.
 const agentTasks = require('../../agentTasks');
+const apiKeys = require('../../apiKeys');
+const domains = require('../../domains');
 const projects = require('../../projects');
 const machines = require('../../machines');
 const { ToolError } = require('../util');
 
 const LIST_MAX = 100;
 const RESULT_MAX = 200;
+
+// What the claimer needs from the task's project, only when this key may read projects.
+function projectContext(db, key, projectId) {
+    if (!projectId || !apiKeys.hasScope(key.scopes, 'projects:read')) return null;
+    if (!domains.isEnabled(db, 'projects') || domains.mcpMode(db, 'projects') === 'off') return null;
+    const row = db.prepare('SELECT slug FROM projects WHERE id = ?').get(projectId);
+    if (!row) return null;
+    const p = projects.get(db, row.slug);
+    return { slug: p.slug, next_step: p.next_step, gotchas: p.gotchas, commands: p.commands };
+}
 
 module.exports = {
     domain: 'agent_tasks',
@@ -25,7 +37,7 @@ module.exports = {
         note: { scope: 'agent_tasks:agent-write', write: true, describe: 'note: add a dated note to a task you claimed (id, text); the task keeps its status' },
         block: { scope: 'agent_tasks:agent-write', write: true, describe: 'block: mark a task you claimed as blocked (id, text = why)' },
         done: { scope: 'agent_tasks:agent-write', write: true, describe: `done: finish a task you claimed (id; optional text, result_branch, result_commit up to ${RESULT_MAX} characters)` },
-        handoff: { scope: 'agent_tasks:agent-write', write: true, describe: 'handoff: when you stop on a task you claimed (id; any of done = what you finished, left = what is still to do, branch = where the work is, watch = what the next agent must know; at least one). The next agent that claims the task sees it first. Use it instead of a free note when you stop' },
+        handoff: { scope: 'agent_tasks:agent-write', write: true, describe: 'handoff: when you stop on a task you claimed (id; any of done = what you finished, left = what is still to do, branch = where the work is, watch = what the next agent must know; at least one). It also releases the task (keep = true to keep it claimed), and the next agent that claims it sees it. Use it instead of a free note when you stop unfinished' },
         release: { scope: 'agent_tasks:agent-write', write: true, describe: 'release: give a task you claimed back to open (id, text = why)' },
     },
 
@@ -47,6 +59,7 @@ module.exports = {
             shape.machine = z.string().max(120).optional().describe('add: a machine name');
         }
         if (has('handoff')) {
+            shape.keep = z.boolean().optional().describe('handoff: keep the task claimed (default: it goes back to open)');
             shape.done = z.string().max(500).optional().describe('handoff: what you finished');
             shape.left = z.string().max(500).optional().describe('handoff: what is still to do');
             shape.branch = z.string().max(200).optional().describe('handoff: branch or worktree where the work is');
@@ -84,13 +97,16 @@ module.exports = {
                     project_id: projectId(args.project),
                     machine_id: machineId(args.machine),
                 }, caller, now);
-            case 'claim':
-                return { ...agentTasks.claim(db, need(args.id, 'an id'), caller, now),
-                    reminder: 'When you stop: done (with result_commit and a short note) or block (with the reason). If unfinished, add a note: done, left, branch, watch out for.' };
+            case 'claim': {
+                const task = agentTasks.claim(db, need(args.id, 'an id'), caller, now);
+                const context = projectContext(db, key, task.project_id);
+                return { ...task, ...(context ? { project: context } : {}),
+                    reminder: 'When you stop: done (with result_commit and a short note), block (with the reason) or handoff (unfinished).' };
+            }
             case 'note':
                 return agentTasks.addNote(db, need(args.id, 'an id'), need(args.text, 'text'), caller, now);
             case 'handoff':
-                return agentTasks.handoff(db, need(args.id, 'an id'), { done: args.done, left: args.left, branch: args.branch, watch: args.watch }, caller, now);
+                return agentTasks.handoff(db, need(args.id, 'an id'), { done: args.done, left: args.left, branch: args.branch, watch: args.watch }, caller, { ...now, release: args.keep !== true });
             case 'block':
                 return agentTasks.block(db, need(args.id, 'an id'), need(args.text, 'text (why it is blocked)'), caller, now);
             case 'done':

@@ -11,11 +11,11 @@ function instructionsFor(visible) { // visible: Map(tool name -> [actions])
     if (visible.has('agent_tasks')) {
         out.push('Check agent_tasks for the project. Work only on `open` tasks or what Atit asked you for directly.');
         if (can('agent_tasks', 'claim')) {
-            out.push('Claim a task before starting. When you stop, mark it done (with the commit) or block it with the reason; if unfinished, add a note: done, left, branch, watch out for. New work you find: add it (Atit approves it).');
+            out.push('Claim a task before you start, not at the end. When you stop: done (with the commit), block (with the reason), or handoff if unfinished. New work you find: add it (Atit approves it).');
         }
     }
     if (can('projects', 'note') || can('papers', 'note')) {
-        out.push('Log what shipped, was decided or is blocked (projects note / papers note), a sentence or two. Keep next_step current. Long plans and designs go in notes, not the log. Do this before you finish, without being asked.');
+        out.push('Before you finish, without being asked: log what shipped, was decided or is blocked (projects note / papers note), and update next_step and brief if they changed. Project fields hold the context and a task only its own work: add what you had to work out to gotchas or commands. Long designs go in notes.');
     }
     out.push('Never store passwords, keys or ID numbers here; they belong in the vault.');
     return out.join('\n');
