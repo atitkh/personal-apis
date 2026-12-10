@@ -117,6 +117,11 @@ module.exports = (api) => {
         res.json({ revisions: projects.history(conn, req.params.slug) });
     }));
 
+    // One feed: record versions, log, cached Gitea commits and agent tasks (services/projectsActivity.js). Read only.
+    api.get('/projects/:slug/activity', projectHandler((req, res, conn) => {
+        res.json(require('../../../services/projectsActivity').feed(conn, req.params.slug, { limit: req.query.limit }));
+    }));
+
     // What publishing (or the public fields as saved) would give away: { findings: [{ kind, label, field, excerpt }] }.
     api.get('/projects/:slug/lint', projectHandler((req, res, conn) => {
         res.json({ findings: projectsLint.lint(projects.get(conn, req.params.slug)) });

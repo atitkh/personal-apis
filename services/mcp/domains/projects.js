@@ -28,6 +28,7 @@ module.exports = {
         list: { scope: 'projects:read', describe: `list: projects, active first (optional status, is_published 0 or 1, category = a catalog name, q = part of the title, slug, summary or notes; limit 1-${LIST_MAX}). Rows are short: no page, no notes` },
         categories: { scope: 'projects:read', describe: 'categories: the shared category list (the same one the public portfolio uses) with how many projects, published projects and portfolio highlights use each. Projects may only hold these names; the list is edited by a person in the dashboard' },
         get: { scope: 'projects:read', describe: 'get: one project by slug or Discord thread id (slug takes either), the start-here read: brief first, then status, next_step, gotchas and every fact (repos, locations, deployments, commands, stack notes, categories, entity_id/entity_name), the last 6 log entries cut to 300 characters (log_total says how many there are; the log action has the full text), notes_chars. The long working notes only with include_notes=true, the public page only with include_page=true. Plus a compact Gitea activity summary per repo (default branch, last commit, open PRs and issues, commits in 30 days; full lists with include_activity=true; cached, read-only, refreshing happens in the dashboard only)' },
+        activity: { scope: 'projects:read', describe: `activity: one feed of the project, newest first: record versions, log entries (clipped), Gitea commits the hub already holds (cached, no network) and agent task status changes (title and status only). Each source that fails leaves a warning. slug or thread id; limit 1-200, default 50` },
         log: { scope: 'projects:read', describe: `log: the project\'s timeline, newest first (slug or thread id; limit 1-100, default 20; before = an entry id, next_before from the previous page; type = ${projects.LOG_TYPES.join(', ')}). Entries cannot be changed or removed here` },
         locate: { scope: 'projects:read', describe: 'locate: where is it? A title, slug, path (a file inside the folder works), repo or container fragment, or a machine name or alias (q) -> matching projects with their locations, repos, deployments and run commands' },
         add: { scope: 'projects:agent-write', write: true, describe: 'add: file a project (title required; the slug is made from it unless given; optional status, categories (catalog names), na, repos [{url, host, owner, name, role}], locations [{host, path, note}; host is a device or network from Entities, by name or alias], deployments [{host (a device or network from Entities), url, port, container, note}], commands [{label, command}], stack_notes, gotchas, notes_md, next_step, collaborators, aliases, discord_thread_id, card_path, vault_ref (the vault item NAME, never a secret), started_on, and public draft fields summary, page_md, tech, categories, date_text, date_sort, image, video, links, doi). It starts unpublished' },
@@ -38,6 +39,7 @@ module.exports = {
     input(z, actions) {
         const shape = {};
         const has = (...names) => names.some((n) => actions.includes(n));
+        if (has('activity')) shape.limit = z.number().int().min(1).max(200).optional().describe('activity: how many (default 50, max 200)');
         if (has('list')) {
             shape.is_published = z.number().int().min(0).max(1).optional().describe('list: 1 only published projects, 0 only private ones (a filter; agents cannot publish)');
             shape.limit = z.number().int().min(1).max(LIST_MAX).optional().describe('list: how many');
@@ -107,6 +109,8 @@ module.exports = {
             return require('../../projectCategories').list(db);
         case 'get':
             return clean(projectsGitea.card(db, need(args.slug, 'a slug or thread id'), { includeNotes: args.include_notes === true, includePage: args.include_page === true, includeActivity: args.include_activity === true }));
+        case 'activity':
+            return require('../../projectsActivity').feed(db, need(args.slug, 'a slug or thread id'), { limit: args.limit });
         case 'log':
             return projects.logList(db, need(args.slug, 'a slug or thread id'), { before: args.before, limit: args.limit, type: args.type });
         case 'locate':

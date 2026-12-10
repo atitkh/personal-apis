@@ -8,6 +8,8 @@ import remarkGfm from 'remark-gfm';
 import { api } from '../api';
 import { guard, useDirtyGuard } from '../components/dirty';
 import { Ask, ConfirmModal, DeleteModal, Doomed, HistoryCompare, Revision, toast } from '../components/records';
+import { Tabs } from '@mantine/core';
+import { ProjectActivity } from './ProjectActivity';
 import { useMachines } from '../shell/machines';
 
 export interface Finding { label: string; field: string; excerpt: string }
@@ -246,7 +248,14 @@ export function ProjectAdmin({ slug, current, history, onGone }: { slug: string;
         <Button variant="light" color="red" onClick={del}>Delete…</Button>
       </Group>
       <Drawer opened={drawer} onClose={() => setDrawer(false)} position="right" size="lg" title="Project history">
-        <HistoryCompare path={base} current={current} history={history} onRestore={restore} />
+        <Tabs defaultValue="activity" keepMounted={false}>
+          <Tabs.List mb="sm">
+            <Tabs.Tab value="activity">Activity</Tabs.Tab>
+            <Tabs.Tab value="versions">Record versions</Tabs.Tab>
+          </Tabs.List>
+          <Tabs.Panel value="activity"><ProjectActivity slug={slug} /></Tabs.Panel>
+          <Tabs.Panel value="versions"><HistoryCompare path={base} current={current} history={history} onRestore={restore} /></Tabs.Panel>
+        </Tabs>
       </Drawer>
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
       <DeleteModal doomed={doomed} queryKey="projects" onClose={() => setDoomed(null)} />

@@ -42,13 +42,13 @@ const jsonOf = (r) => JSON.parse(r.content[0].text.replace(`${DATA_NOTE}\n`, '')
 const errOf = (r) => { expect(r.isError).toBe(true); return JSON.parse(r.content[0].text).error; };
 
 test('read mode: list, get and locate for a read key; write adds add, edit and note only with agent-write', async () => {
-    expect(await actionsOf('reader')).toEqual(['categories', 'get', 'list', 'locate', 'log']);
+    expect(await actionsOf('reader')).toEqual(['activity', 'categories', 'get', 'list', 'locate', 'log']);
     expect(await actionsOf('edit-only')).toBeNull();
     expect(await actionsOf('other')).toBeNull();
-    expect(await actionsOf('editor')).toEqual(['categories', 'get', 'list', 'locate', 'log']);
+    expect(await actionsOf('editor')).toEqual(['activity', 'categories', 'get', 'list', 'locate', 'log']);
     domains.setMcpMode(db.get(), 'projects', 'write', 'test');
-    expect(await actionsOf('editor')).toEqual(['add', 'categories', 'edit', 'get', 'list', 'locate', 'log', 'note']);
-    expect(await actionsOf('reader')).toEqual(['categories', 'get', 'list', 'locate', 'log']);
+    expect(await actionsOf('editor')).toEqual(['activity', 'add', 'categories', 'edit', 'get', 'list', 'locate', 'log', 'note']);
+    expect(await actionsOf('reader')).toEqual(['activity', 'categories', 'get', 'list', 'locate', 'log']);
     domains.setMcpMode(db.get(), 'projects', 'off', 'test');
     expect(await actionsOf('reader')).toBeNull();
 });
