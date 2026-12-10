@@ -1,0 +1,242 @@
+// Agent tasks: work the hub's agents propose and the admin approves; an agent claims one, reports on it and finishes it.
+//
+// MODEL (migration 041)
+//   agent_tasks       one row per task (title, brief, project, machine, assignee, status, claim, result, created/updated).
+//   agent_task_log    one row per change (who, when, the status after the change, an optional note).
+//   stale             computed, never stored: claimed and not updated for 3 days.
+//
+// STATUS: proposed -> open -> claimed -> done | blocked; blocked -> claimed (the claimer resumes) or open (released).
+//   cancelled from any state that is not done. An agent creates a task as proposed; only the admin moves it to open.
+//   The admin creates a task as open.
+//
+// CALLER: every function takes { name, admin }. An agent may set title, brief, project and machine on its own proposal;
+//   only the admin may set an assignee. Only the claimer (or the admin) may note, block, finish or release.
+//   A claim is one UPDATE with a WHERE: open, and assignee null or equal to the caller.
+const { HubError } = require('./errors');
+
+const STATUSES = ['proposed', 'open', 'claimed', 'blocked', 'done', 'cancelled'];
+const STALE_MS = 3 * 24 * 60 * 60 * 1000;
+const LIST_MAX = 200;
+const TITLE_MAX = 160;
+const BRIEF_MAX = 4000;
+const TEXT_MAX = 2000;
+const REF_MAX = 200;
+
+class AgentTaskError extends HubError {}
+
+const bad = (code, message) => new AgentTaskError(400, code, message);
+const forbidden = (code, message) => new AgentTaskError(403, code, message);
+const conflict = (code, message) => new AgentTaskError(409, code, message);
+const notFound = (id) => new AgentTaskError(404, 'not_found', `No agent task ${id}.`);
+
+const stamp = (now) => (now ? new Date(now) : new Date()).toISOString();
+const isInt = (v) => Number.isInteger(v) && v > 0;
+
+function needCaller(caller) {
+    if (!caller || typeof caller.name !== 'string' || !caller.name.trim()) throw forbidden('no_caller', 'A caller name is required.');
+    return { name: caller.name.trim(), admin: caller.admin === true };
+}
+
+function cleanText(v, { name, max, required = false }) {
+    if (v == null || String(v).trim() === '') {
+        if (required) throw bad('note_required', `${name} is required.`);
+        return null;
+    }
+    const s = String(v).trim();
+    if (s.length > max) throw bad('too_long', `${name} must be at most ${max} characters.`);
+    return s;
+}
+
+function cleanRef(v, name) {
+    if (v == null || String(v).trim() === '') return null;
+    return cleanText(v, { name, max: REF_MAX });
+}
+
+function refExists(db, table, id, name) {
+    if (id == null) return null;
+    if (!isInt(id) || !db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id)) throw bad(`bad_${name}`, `${name} must name an existing ${table.replace('_', ' ')}.`);
+    return id;
+}
+
+function addLog(db, taskId, at, actor, status, text) {
+    db.prepare('INSERT INTO agent_task_log (task_id, at, actor, status, text) VALUES (?, ?, ?, ?, ?)').run(taskId, at, actor, status, text);
+}
+
+function load(db, id) {
+    if (!isInt(id)) throw notFound(id);
+    const row = db.prepare('SELECT * FROM agent_tasks WHERE id = ?').get(id);
+    if (!row) throw notFound(id);
+    return row;
+}
+
+const isStale = (row, now) => row.status === 'claimed' && row.updated_at < new Date(now.getTime() - STALE_MS).toISOString();
+const shape = (row, now) => ({ ...row, stale: isStale(row, now) });
+
+// Permission to change a claimed task: the claimer or the admin.
+function needClaimer(row, caller) {
+    if (!caller.admin && row.claimed_by !== caller.name) throw forbidden('not_claimer', 'Only the claimer or the admin can change this task.');
+}
+
+// Moves a task from one of the allowed states to `to` in one UPDATE; the WHERE keeps a concurrent change from slipping in.
+function move(db, id, caller, { from, to, at, text, extra = {} }) {
+    return db.transaction(() => {
+        const row = load(db, id);
+        if (!from.includes(row.status)) throw conflict('bad_state', `A task that is ${row.status} cannot become ${to}.`);
+        const sets = ['status = ?', 'updated_at = ?'];
+        const vals = [to, at];
+        for (const [k, v] of Object.entries(extra)) { sets.push(`${k} = ?`); vals.push(v); }
+        const r = db.prepare(`UPDATE agent_tasks SET ${sets.join(', ')} WHERE id = ? AND status = ?`).run(...vals, id, row.status);
+        if (r.changes !== 1) throw conflict('bad_state', 'The task changed while it was being updated; read it again.');
+        addLog(db, id, at, caller.name, to, text);
+        return row;
+    })();
+}
+
+// Create a task. An agent's task is a proposal (proposed); the admin's is open. Only the admin may set an assignee.
+function create(db, input = {}, caller, { now } = {}) {
+    const c = needCaller(caller);
+    const title = cleanText(input.title, { name: 'title', max: TITLE_MAX, required: true });
+    const brief = cleanText(input.brief, { name: 'brief', max: BRIEF_MAX });
+    const projectId = refExists(db, 'projects', input.project_id ?? null, 'project_id');
+    const machineId = refExists(db, 'machines', input.machine_id ?? null, 'machine_id');
+    let assignee = null;
+    if (input.assignee != null && input.assignee !== '') {
+        if (!c.admin) throw forbidden('not_admin', 'Only the admin can set an assignee.');
+        assignee = cleanText(input.assignee, { name: 'assignee', max: 60 });
+    }
+    const at = stamp(now);
+    const status = c.admin ? 'open' : 'proposed';
+    return db.transaction(() => {
+        const r = db.prepare(`INSERT INTO agent_tasks (title, brief, project_id, machine_id, assignee, status, created_by, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(title, brief, projectId, machineId, assignee, status, c.name, at, at);
+        addLog(db, r.lastInsertRowid, at, c.name, status, null);
+        return get(db, Number(r.lastInsertRowid), { now });
+    })();
+}
+
+// One task with its log, oldest first.
+function get(db, id, { now } = {}) {
+    const row = load(db, id);
+    const log = db.prepare('SELECT id, at, actor, status, text FROM agent_task_log WHERE task_id = ? ORDER BY id').all(id);
+    return { ...shape(row, now ? new Date(now) : new Date()), log };
+}
+
+// Tasks, newest first. Filters: status, project_id, machine_id, assignee, stale (true = only stale claims).
+function list(db, filter = {}, { now } = {}) {
+    const where = [];
+    const vals = [];
+    if (filter.status != null) {
+        if (!STATUSES.includes(filter.status)) throw bad('bad_status', `status must be one of ${STATUSES.join(', ')}.`);
+        where.push('status = ?'); vals.push(filter.status);
+    }
+    if (filter.project_id != null) { where.push('project_id = ?'); vals.push(Number(filter.project_id)); }
+    if (filter.machine_id != null) { where.push('machine_id = ?'); vals.push(Number(filter.machine_id)); }
+    if (filter.assignee != null) { where.push('assignee = ?'); vals.push(String(filter.assignee)); }
+    const clock = now ? new Date(now) : new Date();
+    if (filter.stale === true) {
+        where.push("status = 'claimed' AND updated_at < ?");
+        vals.push(new Date(clock.getTime() - STALE_MS).toISOString());
+    }
+    const limit = Math.min(Math.max(Number(filter.limit) || 50, 1), LIST_MAX);
+    const sql = `SELECT * FROM agent_tasks ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`;
+    return db.prepare(sql).all(...vals, limit).map((row) => shape(row, clock));
+}
+
+// Admin: a proposal becomes open.
+function approve(db, id, caller, { now } = {}) {
+    const c = needCaller(caller);
+    if (!c.admin) throw forbidden('not_admin', 'Only the admin can approve a proposal.');
+    move(db, id, c, { from: ['proposed'], to: 'open', at: stamp(now), text: null });
+    return get(db, id, { now });
+}
+
+// Claim an open task (or resume a blocked one as its claimer). One conditional UPDATE does the claim.
+function claim(db, id, caller, { now } = {}) {
+    const c = needCaller(caller);
+    const at = stamp(now);
+    return db.transaction(() => {
+        const r = db.prepare(`UPDATE agent_tasks SET status = 'claimed', claimed_by = ?, claimed_at = ?, updated_at = ?
+            WHERE id = ? AND status = 'open' AND (assignee IS NULL OR assignee = ?)`).run(c.name, at, at, id, c.name);
+        if (r.changes === 1) {
+            addLog(db, id, at, c.name, 'claimed', null);
+        } else {
+            const row = load(db, id);
+            if (row.status === 'blocked' && row.claimed_by === c.name) {
+                db.prepare("UPDATE agent_tasks SET status = 'claimed', updated_at = ? WHERE id = ? AND status = 'blocked' AND claimed_by = ?")
+                    .run(at, id, c.name);
+                addLog(db, id, at, c.name, 'claimed', null);
+            } else if (row.status !== 'open') {
+                throw conflict('not_claimable', `A task that is ${row.status} cannot be claimed.`);
+            } else {
+                throw forbidden('not_assignee', 'This task is assigned to someone else.');
+            }
+        }
+        return get(db, id, { now });
+    })();
+}
+
+// A note on a task the caller claimed (or any note, for the admin). Does not change the status; it counts as activity.
+function addNote(db, id, text, caller, { now } = {}) {
+    const c = needCaller(caller);
+    const note = cleanText(text, { name: 'text', max: TEXT_MAX, required: true });
+    return db.transaction(() => {
+        const row = load(db, id);
+        if (row.status === 'done' || row.status === 'cancelled') throw conflict('bad_state', `A task that is ${row.status} takes no notes.`);
+        needClaimer(row, c);
+        const at = stamp(now);
+        db.prepare('UPDATE agent_tasks SET updated_at = ? WHERE id = ?').run(at, id);
+        addLog(db, id, at, c.name, row.status, note);
+        return get(db, id, { now });
+    })();
+}
+
+// Claimed -> blocked. A note says what blocks the task.
+function block(db, id, text, caller, { now } = {}) {
+    const c = needCaller(caller);
+    const note = cleanText(text, { name: 'text', max: TEXT_MAX, required: true });
+    db.transaction(() => {
+        needClaimer(load(db, id), c);
+        move(db, id, c, { from: ['claimed'], to: 'blocked', at: stamp(now), text: note });
+    })();
+    return get(db, id, { now });
+}
+
+// Claimed -> done. A note is required; the result branch and commit are optional.
+function done(db, id, { text, result_branch, result_commit } = {}, caller, { now } = {}) {
+    const c = needCaller(caller);
+    const note = cleanText(text, { name: 'text', max: TEXT_MAX, required: true });
+    const extra = {
+        result_branch: cleanRef(result_branch, 'result_branch'),
+        result_commit: cleanRef(result_commit, 'result_commit'),
+    };
+    db.transaction(() => {
+        needClaimer(load(db, id), c);
+        move(db, id, c, { from: ['claimed'], to: 'done', at: stamp(now), text: note, extra });
+    })();
+    return get(db, id, { now });
+}
+
+// Claimed or blocked -> open again, with no claimer. The note is optional.
+function release(db, id, text, caller, { now } = {}) {
+    const c = needCaller(caller);
+    const note = cleanText(text, { name: 'text', max: TEXT_MAX });
+    db.transaction(() => {
+        needClaimer(load(db, id), c);
+        move(db, id, c, { from: ['claimed', 'blocked'], to: 'open', at: stamp(now), text: note, extra: { claimed_by: null, claimed_at: null } });
+    })();
+    return get(db, id, { now });
+}
+
+// Admin: any task that is not done or cancelled becomes cancelled.
+function cancel(db, id, text, caller, { now } = {}) {
+    const c = needCaller(caller);
+    if (!c.admin) throw forbidden('not_admin', 'Only the admin can cancel a task.');
+    const note = cleanText(text, { name: 'text', max: TEXT_MAX });
+    move(db, id, c, { from: ['proposed', 'open', 'claimed', 'blocked'], to: 'cancelled', at: stamp(now), text: note });
+    return get(db, id, { now });
+}
+
+module.exports = {
+    AgentTaskError, STATUSES, STALE_MS,
+    create, get, list, approve, claim, addNote, block, done, release, cancel,
+};
