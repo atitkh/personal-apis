@@ -251,4 +251,35 @@ function overleafItems(db, attention) {
     }
 }
 
-module.exports = { flights, places, digests, deadlines, trips, entities, machines, projects, papers };
+// Agent tasks (services/agentTasks.js). Proposed tasks waiting for approval are one attention summary; blocked tasks
+// and stale claims are attention per task; open unclaimed tasks are one info summary under `upcoming`. Text has the
+// title (clipped to 80 characters) and the claimer's name only: never the brief, notes or results.
+function agentTasks(db, { now } = {}) {
+    const svc = require('./agentTasks');
+    const clock = now ? new Date(now) : new Date();
+    const clip = (s) => (s.length > 80 ? `${s.slice(0, 79)}…` : s);
+    const count = (status) => db.prepare('SELECT COUNT(*) AS n FROM agent_tasks WHERE status = ?').get(status).n;
+    const attention = [];
+    const upcoming = [];
+
+    const proposed = count('proposed');
+    if (proposed) attention.push({ id: 'agent_tasks:proposed', severity: 'attention', text: `${plural(proposed, 'agent task')} waiting for your approval` });
+
+    for (const t of svc.list(db, { status: 'blocked', limit: 200 }, { now: clock })) {
+        attention.push({ id: `agent_tasks:${t.id}:blocked`, severity: 'attention', text: `Blocked: ${clip(t.title)}` });
+    }
+    for (const t of svc.list(db, { stale: true, limit: 200 }, { now: clock })) {
+        attention.push({
+            id: `agent_tasks:${t.id}:stale:${t.claimed_at}`,
+            severity: 'attention',
+            text: `Stale claim: ${clip(t.title)} (claimed by ${t.claimed_by})`,
+        });
+    }
+
+    const open = count('open');
+    if (open) upcoming.push({ id: 'agent_tasks:open', severity: 'info', text: `${plural(open, 'open agent task')} unclaimed` });
+
+    return { attention, upcoming };
+}
+
+module.exports = { flights, places, digests, deadlines, trips, entities, machines, projects, papers, agentTasks };

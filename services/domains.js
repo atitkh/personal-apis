@@ -149,6 +149,7 @@ const REGISTRY = {
         storage: 'db',
         defaultEnabled: true,
         stats: (db) => require('./agentTasks').stats(db),
+        briefing: (db, o) => require('./briefingHooks').agentTasks(db, o),
     },
 };
 

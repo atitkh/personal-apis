@@ -15,6 +15,7 @@ import { STATUSES } from './Projects';
 import { ActivityPanel, Activity } from './ProjectTools';
 
 interface Detail {
+  id?: number;
   aliases?: string[];
   slug: string;
   title: string;
@@ -256,6 +257,7 @@ function ProjectView({ slug }: { slug: string }) {
                 </Row>
               ))}
             </Block>
+            <ProjectAgentTasks projectId={p.id} />
           </Stack>
         </Grid.Col>
       </Grid>
@@ -272,6 +274,31 @@ function ProjectView({ slug }: { slug: string }) {
         </Stack>
       </Modal>
     </Stack>
+  );
+}
+
+type AgentTaskRow = { id: number; title: string; status: string };
+const ACTIVE_TASK_STATUSES = ['proposed', 'open', 'claimed', 'blocked'];
+
+// Agent tasks on this project that are not done or cancelled. Titles are shown as plain text.
+function ProjectAgentTasks({ projectId }: { projectId?: number }) {
+  const tasks = useQuery({
+    queryKey: ['agent-tasks', 'project', projectId],
+    queryFn: () => api<{ tasks: AgentTaskRow[] }>(`/agent-tasks?project_id=${projectId}&limit=200`),
+    enabled: projectId != null,
+  });
+  const active = (tasks.data?.tasks ?? []).filter((t) => ACTIVE_TASK_STATUSES.includes(t.status));
+  return (
+    <SectionCard h="auto" title="Agent tasks">
+      {tasks.isError && <Text size="sm" c="red">Could not load agent tasks.</Text>}
+      {!tasks.isError && !tasks.isLoading && active.length === 0 && <Text size="sm" c="dimmed">None</Text>}
+      <Stack gap="xs">
+        {active.map((t) => (
+          <Text key={t.id} size="sm">{t.title} <Text span size="xs" c="dimmed">· {t.status}</Text></Text>
+        ))}
+      </Stack>
+      <Anchor component={Link} to="/agent-tasks" size="sm">All agent tasks</Anchor>
+    </SectionCard>
   );
 }
 
