@@ -83,3 +83,21 @@ test('a source that fails leaves a warning and the others still show', async () 
 test('unknown project is a 404', async () => {
     await agent.get('/admin/api/projects/nope-nope/activity').set(H).expect(404);
 });
+
+describe('since: only what changed after a time', () => {
+    test('a time in the future returns nothing; a time before the first change returns everything; a bad time is refused', () => {
+        const d = conn();
+        const all = feedMod.feed(d, 'demo-project', { limit: 200 }).entries;
+        expect(all.length).toBeGreaterThan(0);
+        expect(feedMod.feed(d, 'demo-project', { since: '2999-01-01T00:00:00Z' }).entries).toEqual([]);
+        expect(feedMod.feed(d, 'demo-project', { since: '2000-01-01T00:00:00Z' }).entries.length).toBe(all.length);
+        expect(() => feedMod.feed(d, 'demo-project', { since: 'last tuesday' })).toThrow(/ISO time/);
+    });
+    test('the filter keeps only entries newer than the time and never shows the brief', () => {
+        const d = conn();
+        const mid = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+        const recent = feedMod.feed(d, 'demo-project', { since: mid });
+        for (const e of recent.entries) expect(Date.parse(e.at)).toBeGreaterThan(Date.parse(mid));
+        expect(JSON.stringify(recent)).not.toContain('PRIVATE BRIEF');
+    });
+});

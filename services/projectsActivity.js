@@ -65,15 +65,29 @@ const SOURCES = [
     { kind: 'task', label: 'Agent tasks', run: taskEntries },
 ];
 
-function feed(db, ref, { limit } = {}) {
+// `since` (an ISO time, optional): only entries after it. Entries are the same as the full feed; this is a filter, not a new source.
+function sinceTime(since) {
+    if (since == null || since === '') return null;
+    const t = Date.parse(String(since));
+    if (!Number.isFinite(t)) { const e = new Error('since must be an ISO time, for example 2026-12-10T08:00:00Z'); e.code = 'bad_since'; e.status = 400; throw e; }
+    return t;
+}
+
+function feed(db, ref, { limit, since } = {}) {
     const row = projects.need(db, ref);
     const n = Math.min(Math.max(parseInt(limit, 10) || LIMIT_DEFAULT, 1), LIMIT_MAX);
+    const cut = sinceTime(since);
     const out = [];
     const warnings = [];
     for (const src of SOURCES) {
-        try { out.push(...src.run(db, row, n)); } catch (e) { warnings.push(`${src.label} is unavailable: ${e.message}`); }
+        try { out.push(...src.run(db, row, cut == null ? n : LIMIT_MAX)); } catch (e) { warnings.push(`${src.label} is unavailable: ${e.message}`); }
     }
     out.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
+    if (cut != null) {
+        const kept = out.filter((e) => (Date.parse(e.at) || 0) > cut);
+        out.length = 0;
+        out.push(...kept);
+    }
     const counts = Object.fromEntries(KINDS.map((k) => [k, out.filter((e) => e.kind === k).length]));
     return { slug: row.slug, entries: out.slice(0, n), counts, ...(warnings.length ? { warnings } : {}) };
 }
