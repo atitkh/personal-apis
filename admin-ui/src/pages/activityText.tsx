@@ -43,8 +43,8 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const strong = (text: ReactNode) => <strong>{text}</strong>;
 // Records written by an agent over MCP link to their list when a route exists.
-const taskRef = (d: D) => <Anchor href="/agent-tasks" size="sm">{d.title ? String(d.title) : d.id ? `task #${d.id}` : 'a task'}</Anchor>;
-const slugRef = (slug?: string) => (slug ? <Anchor href={`/papers/${slug}`} size="sm">{slug}</Anchor> : 'a paper');
+const taskRef = (d: D) => <Anchor href="#/agent-tasks" size="sm">{d.title ? String(d.title) : d.id ? `task #${d.id}` : 'a task'}</Anchor>;
+const slugRef = (slug?: string) => (slug ? <Anchor href={`#/papers/${slug}`} size="sm">{slug}</Anchor> : 'a paper');
 const actorName = (actor: string) => (actor === 'admin' ? ADMIN_NAME : actor);
 const dayLabel = (day: string, opts: Intl.DateTimeFormatOptions) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, opts);
 const noteWhat = (d: D) => (d.kind && d.kind !== 'note' ? `a ${d.kind} note` : 'a note');
@@ -57,8 +57,8 @@ function readableScope(s: string) {
   return `${DOMAIN_TITLE[domain] || cap(domain)} ${action === '*' ? 'everything' : action.replace(/-/g, ' ')}`;
 }
 // Pages not ported yet open in the old admin.
-const old = (path: string, text: ReactNode) => <Anchor href={`/admin/#/${path}`} inherit>{text}</Anchor>;
-const keyRef = (d: D) => (d && d.id ? old(`keys/${d.id}`, d.name || 'a key') : strong((d && d.name) || 'a key'));
+const old = (path: string, text: ReactNode) => <Anchor href={`#/${path}`} inherit>{text}</Anchor>;
+const keyRef = (d: D) => (d && d.id ? old(`Keys`, d.name || 'a key') : strong((d && d.name) || 'a key'));
 function keyChanges(d: D) {
   const parts: string[] = [];
   if (d && d.renamed_from) parts.push(`renamed from ${d.renamed_from}`);
@@ -68,7 +68,7 @@ function keyChanges(d: D) {
 }
 function placeRef(d: D, { gone = false } = {}) {
   const label = d && d.label ? d.label : 'a place';
-  return d && d.id && !gone ? old(`places/${d.id}`, label) : strong(label);
+  return d && d.id && !gone ? old(`Places`, label) : strong(label);
 }
 const ruleWord = (d: D) => `a ${RULE_NAME[d.rule_type] || 'rule'}${RULE_NAME[d.rule_type] ? ' rule' : ''}`;
 function digestRef(d: D) {
