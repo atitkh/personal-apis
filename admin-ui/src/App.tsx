@@ -11,6 +11,7 @@ const ProjectDetail = lazy(() => import('./pages/ProjectDetail').then((m) => ({ 
 const Papers = lazy(() => import('./pages/Papers').then((m) => ({ default: m.Papers })));
 const PaperDetail = lazy(() => import('./pages/PaperDetail').then((m) => ({ default: m.PaperDetail })));
 const Deadlines = lazy(() => import('./pages/Deadlines').then((m) => ({ default: m.Deadlines })));
+const AgentTasks = lazy(() => import('./pages/AgentTasks').then((m) => ({ default: m.AgentTasks })));
 const Flights = lazy(() => import('./pages/Flights').then((m) => ({ default: m.Flights })));
 const Trips = lazy(() => import('./pages/Trips').then((m) => ({ default: m.Trips })));
 const Preferences = lazy(() => import('./pages/Preferences').then((m) => ({ default: m.Preferences })));
@@ -50,6 +51,7 @@ export function App() {
         <Route path="/digests/:a/:b" element={<LegacyRecord domain="digests" />} />
         <Route path="/lifelog/:a/:b?" element={<LegacyRecord domain="lifelog" />} />
         <Route path="/deadlines" element={<Deadlines />} />
+        <Route path="/agent-tasks" element={<AgentTasks />} />
         <Route path="/flights" element={<Flights />} />
         <Route path="/trips" element={<Trips />} />
         <Route path="/Agents" element={<Agents />} />

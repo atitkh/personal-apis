@@ -1,4 +1,4 @@
-import { IconDeviceDesktop, IconTopologyStar3, IconUsers, IconActivity, IconChartBar, IconBriefcase, IconKey, IconPlugConnected, IconRobot, IconAdjustments, IconBook2, IconCalendarDue, IconLuggage, IconPlane, IconMapPin, IconListDetails, IconNotebook, IconNotes, IconFolders, IconLayoutDashboard, IconSettings } from '@tabler/icons-react';
+import { IconListCheck, IconDeviceDesktop, IconTopologyStar3, IconUsers, IconActivity, IconChartBar, IconBriefcase, IconKey, IconPlugConnected, IconRobot, IconAdjustments, IconBook2, IconCalendarDue, IconLuggage, IconPlane, IconMapPin, IconListDetails, IconNotebook, IconNotes, IconFolders, IconLayoutDashboard, IconSettings } from '@tabler/icons-react';
 
 export const NAV_GROUPS = [
   {
@@ -14,6 +14,7 @@ export const NAV_GROUPS = [
     items: [
       { to: '/projects', label: 'Projects', icon: IconFolders },
       { to: '/papers', label: 'Papers', icon: IconBook2 },
+      { to: '/agent-tasks', label: 'Agent tasks', icon: IconListCheck },
       { to: '/machines', label: 'Machines', icon: IconDeviceDesktop },
       { to: '/portfolio', label: 'Portfolio', icon: IconBriefcase },
     ],
