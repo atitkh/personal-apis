@@ -51,7 +51,7 @@ describe('scopes and modes', () => {
         expect(await actionsOf('editor', 'paper_files')).toEqual(['changes', 'check', 'diff', 'history', 'read', 'search', 'status', 'tree', 'view']);
         domains.setMcpMode(db.get(), 'papers', 'write', 'test');
         expect(await actionsOf('editor', 'papers')).toEqual(['activity', 'edit', 'get', 'get_context', 'list', 'locate', 'log', 'note', 'publish_now', 'sync', 'sync_status']);
-        expect(await actionsOf('editor', 'paper_files')).toEqual(['changes', 'check', 'delete', 'diff', 'edit', 'history', 'move', 'read', 'restore', 'search', 'status', 'tree', 'view', 'write']);
+        expect(await actionsOf('editor', 'paper_files')).toEqual(['changes', 'check', 'delete', 'diff', 'edit', 'history', 'move', 'read', 'restore', 'search', 'status', 'tree', 'upload_url', 'view', 'write']);
         expect(await actionsOf('reader', 'paper_files')).toEqual(['changes', 'check', 'diff', 'history', 'read', 'search', 'status', 'tree', 'view']);
         expect(await actionsOf('write-only', 'papers')).toBeNull();
         expect(await actionsOf('other', 'papers')).toBeNull();

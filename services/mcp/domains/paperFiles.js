@@ -4,6 +4,7 @@
 // key; delete and move are commits too and can be restored. Needs papers:read for reading and papers:agent-write (and the domain in write mode)
 // for changes. The audit row (mcp_call) never holds paths, arguments or content.
 const papers = require('../../papers');
+const uploadLinks = require('../../uploadLinks');
 const papersGit = require('../../papersGit');
 const auto = require('../../papersOverleafAuto');
 const papersCheck = require('../../papersCheck');
@@ -45,6 +46,7 @@ module.exports = {
         history: { scope: 'papers:read', describe: 'history: the git commits that touched a file (paper, path; limit 1-100, default 20): commit, author, time, subject' },
         diff: { scope: 'papers:read', describe: 'diff: with against (unpublished | commit:<sha> | last) the unified diff of one file (paper, path) against the Overleaf mirror or a commit; otherwise what changed in a file (paper, path) between two commits (from, to; to defaults to the working version) or, with neither, in the last commit that touched it' },
         edit: { scope: 'papers:agent-write', write: true, describe: 'edit: change a text file with exact replacements (paper, path, expected_sha256 from read, replacements [{old, new}], optional message = the commit message). Each old text must match exactly once or nothing is written (the error lists candidates); one commit by your key' },
+        upload_url: { scope: 'papers:agent-write', write: true, describe: 'upload_url: add or replace a binary file without sending it through this tool (paper, path = context/docs/<name> or paper/<folder>/<image or pdf>; optional description for context/docs, overwrite). Returns a one-time curl command (10 minutes, 25 MB): run it with your file. context/docs takes png, jpg, gif, webp, pdf, docx, pptx, xlsx and text files; paper/ takes images and PDFs, which reach Overleaf with the next publish' },
         write: { scope: 'papers:agent-write', write: true, describe: 'write: create a file (create = true) or replace a whole file (expected_sha256 from read) with content (text, at most 2 MB); optional message. One commit by your key' },
         move: { scope: 'papers:agent-write', write: true, describe: 'move: rename or move a file inside the paper folder (paper, path, to); git mv, one commit' },
         delete: { scope: 'papers:agent-write', write: true, describe: 'delete: remove a file or folder (paper, path, confirm = true). It is a git commit: history finds the version before it and restore brings it back' },
@@ -54,10 +56,14 @@ module.exports = {
     input(z, actions) {
         const shape = {};
         const has = (...names) => names.some((n) => actions.includes(n));
-        const files = ['tree', 'read', 'view', 'search', 'check', 'changes', 'history', 'diff', 'edit', 'write', 'move', 'delete', 'restore'];
+        const files = ['upload_url', 'tree', 'read', 'view', 'search', 'check', 'changes', 'history', 'diff', 'edit', 'write', 'move', 'delete', 'restore'];
         if (has(...files)) shape.paper = z.string().max(40).optional().describe('the paper slug (or _shared); search without it covers all papers');
         if (has(...files)) shape.slug = z.string().max(40).optional().describe('same as paper (the name the papers tool uses)');
-        if (has('tree', 'read', 'view', 'search', 'history', 'diff', 'edit', 'write', 'move', 'delete', 'restore')) shape.path = z.string().max(400).optional().describe('path relative to the paper folder, like paper/main.tex (tree/search: a folder or file inside it)');
+        if (has('upload_url', 'tree', 'read', 'view', 'search', 'history', 'diff', 'edit', 'write', 'move', 'delete', 'restore')) shape.path = z.string().max(400).optional().describe('path relative to the paper folder, like paper/main.tex (tree/search: a folder or file inside it)');
+        if (has('upload_url')) {
+            shape.description = z.string().max(300).optional().describe('upload_url: the INDEX.md line for a context/docs file');
+            shape.overwrite = z.boolean().optional().describe('upload_url: replace the file if it exists');
+        }
         if (has('tree')) shape.depth = z.number().int().min(1).max(20).optional().describe('tree: how many levels (default all)');
         if (has('read')) {
             shape.from_line = z.number().int().min(1).optional().describe('read: first line of the window');
@@ -115,6 +121,14 @@ module.exports = {
             }
             case 'read':
                 return withWarnings({ paper: args.paper, ...papersGit.readFile(cfg, baseOf(args.paper), need(args.path, 'a path'), { from_line: args.from_line, lines: args.lines, max_bytes: args.max_bytes }) });
+            case 'upload_url': {
+                const slug = papers.need(db, need(args.paper, 'a paper (slug)')).slug;
+                const l = uploadLinks.issue(key, { slug, path: need(args.path, 'a path'), description: args.description, overwrite: args.overwrite });
+                const url = `${require('../../oauth').publicUrl() || 'http://localhost:3000'}/hub/upload`;
+                return withWarnings({ paper: slug, path: l.path, expires_at: new Date(l.expires).toISOString(), max_mb: uploadLinks.FILE_MAX / 1024 / 1024,
+                    curl: `curl -sS -X PUT -H 'X-Upload-Token: ${l.token}' -T '<your file>' '${url}'`,
+                    note: 'Replace <your file> with the local path. The link works once; the answer is JSON with the commit.' });
+            }
             case 'view': {
                 const v = papersGit.viewImage(cfg, baseOf(args.paper), need(args.path, 'a path'));
                 const { data, ...meta } = v;
