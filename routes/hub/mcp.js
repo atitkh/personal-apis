@@ -53,7 +53,7 @@ router.post('/', async (req, res) => {
     res.on('finish', finish);
     res.on('close', finish);
     try {
-        server = registry.buildServer(db.get(), key, (id, outcome) => outcomes.set(String(id), outcome));
+        server = registry.buildServer(db.get(), key, (id, outcome) => outcomes.set(String(id), outcome), req.ip);
         transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
         await server.connect(transport);
         await transport.handleRequest(req, res, req.body);

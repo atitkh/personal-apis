@@ -34,6 +34,7 @@ router.put('/', (req, res) => {
             const slug = papers.need(db.get(), grant.slug).slug;
             const out = await links.store(cfg, papersGit.paperDir(cfg, slug), grant, req.body, key.name);
             log(true);
+            try { audit.recordKey(db.get(), key, 'paper_file_uploaded', { slug, path: out.path, via: 'upload' }, req.ip); } catch (e) { console.error('upload audit failed:', e.message); }
             res.status(201).json({ paper: slug, ...out });
         } catch (e) {
             const known = typeof e.code === 'string' && typeof e.status === 'number' && e.status < 500;

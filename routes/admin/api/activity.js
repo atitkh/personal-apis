@@ -11,8 +11,8 @@ const ACTIVITY_TYPES = {
     backups: ['backup_run', 'backup_failed', 'backup_verified'],
     settings: ['setting_changed'],
     domains: ['domain_enabled', 'domain_disabled', 'domain_mcp_changed'],
-    digests: ['digest_edited', 'digest_restored', 'digest_deleted'],
-    places: ['place_created', 'place_updated', 'place_restored', 'place_deleted', 'place_rule_added', 'place_rule_updated', 'place_rule_removed',
+    digests: ['digest_published', 'digest_edited', 'digest_restored', 'digest_deleted'],
+    places: ['place_suggestion_filed', 'place_created', 'place_updated', 'place_restored', 'place_deleted', 'place_rule_added', 'place_rule_updated', 'place_rule_removed',
         'place_suggestion_accepted', 'place_suggestion_dismissed', 'place_suggestion_deleted'],
     flights: ['flight_created', 'flight_updated', 'flight_restored', 'trip_created', 'trip_updated', 'flight_settings_changed',
         'flight_candidate_filed', 'flight_candidate_accepted', 'flight_candidate_dismissed', 'flight_refreshed', 'flight_observed', 'flight_sources_changed',
@@ -21,14 +21,17 @@ const ACTIVITY_TYPES = {
     trips: ['trip_created', 'trip_updated', 'trip_restored', 'trip_flight_linked', 'trip_flight_unlinked', 'trip_deleted',
         'trip_item_added', 'trip_item_updated', 'trip_item_removed', 'trip_suggestion_accepted', 'trip_suggestion_dismissed', 'trip_suggestions_restored'],
     preferences: ['preference_set', 'preference_updated', 'preference_unset', 'preference_restored', 'preference_deleted'],
-    entities: ['entity_created', 'entity_updated', 'entity_restored', 'entity_deleted'],
+    entities: ['entity_suggested', 'entity_created', 'entity_updated', 'entity_restored', 'entity_deleted'],
     projects: ['project_created', 'project_updated', 'project_logged', 'project_restored', 'project_deleted', 'projects_imported', 'project_refreshed', 'projects_refreshed',
         'project_category_created', 'project_category_renamed', 'project_category_reordered', 'project_category_deleted'],
-    machines: ['machine_updated', 'machine_restored'],
-    papers: ['paper_created', 'paper_updated', 'paper_logged', 'paper_restored', 'paper_deleted', 'papers_synced'],
+    machines: ['machine_created', 'machine_updated', 'machine_restored'],
+    papers: ['paper_published', 'paper_created', 'paper_updated', 'paper_logged', 'paper_restored', 'paper_deleted', 'papers_synced',
+        'paper_file_uploaded', 'paper_file_written', 'paper_file_edited', 'paper_file_moved', 'paper_file_deleted', 'paper_file_restored'],
+    agent_tasks: ['agent_task_created', 'agent_task_claimed', 'agent_task_noted', 'agent_task_blocked', 'agent_task_done', 'agent_task_released'],
     notes: ['note_created', 'note_updated', 'note_restored', 'note_trashed', 'note_untrashed', 'note_deleted'],
     lifelog: ['lifelog_pushed', 'lifelog_observation_added', 'lifelog_episode_created', 'lifelog_episode_updated', 'lifelog_episode_restored',
         'lifelog_episode_linked', 'lifelog_episode_unlinked', 'lifelog_forgotten', 'lifelog_episode_deleted', 'lifelog_cancelled_deleted'],
+    links: ['link_created', 'link_removed'],
     signins: ['login', 'logout', 'login_failed'],
 };
 
@@ -60,3 +63,4 @@ module.exports = (api, ctx) => {
         res.json({ events, more: rows.length > limit });
     });
 };
+module.exports.ACTIVITY_TYPES = ACTIVITY_TYPES;

@@ -16,6 +16,7 @@ const LOOKS: [RegExp, Icon, string][] = [
   [/^login|^logout/, IconLogin2, 'blue'],
   [/^(key|oauth)_/, IconKey, 'yellow'],
   [/^mcp_/, IconRobot, 'violet'],
+  [/^agent_task_/, IconRobot, 'lime'],
   [/^backup/, IconDatabase, 'teal'],
   [/^domain_/, IconToggleRight, 'orange'],
   [/^digest_/, IconNotebook, 'cyan'],

@@ -24,6 +24,7 @@ const search = require('../search');
 const apiKeys = require('../apiKeys');
 const { version } = require('../../package.json');
 const { DATA_NOTE, MAX_RESULT_CHARS, ToolError, truncMarker } = require('./util');
+const mcpAudit = require('../mcpAudit');
 
 const OVERVIEW_MAX_CHARS = 6000;
 
@@ -125,7 +126,7 @@ function describe(def, actions) {
 
 // A fresh server for one request, holding only what `key` may use. `report(requestId, outcome)` hears how
 // each call ended, for the audit log.
-function buildServer(conn, key, report = () => {}) {
+function buildServer(conn, key, report = () => {}, ip = null) {
     const server = new McpServer({ name: 'personal-hub', version });
 
     if (mayUseGeneral(key, 'hub_overview')) server.registerTool('hub_overview', {
@@ -202,6 +203,7 @@ function buildServer(conn, key, report = () => {}) {
                 }
                 const data = await def.run(args.action, args, { db: live, key });
                 report(extra.requestId, { ok: true });
+                try { mcpAudit.afterWrite({ db: live, key, def, action: args.action, args, data, ip }); } catch (err) { console.error('mcp write audit failed:', err.message); }
                 if (data && data.__mcpContent) return { content: data.__mcpContent }; // a tool that returns an image
                 return textResult(data, def.untrusted, def.maxResultChars);
             } catch (err) {
