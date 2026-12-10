@@ -236,7 +236,13 @@ function cancel(db, id, text, caller, { now } = {}) {
     return get(db, id, { now });
 }
 
+// Counts for the hub overview: tasks not yet done or cancelled.
+function stats(db) {
+    const n = db.prepare("SELECT COUNT(*) AS n FROM agent_tasks WHERE status IN ('proposed', 'open', 'claimed', 'blocked')").get().n;
+    return { records: n, label: n === 1 ? 'open task' : 'open tasks' };
+}
+
 module.exports = {
-    AgentTaskError, STATUSES, STALE_MS,
+    AgentTaskError, stats, STATUSES, STALE_MS,
     create, get, list, approve, claim, addNote, block, done, release, cancel,
 };

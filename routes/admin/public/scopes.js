@@ -147,6 +147,15 @@ export const CATALOGUE = [
         ],
     },
     {
+        domain: 'agent_tasks',
+        title: 'Agent tasks',
+        note: 'Work the agents propose and you approve. An agent claims only open tasks; approving, cancelling and assigning stay with you.',
+        scopes: [
+            { scope: 'agent_tasks:read', label: 'Read', text: 'List and read agent tasks (status, project, machine, claim, log) through the agent endpoint and /hub.' },
+            { scope: 'agent_tasks:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write under Agents, Access). Lets an agent propose a task, claim an open one, note progress, block, release and finish a task it claimed. It cannot approve, cancel or assign.', write: true },
+        ],
+    },
+    {
         domain: 'lifelog',
         title: 'Lifelog',
         note: 'The most private domain: a key with "*" (everything) does not get it. Grant Lifelog: everything or the scopes below on purpose.',

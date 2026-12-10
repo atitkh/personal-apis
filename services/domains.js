@@ -142,6 +142,14 @@ const REGISTRY = {
         defaultEnabled: true,
         stats: (db) => require('./lifelog').stats(db),
     },
+    // Work the agents propose and Atit approves (services/agentTasks.js, migration 041). Agent tool services/mcp/domains/agentTasks.js.
+    agent_tasks: {
+        title: 'Agent tasks',
+        sensitivity: 'private',
+        storage: 'db',
+        defaultEnabled: true,
+        stats: (db) => require('./agentTasks').stats(db),
+    },
 };
 
 const names = () => Object.keys(REGISTRY);
