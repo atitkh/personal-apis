@@ -21,6 +21,7 @@ function flights(db, { now, days }) {
         attention.push({
             id: 'flights:candidates:pending',
             severity: 'attention',
+            count: found,
             text: `${plural(found, 'found flight')} ${found === 1 ? 'waits' : 'wait'} for review`,
         });
     }
@@ -61,6 +62,7 @@ function places(db) {
         attention: [{
             id: 'places:suggestions:pending',
             severity: 'attention',
+            count: waiting,
             text: `${plural(waiting, 'spot')} ${waiting === 1 ? 'needs' : 'need'} a name`,
         }],
         upcoming: [],
@@ -163,7 +165,7 @@ function trips(db, { now, days }) {
 function entities(db) {
     const waiting = require('./entitySuggestions').counts(db).pending;
     const attention = [];
-    if (waiting) attention.push({ id: 'entities:suggestions:pending', severity: 'attention', text: `${plural(waiting, 'name')} ${waiting === 1 ? 'waits' : 'wait'} for review in Entities` });
+    if (waiting) attention.push({ id: 'entities:suggestions:pending', severity: 'attention', count: waiting, text: `${plural(waiting, 'name')} ${waiting === 1 ? 'waits' : 'wait'} for review in Entities` });
     return { attention, upcoming: [] };
 }
 
@@ -263,7 +265,7 @@ function agentTasks(db, { now } = {}) {
     const upcoming = [];
 
     const proposed = count('proposed');
-    if (proposed) attention.push({ id: 'agent_tasks:proposed', severity: 'attention', text: `${plural(proposed, 'agent task')} waiting for your approval` });
+    if (proposed) attention.push({ id: 'agent_tasks:proposed', severity: 'attention', count: proposed, text: `${plural(proposed, 'agent task')} waiting for your approval` });
 
     for (const t of svc.list(db, { status: 'blocked', limit: 200 }, { now: clock })) {
         attention.push({ id: `agent_tasks:${t.id}:blocked`, severity: 'attention', text: `Blocked: ${clip(t.title)}` });

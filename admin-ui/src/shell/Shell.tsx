@@ -11,6 +11,7 @@ import {
 } from '@tabler/icons-react';
 import { ReactNode, Suspense, useEffect } from 'react';
 import { Link, NavLink as RouterLink, useLocation } from 'react-router-dom';
+import { CountBadge, DotBadge, useBadges } from './badges';
 import { api } from '../api';
 import { NAV, NAV_GROUPS } from './nav';
 import { Search } from './Search';
@@ -66,6 +67,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   useEffect(() => { close(); }, [pathname, close]);
   // The mobile drawer always shows labels.
+  const badges = useBadges();
   const compact = mini && !opened;
 
   return (
@@ -131,7 +133,8 @@ export function Shell({ children }: { children: ReactNode }) {
                       active={pathname.startsWith(n.to)}
                       aria-label={n.label}
                       label={compact ? undefined : n.label}
-                      leftSection={<n.icon size={19} stroke={1.7} />}
+                      leftSection={compact ? <DotBadge badge={badges[n.to]}><n.icon size={19} stroke={1.7} /></DotBadge> : <n.icon size={19} stroke={1.7} />}
+                      rightSection={compact ? undefined : <CountBadge badge={badges[n.to]} />}
                       styles={compact ? { root: { justifyContent: 'center' }, section: { margin: 0 }, body: { display: 'none' } } : undefined}
                     />
                   </Tooltip>

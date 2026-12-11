@@ -40,6 +40,7 @@ function clean(item, domain) {
         severity: SEVERITIES.includes(item.severity) ? item.severity : 'info',
         text: item.text,
     };
+    if (Number.isInteger(item.count) && item.count > 0) out.count = item.count; // a summary line that stands for several things
     if (typeof item.date === 'string' && item.date) out.date = item.date;
     if (item.ref && item.ref.domain && item.ref.id != null) out.ref = { domain: String(item.ref.domain), id: item.ref.id };
     return out;

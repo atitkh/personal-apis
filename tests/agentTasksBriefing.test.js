@@ -31,7 +31,7 @@ test('proposed tasks are one attention summary', () => {
     tasks.create(conn, { title: 'Tidy the logs' }, BUILDER, { now: OLD });
     tasks.create(conn, { title: 'Index the notes' }, BUILDER, { now: OLD });
     const { attention } = hook();
-    expect(attention).toEqual([{ id: 'agent_tasks:proposed', severity: 'attention', text: '2 agent tasks waiting for your approval' }]);
+    expect(attention).toEqual([{ id: 'agent_tasks:proposed', severity: 'attention', count: 2, text: '2 agent tasks waiting for your approval' }]);
 });
 
 test('a single proposal uses the singular', () => {
