@@ -13,6 +13,7 @@ import { Revision } from '../components/records';
 import { useNavigate } from 'react-router-dom';
 import { STATUSES } from './Projects';
 import { ActivityPanel, Activity } from './ProjectTools';
+import { PublicFields } from './ProjectPublic';
 
 interface Detail {
   id?: number;
@@ -35,6 +36,7 @@ interface Detail {
   deployments: { host?: string | null; url?: string | null; port?: number | null; container?: string | null; note?: string | null }[];
   commands: { label: string; command: string }[];
   categories: string[] | null;
+  date_text: string | null; doi: string | null; image: string | null; video: string | null; links: string[] | null;
   tech: string[] | null;
   activity?: Activity;
 }
@@ -204,6 +206,7 @@ function ProjectView({ slug }: { slug: string }) {
             <EditableText title="Summary" value={p.summary} max={2000} save={save('summary')} />
             <EditableText title="Gotchas" value={p.gotchas} max={4000} save={save('gotchas')} />
             <MarkdownEditor title="Working notes (markdown)" value={p.notes_md ?? null} max={100000} save={save('notes_md')} />
+            <PublicFields p={p} save={saveBody} />
             <MarkdownEditor title="Public page (markdown)" value={p.page_md ?? null} max={100000} save={save('page_md')} />
             <ListEditors p={p} save={saveBody} />
             <ProjectLog slug={slug} />
