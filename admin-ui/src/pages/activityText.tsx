@@ -45,6 +45,15 @@ const strong = (text: ReactNode) => <strong>{text}</strong>;
 // Records written by an agent over MCP link to their list when a route exists.
 const taskRef = (d: D) => <Anchor href="#/agent-tasks" size="sm">{d.title ? String(d.title) : d.id ? `task #${d.id}` : 'a task'}</Anchor>;
 const slugRef = (slug?: string) => (slug ? <Anchor href={`#/papers/${slug}`} size="sm">{slug}</Anchor> : 'a paper');
+// A record as a link in the sentence: its title or slug when the row has one, else its number; plain words when it has neither.
+const rec = (route: string, key: unknown, d: D, noun: string) => (key != null && key !== ''
+  ? <Anchor href={`#/${route}/${key}`} size="sm">{String(d.title || d.name || d.slug || `${noun} #${key}`)}</Anchor>
+  : (d.title || d.name ? strong(String(d.title || d.name)) : `a ${noun}`));
+const proj = (d: D) => rec('projects', d.slug, d, 'project');
+const paper = (d: D) => rec('papers', d.slug, d, 'paper');
+const noteRef = (d: D) => (d.id ? <> <Anchor href={`#/notes/${d.id}`} size="sm">{d.title ? String(d.title) : `#${d.id}`}</Anchor></> : null);
+const machineRef = (d: D) => rec('machines', d.slug || d.id, d, 'machine');
+const entityRef = (d: D) => (d.id ? <> <Anchor href={`#/entities/${d.id}`} size="sm">{d.name ? String(d.name) : `#${d.id}`}</Anchor></> : null);
 const actorName = (actor: string) => (actor === 'admin' ? ADMIN_NAME : actor);
 const dayLabel = (day: string, opts: Intl.DateTimeFormatOptions) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, opts);
 const noteWhat = (d: D) => (d.kind && d.kind !== 'note' ? `a ${d.kind} note` : 'a note');
@@ -103,8 +112,8 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'flight_created': return [who, ' added the flight ', strong(d.flight || 'a flight')];
     case 'flight_updated': return [who, ' changed the flight ', strong(d.flight || 'a flight')];
     case 'flight_restored': return [who, ' restored an older version of the flight ', strong(d.flight || 'a flight')];
-    case 'project_created': return [who, ' added a project'];
-    case 'project_updated': return [who, ' changed a project', d.published === 1 ? ' and published it' : d.published === 0 ? ' and took it off the site' : '', d.fields && d.fields.length ? `: ${d.fields.join(', ')}` : ''];
+    case 'project_created': return [who, ' added the project ', proj(d)];
+    case 'project_updated': return [who, ' changed ', proj(d), d.published === 1 ? ' and published it' : d.published === 0 ? ' and took it off the site' : '', d.fields && d.fields.length ? `: ${d.fields.join(', ')}` : ''];
     case 'agent_task_created': return [who, ' added agent task ', taskRef(d)];
     case 'agent_task_claimed': return [who, ' claimed agent task ', taskRef(d)];
     case 'agent_task_noted': return [who, ' added a note to agent task ', taskRef(d)];
@@ -117,9 +126,9 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'paper_file_moved': return [who, ' moved ', d.path ? strong(d.path) : 'a file', ' in ', slugRef(d.slug)];
     case 'paper_file_deleted': return [who, ' deleted ', d.path ? strong(d.path) : 'a file', ' in ', slugRef(d.slug)];
     case 'paper_file_restored': return [who, ' restored ', d.path ? strong(d.path) : 'a file', ' in ', slugRef(d.slug)];
-    case 'paper_created': return [who, ' added a paper'];
-    case 'paper_updated': return [who, ' changed a paper', d.fields && d.fields.length ? `: ${d.fields.join(', ')}` : ''];
-    case 'paper_logged': return [who, ' added a ', d.type || 'note', ' to a paper log'];
+    case 'paper_created': return [who, ' added the paper ', paper(d)];
+    case 'paper_updated': return [who, ' changed ', paper(d), d.fields && d.fields.length ? `: ${d.fields.join(', ')}` : ''];
+    case 'paper_logged': return [who, ' added a ', d.type || 'note', ' to the log of ', paper(d)];
     case 'paper_restored': return [who, ' restored an earlier version of a paper'];
     case 'paper_deleted': return [who, ' deleted a paper record (the files stay in git)'];
     case 'papers_doc_uploaded': return [who, d.replaced ? ' replaced a context document of a paper' : ' uploaded a context document to a paper'];
@@ -127,9 +136,9 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'papers_overleaf_auto_publish': return [who, ` published ${d.slug || 'a paper'} to Overleaf automatically`];
     case 'papers_overleaf_auto_pull': return [who, ` pulled ${d.files || 0} file(s) for ${d.slug || 'a paper'} from Overleaf automatically`];
     case 'papers_synced': return [who, d.updated ? ' fetched new commits into the Papers-Hub clone' : ' checked the Papers-Hub clone against Gitea'];
-    case 'machine_updated': return [who, ' changed a machine', d.fields && d.fields.length ? `: ${d.fields.join(', ')}` : ''];
+    case 'machine_updated': return [who, ' changed ', machineRef(d), d.fields && d.fields.length ? `: ${d.fields.join(', ')}` : ''];
     case 'machine_restored': return [who, ' restored an earlier version of a machine'];
-    case 'project_logged': return [who, ' added a ', d.type || 'note', ' to a project log'];
+    case 'project_logged': return [who, ' added a ', d.type || 'note', ' to the log of ', proj(d)];
     case 'project_restored': return [who, ' restored an earlier version of a project'];
     case 'project_category_created': return [who, ' added the project category ', strong(d.name || 'a category')];
     case 'project_category_renamed': return [who, ' renamed the project category ', strong(d.from || 'a category'), ' to ', strong(d.name || '?'), d.projects ? ` (${plural(d.projects, 'project')} follow)` : ''];
@@ -184,14 +193,14 @@ export function sentence(e: ActivityEvent): ReactNode[] {
         ? [who, ` deleted ${plural(d.count, 'dismissed found flight')}`]
         : [who, ' deleted the found flight ', strong(d.flight || 'a flight')];
     case 'deadline_deleted': return [who, ' deleted the deadline ', strong(d.title || 'a deadline')];
-    case 'note_created': return [who, ` wrote ${noteWhat(d)}`];
-    case 'note_updated': return [who, ` changed ${noteWhat(d)}${d.fields && d.fields.length ? ` (${d.fields.join(', ')})` : ''}`];
+    case 'note_created': return [who, ` wrote ${noteWhat(d)}`, noteRef(d)];
+    case 'note_updated': return [who, ` changed ${noteWhat(d)}`, noteRef(d), d.fields && d.fields.length ? ` (${d.fields.join(', ')})` : ''];
     case 'note_restored': return [who, ` restored an older version of ${noteWhat(d)}`];
     case 'note_trashed': return [who, ` moved ${noteWhat(d)} to the trash`];
     case 'note_untrashed': return [who, ` put ${noteWhat(d)} back from the trash`];
     case 'note_deleted': return [who, ` deleted ${noteWhat(d)}${d.links ? ` and ${d.links} link${d.links === 1 ? '' : 's'}` : ''}`];
-    case 'entity_created': return [who, ` added ${entityWhat(d)}`];
-    case 'entity_updated': return [who, ` changed ${entityWhat(d)}${d.fields && d.fields.length ? ` (${d.fields.join(', ')})` : ''}`];
+    case 'entity_created': return [who, ` added ${entityWhat(d)}`, entityRef(d)];
+    case 'entity_updated': return [who, ` changed ${entityWhat(d)}`, entityRef(d), d.fields && d.fields.length ? ` (${d.fields.join(', ')})` : ''];
     case 'entity_restored': return [who, ` restored an older version of ${entityWhat(d)}`];
     case 'entity_suggestion_filed': return [who, ` filed ${entityWhat(d)} for review`];
     case 'entity_suggestion_accepted': return [who, ` accepted a suggested ${d.kind || 'entity'}`];
