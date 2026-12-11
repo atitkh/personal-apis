@@ -68,15 +68,22 @@ const textResult = (data, untrusted, max) => ({
     content: [{ type: 'text', text: capResult(`${untrusted ? `${DATA_NOTE}\n` : ''}${JSON.stringify(data, null, 1)}`, max) }],
 });
 
-const errorResult = (code, message) => ({
+const errorResult = (code, message, extra) => ({
     isError: true,
-    content: [{ type: 'text', text: JSON.stringify({ error: code, message }) }],
+    content: [{ type: 'text', text: JSON.stringify({ error: code, message, ...extra }) }],
 });
 
 // Errors meant for the caller (bad input, not found, edited) carry a code; anything else is a bug.
+// What the caller should do next, so it does not guess or repeat the same call.
+function nextStep(code, extra) {
+    if (code === 'exists' && extra && extra.id != null) return { existing_id: extra.id, hint: 'It is already there: get it by existing_id and edit that record. Do not add it again.' };
+    if (code === 'not_found') return { hint: 'Do not guess names or slugs: find the right one with list, locate/find or hub_search.' };
+    return undefined;
+}
+
 function toError(err) {
-    if (err instanceof ToolError) return errorResult(err.code, err.message);
-    if (typeof err.code === 'string' && typeof err.status === 'number' && err.status < 500) return errorResult(err.code, err.message);
+    if (err instanceof ToolError) return errorResult(err.code, err.message, nextStep(err.code, err.extra));
+    if (typeof err.code === 'string' && typeof err.status === 'number' && err.status < 500) return errorResult(err.code, err.message, nextStep(err.code, err.extra));
     console.error('mcp tool error:', err);
     return errorResult('server_error', 'Something went wrong.');
 }

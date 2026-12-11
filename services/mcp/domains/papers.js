@@ -6,7 +6,7 @@ const papers = require('../../papers');
 const papersGit = require('../../papersGit');
 const auto = require('../../papersOverleafAuto');
 const papersOverleaf = require('../../papersOverleaf');
-const { ToolError } = require('../util');
+const { ToolError, changedSince, sinceShape } = require('../util');
 
 const LIST_MAX = 100;
 // get_context is the first call an agent makes, so it stays small: the head of each file (PER_FILE), at most CONTEXT_MAX in all; the rest is read with paper_files.
@@ -48,6 +48,7 @@ module.exports = {
 
     input(z, actions) {
         const shape = {};
+        if (actions.includes('list')) shape.since = sinceShape(z);
         const has = (...names) => names.some((n) => actions.includes(n));
         if (has('list')) {
             shape.limit = z.number().int().min(1).max(LIST_MAX).optional().describe('list: how many');
@@ -84,8 +85,9 @@ module.exports = {
         const need = (v, what) => { if (v == null || v === '') throw new ToolError('bad_request', `The ${action} action needs ${what}.`); return v; };
         switch (action) {
         case 'list': {
-            const r = papers.list(db, { status: args.status, tag: args.tag, project: args.project, q: args.q, limit: args.limit || LIST_MAX });
-            return { count: r.papers.length, total: r.total, papers: r.papers };
+            const r = papers.list(db, { status: args.status, tag: args.tag, project: args.project, q: args.q, limit: args.since ? LIST_MAX : args.limit || LIST_MAX });
+            const c = changedSince(r.papers, args.since, args.limit || LIST_MAX);
+            return { count: c.rows.length, total: c.total == null ? r.total : c.total, papers: c.rows };
         }
         case 'get':
             return papers.getCard(db, need(args.slug, 'a slug'));

@@ -17,6 +17,8 @@ function instructionsFor(visible) { // visible: Map(tool name -> [actions])
     if (can('projects', 'note') || can('papers', 'note')) {
         out.push('Before you finish, without being asked: log what shipped, was decided or is blocked (projects note / papers note), and update next_step and brief if they changed. Project fields hold the context and a task only its own work: add what you had to work out to gotchas or commands. Long designs go in notes.');
     }
+    if (visible.has('preferences')) out.push("Check preferences (area work) before you start: they hold Atit's always and never rules.");
+    out.push('If a call is refused for approval or permission, do not retry it: tell Atit.');
     out.push('Never store passwords, keys or ID numbers here; they belong in the vault.');
     return out.join('\n');
 }

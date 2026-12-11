@@ -24,4 +24,14 @@ function clip(text, max) {
     return { text: `${text.slice(0, max)}\n${truncMarker(max, text.length)}`, truncated: true };
 }
 
-module.exports = { MAX_RESULT_CHARS, MAX_TEXT_CHARS, DATA_NOTE, ToolError, clip, truncMarker };
+// `since` on a list: only rows changed after that time. Call the service with its largest limit, filter here, then cut to `limit`.
+function changedSince(rows, since, limit) {
+    if (since == null || since === '') return { rows, total: null };
+    const cut = Date.parse(String(since));
+    if (!Number.isFinite(cut)) throw new ToolError('bad_since', 'since must be an ISO time, for example 2026-12-10T08:00:00Z');
+    const kept = rows.filter((r) => (Date.parse(r.updated_at) || 0) > cut);
+    return { rows: kept.slice(0, limit), total: kept.length };
+}
+const sinceShape = (z) => z.string().max(40).optional().describe('list: only records changed after this ISO time (e.g. your last look)');
+
+module.exports = { changedSince, sinceShape, MAX_RESULT_CHARS, MAX_TEXT_CHARS, DATA_NOTE, ToolError, clip, truncMarker };

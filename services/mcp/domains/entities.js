@@ -7,7 +7,7 @@ const suggestions = require('../../entitySuggestions');
 const links = require('../../links');
 const nameIndex = require('../../nameIndex');
 const briefing = require('../../briefing');
-const { ToolError } = require('../util');
+const { ToolError, changedSince, sinceShape } = require('../util');
 
 const LIST_MAX = 100;
 
@@ -33,6 +33,7 @@ module.exports = {
 
     input(z, actions) {
         const shape = {};
+        if (actions.includes('list')) shape.since = sinceShape(z);
         const has = (...names) => names.some((n) => actions.includes(n));
         if (has('list', 'add', 'edit', 'find', 'suggest')) shape.kind = z.string().max(20).optional().describe(`${entities.WRITABLE_KINDS.join(', ')}`);
         if (has('list')) {
@@ -54,8 +55,9 @@ module.exports = {
         const need = (v, what) => { if (v == null || v === '') throw new ToolError('bad_request', `The ${action} action needs ${what}.`); return v; };
         switch (action) {
         case 'list': {
-            const r = entities.list(db, { kind: args.kind, q: args.q, limit: args.limit || LIST_MAX });
-            return { count: r.entities.length, total: r.total, entities: r.entities.map(clean) };
+            const r = entities.list(db, { kind: args.kind, q: args.q, limit: args.since ? LIST_MAX : args.limit || LIST_MAX });
+            const c = changedSince(r.entities, args.since, args.limit || LIST_MAX);
+            return { count: c.rows.length, total: c.total == null ? r.total : c.total, entities: c.rows.map(clean) };
         }
         case 'get': {
             // An old paper or project mirror id answers with the record it became and that record's links (migration 038).

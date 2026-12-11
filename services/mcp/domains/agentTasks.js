@@ -6,7 +6,7 @@ const apiKeys = require('../../apiKeys');
 const domains = require('../../domains');
 const projects = require('../../projects');
 const machines = require('../../machines');
-const { ToolError } = require('../util');
+const { ToolError, changedSince, sinceShape } = require('../util');
 
 const LIST_MAX = 100;
 const RESULT_MAX = 200;
@@ -43,6 +43,7 @@ module.exports = {
 
     input(z, actions) {
         const shape = {};
+        if (actions.includes('list')) shape.since = sinceShape(z);
         const has = (...names) => names.some((n) => actions.includes(n));
         if (has('list')) {
             shape.status = z.enum(agentTasks.STATUSES).optional().describe(`list: ${agentTasks.STATUSES.join(', ')}`);
@@ -80,14 +81,17 @@ module.exports = {
         const machineId = (name) => (name == null || name === '' ? null : machines.get(db, name).id);
         const now = {};
         switch (action) {
-            case 'list':
-                return agentTasks.list(db, {
+            case 'list': {
+                const r = agentTasks.list(db, {
                     status: args.status,
                     project_id: projectId(args.project),
                     machine_id: machineId(args.machine),
                     stale: args.stale === true ? true : undefined,
-                    limit: args.limit,
+                    limit: args.since ? 200 : args.limit,
                 }, now);
+                const c = changedSince(r, args.since, args.limit || 200); // list() answers with an array
+                return c.rows;
+            }
             case 'get':
                 return agentTasks.get(db, need(args.id, 'an id'), now);
             case 'add':

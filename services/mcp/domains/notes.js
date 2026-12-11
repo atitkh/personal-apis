@@ -7,7 +7,7 @@ const notes = require('../../notes');
 const search = require('../../search');
 const links = require('../../links');
 const briefing = require('../../briefing');
-const { ToolError, clip } = require('../util');
+const { ToolError, clip, changedSince, sinceShape } = require('../util');
 
 const LIST_MAX = 50;
 const BODY_CLIP = 8000;
@@ -31,6 +31,7 @@ module.exports = {
 
     input(z, actions) {
         const shape = {};
+        if (actions.includes('list')) shape.since = sinceShape(z);
         const has = (...names) => names.some((n) => actions.includes(n));
         if (has('get', 'append', 'edit')) shape.id = z.number().int().positive().optional().describe('get/append/edit: the note id');
         if (has('list', 'add', 'edit')) shape.kind = z.string().max(20).optional().describe('list: only this kind; add/edit: the kind slug (note, daily, inbox, meeting, ...)');
@@ -58,8 +59,9 @@ module.exports = {
         const visible = briefing.visibleDomainsFor(db, key);
         switch (action) {
         case 'list': {
-            const r = notes.list(db, { kind: args.kind, tag: args.tag, q: args.q, pinned: args.pinned, limit: args.limit || LIST_MAX });
-            return { count: r.notes.length, total: r.total, notes: r.notes.map(({ created_at: _c, created_by: _b, ...n }) => n) };
+            const r = notes.list(db, { kind: args.kind, tag: args.tag, q: args.q, pinned: args.pinned, limit: args.since ? LIST_MAX : args.limit || LIST_MAX });
+            const c = changedSince(r.notes, args.since, args.limit || LIST_MAX);
+            return { count: c.rows.length, total: c.total == null ? r.total : c.total, notes: c.rows.map(({ created_at: _c, created_by: _b, ...n }) => n) };
         }
         case 'get': {
             const n = notes.get(db, need(args.id, 'an id'), { visible });

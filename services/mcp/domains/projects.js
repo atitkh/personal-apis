@@ -5,7 +5,7 @@
 // dashboard). The audit row (mcp_call) never holds arguments or results.
 const projects = require('../../projects');
 const projectsGitea = require('../../projectsGitea');
-const { ToolError } = require('../util');
+const { ToolError, changedSince, sinceShape } = require('../util');
 
 const LIST_MAX = 100;
 
@@ -38,8 +38,9 @@ module.exports = {
 
     input(z, actions) {
         const shape = {};
+        if (actions.includes('list')) shape.since = sinceShape(z);
         const has = (...names) => names.some((n) => actions.includes(n));
-        if (has('activity')) shape.since = z.string().max(40).optional().describe('activity: only entries after this ISO time (for example the time of your last look); leave out for the newest entries');
+        if (has('activity')) shape.since = z.string().max(40).optional().describe('activity and list: only what changed after this ISO time (for example your last look); leave out for the newest');
         if (has('activity')) shape.limit = z.number().int().min(1).max(200).optional().describe('activity: how many (default 50, max 200)');
         if (has('list')) {
             shape.is_published = z.number().int().min(0).max(1).optional().describe('list: 1 only published projects, 0 only private ones (a filter; agents cannot publish)');
@@ -103,8 +104,9 @@ module.exports = {
         };
         switch (action) {
         case 'list': {
-            const r = projects.list(db, { status: args.status, published: args.is_published, category: args.category, q: args.q, limit: args.limit || LIST_MAX });
-            return { count: r.projects.length, total: r.total, projects: r.projects.map(({ id: _i, ...p }) => p) };
+            const r = projects.list(db, { status: args.status, published: args.is_published, category: args.category, q: args.q, limit: args.since ? LIST_MAX : args.limit || LIST_MAX });
+            const c = changedSince(r.projects, args.since, args.limit || LIST_MAX);
+            return { count: c.rows.length, total: c.total == null ? r.total : c.total, projects: c.rows.map(({ id: _i, ...p }) => p) };
         }
         case 'categories':
             return require('../../projectCategories').list(db);
