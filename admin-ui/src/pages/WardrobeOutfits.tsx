@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useMemo, useState } from 'react';
 import { api } from '../api';
 import { guard, useDirtyGuard } from '../components/dirty';
+import { CollageEditor } from './CollageEditor';
 import { errorText, Outfit, outfitName, Photo, useAllItems, useOutfits } from './wardrobeShared';
 
 // The outfits tab: a grid of outfits, and a drawer to rename one, change its members and log a wear.
@@ -29,12 +30,9 @@ export function OutfitsTab({ onOpenItem }: { onOpenItem: (id: number) => void })
         {list.map((o) => (
           <UnstyledButton key={o.id} onClick={() => setOpenId(o.id)} style={{ display: 'block', textAlign: 'left', width: '100%' }}>
             <Card withBorder padding="sm" h="100%">
-              <Group gap={6} wrap="nowrap">
-                {o.items.slice(0, 4).map((i) => (
-                  <Box key={i.id} w={56}><Photo name={photos.get(i.id) ?? null} alt={i.name} h={56} /></Box>
-                ))}
-                {o.items.length === 0 && <Text size="sm" c="dimmed">No items yet</Text>}
-              </Group>
+              {o.items.some((i) => photos.get(i.id))
+                ? <img src={`/admin/api/wardrobe/outfits/${o.id}/collage.webp?width=360&v=${encodeURIComponent(o.updated_at ?? '')}`} alt={outfitName(o)} loading="lazy" style={{ width: '100%', aspectRatio: String(o.canvas_ratio || 0.625), objectFit: 'cover', borderRadius: 6, background: '#f7f5f1' }} />
+                : <Group gap={6} wrap="nowrap">{o.items.length === 0 && <Text size="sm" c="dimmed">No items yet</Text>}</Group>}
               <Text fw={500} mt="sm" lineClamp={1}>{outfitName(o)}</Text>
               <Text size="xs" c="dimmed">{o.items.length} {o.items.length === 1 ? 'item' : 'items'} · worn {o.worn_count}×</Text>
             </Card>
@@ -88,7 +86,7 @@ function NewOutfitModal({ opened, onClose, onCreated }: { opened: boolean; onClo
 function OutfitDrawer({ id, onClose, onOpenItem, photos }: { id: number; onClose: () => void; onOpenItem: (id: number) => void; photos: Map<number, string | null> }) {
   const detail = useQuery({ queryKey: ['wardrobe', 'outfit', id], queryFn: () => api<Outfit>(`/wardrobe/outfits/${id}`) });
   return (
-    <Drawer opened onClose={() => guard(onClose)} position="right" size="md" title={detail.data ? outfitName(detail.data) : 'Outfit'}>
+    <Drawer opened onClose={() => guard(onClose)} position="right" size="lg" title={detail.data ? outfitName(detail.data) : 'Outfit'}>
       {detail.isError && <Alert color="red">{errorText(detail.error)}</Alert>}
       {detail.data
         ? <OutfitBody key={`${detail.data.id}:${detail.data.updated_at ?? ''}`} outfit={detail.data} onOpenItem={onOpenItem} photos={photos} />
@@ -140,6 +138,8 @@ function OutfitBody({ outfit, onOpenItem, photos }: { outfit: Outfit; onOpenItem
         <Button loading={wear.isPending} onClick={() => wear.mutate()}>Wore it today</Button>
         <Text size="sm" c="dimmed">Worn {outfit.worn_count} {outfit.worn_count === 1 ? 'time' : 'times'}{outfit.last_worn_on ? `, last on ${outfit.last_worn_on}` : ''}.</Text>
       </Group>
+
+      <CollageEditor outfitId={outfit.id} savedAt={outfit.updated_at ?? ''} />
 
       <Stack gap="xs">
         <Text fw={500} size="sm">Items</Text>

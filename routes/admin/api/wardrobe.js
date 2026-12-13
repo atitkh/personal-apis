@@ -72,6 +72,11 @@ module.exports = (api) => {
         });
     });
 
+    // Where each item sits (saved, or the automatic stack; ?auto=1 gives the automatic stack for all), for the editor.
+    api.get('/wardrobe/outfits/:id/layout', asyncHandler(async (req, res, conn) => {
+        res.json(await wardrobeCollage.layoutOf(conn, idOf(req), { auto: req.query.auto === '1' }));
+    }));
+
     // An outfit drawn as one picture. The key changes whenever its items, places or photos change, so the browser may keep it.
     api.get('/wardrobe/outfits/:id/collage.webp', asyncHandler(async (req, res, conn) => {
         const made = await wardrobeCollage.render(conn, idOf(req), { width: req.query.width });

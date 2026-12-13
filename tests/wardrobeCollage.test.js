@@ -87,6 +87,24 @@ describe('collage', () => {
         expect((await collage.render(conn, o)).key).toBe((await collage.render(conn, o)).key);
     });
 
+    test('layoutOf gives saved places, stacks the rest, and auto replaces all of them', async () => {
+        const a = await item('Red top', 'Shirts', [255, 0, 0]);
+        const b = await item('Green flats', 'Flats', [0, 255, 0]);
+        const bare = wardrobe.createItem(conn, { name: 'No photo' }, ME).id;
+        const o = wardrobe.createOutfit(conn, { items: [a, b, bare] }, ME).id;
+        wardrobe.setOutfitLayout(conn, o, [{ item_id: a, x: 0.4, y: 0.1, w: 0.3, z: 7 }]);
+        const lay = await collage.layoutOf(conn, o);
+        expect(lay.items.map((i) => i.id).sort()).toEqual([a, b].sort());
+        const top = lay.items.find((i) => i.id === a);
+        const shoes = lay.items.find((i) => i.id === b);
+        expect(top).toMatchObject({ x: 0.4, y: 0.1, w: 0.3, z: 7, auto: false });
+        expect(shoes.auto).toBe(true);
+        expect(shoes.y).toBeGreaterThan(0.7);
+        const all = await collage.layoutOf(conn, o, { auto: true });
+        expect(all.items.every((i) => i.auto)).toBe(true);
+        expect(all.items.find((i) => i.id === a).x).not.toBe(0.4);
+    });
+
     test('groupOf reads categories', () => {
         expect(['Sports shoes', 'Jeans', 'Hats', 'Dresses', 'Jackets', 'T-shirts', 'Flats'].map(collage.groupOf))
             .toEqual(['shoes', 'bottom', 'accessory', 'full', 'outer', 'top', 'shoes']);

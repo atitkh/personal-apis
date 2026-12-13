@@ -10,6 +10,9 @@ const wardrobe = require('./wardrobe');
 
 const DEFAULT_RATIO = 0.625;
 const MAX_WIDTH = 1200;
+// Finished pictures by key (the key covers the places and photo names). Oldest dropped first.
+const CACHE = new Map();
+const CACHE_MAX = 200;
 const BACKGROUND = { r: 247, g: 245, b: 241, alpha: 1 };
 
 const GROUPS = [
@@ -72,6 +75,8 @@ async function render(conn, outfitId, { width = 600 } = {}) {
     const W = Math.max(120, Math.min(MAX_WIDTH, Math.round(Number(width) || 600)));
     const ratio = outfit.canvas_ratio || DEFAULT_RATIO;
     const H = Math.round(W / ratio);
+    const key = keyOf(outfit, W);
+    if (CACHE.has(key)) return { buffer: CACHE.get(key), key };
     const loaded = [];
     for (const it of outfit.items) {
         const r = await readItem(conn, it);
@@ -111,7 +116,30 @@ async function render(conn, outfitId, { width = 600 } = {}) {
     }
     const buffer = await sharp({ create: { width: W, height: H, channels: 4, background: BACKGROUND } })
         .composite(fitted).webp({ quality: 85 }).toBuffer();
-    return { buffer, key: keyOf(outfit, W) };
+    CACHE.set(key, buffer);
+    if (CACHE.size > CACHE_MAX) CACHE.delete(CACHE.keys().next().value);
+    return { buffer, key };
 }
 
-module.exports = { render, groupOf, autoPlaces, keyOf };
+// Where every item with a photo sits, for the editor: saved places, or the automatic stack for those without (all of them when
+// auto is true). -> { canvas_ratio, items: [{ id, name, photo, aspect, x, y, w, angle, z, flip, copies, auto }] }. Items without a photo are left out.
+async function layoutOf(conn, outfitId, { auto = false } = {}) {
+    const outfit = wardrobe.getOutfit(conn, outfitId);
+    const ratio = outfit.canvas_ratio || DEFAULT_RATIO;
+    const loaded = [];
+    for (const it of outfit.items) {
+        const r = await readItem(conn, it);
+        if (r) loaded.push({ ...it, aspect: r.aspect });
+    }
+    const stacked = autoPlaces(loaded.filter((i) => auto || i.x == null).map((i) => ({ id: i.id, group: groupOf(i.category), aspect: i.aspect })), ratio);
+    return {
+        canvas_ratio: ratio,
+        items: loaded.map((i) => {
+            const useAuto = auto || i.x == null;
+            const p = useAuto ? stacked.get(i.id) : { x: i.x, y: i.y, w: i.w, angle: i.angle || 0, z: i.z == null ? 0 : i.z };
+            return { id: i.id, name: i.name, photo: i.photo, aspect: i.aspect, ...p, flip: false, copies: useAuto ? [] : i.copies, auto: useAuto };
+        }),
+    };
+}
+
+module.exports = { layoutOf, render, groupOf, autoPlaces, keyOf };
