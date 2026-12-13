@@ -132,7 +132,7 @@ function shape(row) {
 }
 
 function outfitShape(db, row) {
-    const items = db.prepare(`SELECT i.id, i.name, i.category, i.status, i.photo, oi.x, oi.y, oi.w, oi.angle, oi.z FROM wardrobe_outfit_items oi
+    const items = db.prepare(`SELECT i.id, i.name, i.category, i.status, i.photo, oi.x, oi.y, oi.w, oi.angle, oi.z, oi.extra FROM wardrobe_outfit_items oi
         JOIN wardrobe_items i ON i.id = oi.item_id WHERE oi.outfit_id = ? ORDER BY lower(i.name), i.id`).all(row.id);
     return {
         id: row.id,
@@ -142,7 +142,7 @@ function outfitShape(db, row) {
         last_worn_on: row.last_worn_on,
         source: row.source,
         canvas_ratio: row.canvas_ratio,
-        items,
+        items: items.map(({ extra, ...i }) => ({ ...i, copies: extra ? JSON.parse(extra) : [] })),
         created_at: row.created_at,
         updated_at: row.updated_at,
     };
@@ -274,12 +274,24 @@ function setMembership(db, outfitId, ids) {
     // An item that stays keeps its place in the collage.
     const kept = new Map(db.prepare('SELECT * FROM wardrobe_outfit_items WHERE outfit_id = ?').all(outfitId).map((r) => [r.item_id, r]));
     db.prepare('DELETE FROM wardrobe_outfit_items WHERE outfit_id = ?').run(outfitId);
-    const insert = db.prepare(`INSERT INTO wardrobe_outfit_items (outfit_id, item_id, x, y, w, angle, z)
-        VALUES (@outfit_id, @item_id, @x, @y, @w, @angle, @z)`);
+    const insert = db.prepare(`INSERT INTO wardrobe_outfit_items (outfit_id, item_id, x, y, w, angle, z, extra)
+        VALUES (@outfit_id, @item_id, @x, @y, @w, @angle, @z, @extra)`);
     for (const iid of unique) {
         const k = kept.get(iid) || {};
-        insert.run({ outfit_id: outfitId, item_id: iid, x: k.x ?? null, y: k.y ?? null, w: k.w ?? null, angle: k.angle ?? null, z: k.z ?? null });
+        insert.run({ outfit_id: outfitId, item_id: iid, x: k.x ?? null, y: k.y ?? null, w: k.w ?? null, angle: k.angle ?? null, z: k.z ?? null, extra: k.extra ?? null });
     }
+}
+
+const COPIES_MAX = 5;
+function cleanCopies(list) {
+    if (list == null) return [];
+    if (!Array.isArray(list) || list.length > COPIES_MAX) throw bad('bad_layout', `copies must be a list of at most ${COPIES_MAX} places.`, 400, { field: 'copies' });
+    return list.map((c) => ({
+        x: num(c && c.x, 'copies.x', -1, 2), y: num(c && c.y, 'copies.y', -1, 2), w: num(c && c.w, 'copies.w', 0.02, 2),
+        angle: c.angle == null ? 0 : num(c.angle, 'copies.angle', -7, 7),
+        z: c.z == null ? 0 : Math.round(num(c.z, 'copies.z', -1000, 1000)),
+        flip: c.flip === true,
+    }));
 }
 
 const LAYOUT_RATIO = { min: 0.2, max: 5 };
@@ -294,12 +306,14 @@ function setOutfitLayout(db, id, layout, { canvas_ratio } = {}) {
     if (!Array.isArray(layout)) throw bad('bad_layout', 'layout must be a list.', 400, { field: 'layout' });
     return db.transaction(() => {
         const row = needOutfit(db, id);
-        const upd = db.prepare('UPDATE wardrobe_outfit_items SET x = @x, y = @y, w = @w, angle = @angle, z = @z WHERE outfit_id = @o AND item_id = @i');
+        const upd = db.prepare('UPDATE wardrobe_outfit_items SET x = @x, y = @y, w = @w, angle = @angle, z = @z, extra = @extra WHERE outfit_id = @o AND item_id = @i');
         for (const e of layout) {
             const iid = toId(e && e.item_id);
             if (iid == null) throw bad('bad_layout', 'Every layout entry needs an item_id.', 400, { field: 'layout' });
             const clear = e.x == null;
+            const copies = clear ? [] : cleanCopies(e.copies);
             const r = upd.run({
+                extra: copies.length ? JSON.stringify(copies) : null,
                 o: row.id, i: iid,
                 x: clear ? null : num(e.x, 'x', -1, 2),
                 y: clear ? null : num(e.y, 'y', -1, 2),

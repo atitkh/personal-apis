@@ -59,4 +59,23 @@ describe('outfit layout', () => {
         expect(place(o, a)).toMatchObject({ x: 0.1, y: 0.2, w: 0.5, z: 3 });
         expect(place(o, c)).toMatchObject({ x: null });
     });
+
+    test('an item can have copies (a pair of shoes) that survive a membership change', () => {
+        const a = item('Boots'); const b = item('Coat');
+        const o = outfit([a, b]);
+        const pair = [{ x: 0.5, y: 0.8, w: 0.3, flip: true }];
+        wardrobe.setOutfitLayout(conn, o, [{ item_id: a, x: 0.1, y: 0.8, w: 0.3, copies: pair }]);
+        expect(place(o, a).copies).toEqual([{ x: 0.5, y: 0.8, w: 0.3, angle: 0, z: 0, flip: true }]);
+        wardrobe.setOutfitItems(conn, o, [a]);
+        expect(place(o, a).copies).toHaveLength(1);
+        wardrobe.setOutfitLayout(conn, o, [{ item_id: a, x: null }]);
+        expect(place(o, a).copies).toEqual([]);
+    });
+
+    test('bad copies are refused', () => {
+        const a = item('Boots');
+        const o = outfit([a]);
+        expect(code(() => wardrobe.setOutfitLayout(conn, o, [{ item_id: a, x: 0, y: 0, w: 0.3, copies: [{ x: 'a', y: 0, w: 0.3 }] }]))).toBe('bad_layout');
+        expect(code(() => wardrobe.setOutfitLayout(conn, o, [{ item_id: a, x: 0, y: 0, w: 0.3, copies: Array(6).fill({ x: 0, y: 0, w: 0.3 }) }]))).toBe('bad_layout');
+    });
 });

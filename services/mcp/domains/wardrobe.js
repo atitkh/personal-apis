@@ -2,6 +2,7 @@
 // work and services/wardrobePhotos.js holds the photos. `get` says whether an item has a photo (has_photo) and never returns the photo
 // bytes; `view` returns the photo as an image. No delete and no photo upload over MCP (later).
 const fs = require('fs');
+const wardrobeCollage = require('../../wardrobeCollage');
 const wardrobe = require('../../wardrobe');
 const wardrobePhotos = require('../../wardrobePhotos');
 const { ToolError, changedSince, sinceShape, DATA_NOTE } = require('../util');
@@ -33,6 +34,7 @@ module.exports = {
         get: { scope: 'wardrobe:read', describe: 'get: one item (id) with the outfits it is in and has_photo (true when it has a photo; the photo itself comes from view)' },
         outfits: { scope: 'wardrobe:read', describe: 'outfits: outfits by name (q = words in name or notes; limit 1-200, default 50)' },
         outfit: { scope: 'wardrobe:read', describe: 'outfit: one outfit (id) with its items' },
+        collage: { scope: 'wardrobe:read', describe: 'collage: an outfit drawn as one picture from its items\' current photos (id = the outfit id; optional width, 200 to 1000): the image itself comes back (WebP)' },
         view: { scope: 'wardrobe:read', describe: 'view: an item photo (id): the image itself comes back (WebP). It fails when the item has no photo' },
         add: { scope: 'wardrobe:agent-write', write: true, describe: 'add: file a new active item (name; optional category, colours, occasions, fabrics, tags, size, brand, price, notes)' },
         edit: { scope: 'wardrobe:agent-write', write: true, describe: 'edit: change fields of an item (id; any of name, category, colours, occasions, fabrics, tags, size, brand, price, notes). Each change is kept as a revision' },
@@ -40,7 +42,7 @@ module.exports = {
         restore: { scope: 'wardrobe:agent-write', write: true, describe: 'restore: put a retired item back on the default list (id; optional note)' },
         add_outfit: { scope: 'wardrobe:agent-write', write: true, describe: 'add_outfit: create an outfit (name; optional notes; items = a list of item ids)' },
         set_outfit_items: { scope: 'wardrobe:agent-write', write: true, describe: 'set_outfit_items: replace the items of an outfit (id; items = the full list of item ids, [] empties it)' },
-        arrange: { scope: 'wardrobe:agent-write', write: true, describe: 'arrange: save where the items sit in an outfit collage (id; layout = [{item_id, x, y, w, angle?, z?}], x y w as fractions of the canvas, x null puts an item back on the automatic stack)' },
+        arrange: { scope: 'wardrobe:agent-write', write: true, describe: 'arrange: save where the items sit in an outfit collage (id; layout = [{item_id, x, y, w, angle?, z?, copies?: [{x,y,w,angle?,z?,flip?}] for a second shoe etc}], x y w as fractions of the canvas, x null puts an item back on the automatic stack)' },
         wear: { scope: 'wardrobe:agent-write', write: true, describe: 'wear: log a wear of one item or one outfit (item_id or outfit_id, not both; optional worn_on YYYY-MM-DD, default today; note). An outfit wear also counts each of its items' },
     },
 
@@ -59,7 +61,7 @@ module.exports = {
             shape.q = z.string().max(200).optional().describe('list, outfits: words to look for');
             shape.limit = z.number().int().min(1).max(LIST_MAX).optional().describe(`list, outfits: how many (1-${LIST_MAX})`);
         }
-        if (has('get', 'outfit', 'view', 'edit', 'retire', 'restore', 'set_outfit_items', 'arrange')) shape.id = z.number().int().positive().optional().describe('the item id, or the outfit id for outfit and set_outfit_items');
+        if (has('get', 'outfit', 'view', 'edit', 'retire', 'restore', 'set_outfit_items', 'arrange', 'collage')) shape.id = z.number().int().positive().optional().describe('the item id, or the outfit id for outfit and set_outfit_items');
         if (has('add', 'edit')) {
             shape.name = z.string().max(120).optional().describe('add, edit: the item name');
             shape.category = z.string().max(40).optional().describe('add, edit: category, like jacket or shoes');
@@ -79,11 +81,13 @@ module.exports = {
         if (has('add_outfit', 'set_outfit_items')) {
             shape.items = z.array(z.number().int().positive()).max(wardrobe.OUTFIT_ITEMS_MAX).optional().describe('add_outfit, set_outfit_items: item ids');
         }
+        if (has('collage')) shape.width = z.number().int().min(200).max(1000).optional().describe('collage: picture width in pixels (default 600)');
         if (has('arrange')) {
             shape.layout = z.array(z.object({
                 item_id: z.number().int().positive(),
                 x: z.number().nullable().optional(), y: z.number().nullable().optional(), w: z.number().nullable().optional(),
                 angle: z.number().nullable().optional(), z: z.number().int().nullable().optional(),
+                copies: z.array(z.object({ x: z.number(), y: z.number(), w: z.number(), angle: z.number().optional(), z: z.number().int().optional(), flip: z.boolean().optional() })).max(5).optional(),
             })).max(wardrobe.OUTFIT_ITEMS_MAX).optional().describe('arrange: the places, one per item');
         }
         if (has('retire', 'restore')) shape.note = z.string().max(200).optional().describe('retire, restore: why');
@@ -120,6 +124,14 @@ module.exports = {
                 return guard(() => wardrobe.listOutfits(db, { q: args.q, limit: args.limit }));
             case 'outfit':
                 return guard(() => wardrobe.getOutfit(db, need(args.id, 'an id')));
+            case 'collage': {
+                const outfit = guard(() => wardrobe.getOutfit(db, need(args.id, 'an id')));
+                const made = await wardrobeCollage.render(db, outfit.id, { width: Math.min(1000, args.width || 600) });
+                return { __mcpContent: [
+                    { type: 'text', text: `${DATA_NOTE}\n${JSON.stringify({ id: outfit.id, name: outfit.name, mime: 'image/webp' })}` },
+                    { type: 'image', data: made.buffer.toString('base64'), mimeType: 'image/webp' },
+                ] };
+            }
             case 'view': {
                 const item = guard(() => wardrobe.getItem(db, need(args.id, 'an id')));
                 const file = item.photo ? wardrobePhotos.pathFor(db, item.photo) : null;

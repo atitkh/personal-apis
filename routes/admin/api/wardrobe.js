@@ -1,6 +1,7 @@
 const express = require('express');
 const fs = require('fs');
 const db = require('../../../db');
+const wardrobeCollage = require('../../../services/wardrobeCollage');
 const wardrobe = require('../../../services/wardrobe');
 const wardrobePhotos = require('../../../services/wardrobePhotos');
 const { HubError } = require('../../../services/errors');
@@ -70,6 +71,15 @@ module.exports = (api) => {
             res.send(data);
         });
     });
+
+    // An outfit drawn as one picture. The key changes whenever its items, places or photos change, so the browser may keep it.
+    api.get('/wardrobe/outfits/:id/collage.webp', asyncHandler(async (req, res, conn) => {
+        const made = await wardrobeCollage.render(conn, idOf(req), { width: req.query.width });
+        const etag = `"${made.key}"`;
+        res.set({ ETag: etag, 'Cache-Control': 'private, no-cache', 'Content-Type': 'image/webp' });
+        if (req.headers['if-none-match'] === etag) return res.status(304).end();
+        return res.send(made.buffer);
+    }));
 
     // The body is the raw image, read only here (after the session check in admin.js and the header rule).
     api.put('/wardrobe/items/:id/photo', express.raw({ type: () => true, limit: PHOTO_BYTES }), asyncHandler((req, res, conn) => (
