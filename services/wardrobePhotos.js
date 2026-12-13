@@ -3,7 +3,9 @@
 // NAMES: a file is named by the first 16 hex characters of the SHA-256 of its own bytes. The same picture stored twice is
 //   one file. pathFor only accepts that exact name shape, so a request can never point outside the folder.
 // SIZE: fits inside 800x800 and is never enlarged. WebP keeps the alpha channel. EXIF rotation is applied first.
-// BACKUP: mirrorTo copies the files that are missing in the backup folder. It never overwrites and never deletes.
+// BACKUP: mirrorTo makes the backup folder match the live one: files that are missing are copied (never overwritten), and backed-up
+//   files that no longer exist in the hub are removed. Two safeguards: nothing is removed when the live folder is missing or empty,
+//   and a run that would remove more than half of the backed-up photos (and more than 5) removes nothing and fails loudly.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -49,6 +51,24 @@ function writeAtomic(file, data) {
     }
 }
 
+// Deletes a photo file when no item points at it any more (the same file can serve several items).
+function dropIfUnused(conn, name) {
+    if (typeof name !== 'string' || !NAME.test(name)) return false;
+    if (conn.prepare('SELECT 1 FROM wardrobe_items WHERE photo = ? LIMIT 1').get(name)) return false;
+    try { fs.unlinkSync(path.join(folderOf(conn), name)); return true; } catch (e) { return false; }
+}
+
+// Takes the photo off an item and deletes the file when nothing else uses it.
+function removePhoto(conn, itemId, actor) {
+    const id = Number(itemId);
+    const row = Number.isInteger(id) ? conn.prepare('SELECT id, photo FROM wardrobe_items WHERE id = ?').get(id) : null;
+    if (!row) throw bad(404, 'not_found', `There is no wardrobe item ${String(itemId).slice(0, 20)}.`);
+    if (!row.photo) return { removed: false };
+    conn.prepare('UPDATE wardrobe_items SET photo = NULL, updated_at = ? WHERE id = ?').run(new Date().toISOString(), row.id);
+    audit.record(conn, actor || 'system', 'wardrobe_photo_removed', { item_id: row.id, name: row.photo });
+    return { removed: true, file_deleted: dropIfUnused(conn, row.photo) };
+}
+
 // Stores a picture for an item and points the item at it. Resolves to { name, bytes }.
 async function store(conn, itemId, buffer, actor) {
     if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw bad(400, 'bad_image', 'Send an image file.');
@@ -74,8 +94,10 @@ async function store(conn, itemId, buffer, actor) {
     const name = crypto.createHash('sha256').update(out).digest('hex').slice(0, 16) + '.webp';
     const file = path.join(photoDir(conn), name);
     if (!fs.existsSync(file)) writeAtomic(file, out);
+    const before = conn.prepare('SELECT photo FROM wardrobe_items WHERE id = ?').get(row.id).photo;
     conn.prepare('UPDATE wardrobe_items SET photo = ?, updated_at = ? WHERE id = ?').run(name, new Date().toISOString(), row.id);
     audit.record(conn, actor || 'system', 'wardrobe_photo_stored', { item_id: row.id, name });
+    dropIfUnused(conn, before);
     return { name, bytes: out.length };
 }
 
@@ -86,22 +108,31 @@ function pathFor(conn, name) {
     return fs.existsSync(file) ? file : null;
 }
 
-// Copies the photos missing from destDir/wardrobe-photos. Existing files are left alone, nothing is deleted.
+// Makes destDir/wardrobe-photos match the live photo folder (see BACKUP above). Returns { copied, removed, total }.
 function mirrorTo(conn, destDir) {
-    if (inMemory(conn)) return { copied: 0, total: 0 };
+    if (inMemory(conn)) return { copied: 0, removed: 0, total: 0 };
     const src = folderOf(conn);
-    if (!fs.existsSync(src)) return { copied: 0, total: 0 };
-    const files = fs.readdirSync(src).filter((f) => NAME.test(f));
+    const live = fs.existsSync(src) ? fs.readdirSync(src).filter((f) => NAME.test(f)) : [];
     const dest = path.join(destDir, MIRROR_FOLDER);
     let copied = 0;
-    for (const f of files) {
+    for (const f of live) {
         const to = path.join(dest, f);
         if (fs.existsSync(to)) continue;
         fs.mkdirSync(dest, { recursive: true });
         writeAtomic(to, fs.readFileSync(path.join(src, f)));
         copied += 1;
     }
-    return { copied, total: files.length };
+    const kept = new Set(live);
+    const extra = fs.existsSync(dest) ? fs.readdirSync(dest).filter((f) => NAME.test(f) && !kept.has(f)) : [];
+    const backed = extra.length + live.length; // photos in the backup folder after copying
+    if (extra.length && live.length === 0) {
+        throw new Error(`The photo folder is empty or missing, so the ${extra.length} backed-up photos were left alone.`);
+    }
+    if (extra.length > 5 && extra.length > backed / 2) {
+        throw new Error(`Refusing to remove ${extra.length} of ${backed} backed-up photos at once; check the photo folder.`);
+    }
+    for (const f of extra) fs.unlinkSync(path.join(dest, f));
+    return { copied, removed: extra.length, total: live.length };
 }
 
-module.exports = { photoDir, store, pathFor, mirrorTo, MAX_BYTES, MAX_SIDE };
+module.exports = { photoDir, store, removePhoto, pathFor, mirrorTo, MAX_BYTES, MAX_SIDE };

@@ -95,24 +95,63 @@ describe('paths', () => {
     });
 });
 
+describe('replacing and removing a photo', () => {
+    test('a replaced photo deletes the old file unless another item uses it; removePhoto clears the item', async () => {
+        const one = item();
+        const two = item();
+        const a = await photos.store(conn, one, await png(1200, 600), ME);
+        await photos.store(conn, two, await png(1200, 600), ME); // the same picture: one shared file
+        const b = await photos.store(conn, one, await png(300, 300), ME);
+        expect(fs.existsSync(path.join(photos.photoDir(conn), a.name))).toBe(true); // item two still uses it
+        expect(photos.removePhoto(conn, two, ME)).toMatchObject({ removed: true, file_deleted: true });
+        expect(fs.existsSync(path.join(photos.photoDir(conn), a.name))).toBe(false);
+        expect(fs.existsSync(path.join(photos.photoDir(conn), b.name))).toBe(true);
+        expect(photos.removePhoto(conn, two, ME)).toEqual({ removed: false });
+        expect(conn.prepare('SELECT photo FROM wardrobe_items WHERE id = ?').get(two).photo).toBeNull();
+    });
+});
+
 describe('mirrorTo', () => {
-    test('copies only the missing photos, never overwrites and never deletes', async () => {
-        const id = item();
-        const a = await photos.store(conn, id, await png(1200, 600), ME);
-        const b = await photos.store(conn, id, await png(300, 300), ME);
+    const live = () => photos.photoDir(conn);
+    const put = (dirPath, name, text = 'x') => { fs.mkdirSync(dirPath, { recursive: true }); fs.writeFileSync(path.join(dirPath, name), text); };
+    const n = (i) => `${String(i).padStart(16, '0').replace(/\d/g, 'a')}`.slice(0, 15) + (i % 16).toString(16) + '.webp';
+
+    test('copies the missing photos, never overwrites, and removes what is gone from the hub', async () => {
+        const a = await photos.store(conn, item(), await png(1200, 600), ME);
+        const b = await photos.store(conn, item(), await png(300, 300), ME);
         const dest = path.join(dir, 'backups');
         const mirror = path.join(dest, 'wardrobe-photos');
-        fs.mkdirSync(mirror, { recursive: true });
-        fs.writeFileSync(path.join(mirror, a.name), 'old copy');
+        put(mirror, a.name, 'old copy');
 
-        expect(photos.mirrorTo(conn, dest)).toEqual({ copied: 1, total: 2 });
+        expect(photos.mirrorTo(conn, dest)).toEqual({ copied: 1, removed: 0, total: 2 });
         expect(fs.readFileSync(path.join(mirror, a.name), 'utf8')).toBe('old copy');
-        expect(fs.existsSync(path.join(mirror, b.name))).toBe(true);
-        expect(photos.mirrorTo(conn, dest)).toEqual({ copied: 0, total: 2 });
+        expect(photos.mirrorTo(conn, dest)).toEqual({ copied: 0, removed: 0, total: 2 });
 
-        fs.unlinkSync(path.join(photos.photoDir(conn), b.name));
-        expect(photos.mirrorTo(conn, dest)).toEqual({ copied: 0, total: 1 });
-        expect(fs.existsSync(path.join(mirror, b.name))).toBe(true);
+        fs.unlinkSync(path.join(live(), b.name));
+        expect(photos.mirrorTo(conn, dest)).toEqual({ copied: 0, removed: 1, total: 1 });
+        expect(fs.existsSync(path.join(mirror, b.name))).toBe(false);
+        expect(fs.existsSync(path.join(mirror, a.name))).toBe(true);
+    });
+
+    test('an empty or missing live folder removes nothing from the backup', () => {
+        const dest = path.join(dir, 'backups2');
+        put(path.join(dest, 'wardrobe-photos'), 'aaaaaaaaaaaaaaaa.webp');
+        for (const f of fs.readdirSync(live())) fs.unlinkSync(path.join(live(), f));
+        expect(() => photos.mirrorTo(conn, dest)).toThrow(/left alone/);
+        expect(fs.existsSync(path.join(dest, 'wardrobe-photos', 'aaaaaaaaaaaaaaaa.webp'))).toBe(true);
+    });
+
+    test('a run that would remove most of the backup refuses and removes nothing; small clean-ups go through', async () => {
+        const kept = await photos.store(conn, item(), await png(1200, 600), ME);
+        const dest = path.join(dir, 'backups3');
+        const mirror = path.join(dest, 'wardrobe-photos');
+        for (let i = 0; i < 8; i += 1) put(mirror, `${n(i)}`.replace(/^.{16}/, `bbbbbbbbbbbbbb${String(i).padStart(2, '0')}`));
+        expect(() => photos.mirrorTo(conn, dest)).toThrow(/Refusing to remove 8/);
+        expect(fs.readdirSync(mirror).length).toBe(9); // the 8 extras and the one just copied
+        fs.rmSync(mirror, { recursive: true });
+        put(mirror, 'cccccccccccccccc.webp');
+        expect(photos.mirrorTo(conn, dest)).toEqual({ copied: 1, removed: 1, total: 1 });
+        expect(fs.existsSync(path.join(mirror, kept.name))).toBe(true);
     });
 });
 
