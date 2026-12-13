@@ -129,3 +129,17 @@ describe('deciding', () => {
         expect(code(() => proposals.list(conn, { status: 'maybe' }))).toBeTruthy();
     });
 });
+
+describe('briefing', () => {
+    test('waiting proposals are one attention item with a count, and none when nothing waits', () => {
+        const hooks = require('../services/briefingHooks');
+        expect(hooks.wardrobe(conn).attention).toEqual([]);
+        const a = item('Coat');
+        proposals.proposeOutfit(conn, { name: 'A', items: [a] }, AGENT);
+        const p = proposals.proposeOutfit(conn, { name: 'B', items: [a] }, AGENT);
+        expect(hooks.wardrobe(conn).attention).toEqual([expect.objectContaining({ id: 'wardrobe:proposals', count: 2, severity: 'attention' })]);
+        proposals.reject(conn, p.id, OWNER);
+        expect(hooks.wardrobe(conn).attention[0].count).toBe(1);
+    });
+});
+

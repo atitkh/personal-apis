@@ -158,6 +158,7 @@ const REGISTRY = {
         storage: 'db',
         defaultEnabled: true,
         stats: (db) => require('./wardrobe').stats(db),
+        briefing: (db, o) => require('./briefingHooks').wardrobe(db, o),
     },
 };
 

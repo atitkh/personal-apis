@@ -66,12 +66,13 @@ module.exports = (api) => {
     const OWNER = { name: ADMIN, admin: true };
     const approvedChanged = adminChanged((r) => ({ id: r.proposal ? r.proposal.id : r.id, status: r.proposal ? r.proposal.status : r.status }));
     api.get('/wardrobe/proposals', handler((req, res, conn) => {
-        res.json(proposals.list(conn, { status: req.query.status, kind: req.query.kind, proposed_by: req.query.proposed_by, limit: req.query.limit, offset: req.query.offset }));
+        const out = proposals.list(conn, { status: req.query.status, kind: req.query.kind, proposed_by: req.query.proposed_by, limit: req.query.limit, offset: req.query.offset });
+        res.json({ ...out, proposals: out.proposals.map((p) => ({ ...p, stale: p.kind === 'item_change' && p.status === 'pending' ? proposals.staleReason(conn, p) : null })) });
     }));
     api.get('/wardrobe/proposals/pending-count', handler((req, res, conn) => { res.json({ pending: proposals.pendingCount(conn) }); }));
     api.get('/wardrobe/proposals/:id', handler((req, res, conn) => {
         const p = proposals.get(conn, idOf(req));
-        res.json({ ...p, stale: p.kind === 'item_change' && p.status === 'pending' ? proposals.staleReason(conn, { item_id: p.item_id, base_rev: conn.prepare('SELECT base_rev FROM wardrobe_proposals WHERE id = ?').get(p.id).base_rev }) : null });
+        res.json({ ...p, stale: p.kind === 'item_change' && p.status === 'pending' ? proposals.staleReason(conn, p) : null });
     }));
     api.post('/wardrobe/proposals/:id/approve', handler((req, res, conn) => {
         const b = body(req);

@@ -31,7 +31,7 @@ function dryRun(db, fn) {
 
 function shape(row) {
     const payload = JSON.parse(row.payload);
-    return { id: row.id, kind: row.kind, item_id: row.item_id, payload, reason: row.reason, status: row.status, proposed_by: row.proposed_by, created_at: row.created_at,
+    return { id: row.id, kind: row.kind, item_id: row.item_id, base_rev: row.base_rev, payload, reason: row.reason, status: row.status, proposed_by: row.proposed_by, created_at: row.created_at,
         decided_by: row.decided_by, decided_at: row.decided_at, decision_note: row.decision_note, result_ref: row.result_ref };
 }
 const need = (db, id) => {

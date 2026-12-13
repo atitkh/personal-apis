@@ -284,4 +284,11 @@ function agentTasks(db, { now } = {}) {
     return { attention, upcoming };
 }
 
-module.exports = { flights, places, digests, deadlines, trips, entities, machines, projects, papers, agentTasks };
+// Wardrobe suggestions waiting for the owner: one attention summary with the count (the nav badge shows it).
+function wardrobe(db) {
+    const n = require('./wardrobeProposals').pendingCount(db);
+    const attention = n ? [{ id: 'wardrobe:proposals', severity: 'attention', count: n, text: `${plural(n, 'wardrobe suggestion')} waiting for your approval` }] : [];
+    return { attention, upcoming: [] };
+}
+
+module.exports = { wardrobe, flights, places, digests, deadlines, trips, entities, machines, projects, papers, agentTasks };

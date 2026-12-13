@@ -8,6 +8,7 @@ import { api } from '../api';
 import { errorText, options, Photo, useFacets, WardrobeItem } from './wardrobeShared';
 import { AddItemModal, ItemDrawer } from './WardrobeItem';
 import { OutfitsTab } from './WardrobeOutfits';
+import { SuggestionsTab, usePendingCount } from './WardrobeSuggestions';
 
 // The wardrobe: items with their photos, and outfits. /wardrobe/:id opens that item's drawer over whichever tab is showing.
 const PAGE = 48;
@@ -18,6 +19,7 @@ export function Wardrobe() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const facets = useFacets();
+  const waiting = usePendingCount().data?.pending ?? 0;
   const [tab, setTab] = useState<string | null>('items');
   const [search, setSearch] = useState('');
   const [term] = useDebouncedValue(search, 250);
@@ -64,6 +66,7 @@ export function Wardrobe() {
         <Tabs.List>
           <Tabs.Tab value="items">Items</Tabs.Tab>
           <Tabs.Tab value="outfits">Outfits</Tabs.Tab>
+          <Tabs.Tab value="suggestions" rightSection={waiting ? <Badge size="sm" circle={waiting < 10} color="yellow" variant="filled">{waiting}</Badge> : null}>Suggestions</Tabs.Tab>
         </Tabs.List>
 
         <Tabs.Panel value="items" pt="md">
@@ -93,6 +96,10 @@ export function Wardrobe() {
               </Group>
             )}
           </Stack>
+        </Tabs.Panel>
+
+        <Tabs.Panel value="suggestions" pt="md">
+          <SuggestionsTab onOpenItem={(itemId) => navigate(`/wardrobe/${itemId}`)} />
         </Tabs.Panel>
 
         <Tabs.Panel value="outfits" pt="md">
