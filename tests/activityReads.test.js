@@ -26,7 +26,7 @@ describe('activity: agent calls filter and the default feed', () => {
         expect(rows.filter((r) => r.action === 'mcp_call')).toHaveLength(2);
     });
 
-    test('the all feed hides successful agent calls but keeps failed ones', () => {
+    test('hiding successful agent calls keeps the failed ones', () => {
         const rows = audit.recent(conn(), 50, { actions: ACTIVITY_TYPES.all, hideOkReads: true });
         const calls = rows.filter((r) => r.action === 'mcp_call');
         expect(calls.map((r) => r.detail.ok)).toEqual([false]);

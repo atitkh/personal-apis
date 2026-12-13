@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Card, Chip, Group, Skeleton, Stack, Text, ThemeIcon, Timeline } from '@mantine/core';
+import { Alert, Badge, Button, Card, Chip, Group, Skeleton, Stack, Switch, Text, ThemeIcon, Timeline } from '@mantine/core';
 import { Icon, IconActivity, IconAlertTriangle, IconBook2, IconCalendarDue, IconDatabase, IconFolders, IconKey, IconLogin2, IconNotebook, IconPlane, IconRobot, IconSettings, IconToggleRight } from '@tabler/icons-react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Fragment } from 'react';
@@ -59,10 +59,11 @@ export function Activity() {
   const [params, setParams] = useSearchParams();
   const asked = params.get('type') || 'all';
   const type = TYPES.some(([id]) => id === asked) ? asked : 'all';
+  const hideReads = params.get('hide_reads') === '1';
   const query = useInfiniteQuery({
-    queryKey: ['activity', type],
+    queryKey: ['activity', type, hideReads],
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => api<{ events: ActivityEvent[]; more: boolean }>(`/activity?type=${type}&limit=${PAGE}${pageParam ? `&before=${pageParam}` : ''}`),
+    queryFn: ({ pageParam }) => api<{ events: ActivityEvent[]; more: boolean }>(`/activity?type=${type}&limit=${PAGE}${hideReads ? '&hide_reads=1' : ''}${pageParam ? `&before=${pageParam}` : ''}`),
     getNextPageParam: (last) => (last.more ? last.events[last.events.length - 1]?.id : undefined),
   });
   const events = query.data?.pages.flatMap((p) => p.events) ?? [];
@@ -72,9 +73,11 @@ export function Activity() {
     <Stack>
       <PageHeader title="Activity" description="What happened on the hub, newest first: sign-ins, keys, domain switches, digest edits, backups and agent calls." />
       <Card padding="sm">
-        <Chip.Group value={type} onChange={(v) => setParams(v === 'all' ? {} : { type: v as string })}>
+        <Chip.Group value={type} onChange={(v) => setParams({ ...(v === 'all' ? {} : { type: v as string }), ...(hideReads ? { hide_reads: '1' } : {}) })}>
           <Group gap="xs" role="toolbar" aria-label="Filter events">{TYPES.map(([id, text]) => <Chip key={id} value={id} size="xs">{text}</Chip>)}</Group>
         </Chip.Group>
+        <Switch mt="xs" size="xs" label="Hide successful agent reads" checked={hideReads}
+          onChange={(e) => setParams({ ...(type === 'all' ? {} : { type }), ...(e.currentTarget.checked ? { hide_reads: '1' } : {}) })} />
       </Card>
       {query.isLoading && <Skeleton h={300} />}
       {query.error && <Alert color="red">{query.error.message}</Alert>}
