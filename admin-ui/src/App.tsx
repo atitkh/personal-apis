@@ -14,6 +14,7 @@ const Deadlines = lazy(() => import('./pages/Deadlines').then((m) => ({ default:
 const AgentTasks = lazy(() => import('./pages/AgentTasks').then((m) => ({ default: m.AgentTasks })));
 const Flights = lazy(() => import('./pages/Flights').then((m) => ({ default: m.Flights })));
 const Trips = lazy(() => import('./pages/Trips').then((m) => ({ default: m.Trips })));
+const Wardrobe = lazy(() => import('./pages/Wardrobe').then((m) => ({ default: m.Wardrobe })));
 const Preferences = lazy(() => import('./pages/Preferences').then((m) => ({ default: m.Preferences })));
 const Portfolio = lazy(() => import('./pages/Portfolio').then((m) => ({ default: m.Portfolio })));
 const Apps = lazy(() => import('./pages/Apps').then((m) => ({ default: m.Apps })));
@@ -54,6 +55,8 @@ export function App() {
         <Route path="/agent-tasks" element={<AgentTasks />} />
         <Route path="/flights" element={<Flights />} />
         <Route path="/trips" element={<Trips />} />
+        <Route path="/wardrobe" element={<Wardrobe />} />
+        <Route path="/wardrobe/:id" element={<Wardrobe />} />
         <Route path="/Agents" element={<Agents />} />
         <Route path="/Keys" element={<Keys />} />
         <Route path="/Apps" element={<Apps />} />

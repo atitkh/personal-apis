@@ -20,7 +20,8 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}): Pr
       credentials: 'same-origin',
       ...init,
       // The server refuses changes without X-Requested-With.
-      headers: { 'X-Requested-With': 'hub-admin', 'Content-Type': 'application/json' },
+      // Callers may override Content-Type (the wardrobe photo upload sends raw image bytes).
+      headers: { 'X-Requested-With': 'hub-admin', 'Content-Type': 'application/json', ...(init.headers as Record<string, string> | undefined) },
     });
   } catch {
     throw new ApiError(0, 'The hub did not answer. Check the connection and that the service is running, then try again.');

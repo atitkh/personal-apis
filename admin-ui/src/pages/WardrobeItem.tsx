@@ -1,0 +1,210 @@
+import { Alert, Autocomplete, Badge, Button, Drawer, Group, Loader, Modal, NumberInput, Stack, TagsInput, Text, Textarea, TextInput, Title } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChangeEvent, FormEvent, useRef, useState } from 'react';
+import { api } from '../api';
+import { guard, useDirtyGuard } from '../components/dirty';
+import { Count, errorText, Facets, ItemDetail, names, outfitName, Photo, PHOTO_MAX, PHOTO_TYPES, useFacets, useOutfits, WardrobeItem, useAllItems } from './wardrobeShared';
+
+// The item drawer: the photo, the editable fields (only changed ones are sent), wear, retire/restore, and read-only links.
+// Every hub text is rendered as plain text.
+type Form = { name: string; category: string; colours: string[]; occasions: string[]; fabrics: string[]; tags: string[]; size: string; brand: string; price: number | string; notes: string };
+const TEXT_KEYS = ['name', 'category', 'size', 'brand', 'notes'] as const;
+const LIST_KEYS = ['colours', 'occasions', 'fabrics', 'tags'] as const;
+
+const formOf = (i: ItemDetail): Form => ({
+  name: i.name, category: i.category ?? '', colours: i.colours, occasions: i.occasions, fabrics: i.fabrics, tags: i.tags,
+  size: i.size ?? '', brand: i.brand ?? '', price: i.price ?? '', notes: i.notes ?? '',
+});
+
+// The fields that differ from the saved item, in the shape the API takes. Blank text clears the field.
+function changesOf(form: Form, saved: Form): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of TEXT_KEYS) if (form[k].trim() !== saved[k].trim()) out[k] = form[k].trim();
+  for (const k of LIST_KEYS) if (JSON.stringify(form[k]) !== JSON.stringify(saved[k])) out[k] = form[k];
+  if (String(form.price) !== String(saved.price)) out.price = form.price === '' ? null : Number(form.price);
+  return out;
+}
+
+const fail = (title: string) => (e: unknown) => { notifications.show({ color: 'red', title, message: errorText(e) }); };
+
+export function ItemDrawer({ id, onClose }: { id: number; onClose: () => void }) {
+  const detail = useQuery({ queryKey: ['wardrobe', 'item', id], queryFn: () => api<ItemDetail>(`/wardrobe/items/${id}`) });
+  return (
+    <Drawer opened onClose={() => guard(onClose)} position="right" size="lg" title={detail.data ? detail.data.name : 'Item'}>
+      {detail.isError && <Alert color="red">{errorText(detail.error)}</Alert>}
+      {detail.data
+        ? <ItemBody key={`${detail.data.id}:${detail.data.current_rev ?? ''}:${detail.data.updated_at ?? ''}`} item={detail.data} />
+        : !detail.isError && <Loader size="sm" />}
+    </Drawer>
+  );
+}
+
+function ItemBody({ item }: { item: ItemDetail }) {
+  const qc = useQueryClient();
+  const outfits = useOutfits();
+  const allItems = useAllItems();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const refresh = () => qc.invalidateQueries({ queryKey: ['wardrobe'] });
+
+  const save = useMutation({
+    mutationFn: (patch: Record<string, unknown>) => api(`/wardrobe/items/${item.id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+    onSuccess: () => { notifications.show({ color: 'green', message: 'Saved' }); refresh(); },
+    onError: fail('Could not save'),
+  });
+  const wear = useMutation({
+    mutationFn: () => api('/wardrobe/wear', { method: 'POST', body: JSON.stringify({ item_id: item.id }) }),
+    onSuccess: () => { notifications.show({ color: 'green', message: `Logged a wear of ${item.name}` }); refresh(); },
+    onError: fail('Could not log the wear'),
+  });
+  const setStatus = useMutation({
+    mutationFn: (to: 'retire' | 'restore') => api(`/wardrobe/items/${item.id}/${to}`, { method: 'POST', body: '{}' }),
+    onSuccess: (_d, to) => { notifications.show({ color: 'green', message: to === 'retire' ? 'Retired' : 'Restored' }); refresh(); },
+    onError: fail('Could not change the status'),
+  });
+  const storePhoto = useMutation({
+    mutationFn: (file: File) => api(`/wardrobe/items/${item.id}/photo`, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file }),
+    onSuccess: () => { notifications.show({ color: 'green', message: 'Photo saved' }); refresh(); },
+    onError: fail('Could not save the photo'),
+  });
+  const removePhoto = useMutation({
+    mutationFn: () => api(`/wardrobe/items/${item.id}/photo`, { method: 'DELETE' }),
+    onSuccess: () => { notifications.show({ color: 'green', message: 'Photo removed' }); refresh(); },
+    onError: fail('Could not remove the photo'),
+  });
+
+  const chosen = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
+    if (!file) return;
+    if (!PHOTO_TYPES.includes(file.type)) {
+      notifications.show({ color: 'red', title: 'Photo not saved', message: 'Use a PNG, JPG or WebP picture.' });
+      return;
+    }
+    if (file.size > PHOTO_MAX) {
+      notifications.show({ color: 'red', title: 'Photo not saved', message: 'The picture is larger than 15 MB.' });
+      return;
+    }
+    storePhoto.mutate(file);
+  };
+
+  const outfitsWithItem = (outfits.data?.outfits ?? []).filter((o) => o.items.some((i) => i.id === item.id));
+
+  return (
+    <Stack gap="md">
+      <Photo name={item.photo} alt={item.name} h={360} />
+      <Group>
+        <Button variant="default" size="xs" loading={storePhoto.isPending} onClick={() => fileRef.current?.click()}>
+          {item.photo ? 'Replace photo' : 'Add photo'}
+        </Button>
+        {item.photo && (
+          <Button variant="subtle" color="red" size="xs" loading={removePhoto.isPending}
+            onClick={() => { if (window.confirm('Remove this photo?')) removePhoto.mutate(); }}>
+            Remove photo
+          </Button>
+        )}
+        <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={chosen} />
+      </Group>
+
+      <Group>
+        <Button loading={wear.isPending} onClick={() => wear.mutate()}>Wore it today</Button>
+        {item.status === 'active'
+          ? <Button variant="default" loading={setStatus.isPending} onClick={() => setStatus.mutate('retire')}>Retire</Button>
+          : <Button variant="default" loading={setStatus.isPending} onClick={() => setStatus.mutate('restore')}>Restore</Button>}
+        {item.status === 'retired' && <Badge color="gray" variant="light">Retired</Badge>}
+      </Group>
+      <Text size="sm" c="dimmed">Worn {item.worn_count} {item.worn_count === 1 ? 'time' : 'times'}{item.last_worn_on ? `, last on ${item.last_worn_on}` : ''}.</Text>
+
+      <ItemForm item={item} saving={save.isPending} onSave={(patch) => save.mutate(patch)} />
+
+      <Stack gap={4}>
+        <Title order={5}>Outfits</Title>
+        {outfits.isPending && <Text size="sm" c="dimmed">Loading…</Text>}
+        {!outfits.isPending && outfitsWithItem.length === 0 && <Text size="sm" c="dimmed">Not in any outfit.</Text>}
+        {outfitsWithItem.map((o) => <Text key={o.id} size="sm">{outfitName(o)}</Text>)}
+      </Stack>
+
+      <Stack gap={4}>
+        <Title order={5}>Recent wear</Title>
+        {item.wear_log.length === 0 && <Text size="sm" c="dimmed">Not worn yet.</Text>}
+        {item.wear_log.map((w) => (
+          <Text key={w.id} size="sm">
+            {w.worn_on}{w.outfit_id ? ` · as part of outfit ${w.outfit_id}` : ''}{w.note ? ` · ${w.note}` : ''}
+          </Text>
+        ))}
+      </Stack>
+      {allItems.isError && <Text size="xs" c="dimmed">Could not load outfit photos.</Text>}
+    </Stack>
+  );
+}
+
+function ItemForm({ item, saving, onSave }: { item: ItemDetail; saving: boolean; onSave: (patch: Record<string, unknown>) => void }) {
+  const saved = formOf(item);
+  const [form, setForm] = useState<Form>(saved);
+  const facets = useFacets();
+  const patch = changesOf(form, saved);
+  const dirty = Object.keys(patch).length > 0;
+  const nameMissing = form.name.trim() === '';
+  useDirtyGuard(dirty);
+
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v } as Form));
+  const suggest = (list: keyof Facets) => names((facets.data?.[list] as Count[] | undefined));
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (dirty && !nameMissing) onSave(patch);
+  };
+
+  return (
+    <form onSubmit={submit}>
+      <Stack gap="sm">
+        <TextInput label="Name" required value={form.name} onChange={(e) => set('name', e.currentTarget.value)} error={nameMissing ? 'A name is needed.' : undefined} />
+        <Autocomplete label="Category" data={suggest('categories')} value={form.category} onChange={(v) => set('category', v)} />
+        <TagsInput label="Colours" data={suggest('colours')} value={form.colours} onChange={(v) => set('colours', v)} />
+        <TagsInput label="Occasions" data={suggest('occasions')} value={form.occasions} onChange={(v) => set('occasions', v)} />
+        <TagsInput label="Fabrics" value={form.fabrics} onChange={(v) => set('fabrics', v)} />
+        <TagsInput label="Tags" data={suggest('tags')} value={form.tags} onChange={(v) => set('tags', v)} />
+        <Group grow>
+          <TextInput label="Size" value={form.size} onChange={(e) => set('size', e.currentTarget.value)} />
+          <TextInput label="Brand" value={form.brand} onChange={(e) => set('brand', e.currentTarget.value)} />
+          <NumberInput label="Price" min={0} decimalScale={2} value={form.price} onChange={(v) => set('price', v)} />
+        </Group>
+        <Textarea label="Notes" autosize minRows={2} value={form.notes} onChange={(e) => set('notes', e.currentTarget.value)} />
+        <Group justify="flex-end">
+          <Button type="submit" disabled={!dirty || nameMissing} loading={saving}>Save</Button>
+        </Group>
+      </Stack>
+    </form>
+  );
+}
+
+export function AddItemModal({ opened, onClose, onCreated }: { opened: boolean; onClose: () => void; onCreated: (id: number) => void }) {
+  const facets = useFacets();
+  const [name, setName] = useState('');
+  const [category, setCategory] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const create = useMutation({
+    mutationFn: (body: { name: string; category?: string }) => api<WardrobeItem>('/wardrobe/items', { method: 'POST', body: JSON.stringify(body) }),
+    onSuccess: (item) => { setName(''); setCategory(''); setError(null); onCreated(item.id); },
+    onError: (e) => setError(errorText(e)),
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    create.mutate(category.trim() ? { name: name.trim(), category: category.trim() } : { name: name.trim() });
+  };
+  return (
+    <Modal opened={opened} onClose={onClose} title="Add an item">
+      <form onSubmit={submit}>
+        <Stack gap="sm">
+          <TextInput label="Name" required autoFocus value={name} onChange={(e) => setName(e.currentTarget.value)} error={error ?? undefined} />
+          <Autocomplete label="Category" data={names(facets.data?.categories)} value={category} onChange={setCategory} />
+          <Text size="xs" c="dimmed">You can add a photo once the item is created.</Text>
+          <Group justify="flex-end">
+            <Button variant="default" onClick={onClose}>Cancel</Button>
+            <Button type="submit" loading={create.isPending} disabled={!name.trim()}>Add item</Button>
+          </Group>
+        </Stack>
+      </form>
+    </Modal>
+  );
+}

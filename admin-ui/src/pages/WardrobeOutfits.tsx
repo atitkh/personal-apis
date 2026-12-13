@@ -1,0 +1,177 @@
+import { Alert, Box, Button, Card, Drawer, Group, Loader, Modal, Select, SimpleGrid, Stack, Text, TextInput, UnstyledButton, ActionIcon } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
+import { IconPlus, IconX } from '@tabler/icons-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { FormEvent, useMemo, useState } from 'react';
+import { api } from '../api';
+import { guard, useDirtyGuard } from '../components/dirty';
+import { errorText, Outfit, outfitName, Photo, useAllItems, useOutfits } from './wardrobeShared';
+
+// The outfits tab: a grid of outfits, and a drawer to rename one, change its members and log a wear.
+// Member names and the outfit name are plain text.
+export function OutfitsTab({ onOpenItem }: { onOpenItem: (id: number) => void }) {
+  const outfits = useOutfits();
+  const allItems = useAllItems();
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [adding, setAdding] = useState(false);
+  const photos = useMemo(() => new Map((allItems.data?.items ?? []).map((i) => [i.id, i.photo] as const)), [allItems.data]);
+  const list = outfits.data?.outfits ?? [];
+
+  return (
+    <Stack gap="md">
+      <Group justify="space-between">
+        <Text size="sm" c="dimmed">{outfits.isPending ? 'Loading…' : `${list.length} ${list.length === 1 ? 'outfit' : 'outfits'}`}</Text>
+        <Button size="sm" variant="default" leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>New outfit</Button>
+      </Group>
+
+      {outfits.isError && <Alert color="red">{errorText(outfits.error)}</Alert>}
+      <SimpleGrid cols={{ base: 1, xs: 2, md: 3 }} spacing="md">
+        {list.map((o) => (
+          <UnstyledButton key={o.id} onClick={() => setOpenId(o.id)} style={{ display: 'block', textAlign: 'left', width: '100%' }}>
+            <Card withBorder padding="sm" h="100%">
+              <Group gap={6} wrap="nowrap">
+                {o.items.slice(0, 4).map((i) => (
+                  <Box key={i.id} w={56}><Photo name={photos.get(i.id) ?? null} alt={i.name} h={56} /></Box>
+                ))}
+                {o.items.length === 0 && <Text size="sm" c="dimmed">No items yet</Text>}
+              </Group>
+              <Text fw={500} mt="sm" lineClamp={1}>{outfitName(o)}</Text>
+              <Text size="xs" c="dimmed">{o.items.length} {o.items.length === 1 ? 'item' : 'items'} · worn {o.worn_count}×</Text>
+            </Card>
+          </UnstyledButton>
+        ))}
+      </SimpleGrid>
+      {!outfits.isPending && !outfits.isError && list.length === 0 && <Text c="dimmed">No outfits yet.</Text>}
+
+      <NewOutfitModal
+        opened={adding}
+        onClose={() => setAdding(false)}
+        onCreated={(id) => { setAdding(false); setOpenId(id); }}
+      />
+      {openId !== null && <OutfitDrawer id={openId} onClose={() => setOpenId(null)} onOpenItem={onOpenItem} photos={photos} />}
+    </Stack>
+  );
+}
+
+function NewOutfitModal({ opened, onClose, onCreated }: { opened: boolean; onClose: () => void; onCreated: (id: number) => void }) {
+  const qc = useQueryClient();
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const create = useMutation({
+    mutationFn: (n: string) => api<Outfit>('/wardrobe/outfits', { method: 'POST', body: JSON.stringify({ name: n }) }),
+    onSuccess: (o) => {
+      setName(''); setError(null);
+      qc.invalidateQueries({ queryKey: ['wardrobe'] });
+      onCreated(o.id);
+    },
+    onError: (e) => setError(errorText(e)),
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (name.trim()) create.mutate(name.trim());
+  };
+  return (
+    <Modal opened={opened} onClose={onClose} title="New outfit">
+      <form onSubmit={submit}>
+        <Stack gap="sm">
+          <TextInput label="Name" required autoFocus value={name} onChange={(e) => setName(e.currentTarget.value)} error={error ?? undefined} />
+          <Group justify="flex-end">
+            <Button variant="default" onClick={onClose}>Cancel</Button>
+            <Button type="submit" loading={create.isPending} disabled={!name.trim()}>Create</Button>
+          </Group>
+        </Stack>
+      </form>
+    </Modal>
+  );
+}
+
+function OutfitDrawer({ id, onClose, onOpenItem, photos }: { id: number; onClose: () => void; onOpenItem: (id: number) => void; photos: Map<number, string | null> }) {
+  const detail = useQuery({ queryKey: ['wardrobe', 'outfit', id], queryFn: () => api<Outfit>(`/wardrobe/outfits/${id}`) });
+  return (
+    <Drawer opened onClose={() => guard(onClose)} position="right" size="md" title={detail.data ? outfitName(detail.data) : 'Outfit'}>
+      {detail.isError && <Alert color="red">{errorText(detail.error)}</Alert>}
+      {detail.data
+        ? <OutfitBody key={`${detail.data.id}:${detail.data.updated_at ?? ''}`} outfit={detail.data} onOpenItem={onOpenItem} photos={photos} />
+        : !detail.isError && <Loader size="sm" />}
+    </Drawer>
+  );
+}
+
+function OutfitBody({ outfit, onOpenItem, photos }: { outfit: Outfit; onOpenItem: (id: number) => void; photos: Map<number, string | null> }) {
+  const qc = useQueryClient();
+  const allItems = useAllItems();
+  const [name, setName] = useState(outfit.name ?? '');
+  const [pick, setPick] = useState<string | null>(null);
+  const nameChanged = name.trim() !== (outfit.name ?? '').trim();
+  useDirtyGuard(nameChanged);
+  const refresh = () => qc.invalidateQueries({ queryKey: ['wardrobe'] });
+
+  const rename = useMutation({
+    mutationFn: (n: string) => api(`/wardrobe/outfits/${outfit.id}`, { method: 'PATCH', body: JSON.stringify({ name: n }) }),
+    onSuccess: () => { notifications.show({ color: 'green', message: 'Name saved' }); refresh(); },
+    onError: (e) => notifications.show({ color: 'red', title: 'Could not save the name', message: errorText(e) }),
+  });
+  const members = useMutation({
+    mutationFn: (ids: number[]) => api(`/wardrobe/outfits/${outfit.id}`, { method: 'PATCH', body: JSON.stringify({ items: ids }) }),
+    onSuccess: () => refresh(),
+    onError: (e) => notifications.show({ color: 'red', title: 'Could not change the items', message: errorText(e) }),
+  });
+  const wear = useMutation({
+    mutationFn: () => api('/wardrobe/wear', { method: 'POST', body: JSON.stringify({ outfit_id: outfit.id }) }),
+    onSuccess: () => { notifications.show({ color: 'green', message: `Logged a wear of ${outfitName(outfit)}` }); refresh(); },
+    onError: (e) => notifications.show({ color: 'red', title: 'Could not log the wear', message: errorText(e) }),
+  });
+
+  const memberIds = outfit.items.map((i) => i.id);
+  const choices = (allItems.data?.items ?? [])
+    .filter((i) => i.status === 'active' && !memberIds.includes(i.id))
+    .map((i) => ({ value: String(i.id), label: i.name }));
+
+  return (
+    <Stack gap="md">
+      <form onSubmit={(e: FormEvent) => { e.preventDefault(); if (nameChanged && name.trim()) rename.mutate(name.trim()); }}>
+        <Group align="flex-end">
+          <TextInput label="Name" placeholder={`Outfit ${outfit.id}`} value={name} onChange={(e) => setName(e.currentTarget.value)} style={{ flex: 1 }} />
+          <Button type="submit" disabled={!nameChanged || !name.trim()} loading={rename.isPending}>Save name</Button>
+        </Group>
+      </form>
+
+      <Group>
+        <Button loading={wear.isPending} onClick={() => wear.mutate()}>Wore it today</Button>
+        <Text size="sm" c="dimmed">Worn {outfit.worn_count} {outfit.worn_count === 1 ? 'time' : 'times'}{outfit.last_worn_on ? `, last on ${outfit.last_worn_on}` : ''}.</Text>
+      </Group>
+
+      <Stack gap="xs">
+        <Text fw={500} size="sm">Items</Text>
+        {outfit.items.length === 0 && <Text size="sm" c="dimmed">No items in this outfit yet.</Text>}
+        {outfit.items.map((i) => (
+          <Group key={i.id} wrap="nowrap" gap="sm">
+            <Box w={48}><Photo name={photos.get(i.id) ?? null} alt={i.name} h={48} /></Box>
+            <UnstyledButton style={{ flex: 1, minWidth: 0 }} onClick={() => guard(() => onOpenItem(i.id))}>
+              <Text size="sm" fw={500} lineClamp={1}>{i.name}</Text>
+              <Text size="xs" c="dimmed">{i.category || 'No category'}{i.status === 'retired' ? ' · retired' : ''}</Text>
+            </UnstyledButton>
+            <ActionIcon variant="subtle" color="red" aria-label={`Remove ${i.name} from the outfit`} disabled={members.isPending}
+              onClick={() => members.mutate(memberIds.filter((x) => x !== i.id))}>
+              <IconX size={16} />
+            </ActionIcon>
+          </Group>
+        ))}
+      </Stack>
+
+      <Select
+        label="Add an item"
+        placeholder="Search by name"
+        searchable
+        clearable
+        nothingFoundMessage="No such item"
+        data={choices}
+        value={pick}
+        onChange={(v) => {
+          setPick(null);
+          if (v) members.mutate([...memberIds, Number(v)]);
+        }}
+      />
+    </Stack>
+  );
+}

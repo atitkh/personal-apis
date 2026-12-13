@@ -1,4 +1,4 @@
-import { IconListCheck, IconDeviceDesktop, IconTopologyStar3, IconUsers, IconActivity, IconChartBar, IconBriefcase, IconKey, IconPlugConnected, IconRobot, IconAdjustments, IconBook2, IconCalendarDue, IconLuggage, IconPlane, IconMapPin, IconListDetails, IconNotebook, IconNotes, IconFolders, IconLayoutDashboard, IconSettings } from '@tabler/icons-react';
+import { IconListCheck, IconDeviceDesktop, IconTopologyStar3, IconUsers, IconActivity, IconChartBar, IconBriefcase, IconKey, IconPlugConnected, IconRobot, IconAdjustments, IconBook2, IconCalendarDue, IconHanger, IconLuggage, IconPlane, IconMapPin, IconListDetails, IconNotebook, IconNotes, IconFolders, IconLayoutDashboard, IconSettings } from '@tabler/icons-react';
 
 export const NAV_GROUPS = [
   {
@@ -25,6 +25,7 @@ export const NAV_GROUPS = [
       { to: '/deadlines', label: 'Deadlines', icon: IconCalendarDue },
       { to: '/flights', label: 'Flights', icon: IconPlane },
       { to: '/trips', label: 'Trips', icon: IconLuggage },
+      { to: '/wardrobe', label: 'Wardrobe', icon: IconHanger },
       { to: '/preferences', label: 'Preferences', icon: IconAdjustments },
       { to: '/places', label: 'Places', icon: IconMapPin },
       { to: '/lifelog', label: 'Lifelog', icon: IconListDetails },

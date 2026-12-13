@@ -45,6 +45,11 @@ const strong = (text: ReactNode) => <strong>{text}</strong>;
 // Records written by an agent over MCP link to their list when a route exists.
 const itemRef = (d: D) => (d.id ? `item #${d.id}` : 'an item');
 const outfitRef = (d: D) => (d.id ? `outfit #${d.id}` : 'an outfit');
+// A wardrobe item links to its drawer; the audit names the item as id (edits) or item_id (photo, wear).
+const wardrobeItemRef = (d: D) => {
+  const id = d.id ?? d.item_id;
+  return id ? <Anchor href={`#/wardrobe/${id}`} size="sm">{`item #${id}`}</Anchor> : 'an item';
+};
 const taskRef = (d: D) => <Anchor href="#/agent-tasks" size="sm">{d.title ? String(d.title) : d.id ? `task #${d.id}` : 'a task'}</Anchor>;
 const slugRef = (slug?: string) => (slug ? <Anchor href={`#/papers/${slug}`} size="sm">{slug}</Anchor> : 'a paper');
 // A record as a link in the sentence: its title or slug when the row has one, else its number; plain words when it has neither.
@@ -122,14 +127,14 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'agent_task_blocked': return [who, ' blocked agent task ', taskRef(d)];
     case 'agent_task_done': return [who, ' finished agent task ', taskRef(d)];
     case 'agent_task_released': return [who, ' released agent task ', taskRef(d)];
-    case 'wardrobe_item_added': return [who, ' added ', itemRef(d), ' to the wardrobe'];
-    case 'wardrobe_item_updated': return [who, ' edited ', itemRef(d), ' in the wardrobe'];
-    case 'wardrobe_item_retired': return [who, ' retired ', itemRef(d), ' from the wardrobe'];
-    case 'wardrobe_item_restored': return [who, ' restored ', itemRef(d), ' to the wardrobe'];
+    case 'wardrobe_item_added': return [who, ' added ', wardrobeItemRef(d), ' to the wardrobe'];
+    case 'wardrobe_item_updated': return [who, ' edited ', wardrobeItemRef(d), ' in the wardrobe'];
+    case 'wardrobe_item_retired': return [who, ' retired ', wardrobeItemRef(d), ' from the wardrobe'];
+    case 'wardrobe_item_restored': return [who, ' restored ', wardrobeItemRef(d), ' to the wardrobe'];
     case 'wardrobe_outfit_added': return [who, ' added ', outfitRef(d), ' to the wardrobe'];
     case 'wardrobe_outfit_updated': return [who, ' changed the items in ', outfitRef(d)];
-    case 'wardrobe_worn': return [who, ' logged a wear of ', d.outfit_id ? `outfit #${d.outfit_id}` : d.item_id ? `item #${d.item_id}` : 'an item'];
-    case 'wardrobe_photo_stored': return [who, ' stored a photo for ', itemRef(d)];
+    case 'wardrobe_worn': return [who, ' logged a wear of ', d.outfit_id ? `outfit #${d.outfit_id}` : wardrobeItemRef({ id: d.item_id })];
+    case 'wardrobe_photo_stored': return [who, ' stored a photo for ', wardrobeItemRef(d)];
     case 'wardrobe_photo_removed': return [who, ' removed the photo of ', itemRef(d)];
     case 'paper_file_uploaded': return [who, ' uploaded ', d.path ? strong(d.path) : 'a file', ' to ', slugRef(d.slug)];
     case 'paper_file_written': return [who, ' wrote ', d.path ? strong(d.path) : 'a file', ' in ', slugRef(d.slug)];
