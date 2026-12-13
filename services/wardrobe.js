@@ -211,6 +211,14 @@ function getItem(db, id) {
 // Filters: status (default active; 'all' for both), category, colour, occasion, never_worn, q (name, tags, notes),
 // limit (default 50, max 200) and offset. Ordered by name.
 // The WHERE clause and its arguments for the item filters. No paging.
+// Items that lack a detail, for the "needs details" filter.
+const MISSING = {
+    brand: "(brand IS NULL OR brand = '')",
+    size: "(size IS NULL OR size = '')",
+    price: 'price IS NULL',
+    fabrics: "fabrics = '[]'",
+};
+
 function itemWhere(db, opts = {}) {
     const where = [];
     const args = {};
@@ -224,6 +232,10 @@ function itemWhere(db, opts = {}) {
     const occasion = text(bad, opts.occasion, 'occasion', 40, { collapse: true, field: true });
     if (occasion) { where.push('EXISTS (SELECT 1 FROM json_each(wardrobe_items.occasions) WHERE value = @occasion)'); args.occasion = occasion.toLowerCase(); }
     if ([true, 'true', '1', 1].includes(opts.never_worn)) where.push('worn_count = 0');
+    if (opts.missing != null && opts.missing !== '') {
+        const field = oneOf(bad, String(opts.missing), 'missing', Object.keys(MISSING));
+        where.push(MISSING[field]);
+    }
     const q = text(bad, opts.q, 'q', 200, { collapse: true, field: true });
     if (q) {
         where.push("(instr(lower(name), @q) > 0 OR instr(lower(tags), @q) > 0 OR instr(lower(coalesce(notes, '')), @q) > 0)");
@@ -364,6 +376,13 @@ function getOutfit(db, id) {
     return outfitShape(db, needOutfit(db, id));
 }
 
+// How many outfits match q, ignoring the paging.
+function countOutfits(db, opts = {}) {
+    const q = text(bad, opts.q, 'q', 200, { collapse: true, field: true });
+    if (!q) return db.prepare('SELECT COUNT(*) AS n FROM wardrobe_outfits').get().n;
+    return db.prepare("SELECT COUNT(*) AS n FROM wardrobe_outfits WHERE instr(lower(name), @q) > 0 OR instr(lower(coalesce(notes, '')), @q) > 0").get({ q: q.toLowerCase() }).n;
+}
+
 function listOutfits(db, opts = {}) {
     const args = {};
     const q = text(bad, opts.q, 'q', 200, { collapse: true, field: true });
@@ -421,7 +440,9 @@ const valueCounts = (db, column) => db.prepare(`SELECT value AS name, COUNT(*) A
 function facets(db) {
     const categories = db.prepare(`SELECT MIN(category) AS name, COUNT(*) AS count FROM wardrobe_items
         WHERE status = 'active' AND category IS NOT NULL AND category <> '' GROUP BY lower(category) ORDER BY count DESC, lower(category)`).all();
-    return { categories, colours: valueCounts(db, 'colours'), occasions: valueCounts(db, 'occasions'), tags: valueCounts(db, 'tags') };
+    const missing = {};
+    for (const [field, cond] of Object.entries(MISSING)) missing[field] = db.prepare(`SELECT COUNT(*) AS n FROM wardrobe_items WHERE status = 'active' AND ${cond}`).get().n;
+    return { categories, colours: valueCounts(db, 'colours'), occasions: valueCounts(db, 'occasions'), tags: valueCounts(db, 'tags'), missing };
 }
 
 // The latest wears of one item, newest first: its own wears, and the wears of each outfit it is in.
@@ -462,5 +483,5 @@ function stats(db) {
 module.exports = {
     WardrobeError, STATUSES, EDITABLE, OUTFIT_ITEMS_MAX,
     createItem, updateItem, getItem, listItems, countItems, retireItem, restoreItem,
-    createOutfit, setOutfitItems, setOutfitLayout, editOutfit, getOutfit, listOutfits, logWear, wearLog, facets, stats,
+    countOutfits, createOutfit, setOutfitItems, setOutfitLayout, editOutfit, getOutfit, listOutfits, logWear, wearLog, facets, stats,
 };

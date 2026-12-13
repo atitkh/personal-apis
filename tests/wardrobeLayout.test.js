@@ -79,3 +79,28 @@ describe('outfit layout', () => {
         expect(code(() => wardrobe.setOutfitLayout(conn, o, [{ item_id: a, x: 0, y: 0, w: 0.3, copies: Array(6).fill({ x: 0, y: 0, w: 0.3 }) }]))).toBe('bad_layout');
     });
 });
+
+describe('needs details and outfit totals', () => {
+    test('the missing filter finds items without a brand, size, price or fabric, and facets count them', () => {
+        const full = wardrobe.createItem(conn, { name: 'Full', brand: 'Acme', size: 'M', price: 20, fabrics: ['cotton'] }, ME).id;
+        const bare = wardrobe.createItem(conn, { name: 'Bare' }, ME).id;
+        const ids = (opts) => wardrobe.listItems(conn, opts).map((i) => i.id);
+        expect(ids({ missing: 'brand' })).toEqual([bare]);
+        expect(ids({ missing: 'size' })).toEqual([bare]);
+        expect(ids({ missing: 'price' })).toEqual([bare]);
+        expect(ids({ missing: 'fabrics' })).toEqual([bare]);
+        expect(ids({})).toEqual([bare, full].sort((a, b) => (a === bare ? -1 : 1)));
+        expect(wardrobe.countItems(conn, { missing: 'price' })).toBe(1);
+        expect(wardrobe.facets(conn).missing).toEqual({ brand: 1, size: 1, price: 1, fabrics: 1 });
+        expect(code(() => wardrobe.listItems(conn, { missing: 'colour' }))).toBeTruthy();
+    });
+
+    test('countOutfits ignores paging and follows q', () => {
+        for (const n of ['Work', 'Gym', 'Work trip']) wardrobe.createOutfit(conn, { name: n }, ME);
+        expect(wardrobe.countOutfits(conn)).toBe(3);
+        expect(wardrobe.countOutfits(conn, { q: 'work' })).toBe(2);
+        expect(wardrobe.listOutfits(conn, { limit: 2 })).toHaveLength(2);
+        expect(wardrobe.listOutfits(conn, { limit: 2, offset: 2 })).toHaveLength(1);
+    });
+});
+

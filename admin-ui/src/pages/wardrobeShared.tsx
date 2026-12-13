@@ -1,11 +1,11 @@
 import { Box } from '@mantine/core';
 import { IconShirt } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { api, ApiError } from '../api';
 
 // Types, the photo element and data hooks shared by the wardrobe pages. Names, notes and tags are shown as plain text.
 export interface Count { name: string; count: number }
-export interface Facets { categories: Count[]; colours: Count[]; occasions: Count[]; tags: Count[] }
+export interface Facets { categories: Count[]; colours: Count[]; occasions: Count[]; tags: Count[]; missing?: Record<string, number> }
 export interface WardrobeItem {
   id: number; name: string; category: string | null;
   colours: string[]; occasions: string[]; fabrics: string[]; tags: string[];
@@ -14,7 +14,7 @@ export interface WardrobeItem {
   photo: string | null; has_photo: boolean; current_rev?: number; updated_at?: string;
 }
 export interface WearEntry { id: number; worn_on: string; item_id: number | null; outfit_id: number | null; note: string | null }
-export interface ItemDetail extends WardrobeItem { notes: string | null; wear_log: WearEntry[] }
+export interface ItemDetail extends WardrobeItem { notes: string | null; wear_log: WearEntry[]; outfits?: { id: number; name: string | null }[] }
 export interface OutfitItem { id: number; name: string; category: string | null; status: string }
 export interface Outfit {
   id: number; name: string | null; notes: string | null; worn_count: number; last_worn_on: string | null;
@@ -42,6 +42,15 @@ export function Photo({ name, alt, h }: { name: string | null; alt: string; h: n
 }
 
 export const useFacets = () => useQuery({ queryKey: ['wardrobe', 'facets'], queryFn: () => api<Facets>('/wardrobe/facets') });
-export const useOutfits = () => useQuery({ queryKey: ['wardrobe', 'outfits'], queryFn: () => api<{ outfits: Outfit[] }>('/wardrobe/outfits?limit=200') });
+export const OUTFIT_PAGE = 24;
+export const useOutfits = () => useInfiniteQuery({
+  queryKey: ['wardrobe', 'outfits'],
+  initialPageParam: 0,
+  queryFn: ({ pageParam }) => api<{ outfits: Outfit[]; total: number }>(`/wardrobe/outfits?limit=${OUTFIT_PAGE}&offset=${pageParam}`),
+  getNextPageParam: (last, pages) => {
+    const seen = pages.reduce((n, p) => n + p.outfits.length, 0);
+    return seen < last.total ? seen : undefined;
+  },
+});
 // Every item, retired ones too, for outfit photos and the member pickers.
 export const useAllItems = () => useQuery({ queryKey: ['wardrobe', 'all-items'], queryFn: () => api<{ items: WardrobeItem[] }>('/wardrobe/items?status=all&limit=500') });

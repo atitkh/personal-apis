@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChangeEvent, FormEvent, useRef, useState } from 'react';
 import { api } from '../api';
 import { guard, useDirtyGuard } from '../components/dirty';
-import { Count, errorText, Facets, ItemDetail, names, outfitName, Photo, PHOTO_MAX, PHOTO_TYPES, useFacets, useOutfits, WardrobeItem, useAllItems } from './wardrobeShared';
+import { Count, errorText, Facets, ItemDetail, names, outfitName, Photo, PHOTO_MAX, PHOTO_TYPES, useFacets, WardrobeItem, useAllItems } from './wardrobeShared';
 
 // The item drawer: the photo, the editable fields (only changed ones are sent), wear, retire/restore, and read-only links.
 // Every hub text is rendered as plain text.
@@ -42,7 +42,6 @@ export function ItemDrawer({ id, onClose }: { id: number; onClose: () => void })
 
 function ItemBody({ item }: { item: ItemDetail }) {
   const qc = useQueryClient();
-  const outfits = useOutfits();
   const allItems = useAllItems();
   const fileRef = useRef<HTMLInputElement>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ['wardrobe'] });
@@ -88,7 +87,7 @@ function ItemBody({ item }: { item: ItemDetail }) {
     storePhoto.mutate(file);
   };
 
-  const outfitsWithItem = (outfits.data?.outfits ?? []).filter((o) => o.items.some((i) => i.id === item.id));
+  const outfitsWithItem = item.outfits ?? [];
 
   return (
     <Stack gap="md">
@@ -119,8 +118,7 @@ function ItemBody({ item }: { item: ItemDetail }) {
 
       <Stack gap={4}>
         <Title order={5}>Outfits</Title>
-        {outfits.isPending && <Text size="sm" c="dimmed">Loading…</Text>}
-        {!outfits.isPending && outfitsWithItem.length === 0 && <Text size="sm" c="dimmed">Not in any outfit.</Text>}
+        {outfitsWithItem.length === 0 && <Text size="sm" c="dimmed">Not in any outfit.</Text>}
         {outfitsWithItem.map((o) => <Text key={o.id} size="sm">{outfitName(o)}</Text>)}
       </Stack>
 

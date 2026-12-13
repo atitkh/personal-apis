@@ -20,7 +20,7 @@ const card = (item) => {
     return { ...rest, has_photo: Boolean(item.photo) };
 };
 
-const itemFilters = (q) => ({ category: q.category, colour: q.colour, occasion: q.occasion, status: q.status, never_worn: q.never_worn, q: q.q, limit: q.limit, offset: q.offset });
+const itemFilters = (q) => ({ category: q.category, colour: q.colour, occasion: q.occasion, status: q.status, never_worn: q.never_worn, missing: q.missing, q: q.q, limit: q.limit, offset: q.offset });
 
 module.exports = (api) => {
     // ---- wardrobe: the dashboard's API. The admin session guard in admin.js runs before every route here, and the photo
@@ -107,7 +107,7 @@ module.exports = (api) => {
     // ---- outfits ----
     api.get('/wardrobe/outfits', handler((req, res, conn) => {
         const outfits = wardrobe.listOutfits(conn, { q: req.query.q, limit: req.query.limit, offset: req.query.offset });
-        res.json({ outfits, total: outfits.length });
+        res.json({ outfits, total: wardrobe.countOutfits(conn, { q: req.query.q }) });
     }));
 
     api.get('/wardrobe/outfits/:id', handler((req, res, conn) => {

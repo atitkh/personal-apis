@@ -16,12 +16,13 @@ export function OutfitsTab({ onOpenItem }: { onOpenItem: (id: number) => void })
   const [openId, setOpenId] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const photos = useMemo(() => new Map((allItems.data?.items ?? []).map((i) => [i.id, i.photo] as const)), [allItems.data]);
-  const list = outfits.data?.outfits ?? [];
+  const list = outfits.data?.pages.flatMap((p) => p.outfits) ?? [];
+  const total = outfits.data?.pages[0]?.total ?? 0;
 
   return (
     <Stack gap="md">
       <Group justify="space-between">
-        <Text size="sm" c="dimmed">{outfits.isPending ? 'Loading…' : `${list.length} ${list.length === 1 ? 'outfit' : 'outfits'}`}</Text>
+        <Text size="sm" c="dimmed">{outfits.isPending ? 'Loading…' : `${total} ${total === 1 ? 'outfit' : 'outfits'}`}</Text>
         <Button size="sm" variant="default" leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>New outfit</Button>
       </Group>
 
@@ -40,6 +41,11 @@ export function OutfitsTab({ onOpenItem }: { onOpenItem: (id: number) => void })
         ))}
       </SimpleGrid>
       {!outfits.isPending && !outfits.isError && list.length === 0 && <Text c="dimmed">No outfits yet.</Text>}
+      {outfits.hasNextPage && (
+        <Group justify="center">
+          <Button variant="default" loading={outfits.isFetchingNextPage} onClick={() => outfits.fetchNextPage()}>Load more</Button>
+        </Group>
+      )}
 
       <NewOutfitModal
         opened={adding}

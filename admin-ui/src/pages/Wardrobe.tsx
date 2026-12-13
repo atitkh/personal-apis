@@ -26,6 +26,7 @@ export function Wardrobe() {
   const [occasion, setOccasion] = useState<string | null>(null);
   const [status, setStatus] = useState<string>('active');
   const [neverWorn, setNeverWorn] = useState(false);
+  const [missing, setMissing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
   const qs = new URLSearchParams({ limit: String(PAGE), status });
@@ -34,6 +35,7 @@ export function Wardrobe() {
   if (colour) qs.set('colour', colour);
   if (occasion) qs.set('occasion', occasion);
   if (neverWorn) qs.set('never_worn', 'true');
+  if (missing) qs.set('missing', missing);
 
   const items = useInfiniteQuery({
     queryKey: ['wardrobe', 'items', qs.toString()],
@@ -72,6 +74,8 @@ export function Wardrobe() {
               <Select label="Colour" placeholder="All" clearable searchable data={options(facets.data?.colours)} value={colour} onChange={setColour} w={160} />
               <Select label="Occasion" placeholder="All" clearable searchable data={options(facets.data?.occasions)} value={occasion} onChange={setOccasion} w={160} />
               <Select label="Status" data={STATUSES} value={status} onChange={(v) => setStatus(v ?? 'active')} w={130} />
+              <Select label="Needs details" placeholder="Any" clearable w={170} value={missing} onChange={setMissing}
+                data={(['brand', 'size', 'price', 'fabrics'] as const).map((f) => ({ value: f, label: `No ${f === 'fabrics' ? 'fabric' : f}${facets.data?.missing ? ` (${facets.data.missing[f] ?? 0})` : ''}` }))} />
               <Switch label="Never worn" checked={neverWorn} onChange={(e) => setNeverWorn(e.currentTarget.checked)} mb={6} />
             </Group>
 
