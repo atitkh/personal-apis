@@ -249,7 +249,11 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'place_rule_removed': return [who, ` removed ${ruleWord(d)} from `, placeRef(d)];
     case 'place_suggestion_accepted': return d.created ? [who, ' named a spot from the queue: ', placeRef(d)] : [who, ' added a spot from the queue to ', placeRef(d)];
     case 'place_suggestion_dismissed': return [who, ' dismissed a spot in the places queue'];
-    case 'mcp_call': return [strong(d.key || e.actor), ' called ', <Code>{`${d.tool || 'unknown'}${d.action ? `.${d.action}` : ''}`}</Code>, d.ok ? '' : ', which failed'];
+    case 'mcp_call': {
+      const ref = d.ref as Record<string, string | number> | undefined;
+      const on = ref ? ` on ${Object.entries(ref).map(([k, v]) => (k === 'slug' || k === 'paper' ? String(v) : `#${v}`)).join(' ')}` : '';
+      return [strong(d.key || e.actor), ' called ', <Code>{`${d.tool || 'unknown'}${d.action ? `.${d.action}` : ''}`}</Code>, on, d.ok ? '' : ', which failed'];
+    }
     default: return [who, ` ${e.action.replace(/_/g, ' ')}`];
     }
 }

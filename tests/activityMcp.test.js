@@ -94,6 +94,15 @@ test('reads add only the generic mcp_call row', async () => {
     expect(after).toBe(before);
 });
 
+test('a read records which record it looked at (ids and slugs only), never the words it searched for', async () => {
+    await call(key, 'projects', { action: 'get', slug: projectSlug });
+    await call(key, 'projects', { action: 'list', q: SECRET_TEXT });
+    const rows = db.get().prepare("SELECT detail FROM audit_log WHERE action = 'mcp_call' ORDER BY id DESC LIMIT 2").all().map((r) => JSON.parse(r.detail));
+    expect(rows[1].ref).toEqual({ slug: projectSlug });
+    expect(rows[0].ref).toBeUndefined();
+    expect(JSON.stringify(rows)).not.toContain('Quillfern');
+});
+
 test('every agent write action has an audit name that some filter shows', () => {
     const { TOOLS } = require('../services/mcp/registry');
     const { NAMES } = require('../services/mcpAudit');

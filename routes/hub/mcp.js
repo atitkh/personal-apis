@@ -21,12 +21,24 @@ router.use(requireMcpKey());
 // Names and actions go into the audit log, so only short plain words are kept.
 const word = (v) => (typeof v === 'string' && /^[a-z][a-z0-9_]{0,39}$/.test(v) ? v : null);
 
+// Which record a call looked at: numeric ids and slugs only (never search words, text or paths), so the Activity page can say
+// "wardrobe.view #5" without storing what was asked or written.
+const REF_NUMBERS = ['id', 'item_id', 'outfit_id', 'trip_id', 'task_id'];
+const REF_WORDS = ['slug', 'paper'];
+function refOf(args) {
+    if (!args || typeof args !== 'object') return null;
+    const ref = {};
+    for (const k of REF_NUMBERS) if (Number.isSafeInteger(args[k]) && args[k] > 0) ref[k] = args[k];
+    for (const k of REF_WORDS) if (typeof args[k] === 'string' && /^[a-z0-9][a-z0-9-]{0,59}$/.test(args[k])) ref[k] = args[k];
+    return Object.keys(ref).length ? ref : null;
+}
+
 // The tools/call messages in a request body (one message, or a batch).
 function toolCalls(body) {
     const messages = Array.isArray(body) ? body : [body];
     return messages
         .filter((m) => m && m.method === 'tools/call' && m.id != null)
-        .map((m) => ({ id: String(m.id), tool: word(m.params && m.params.name), action: word(m.params && m.params.arguments && m.params.arguments.action) }));
+        .map((m) => ({ id: String(m.id), tool: word(m.params && m.params.name), action: word(m.params && m.params.arguments && m.params.arguments.action), ref: refOf(m.params && m.params.arguments) }));
 }
 
 router.post('/', async (req, res) => {
@@ -44,6 +56,7 @@ router.post('/', async (req, res) => {
         for (const c of calls) {
             const o = outcomes.get(c.id) || { ok: false, error: 'rejected' };
             const detail = { key: key.name, tool: c.tool, action: c.action, ok: o.ok === true };
+            if (c.ref) detail.ref = c.ref;
             if (!detail.ok) detail.error = o.error;
             try { audit.recordKey(db.get(), key, 'mcp_call', detail, req.ip); } catch (err) { console.error('mcp audit failed:', err.message); }
         }
