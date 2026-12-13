@@ -19,6 +19,14 @@ function checkbox(c, name) {
         h('label', { for: id }, h('span', { text: c.label }), ' ', h('code', { text: c.scope })));
 }
 
+// "Select all" and "Select none" for one group of scope boxes (read or write).
+function bulk(name) {
+    const setAll = (on) => () => { for (const i of document.querySelectorAll(`input[type=checkbox][name="${name}"]`)) i.checked = on; };
+    return h('div', { class: 'row' },
+        button({ text: 'Select all', variant: 'quiet', size: 'small', onClick: setAll(true) }),
+        button({ text: 'Select none', variant: 'quiet', size: 'small', onClick: setAll(false) }));
+}
+
 function render(p) {
     document.title = `Connect ${p.client.name} - Personal hub`;
     const error = h('p', { class: 'field-error', role: 'alert' });
@@ -43,10 +51,12 @@ function render(p) {
         h('p', { class: 'note' }, 'Return address: ', h('code', { text: p.redirect.uri })),
         h('fieldset', { class: 'consent-group' },
             h('legend', { text: 'It may read' }),
+            bulk('read'),
             h('ul', { class: 'consent-scopes' }, p.choices.read.map((c) => checkbox(c, 'read')))),
         p.choices.write.length ? h('details', { class: 'consent-group' },
             h('summary', { text: 'Allow changes (not ticked by default)' }),
             h('p', { class: 'note', text: "Changes also need the domain's agent access set to Read and write on the overview." }),
+            bulk('write'),
             h('ul', { class: 'consent-scopes' }, p.choices.write.map((c) => checkbox(c, 'write')))) : null,
         error,
         h('div', { class: 'row consent-actions' }, deny, approve));
