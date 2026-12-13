@@ -1,7 +1,7 @@
 process.env.HUB_DB_FILE = ':memory:';
 
 // The default Activity feed leaves out successful agent calls (reads). Failed calls stay, the Agent calls
-// filter ('reads') shows every call, and the Overleaf auto pull is recorded under the papers filter.
+// filter ('agents') shows every call, and the Overleaf auto pull is recorded under the papers filter.
 const db = require('../db');
 const audit = require('../services/audit');
 const { ACTIVITY_TYPES } = require('../routes/admin/api/activity');
@@ -16,8 +16,8 @@ describe('activity: agent calls filter and the default feed', () => {
     });
 
     test('the reads filter holds every agent call, successful or not', () => {
-        expect(ACTIVITY_TYPES.reads).toEqual(['mcp_call']);
-        const rows = audit.recent(conn(), 50, { actions: ACTIVITY_TYPES.reads });
+        expect(ACTIVITY_TYPES.agents).toEqual(['mcp_call', 'domain_mcp_changed']);
+        const rows = audit.recent(conn(), 50, { actions: ACTIVITY_TYPES.agents });
         expect(rows.map((r) => r.detail.ok).sort()).toEqual([false, true]);
     });
 

@@ -8,7 +8,6 @@ const ACTIVITY_TYPES = {
     all: null,
     keys: ['key_created', 'key_updated', 'key_revoked', 'oauth_client_registered', 'oauth_grant', 'oauth_revoke'],
     agents: ['mcp_call', 'domain_mcp_changed'],
-    reads: ['mcp_call'], // every agent call (the 'all' feed shows them too; ?hide_reads=1 leaves out the successful ones)
     backups: ['backup_run', 'backup_failed', 'backup_verified'],
     settings: ['setting_changed'],
     domains: ['domain_enabled', 'domain_disabled', 'domain_mcp_changed'],

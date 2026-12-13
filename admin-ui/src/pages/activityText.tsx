@@ -14,7 +14,6 @@ export const TYPES: [string, string][] = [
     ['all', 'All'],
     ['keys', 'Keys'],
     ['agents', 'Agents'],
-    ['reads', 'Agent calls'],
     ['backups', 'Backups'],
     ['domains', 'Domains'],
     ['digests', 'Digests'],
