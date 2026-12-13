@@ -31,7 +31,7 @@ export function OutfitsTab({ onOpenItem }: { onOpenItem: (id: number) => void })
           <UnstyledButton key={o.id} onClick={() => setOpenId(o.id)} style={{ display: 'block', textAlign: 'left', width: '100%' }}>
             <Card withBorder padding="sm" h="100%">
               {o.items.some((i) => photos.get(i.id))
-                ? <img src={`/admin/api/wardrobe/outfits/${o.id}/collage.webp?width=360&v=${encodeURIComponent(o.updated_at ?? '')}`} alt={outfitName(o)} loading="lazy" style={{ width: '100%', aspectRatio: String(o.canvas_ratio || 0.625), objectFit: 'cover', borderRadius: 6, background: '#f7f5f1' }} />
+                ? <img src={`/admin/api/wardrobe/outfits/${o.id}/collage.webp?width=360&v=${encodeURIComponent(o.updated_at ?? '')}`} alt={outfitName(o)} loading="lazy" style={{ width: '100%', aspectRatio: String(o.canvas_ratio || 0.625), objectFit: 'cover', borderRadius: 6, background: '#ffffff' }} />
                 : <Group gap={6} wrap="nowrap">{o.items.length === 0 && <Text size="sm" c="dimmed">No items yet</Text>}</Group>}
               <Text fw={500} mt="sm" lineClamp={1}>{outfitName(o)}</Text>
               <Text size="xs" c="dimmed">{o.items.length} {o.items.length === 1 ? 'item' : 'items'} · worn {o.worn_count}×</Text>

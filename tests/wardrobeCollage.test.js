@@ -40,7 +40,7 @@ describe('collage', () => {
         const meta = await sharp(buffer).metadata();
         expect([meta.width, meta.height, meta.format]).toEqual([400, 800, 'webp']);
         expect(near(await pixel(buffer, 250, 450), [255, 0, 0])).toBe(true); // inside the item
-        expect(near(await pixel(buffer, 50, 50), [247, 245, 241])).toBe(true); // background
+        expect(near(await pixel(buffer, 50, 50), [255, 255, 255])).toBe(true); // background
     });
 
     test('items without a place are stacked: shoes below the trousers, both inside the canvas', async () => {

@@ -13,7 +13,7 @@ const MAX_WIDTH = 1200;
 // Finished pictures by key (the key covers the places and photo names). Oldest dropped first.
 const CACHE = new Map();
 const CACHE_MAX = 200;
-const BACKGROUND = { r: 247, g: 245, b: 241, alpha: 1 };
+const BACKGROUND = { r: 255, g: 255, b: 255, alpha: 1 };
 
 const GROUPS = [
     ['shoes', /shoe|boot|flat|sneaker|sandal|heel|trainer|loafer|slipper/],

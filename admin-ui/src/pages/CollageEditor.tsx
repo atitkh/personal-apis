@@ -16,7 +16,7 @@ interface LayoutItem { id: number; name: string; photo: string; aspect: number; 
 interface Layout { canvas_ratio: number; items: LayoutItem[] }
 interface Place { key: string; id: number; copy: number | null; name: string; photo: string; aspect: number; x: number; y: number; w: number; angle: number; z: number; flip: boolean }
 
-const BACKGROUND = '#f7f5f1';
+const BACKGROUND = '#ffffff';
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 function toPlaces(layout: Layout): Place[] {
