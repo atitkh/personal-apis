@@ -105,6 +105,29 @@ describe('reading', () => {
         expect(image.data.length).toBeGreaterThan(0);
     });
 
+    test('view with link returns a one-time picture link that works once and nothing else', async () => {
+        const r = await call('reader', { action: 'view', id: photoItem, link: true });
+        expect(r.isError).toBeFalsy();
+        expect(r.content.find((c) => c.type === 'image')).toBeUndefined();
+        const out = jsonOf(r);
+        expect(out).toMatchObject({ id: photoItem, mime: 'image/png' });
+        const pathOnly = new URL(out.url).pathname;
+        expect(pathOnly).toMatch(/^\/hub\/picture\/[A-Za-z0-9_-]{40,}$/);
+        const first = await request(app).get(pathOnly).buffer(true).parse((res, cb) => { const c = []; res.on('data', (d) => c.push(d)); res.on('end', () => cb(null, Buffer.concat(c))); });
+        expect(first.status).toBe(200);
+        expect(first.headers['content-type']).toBe('image/png');
+        expect(first.body.slice(1, 4).toString()).toBe('PNG');
+        await request(app).get(pathOnly).expect(404);
+        await request(app).get('/hub/picture/not-a-real-token').expect(404);
+    });
+
+    test('collage with link returns a link too', async () => {
+        const o = wardrobe.createOutfit(db.get(), { name: 'Link look', items: [photoItem] }, 'seed').id;
+        const out = jsonOf(await call('reader', { action: 'collage', id: o, link: true, format: 'webp' }));
+        expect(out.mime).toBe('image/webp');
+        expect(out.url).toContain('/hub/picture/');
+    });
+
     test('view fails for an item without a photo', async () => {
         const blazer = jsonOf(await call('reader', { action: 'list', q: 'Navy blazer' }))[0];
         expect(errOf(await call('reader', { action: 'view', id: blazer.id })).error).toBeDefined();

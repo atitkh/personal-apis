@@ -102,6 +102,7 @@ app.use(createOAuthRouter());
 
 // Private hub API: key-protected, with its own limit, deliberately not listed in /api.
 // The MCP endpoint goes first, because the hub router answers every other /hub path.
+app.use('/hub/picture', require('./routes/hub/picture')); // one-time picture links (a token is the credential)
 app.use('/hub/upload', require('./routes/hub/upload')); // one-time upload links, before the key-protected routes
 app.use('/hub/mcp', hubMcpRoute);
 app.use('/hub', hubRoute);

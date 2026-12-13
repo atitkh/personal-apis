@@ -2,6 +2,7 @@
 // work and services/wardrobePhotos.js holds the photos. `get` says whether an item has a photo (has_photo) and never returns the photo
 // bytes; `view` returns the photo as an image. No delete and no photo upload over MCP (later).
 const fs = require('fs');
+const pictureLinks = require('../../pictureLinks');
 const wardrobeCollage = require('../../wardrobeCollage');
 const wardrobe = require('../../wardrobe');
 const wardrobePhotos = require('../../wardrobePhotos');
@@ -21,6 +22,14 @@ function guard(fn) {
 const pickFields = (args, keys) => Object.fromEntries(keys.filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
 
 const ITEM_FIELDS = ['name', 'category', 'colours', 'occasions', 'fabrics', 'tags', 'size', 'brand', 'price', 'notes'];
+
+// A one-time link to a picture, for clients whose tool results cannot carry an image.
+async function pictureLink(buffer, who, format) {
+    let l;
+    try { l = await pictureLinks.issue(buffer, format); } catch (e) { throw new ToolError(e.code || 'bad_request', e.message); }
+    const url = `${require('../../oauth').publicUrl() || 'http://localhost:3000'}/hub/picture/${l.token}`;
+    return { ...who, mime: l.mime, url, expires_at: new Date(l.expires).toISOString(), note: 'Open this link once within 10 minutes (GET). It shows the picture a single time.' };
+}
 
 module.exports = {
     domain: 'wardrobe',
@@ -82,6 +91,10 @@ module.exports = {
         if (has('add_outfit', 'set_outfit_items')) {
             shape.items = z.array(z.number().int().positive()).max(wardrobe.OUTFIT_ITEMS_MAX).optional().describe('add_outfit, set_outfit_items: item ids');
         }
+        if (has('view', 'collage')) {
+            shape.link = z.boolean().optional().describe('view, collage: true = return a one-time link to the picture (10 minutes, opens once) instead of the image itself, for clients that cannot show images from tool results');
+            shape.format = z.enum(['png', 'webp']).optional().describe('view, collage with link: picture format (default png)');
+        }
         if (has('collage')) shape.width = z.number().int().min(200).max(1000).optional().describe('collage: picture width in pixels (default 600)');
         if (has('arrange')) {
             shape.layout = z.array(z.object({
@@ -129,6 +142,7 @@ module.exports = {
             case 'collage': {
                 const outfit = guard(() => wardrobe.getOutfit(db, need(args.id, 'an id')));
                 const made = await wardrobeCollage.render(db, outfit.id, { width: Math.min(1000, args.width || 600) });
+                if (args.link) return pictureLink(made.buffer, { id: outfit.id, name: outfit.name }, args.format);
                 return { __mcpContent: [
                     { type: 'text', text: `${DATA_NOTE}\n${JSON.stringify({ id: outfit.id, name: outfit.name, mime: 'image/webp' })}` },
                     { type: 'image', data: made.buffer.toString('base64'), mimeType: 'image/webp' },
@@ -138,6 +152,7 @@ module.exports = {
                 const item = guard(() => wardrobe.getItem(db, need(args.id, 'an id')));
                 const file = item.photo ? wardrobePhotos.pathFor(db, item.photo) : null;
                 if (!file) throw new ToolError('no_photo', 'This item has no photo.');
+                if (args.link) return pictureLink(fs.readFileSync(file), { id: item.id, name: item.name }, args.format);
                 const data = fs.readFileSync(file).toString('base64');
                 return { __mcpContent: [
                     { type: 'text', text: `${DATA_NOTE}\n${JSON.stringify({ id: item.id, name: item.name, mime: 'image/webp' })}` },
