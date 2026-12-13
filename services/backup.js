@@ -9,6 +9,7 @@
 //   hub-pre-migration-<stamp>.db taken before a pending migration is applied; newest KEEP_PRE_MIGRATION kept
 // keep-N pruning only ever touches the first two forms.
 const fs = require('fs');
+const wardrobePhotos = require('./wardrobePhotos');
 const os = require('os');
 const path = require('path');
 const db = require('../db');
@@ -123,6 +124,12 @@ async function runOnce(conn = db.get(), { keep, force = false, now = new Date(),
     const dest = path.join(target, scheduledName(now, cfg.tz, cfg.everyHours));
     if (!force && fs.existsSync(dest)) return null;
     await writeCopy(conn, dest);
+    // Wardrobe photos are copied next to the database file. A photo problem is recorded, it never fails the database backup.
+    try {
+        wardrobePhotos.mirrorTo(conn, target);
+    } catch (err) {
+        recordFailure(conn, `wardrobe photos: ${err.message}`, 'wardrobe_photos');
+    }
     prune(target, keep == null ? cfg.keep : keep);
     return dest;
 }

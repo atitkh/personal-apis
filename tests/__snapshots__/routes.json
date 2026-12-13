@@ -286,6 +286,7 @@
     "POST /admin/api/agent-tasks/:id/cancel",
     "POST /admin/api/agent-tasks/:id/release",
     "POST /admin/api/agent-tasks/:id/note",
+    "GET /admin/api/wardrobe/photo/:name",
     "USE /admin/api/ fn"
   ],
   "hub": [
