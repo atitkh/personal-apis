@@ -161,6 +161,7 @@ export const CATALOGUE = [
         note: 'The clothes Atit owns, his outfits and the days he wears them. Photos go only to keys with Read.',
         scopes: [
             { scope: 'wardrobe:read', label: 'Read', text: 'List and read wardrobe items and outfits (names, colours, notes, wear counts) and view item photos through the agent tool. The domain must also be switched on under Agents, Access.' },
+            { scope: 'wardrobe:agent-propose', label: 'Agent suggestions', text: 'Suggest through the agent tool: file a new outfit or changes to an item for you to approve on the Wardrobe page. Works even while the domain is on Read only, because a suggestion changes nothing until you approve it, and an agent can never approve its own. It needs Read as well to see anything.' },
             { scope: 'wardrobe:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). Lets an agent file and edit items, retire and restore them, build outfits and log wears. It cannot delete items or upload photos.', write: true },
         ],
     },

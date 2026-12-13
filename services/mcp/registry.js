@@ -5,7 +5,8 @@
 //   tool       the MCP tool name (default: the domain). A second tool of one domain (paper_files next to papers) sets `tool` and
 //              `secondary: true`; it shares the domain's mode and scopes and is not listed again in hub_overview
 //   readScope  needed to see the tool at all
-//   actions    { name: { scope, write?, describe } }; write actions also need the domain's mcp_mode = write
+//   actions    { name: { scope, write?, audit?, describe } }; write actions also need the domain's mcp_mode = write;
+//              audit: true records an audit row like a write but needs no write mode (a proposal changes nothing until approved)
 //   input(z, actions)  zod fields besides `action` (actions = what this key may use)
 //   run(action, args, { db, key })  returns a plain object
 //   maxResultChars  optional bigger cap for a tool that returns whole files (default util.MAX_RESULT_CHARS)
@@ -197,7 +198,7 @@ function buildServer(conn, key, report = () => {}, ip = null) {
     });
 
     for (const { def, actions } of visibleTools(conn, key)) {
-        const writes = actions.some((a) => def.actions[a].write);
+        const writes = actions.some((a) => def.actions[a].write || def.actions[a].audit);
         server.registerTool(def.tool || def.domain, {
             title: def.title || domains.REGISTRY[def.domain].title,
             description: describe(def, actions),

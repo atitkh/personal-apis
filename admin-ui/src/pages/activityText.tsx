@@ -134,6 +134,9 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'wardrobe_outfit_added': return [who, ' added ', outfitRef(d), ' to the wardrobe'];
     case 'wardrobe_outfit_updated': return [who, ' changed the items in ', outfitRef(d)];
     case 'wardrobe_worn': return [who, ' logged a wear of ', d.outfit_id ? `outfit #${d.outfit_id}` : wardrobeItemRef({ id: d.item_id })];
+    case 'wardrobe_proposal_filed': return [who, ' suggested a change to the wardrobe (proposal #', String(d.id ?? ''), ')'];
+    case 'wardrobe_proposal_approved': return [who, ' approved wardrobe proposal #', String(d.id ?? '')];
+    case 'wardrobe_proposal_rejected': return [who, ' rejected wardrobe proposal #', String(d.id ?? '')];
     case 'wardrobe_photo_stored': return [who, ' stored a photo for ', wardrobeItemRef(d)];
     case 'wardrobe_photo_removed': return [who, ' removed the photo of ', itemRef(d)];
     case 'paper_file_uploaded': return [who, ' uploaded ', d.path ? strong(d.path) : 'a file', ' to ', slugRef(d.slug)];

@@ -3,6 +3,7 @@
 // bytes; `view` returns the photo as an image. No delete and no photo upload over MCP (later).
 const fs = require('fs');
 const pictureLinks = require('../../pictureLinks');
+const proposals = require('../../wardrobeProposals');
 const wardrobeCollage = require('../../wardrobeCollage');
 const wardrobe = require('../../wardrobe');
 const wardrobePhotos = require('../../wardrobePhotos');
@@ -52,6 +53,9 @@ module.exports = {
         add_outfit: { scope: 'wardrobe:agent-write', write: true, describe: 'add_outfit: create an outfit (name; optional notes; items = a list of item ids)' },
         set_outfit_items: { scope: 'wardrobe:agent-write', write: true, describe: 'set_outfit_items: replace the items of an outfit (id; items = the full list of item ids, [] empties it)' },
         arrange: { scope: 'wardrobe:agent-write', write: true, describe: 'arrange: save where the items sit in an outfit collage (id; layout = [{item_id, x, y, w, angle?, z?, copies?: [{x,y,w,angle?,z?,flip?}] for a second shoe etc}], x y w as fractions of the canvas, x null puts an item back on the automatic stack)' },
+        proposals: { scope: 'wardrobe:read', describe: 'proposals: suggestions waiting for the owner (status = pending, approved, rejected or all, default pending; kind = new_outfit or item_change; id = one proposal; limit)' },
+        propose_outfit: { scope: 'wardrobe:agent-propose', audit: true, describe: 'propose_outfit: suggest a new outfit for the owner to approve (items = active item ids; optional name, notes; reason = why it suits). Changes nothing until approved; you cannot approve it' },
+        propose_change: { scope: 'wardrobe:agent-propose', audit: true, describe: 'propose_change: suggest changes to fields of one item for the owner to approve (item_id; changes = an object with any of name, category, colours, occasions, fabrics, tags, size, brand, price, notes; reason = where the value comes from). Changes nothing until approved; you cannot approve it' },
         wear: { scope: 'wardrobe:agent-write', write: true, describe: 'wear: log a wear of one item or one outfit (item_id or outfit_id, not both; optional worn_on YYYY-MM-DD, default today; note). An outfit wear also counts each of its items' },
     },
 
@@ -60,7 +64,7 @@ module.exports = {
         const has = (...names) => names.some((n) => actions.includes(n));
         if (has('list')) shape.since = sinceShape(z);
         if (has('list')) {
-            shape.status = z.enum([...wardrobe.STATUSES, 'all']).optional().describe(`list: ${[...wardrobe.STATUSES, 'all'].join(', ')} (default active)`);
+            shape.status = z.enum([...new Set([...wardrobe.STATUSES, ...proposals.STATUSES, 'all'])]).optional().describe(`list: ${[...wardrobe.STATUSES, 'all'].join(', ')} (default active); proposals: ${[...proposals.STATUSES, 'all'].join(', ')} (default pending)`);
             shape.category = z.string().max(40).optional().describe('list: only this category, like jacket or shoes');
             shape.colour = z.string().max(40).optional().describe('list: only items with this colour');
             shape.occasion = z.string().max(40).optional().describe('list: only items for this occasion');
@@ -71,7 +75,7 @@ module.exports = {
             shape.q = z.string().max(200).optional().describe('list, outfits: words to look for');
             shape.limit = z.number().int().min(1).max(LIST_MAX).optional().describe(`list, outfits: how many (1-${LIST_MAX})`);
         }
-        if (has('get', 'outfit', 'view', 'edit', 'retire', 'restore', 'set_outfit_items', 'arrange', 'collage')) shape.id = z.number().int().positive().optional().describe('the item id, or the outfit id for outfit and set_outfit_items');
+        if (has('get', 'outfit', 'proposals', 'view', 'edit', 'retire', 'restore', 'set_outfit_items', 'arrange', 'collage')) shape.id = z.number().int().positive().optional().describe('the item id, the outfit id for outfit and set_outfit_items, or the proposal id for proposals');
         if (has('add', 'edit')) {
             shape.name = z.string().max(120).optional().describe('add, edit: the item name');
             shape.category = z.string().max(40).optional().describe('add, edit: category, like jacket or shoes');
@@ -84,16 +88,29 @@ module.exports = {
             shape.price = z.number().min(0).max(1000000).optional().describe('add, edit: price');
             shape.notes = z.string().max(2000).optional().describe('add, edit: notes');
         }
-        if (has('add_outfit')) {
-            shape.name = z.string().max(120).optional().describe('add_outfit: the outfit name');
-            shape.notes = z.string().max(2000).optional().describe('add_outfit: notes');
+        if (has('add_outfit', 'propose_outfit') && !has('add', 'edit')) {
+            shape.name = z.string().max(120).optional().describe('add_outfit, propose_outfit: the outfit name');
+            shape.notes = z.string().max(2000).optional().describe('add_outfit, propose_outfit: notes');
         }
-        if (has('add_outfit', 'set_outfit_items')) {
-            shape.items = z.array(z.number().int().positive()).max(wardrobe.OUTFIT_ITEMS_MAX).optional().describe('add_outfit, set_outfit_items: item ids');
+        if (has('add_outfit', 'set_outfit_items', 'propose_outfit')) {
+            shape.items = z.array(z.number().int().positive()).max(wardrobe.OUTFIT_ITEMS_MAX).optional().describe('add_outfit, set_outfit_items, propose_outfit: item ids');
         }
         if (has('view', 'collage')) {
             shape.link = z.boolean().optional().describe('view, collage: true = return a one-time link to the picture (10 minutes, opens once) instead of the image itself, for clients that cannot show images from tool results');
             shape.format = z.enum(['png', 'webp']).optional().describe('view, collage with link: picture format (default png)');
+        }
+        if (has('proposals')) {
+            shape.kind = z.enum(proposals.KINDS).optional().describe('proposals: new_outfit or item_change');
+        }
+        if (has('propose_outfit', 'propose_change')) shape.reason = z.string().max(500).optional().describe('propose_outfit, propose_change: why (a sentence)');
+        if (has('propose_change')) {
+            shape.item_id = z.number().int().positive().optional().describe('propose_change, wear: the item');
+            shape.changes = z.object({
+                name: z.string().max(120).optional(), category: z.string().max(40).optional(),
+                colours: z.array(z.string().max(40)).max(30).optional(), occasions: z.array(z.string().max(40)).max(30).optional(),
+                fabrics: z.array(z.string().max(40)).max(30).optional(), tags: z.array(z.string().max(40)).max(30).optional(),
+                size: z.string().max(20).optional(), brand: z.string().max(80).optional(), price: z.number().min(0).max(1000000).optional(), notes: z.string().max(2000).optional(),
+            }).optional().describe('propose_change: the fields to change');
         }
         if (has('collage')) shape.width = z.number().int().min(200).max(1000).optional().describe('collage: picture width in pixels (default 600)');
         if (has('arrange')) {
@@ -173,6 +190,13 @@ module.exports = {
                 return guard(() => wardrobe.setOutfitItems(db, need(args.id, 'an id'), need(args.items, 'a list of item ids')));
             case 'arrange':
                 return guard(() => wardrobe.setOutfitLayout(db, need(args.id, 'an id'), need(args.layout, 'a layout list')));
+            case 'proposals':
+                if (args.id != null) return guard(() => proposals.get(db, args.id));
+                return guard(() => proposals.list(db, { status: args.status || 'pending', kind: args.kind, limit: args.limit }));
+            case 'propose_outfit':
+                return guard(() => proposals.proposeOutfit(db, pickFields(args, ['name', 'notes', 'items', 'reason']), { name: actor, admin: false }));
+            case 'propose_change':
+                return guard(() => proposals.proposeChange(db, pickFields(args, ['item_id', 'changes', 'reason']), { name: actor, admin: false }));
             case 'wear':
                 return guard(() => wardrobe.logWear(db, pickFields(args, ['item_id', 'outfit_id', 'worn_on', 'note']), actor));
             default:

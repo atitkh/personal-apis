@@ -54,13 +54,13 @@ describe('scopes and modes', () => {
     });
 
     test('a reader sees the read actions only', async () => {
-        expect(await actionsOf('reader')).toEqual(['collage', 'get', 'list', 'outfit', 'outfits', 'view']);
+        expect(await actionsOf('reader')).toEqual(['collage', 'get', 'list', 'outfit', 'outfits', 'proposals', 'view']);
     });
 
     test('write mode adds the write actions for a key with agent-write', async () => {
         domains.setMcpMode(db.get(), 'wardrobe', 'write', 'test');
         expect(await actionsOf('worker')).toEqual(['add', 'add_outfit', 'arrange', 'collage', 'edit', 'get', 'list', 'outfit', 'outfits',
-            'restore', 'retire', 'set_outfit_items', 'view', 'wear']);
+            'proposals', 'restore', 'retire', 'set_outfit_items', 'view', 'wear']);
     });
 
     test('a key without wardrobe:read does not see the tool at all', async () => {
@@ -167,5 +167,39 @@ describe('add, edit, wear', () => {
         const outfit = jsonOf(await call('worker', { action: 'add_outfit', name: 'Interview day', items: [blazer.id] }));
         const out = jsonOf(await call('worker', { action: 'set_outfit_items', id: outfit.id, items: [blazer.id, chinos.id] }));
         expect(out.items.map((i) => i.id).sort()).toEqual([blazer.id, chinos.id].sort());
+    });
+});
+
+describe('proposals over MCP', () => {
+    test('a key with agent-propose can suggest in read mode, cannot write, and sees only the propose and proposals actions it may use', async () => {
+        make('suggester', 'wardrobe:read, wardrobe:agent-propose');
+        expect(await actionsOf('suggester')).toEqual(['collage', 'get', 'list', 'outfit', 'outfits', 'proposals', 'propose_change', 'propose_outfit', 'view']);
+        const first = jsonOf(await call('suggester', { action: 'propose_outfit', name: 'Idea', items: [photoItem], reason: 'looks good' }));
+        expect(first).toMatchObject({ kind: 'new_outfit', status: 'pending', proposed_by: 'suggester' });
+        expect(wardrobe.listOutfits(db.get(), { q: 'Idea' })).toHaveLength(0);
+        const change = jsonOf(await call('suggester', { action: 'propose_change', item_id: photoItem, changes: { fabrics: ['wool'] }, reason: 'label' }));
+        expect(change.payload.changes).toEqual({ fabrics: ['wool'] });
+        expect(wardrobe.getItem(db.get(), photoItem).fabrics).toEqual([]);
+        const listed = jsonOf(await call('suggester', { action: 'proposals' }));
+        expect(listed.total).toBe(2);
+        expect(jsonOf(await call('suggester', { action: 'proposals', id: first.id })).id).toBe(first.id);
+        const audit = db.get().prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'wardrobe_proposal_filed'").get();
+        expect(audit.n).toBe(2);
+    });
+
+    test('a read-only key does not see the propose actions, and there is no approve action at all', async () => {
+        expect(await actionsOf('reader')).not.toContain('propose_outfit');
+        make('suggester2', 'wardrobe:read, wardrobe:agent-propose');
+        const all = await actionsOf('suggester2');
+        expect(all.some((a) => /approve|reject|decide/.test(a))).toBe(false);
+    });
+
+    test('a bad proposal comes back as an error and files nothing', async () => {
+        make('suggester3', 'wardrobe:read, wardrobe:agent-propose');
+        const count = () => db.get().prepare('SELECT COUNT(*) AS n FROM wardrobe_proposals').get().n;
+        const before = count();
+        const r = await call('suggester3', { action: 'propose_outfit', items: [999999] });
+        expect(r.isError).toBe(true);
+        expect(count()).toBe(before);
     });
 });

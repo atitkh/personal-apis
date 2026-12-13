@@ -3,6 +3,7 @@ const fs = require('fs');
 const db = require('../../../db');
 const wardrobeCollage = require('../../../services/wardrobeCollage');
 const wardrobe = require('../../../services/wardrobe');
+const proposals = require('../../../services/wardrobeProposals');
 const wardrobePhotos = require('../../../services/wardrobePhotos');
 const { HubError } = require('../../../services/errors');
 const { NAMES } = require('../../../services/mcpAudit');
@@ -59,6 +60,25 @@ module.exports = (api) => {
 
     api.post('/wardrobe/items/:id/restore', handler((req, res, conn) => {
         itemChanged(req, res, conn, NAMES.wardrobe.restore, wardrobe.restoreItem(conn, idOf(req), ADMIN, { note: body(req).note }));
+    }));
+
+    // ---- proposals: what agents suggest; only the owner decides ----
+    const OWNER = { name: ADMIN, admin: true };
+    const approvedChanged = adminChanged((r) => ({ id: r.proposal ? r.proposal.id : r.id, status: r.proposal ? r.proposal.status : r.status }));
+    api.get('/wardrobe/proposals', handler((req, res, conn) => {
+        res.json(proposals.list(conn, { status: req.query.status, kind: req.query.kind, proposed_by: req.query.proposed_by, limit: req.query.limit, offset: req.query.offset }));
+    }));
+    api.get('/wardrobe/proposals/pending-count', handler((req, res, conn) => { res.json({ pending: proposals.pendingCount(conn) }); }));
+    api.get('/wardrobe/proposals/:id', handler((req, res, conn) => {
+        const p = proposals.get(conn, idOf(req));
+        res.json({ ...p, stale: p.kind === 'item_change' && p.status === 'pending' ? proposals.staleReason(conn, { item_id: p.item_id, base_rev: conn.prepare('SELECT base_rev FROM wardrobe_proposals WHERE id = ?').get(p.id).base_rev }) : null });
+    }));
+    api.post('/wardrobe/proposals/:id/approve', handler((req, res, conn) => {
+        const b = body(req);
+        approvedChanged(req, res, conn, 'wardrobe_proposal_approved', proposals.approve(conn, idOf(req), OWNER, { note: b.note, edits: b.edits, force: b.force === true }));
+    }));
+    api.post('/wardrobe/proposals/:id/reject', handler((req, res, conn) => {
+        approvedChanged(req, res, conn, 'wardrobe_proposal_rejected', proposals.reject(conn, idOf(req), OWNER, { note: body(req).note }));
     }));
 
     // ---- photos: a stored picture by its content name ----

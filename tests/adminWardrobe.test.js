@@ -142,3 +142,34 @@ describe('admin wardrobe: photo', () => {
         expect((await agent.get(`/admin/api/wardrobe/items/${ids.shirt}`).expect(200)).body.has_photo).toBe(false);
     });
 });
+
+describe('admin wardrobe: proposals', () => {
+    const proposals = require('../services/wardrobeProposals');
+    const AGENT = { name: 'helper', admin: false };
+
+    test('routes refuse without a session', async () => {
+        await request(app).get('/admin/api/wardrobe/proposals').expect(401);
+        await request(app).get('/admin/api/wardrobe/proposals/pending-count').expect(401);
+        await request(app).post('/admin/api/wardrobe/proposals/1/approve').set(H).send({}).expect(401);
+        await request(app).post('/admin/api/wardrobe/proposals/1/reject').set(H).send({}).expect(401);
+    });
+
+    test('the owner lists, approves with an edit and rejects; each decision is audited and cannot repeat', async () => {
+        const a = (await make({ name: 'Proposal shirt' })).id;
+        const first = proposals.proposeChange(db.get(), { item_id: a, changes: { brand: 'Acme', size: 'M' }, reason: 'label' }, AGENT);
+        const second = proposals.proposeOutfit(db.get(), { name: 'Idea look', items: [a] }, AGENT);
+        const pending = (await agent.get('/admin/api/wardrobe/proposals?status=pending').expect(200)).body;
+        expect(pending.total).toBeGreaterThanOrEqual(2);
+        expect((await agent.get('/admin/api/wardrobe/proposals/pending-count').expect(200)).body.pending).toBe(pending.total);
+        const one = (await agent.get(`/admin/api/wardrobe/proposals/${first.id}`).expect(200)).body;
+        expect(one).toMatchObject({ id: first.id, status: 'pending', stale: null });
+        const ok = (await agent.post(`/admin/api/wardrobe/proposals/${first.id}/approve`).set(H).send({ edits: { changes: { size: 'M' } }, note: 'ok' }).expect(200)).body;
+        expect(ok.result.item).toMatchObject({ size: 'M', brand: null });
+        await agent.post(`/admin/api/wardrobe/proposals/${first.id}/approve`).set(H).send({}).expect(409);
+        const no = (await agent.post(`/admin/api/wardrobe/proposals/${second.id}/reject`).set(H).send({ note: 'no' }).expect(200)).body;
+        expect(no.status).toBe('rejected');
+        const rows = db.get().prepare("SELECT action FROM audit_log WHERE action LIKE 'wardrobe_proposal_%' ORDER BY id").all().map((r) => r.action);
+        expect(rows).toEqual(['wardrobe_proposal_approved', 'wardrobe_proposal_rejected']);
+        await agent.get('/admin/api/wardrobe/proposals/99999').expect(404);
+    });
+});
