@@ -154,6 +154,17 @@ describe('admin wardrobe: proposals', () => {
         await request(app).post('/admin/api/wardrobe/proposals/1/reject').set(H).send({}).expect(401);
     });
 
+    test('an outfit proposal has a collage and an item change does not', async () => {
+        const a = (await make({ name: 'Collage shirt' })).id;
+        await agent.put(`/admin/api/wardrobe/items/${a}/photo`).set(H).set('Content-Type', 'image/png').send(await png()).expect(200);
+        const o = proposals.proposeOutfit(db.get(), { name: 'Pic look', items: [a] }, AGENT);
+        const c = proposals.proposeChange(db.get(), { item_id: a, changes: { size: 'S' } }, AGENT);
+        const img = await agent.get(`/admin/api/wardrobe/proposals/${o.id}/collage.webp?width=300`).buffer(true).parse((r, cb) => { const d = []; r.on('data', (x) => d.push(x)); r.on('end', () => cb(null, Buffer.concat(d))); }).expect(200);
+        expect(img.headers['content-type']).toBe('image/webp');
+        await agent.get(`/admin/api/wardrobe/proposals/${c.id}/collage.webp`).expect(404);
+        await request(app).get(`/admin/api/wardrobe/proposals/${o.id}/collage.webp`).expect(401);
+    });
+
     test('the owner lists, approves with an edit and rejects; each decision is audited and cannot repeat', async () => {
         const a = (await make({ name: 'Proposal shirt' })).id;
         const first = proposals.proposeChange(db.get(), { item_id: a, changes: { brand: 'Acme', size: 'M' }, reason: 'label' }, AGENT);

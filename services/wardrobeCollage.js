@@ -70,8 +70,12 @@ function keyOf(outfit, width) {
 }
 
 // -> { buffer (WebP), key }. width is the picture width in pixels (default 600, at most 1200).
-async function render(conn, outfitId, { width = 600 } = {}) {
-    const outfit = wardrobe.getOutfit(conn, outfitId);
+async function render(conn, outfitId, opts = {}) {
+    return renderOutfit(conn, wardrobe.getOutfit(conn, outfitId), opts);
+}
+
+// The same picture for any outfit-shaped value: { canvas_ratio, items: [{ id, photo, category, x, y, w, angle, z, copies }] }.
+async function renderOutfit(conn, outfit, { width = 600 } = {}) {
     const W = Math.max(120, Math.min(MAX_WIDTH, Math.round(Number(width) || 600)));
     const ratio = outfit.canvas_ratio || DEFAULT_RATIO;
     const H = Math.round(W / ratio);
@@ -142,4 +146,10 @@ async function layoutOf(conn, outfitId, { auto = false } = {}) {
     };
 }
 
-module.exports = { layoutOf, render, groupOf, autoPlaces, keyOf };
+// A proposed outfit (not saved): its items on the automatic stack. ids = item ids.
+async function renderItems(conn, ids, opts = {}) {
+    const items = ids.map((id) => wardrobe.getItem(conn, id)).map((i) => ({ id: i.id, name: i.name, photo: i.photo, category: i.category, x: null, y: null, w: null, angle: null, z: null, copies: [] }));
+    return renderOutfit(conn, { canvas_ratio: null, items }, opts);
+}
+
+module.exports = { layoutOf, render, renderOutfit, renderItems, groupOf, autoPlaces, keyOf };

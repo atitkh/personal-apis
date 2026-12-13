@@ -295,6 +295,7 @@
     "GET /admin/api/wardrobe/proposals",
     "GET /admin/api/wardrobe/proposals/pending-count",
     "GET /admin/api/wardrobe/proposals/:id",
+    "GET /admin/api/wardrobe/proposals/:id/collage.webp",
     "POST /admin/api/wardrobe/proposals/:id/approve",
     "POST /admin/api/wardrobe/proposals/:id/reject",
     "GET /admin/api/wardrobe/photo/:name",

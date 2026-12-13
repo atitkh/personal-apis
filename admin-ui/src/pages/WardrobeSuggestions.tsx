@@ -105,6 +105,10 @@ function ProposalCard({ p, byId, onOpenItem }: { p: Proposal; byId: Map<number, 
         {p.kind === 'new_outfit' && (
           <Stack gap="xs">
             {editing && <TextInput label="Name" value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={120} />}
+            {p.payload.items && p.payload.items.some((id) => byId.get(id)?.photo) && (
+              <img src={`/admin/api/wardrobe/proposals/${p.id}/collage.webp?width=420`} alt="The outfit drawn from its items" loading="lazy"
+                style={{ width: '100%', maxWidth: 300, aspectRatio: '0.625', objectFit: 'cover', borderRadius: 8, background: '#ffffff', border: '1px solid var(--mantine-color-default-border)' }} />
+            )}
             <Group gap="sm" align="flex-start">
               {(p.payload.items ?? []).map((id) => {
                 const it = byId.get(id);

@@ -105,6 +105,17 @@ describe('collage', () => {
         expect(all.items.find((i) => i.id === a).x).not.toBe(0.4);
     });
 
+    test('renderItems draws a list of items on the automatic stack without saving anything', async () => {
+        const a = await item('Red top', 'Shirts', [255, 0, 0]);
+        const b = await item('Green flats', 'Flats', [0, 255, 0]);
+        const before = conn.prepare('SELECT COUNT(*) AS n FROM wardrobe_outfits').get().n;
+        const { buffer, key } = await collage.renderItems(conn, [a, b], { width: 300 });
+        const meta = await sharp(buffer).metadata();
+        expect([meta.width, meta.format]).toEqual([300, 'webp']);
+        expect(key).toMatch(/^[a-f0-9]{16}$/);
+        expect(conn.prepare('SELECT COUNT(*) AS n FROM wardrobe_outfits').get().n).toBe(before);
+    });
+
     test('groupOf reads categories', () => {
         expect(['Sports shoes', 'Jeans', 'Hats', 'Dresses', 'Jackets', 'T-shirts', 'Flats'].map(collage.groupOf))
             .toEqual(['shoes', 'bottom', 'accessory', 'full', 'outer', 'top', 'shoes']);
