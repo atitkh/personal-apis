@@ -176,6 +176,13 @@ const SOURCES = {
         .map((r) => ({ id: r.id, title: r.title, text: [r.kind, r.body].filter(Boolean).join('. '), snippet: clip(r.body, 160) || r.kind, kind: r.kind })),
     agent_tasks: (db) => db.prepare("SELECT id, title, brief, status, updated_at FROM agent_tasks WHERE status <> 'cancelled'").all()
         .map((r) => ({ id: r.id, title: r.title, text: `${r.title}. ${r.brief || ''}`, snippet: r.brief ? r.brief.slice(0, 160) : r.status, kind: r.status, date: r.updated_at.slice(0, 10) })),
+    // Name, category, colours, occasions, tags and notes. The snippet is the start of the notes, else the category.
+    wardrobe: (db) => db.prepare('SELECT id, name, category, colours, occasions, tags, notes, updated_at FROM wardrobe_items').all()
+        .map((r) => {
+            const words = (v) => JSON.parse(v || '[]').join(', ');
+            return { id: r.id, title: r.name, text: [r.name, r.category, words(r.colours), words(r.occasions), words(r.tags), r.notes].filter(Boolean).join('. '),
+                snippet: r.notes ? clip(r.notes, 160) : r.category, kind: r.category, date: r.updated_at.slice(0, 10) };
+        }),
     preferences: (db) => db.prepare('SELECT id, area, "key", value, notes FROM preferences WHERE removed_at IS NULL').all()
         .map((r) => ({ id: r.id, title: `${r.area}: ${r.key}`, text: `${r.area} ${r.key}: ${r.value}. ${r.notes || ''}`, snippet: r.value, kind: r.area })),
     places: (db) => db.prepare('SELECT id, label, kind, notes FROM places').all()

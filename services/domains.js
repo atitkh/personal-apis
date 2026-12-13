@@ -151,6 +151,14 @@ const REGISTRY = {
         stats: (db) => require('./agentTasks').stats(db),
         briefing: (db, o) => require('./briefingHooks').agentTasks(db, o),
     },
+    // The clothes, outfits and wears (services/wardrobe.js; photos in services/wardrobePhotos.js). Agent tool: services/mcp/domains/wardrobe.js.
+    wardrobe: {
+        title: 'Wardrobe',
+        sensitivity: 'private',
+        storage: 'db',
+        defaultEnabled: true,
+        stats: (db) => require('./wardrobe').stats(db),
+    },
 };
 
 const names = () => Object.keys(REGISTRY);

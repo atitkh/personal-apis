@@ -156,6 +156,15 @@ export const CATALOGUE = [
         ],
     },
     {
+        domain: 'wardrobe',
+        title: 'Wardrobe',
+        note: 'The clothes Atit owns, his outfits and the days he wears them. Photos go only to keys with Read.',
+        scopes: [
+            { scope: 'wardrobe:read', label: 'Read', text: 'List and read wardrobe items and outfits (names, colours, notes, wear counts) and view item photos through the agent tool. The domain must also be switched on under Agents, Access.' },
+            { scope: 'wardrobe:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). Lets an agent file and edit items, retire and restore them, build outfits and log wears. It cannot delete items or upload photos.', write: true },
+        ],
+    },
+    {
         domain: 'lifelog',
         title: 'Lifelog',
         note: 'The most private domain: a key with "*" (everything) does not get it. Grant Lifelog: everything or the scopes below on purpose.',

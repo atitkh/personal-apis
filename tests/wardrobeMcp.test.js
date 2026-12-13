@@ -1,0 +1,148 @@
+// The wardrobe tool over /hub/mcp. Every item, outfit and picture here is invented and generated in the test. The database and
+// photo folder live in a temp folder (photos need a file-backed database), so the live database is never touched.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wardrobe-mcp-'));
+process.env.HUB_DB_FILE = path.join(tmp, 'global', 'hub.db');
+
+const request = require('supertest');
+const sharp = require('sharp');
+const db = require('../db');
+const apiKeys = require('../services/apiKeys');
+const domains = require('../services/domains');
+const wardrobe = require('../services/wardrobe');
+const wardrobePhotos = require('../services/wardrobePhotos');
+const { DATA_NOTE } = require('../services/mcp/util');
+const app = require('../app');
+
+const keys = {};
+const make = (name, scopes) => { keys[name] = apiKeys.create(db.get(), { name, scopes: `${scopes}, overview:read, search:read` }).key; };
+let photoItem;
+
+beforeAll(async () => {
+    make('reader', 'wardrobe:read');
+    make('worker', 'wardrobe:read, wardrobe:agent-write');
+    make('no-scope', 'flights:read');
+    const conn = db.get();
+    wardrobe.createItem(conn, { name: 'Navy blazer', category: 'jacket', colours: ['navy'], occasions: ['work'], tags: ['wool'], notes: 'Bought for the spring interview' }, 'seed');
+    wardrobe.createItem(conn, { name: 'White tee', category: 'top', colours: ['white'], occasions: ['casual'] }, 'seed');
+    const worn = wardrobe.createItem(conn, { name: 'Grey chinos', category: 'trousers', colours: ['grey'] }, 'seed');
+    wardrobe.logWear(conn, { item_id: worn.id, worn_on: '2026-11-02' }, 'seed');
+    photoItem = wardrobe.createItem(conn, { name: 'Linen shirt', category: 'top' }, 'seed').id;
+    const png = await sharp({ create: { width: 300, height: 200, channels: 4, background: { r: 90, g: 120, b: 200, alpha: 1 } } }).png().toBuffer();
+    await wardrobePhotos.store(conn, photoItem, png, 'seed');
+});
+afterAll(() => db.close());
+afterEach(() => domains.setMcpMode(db.get(), 'wardrobe', 'read', 'test'));
+
+const rpc = (key, method, params = {}) => request(app).post('/hub/mcp')
+    .set('Accept', 'application/json, text/event-stream').set('Content-Type', 'application/json')
+    .set('Authorization', `Bearer ${keys[key]}`).send({ jsonrpc: '2.0', id: 1, method, params });
+const toolsOf = async (key) => (await rpc(key, 'tools/list').expect(200)).body.result.tools;
+const actionsOf = async (key) => {
+    const t = (await toolsOf(key)).find((x) => x.name === 'wardrobe');
+    return t ? [...t.inputSchema.properties.action.enum].sort() : null;
+};
+const call = async (key, args) => (await rpc(key, 'tools/call', { name: 'wardrobe', arguments: args }).expect(200)).body.result;
+const jsonOf = (r) => JSON.parse(r.content[0].text.replace(`${DATA_NOTE}\n`, ''));
+const errOf = (r) => { expect(r.isError).toBe(true); return JSON.parse(r.content[0].text); };
+
+describe('scopes and modes', () => {
+    test('the domain defaults to read mode, so write actions stay hidden', () => {
+        expect(domains.mcpMode(db.get(), 'wardrobe')).toBe('read');
+    });
+
+    test('a reader sees the read actions only', async () => {
+        expect(await actionsOf('reader')).toEqual(['get', 'list', 'outfit', 'outfits', 'view']);
+    });
+
+    test('write mode adds the write actions for a key with agent-write', async () => {
+        domains.setMcpMode(db.get(), 'wardrobe', 'write', 'test');
+        expect(await actionsOf('worker')).toEqual(['add', 'add_outfit', 'edit', 'get', 'list', 'outfit', 'outfits',
+            'restore', 'retire', 'set_outfit_items', 'view', 'wear']);
+    });
+
+    test('a key without wardrobe:read does not see the tool at all', async () => {
+        expect(await actionsOf('no-scope')).toBeNull();
+    });
+
+    test('a reader cannot write, even when the domain is in write mode', async () => {
+        domains.setMcpMode(db.get(), 'wardrobe', 'write', 'test');
+        const r = await call('reader', { action: 'add', name: 'Should not exist' });
+        expect(r.isError).toBe(true);
+        expect(wardrobe.listItems(db.get(), { q: 'Should not exist' })).toHaveLength(0);
+    });
+});
+
+describe('reading', () => {
+    test('list filters by category and colour, and by never_worn', async () => {
+        const byCategory = jsonOf(await call('reader', { action: 'list', category: 'jacket' }));
+        expect(byCategory.map((r) => r.name)).toEqual(['Navy blazer']);
+        expect(jsonOf(await call('reader', { action: 'list', colour: 'white' })).map((r) => r.name)).toEqual(['White tee']);
+        const never = jsonOf(await call('reader', { action: 'list', never_worn: true }));
+        expect(never.map((r) => r.name)).not.toContain('Grey chinos');
+    });
+
+    test('list q finds words in notes', async () => {
+        const hits = jsonOf(await call('reader', { action: 'list', q: 'spring interview' }));
+        expect(hits.map((r) => r.name)).toEqual(['Navy blazer']);
+    });
+
+    test('get returns the item with has_photo and never the photo bytes', async () => {
+        const out = jsonOf(await call('reader', { action: 'get', id: photoItem }));
+        expect(out.has_photo).toBe(true);
+        expect(out).not.toHaveProperty('photo');
+        expect(JSON.stringify(out)).not.toMatch(/base64|\.webp/);
+    });
+
+    test('view returns an image block for an item with a photo', async () => {
+        const r = await call('reader', { action: 'view', id: photoItem });
+        expect(r.isError).toBeFalsy();
+        const image = r.content.find((c) => c.type === 'image');
+        expect(image).toBeDefined();
+        expect(image.mimeType).toBe('image/webp');
+        expect(image.data.length).toBeGreaterThan(0);
+    });
+
+    test('view fails for an item without a photo', async () => {
+        const blazer = jsonOf(await call('reader', { action: 'list', q: 'Navy blazer' }))[0];
+        expect(errOf(await call('reader', { action: 'view', id: blazer.id })).error).toBeDefined();
+    });
+});
+
+describe('add, edit, wear', () => {
+    test('add files an item, edit changes it, wear logs it', async () => {
+        domains.setMcpMode(db.get(), 'wardrobe', 'write', 'test');
+        const added = jsonOf(await call('worker', { action: 'add', name: 'Denim jacket', category: 'jacket', colours: ['blue'] }));
+        expect(added.name).toBe('Denim jacket');
+
+        const edited = jsonOf(await call('worker', { action: 'edit', id: added.id, colours: ['blue', 'pale'], brand: 'Invented Co' }));
+        expect(edited.colours).toEqual(['blue', 'pale']);
+        expect(edited.brand).toBe('Invented Co');
+
+        const worn = jsonOf(await call('worker', { action: 'wear', item_id: added.id, worn_on: '2026-11-10' }));
+        expect(worn).toBeDefined();
+        const after = jsonOf(await call('reader', { action: 'get', id: added.id }));
+        expect(after.worn_count).toBe(1);
+        expect(after.last_worn_on).toBe('2026-11-10');
+    });
+
+    test('retire takes an item off the default list and restore puts it back', async () => {
+        domains.setMcpMode(db.get(), 'wardrobe', 'write', 'test');
+        const tee = jsonOf(await call('worker', { action: 'list', q: 'White tee' }))[0];
+        jsonOf(await call('worker', { action: 'retire', id: tee.id, note: 'Too thin' }));
+        expect(jsonOf(await call('reader', { action: 'list', q: 'White tee' }))).toHaveLength(0);
+        jsonOf(await call('worker', { action: 'restore', id: tee.id }));
+        expect(jsonOf(await call('reader', { action: 'list', q: 'White tee' }))).toHaveLength(1);
+    });
+
+    test('add_outfit and set_outfit_items build an outfit', async () => {
+        domains.setMcpMode(db.get(), 'wardrobe', 'write', 'test');
+        const blazer = jsonOf(await call('worker', { action: 'list', q: 'Navy blazer' }))[0];
+        const chinos = jsonOf(await call('worker', { action: 'list', q: 'Grey chinos' }))[0];
+        const outfit = jsonOf(await call('worker', { action: 'add_outfit', name: 'Interview day', items: [blazer.id] }));
+        const out = jsonOf(await call('worker', { action: 'set_outfit_items', id: outfit.id, items: [blazer.id, chinos.id] }));
+        expect(out.items.map((i) => i.id).sort()).toEqual([blazer.id, chinos.id].sort());
+    });
+});

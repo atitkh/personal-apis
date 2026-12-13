@@ -150,6 +150,19 @@ const ADAPTERS = {
         }));
     },
 
+    // Name, category, tags, colours and notes. The snippet is the part of the notes around the match, else the category.
+    wardrobe(db, terms, limit) {
+        const w = where(['name', 'category', 'tags', 'colours', 'notes'], terms);
+        return db.prepare(`SELECT id, name, category, notes, updated_at FROM wardrobe_items WHERE ${w.sql}
+            ORDER BY updated_at DESC LIMIT ?`).all(...w.args, limit).map((r) => ({
+            id: String(r.id),
+            title: clip(r.name, TITLE_CHARS),
+            snippet: snippetOf(r.notes || '', terms) || clip(r.category || '', 40),
+            date: r.updated_at.slice(0, 10),
+            kind: r.category,
+        }));
+    },
+
     notes(db, terms, limit) {
         const w = where(['title', 'kind', 'tags', 'body'], terms);
         return db.prepare(`SELECT id, title, kind, body, updated_at FROM notes WHERE removed_at IS NULL AND ${w.sql}

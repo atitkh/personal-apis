@@ -24,7 +24,7 @@ export const TYPES: [string, string][] = [
     ['trips', 'Trips'],
     ['projects', 'Projects'],
     ['papers', 'Papers'],
-    ['agent_tasks', 'Agent tasks'], ['links', 'Links'],
+    ['agent_tasks', 'Agent tasks'], ['wardrobe', 'Wardrobe'], ['links', 'Links'],
     ['preferences', 'Preferences'],
     ['entities', 'Entities'],
     ['notes', 'Notes'],
@@ -37,12 +37,14 @@ const SETTING_NAME: Record<string, string> = {
     'backup.keep': 'copies to keep', 'backup.verify_after': 'check each new backup', gitea_base_url: 'Gitea address', gitea_public_url: 'Gitea public address', gitea_refresh_hours: 'Gitea refresh interval',
 };
 const settingChange = (d: D) => (d.from === undefined || d.to === undefined ? '' : ` from ${d.from === null ? 'default' : d.from} to ${d.to === null ? 'default' : d.to}`);
-export const NONE: Record<string, string> = { papers: 'No paper changes yet.', agent_tasks: 'No agent task changes yet.', keys: 'No key changes yet.', agents: 'No agent calls yet.', reads: 'No agent calls yet.', backups: 'No backups yet.', domains: 'No domain changes yet.', digests: 'No digest edits yet.', places: 'No place changes yet.', flights: 'No flight changes yet.', deadlines: 'No deadline changes yet.', trips: 'No trip changes yet.', projects: 'No project changes yet.', preferences: 'No preference changes yet.', lifelog: 'No lifelog changes yet.', settings: 'No settings changes yet.', signins: 'No sign-ins yet.' };
+export const NONE: Record<string, string> = { papers: 'No paper changes yet.', agent_tasks: 'No agent task changes yet.', wardrobe: 'No wardrobe changes yet.', keys: 'No key changes yet.', agents: 'No agent calls yet.', reads: 'No agent calls yet.', backups: 'No backups yet.', domains: 'No domain changes yet.', digests: 'No digest edits yet.', places: 'No place changes yet.', flights: 'No flight changes yet.', deadlines: 'No deadline changes yet.', trips: 'No trip changes yet.', projects: 'No project changes yet.', preferences: 'No preference changes yet.', lifelog: 'No lifelog changes yet.', settings: 'No settings changes yet.', signins: 'No sign-ins yet.' };
 const DOMAIN_TITLE: Record<string, string> = { digests: 'Digests', portfolio: 'Portfolio', places: 'Places', flights: 'Flights', deadlines: 'Deadlines', trips: 'Trips', projects: 'Projects', machines: 'Machines', papers: 'Papers', preferences: 'Preferences', entities: 'Entities', notes: 'Notes', lifelog: 'Lifelog' };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const strong = (text: ReactNode) => <strong>{text}</strong>;
 // Records written by an agent over MCP link to their list when a route exists.
+const itemRef = (d: D) => (d.id ? `item #${d.id}` : 'an item');
+const outfitRef = (d: D) => (d.id ? `outfit #${d.id}` : 'an outfit');
 const taskRef = (d: D) => <Anchor href="#/agent-tasks" size="sm">{d.title ? String(d.title) : d.id ? `task #${d.id}` : 'a task'}</Anchor>;
 const slugRef = (slug?: string) => (slug ? <Anchor href={`#/papers/${slug}`} size="sm">{slug}</Anchor> : 'a paper');
 // A record as a link in the sentence: its title or slug when the row has one, else its number; plain words when it has neither.
@@ -120,6 +122,15 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'agent_task_blocked': return [who, ' blocked agent task ', taskRef(d)];
     case 'agent_task_done': return [who, ' finished agent task ', taskRef(d)];
     case 'agent_task_released': return [who, ' released agent task ', taskRef(d)];
+    case 'wardrobe_item_added': return [who, ' added ', itemRef(d), ' to the wardrobe'];
+    case 'wardrobe_item_updated': return [who, ' edited ', itemRef(d), ' in the wardrobe'];
+    case 'wardrobe_item_retired': return [who, ' retired ', itemRef(d), ' from the wardrobe'];
+    case 'wardrobe_item_restored': return [who, ' restored ', itemRef(d), ' to the wardrobe'];
+    case 'wardrobe_outfit_added': return [who, ' added ', outfitRef(d), ' to the wardrobe'];
+    case 'wardrobe_outfit_updated': return [who, ' changed the items in ', outfitRef(d)];
+    case 'wardrobe_worn': return [who, ' logged a wear of ', d.outfit_id ? `outfit #${d.outfit_id}` : d.item_id ? `item #${d.item_id}` : 'an item'];
+    case 'wardrobe_photo_stored': return [who, ' stored a photo for ', itemRef(d)];
+    case 'wardrobe_photo_removed': return [who, ' removed the photo of ', itemRef(d)];
     case 'paper_file_uploaded': return [who, ' uploaded ', d.path ? strong(d.path) : 'a file', ' to ', slugRef(d.slug)];
     case 'paper_file_written': return [who, ' wrote ', d.path ? strong(d.path) : 'a file', ' in ', slugRef(d.slug)];
     case 'paper_file_edited': return [who, ' edited ', d.path ? strong(d.path) : 'a file', ' in ', slugRef(d.slug)];
