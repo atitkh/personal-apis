@@ -59,7 +59,7 @@ describe('scopes and modes', () => {
 
     test('write mode adds the write actions for a key with agent-write', async () => {
         domains.setMcpMode(db.get(), 'wardrobe', 'write', 'test');
-        expect(await actionsOf('worker')).toEqual(['add', 'add_outfit', 'edit', 'get', 'list', 'outfit', 'outfits',
+        expect(await actionsOf('worker')).toEqual(['add', 'add_outfit', 'arrange', 'edit', 'get', 'list', 'outfit', 'outfits',
             'restore', 'retire', 'set_outfit_items', 'view', 'wear']);
     });
 

@@ -132,7 +132,7 @@ function shape(row) {
 }
 
 function outfitShape(db, row) {
-    const items = db.prepare(`SELECT i.id, i.name, i.category, i.status FROM wardrobe_outfit_items oi
+    const items = db.prepare(`SELECT i.id, i.name, i.category, i.status, i.photo, oi.x, oi.y, oi.w, oi.angle, oi.z FROM wardrobe_outfit_items oi
         JOIN wardrobe_items i ON i.id = oi.item_id WHERE oi.outfit_id = ? ORDER BY lower(i.name), i.id`).all(row.id);
     return {
         id: row.id,
@@ -141,6 +141,7 @@ function outfitShape(db, row) {
         worn_count: row.worn_count,
         last_worn_on: row.last_worn_on,
         source: row.source,
+        canvas_ratio: row.canvas_ratio,
         items,
         created_at: row.created_at,
         updated_at: row.updated_at,
@@ -270,9 +271,50 @@ function setMembership(db, outfitId, ids) {
     for (const iid of unique) {
         if (!db.prepare('SELECT 1 FROM wardrobe_items WHERE id = ?').get(iid)) throw notFound('wardrobe item', iid);
     }
+    // An item that stays keeps its place in the collage.
+    const kept = new Map(db.prepare('SELECT * FROM wardrobe_outfit_items WHERE outfit_id = ?').all(outfitId).map((r) => [r.item_id, r]));
     db.prepare('DELETE FROM wardrobe_outfit_items WHERE outfit_id = ?').run(outfitId);
-    const insert = db.prepare('INSERT INTO wardrobe_outfit_items (outfit_id, item_id) VALUES (?, ?)');
-    for (const iid of unique) insert.run(outfitId, iid);
+    const insert = db.prepare(`INSERT INTO wardrobe_outfit_items (outfit_id, item_id, x, y, w, angle, z)
+        VALUES (@outfit_id, @item_id, @x, @y, @w, @angle, @z)`);
+    for (const iid of unique) {
+        const k = kept.get(iid) || {};
+        insert.run({ outfit_id: outfitId, item_id: iid, x: k.x ?? null, y: k.y ?? null, w: k.w ?? null, angle: k.angle ?? null, z: k.z ?? null });
+    }
+}
+
+const LAYOUT_RATIO = { min: 0.2, max: 5 };
+const num = (v, field, lo, hi) => {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw bad('bad_layout', `${field} must be a number from ${lo} to ${hi}.`, 400, { field });
+    return v;
+};
+
+// Saves where the items sit. layout = [{ item_id, x, y, w, angle?, z? }] for items already in the outfit; an entry with
+// x null clears that item's place (it goes back to the automatic stack). canvas_ratio is optional. Nothing changes on error.
+function setOutfitLayout(db, id, layout, { canvas_ratio } = {}) {
+    if (!Array.isArray(layout)) throw bad('bad_layout', 'layout must be a list.', 400, { field: 'layout' });
+    return db.transaction(() => {
+        const row = needOutfit(db, id);
+        const upd = db.prepare('UPDATE wardrobe_outfit_items SET x = @x, y = @y, w = @w, angle = @angle, z = @z WHERE outfit_id = @o AND item_id = @i');
+        for (const e of layout) {
+            const iid = toId(e && e.item_id);
+            if (iid == null) throw bad('bad_layout', 'Every layout entry needs an item_id.', 400, { field: 'layout' });
+            const clear = e.x == null;
+            const r = upd.run({
+                o: row.id, i: iid,
+                x: clear ? null : num(e.x, 'x', -1, 2),
+                y: clear ? null : num(e.y, 'y', -1, 2),
+                w: clear ? null : num(e.w, 'w', 0.02, 2),
+                angle: clear || e.angle == null ? null : num(e.angle, 'angle', -7, 7),
+                z: clear || e.z == null ? null : Math.round(num(e.z, 'z', -1000, 1000)),
+            });
+            if (!r.changes) throw bad('not_in_outfit', `Item ${iid} is not in this outfit.`, 400, { field: 'layout' });
+        }
+        if (canvas_ratio !== undefined) {
+            db.prepare('UPDATE wardrobe_outfits SET canvas_ratio = ? WHERE id = ?').run(canvas_ratio === null ? null : num(canvas_ratio, 'canvas_ratio', LAYOUT_RATIO.min, LAYOUT_RATIO.max), row.id);
+        }
+        db.prepare('UPDATE wardrobe_outfits SET updated_at = ? WHERE id = ?').run(stamp(), row.id);
+        return outfitShape(db, needOutfit(db, row.id));
+    })();
 }
 
 function createOutfit(db, input, actor, { now } = {}) {
@@ -406,5 +448,5 @@ function stats(db) {
 module.exports = {
     WardrobeError, STATUSES, EDITABLE, OUTFIT_ITEMS_MAX,
     createItem, updateItem, getItem, listItems, countItems, retireItem, restoreItem,
-    createOutfit, setOutfitItems, editOutfit, getOutfit, listOutfits, logWear, wearLog, facets, stats,
+    createOutfit, setOutfitItems, setOutfitLayout, editOutfit, getOutfit, listOutfits, logWear, wearLog, facets, stats,
 };

@@ -103,6 +103,11 @@ module.exports = (api) => {
         outfitChanged(req, res, conn, NAMES.wardrobe.add_outfit, wardrobe.createOutfit(conn, body(req), ADMIN), 201);
     }));
 
+    api.put('/wardrobe/outfits/:id/layout', handler((req, res, conn) => {
+        const b = body(req);
+        const extra = Object.prototype.hasOwnProperty.call(b, 'canvas_ratio') ? { canvas_ratio: b.canvas_ratio } : {};
+        outfitChanged(req, res, conn, NAMES.wardrobe.set_outfit_items, wardrobe.setOutfitLayout(conn, idOf(req), b.layout, extra));
+    }));
     api.patch('/wardrobe/outfits/:id', handler((req, res, conn) => {
         outfitChanged(req, res, conn, NAMES.wardrobe.set_outfit_items, wardrobe.editOutfit(conn, idOf(req), body(req)));
     }));

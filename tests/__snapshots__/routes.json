@@ -299,6 +299,7 @@
     "GET /admin/api/wardrobe/outfits",
     "GET /admin/api/wardrobe/outfits/:id",
     "POST /admin/api/wardrobe/outfits",
+    "PUT /admin/api/wardrobe/outfits/:id/layout",
     "PATCH /admin/api/wardrobe/outfits/:id",
     "GET /admin/api/wardrobe/facets",
     "USE /admin/api/ fn"

@@ -40,6 +40,7 @@ module.exports = {
         restore: { scope: 'wardrobe:agent-write', write: true, describe: 'restore: put a retired item back on the default list (id; optional note)' },
         add_outfit: { scope: 'wardrobe:agent-write', write: true, describe: 'add_outfit: create an outfit (name; optional notes; items = a list of item ids)' },
         set_outfit_items: { scope: 'wardrobe:agent-write', write: true, describe: 'set_outfit_items: replace the items of an outfit (id; items = the full list of item ids, [] empties it)' },
+        arrange: { scope: 'wardrobe:agent-write', write: true, describe: 'arrange: save where the items sit in an outfit collage (id; layout = [{item_id, x, y, w, angle?, z?}], x y w as fractions of the canvas, x null puts an item back on the automatic stack)' },
         wear: { scope: 'wardrobe:agent-write', write: true, describe: 'wear: log a wear of one item or one outfit (item_id or outfit_id, not both; optional worn_on YYYY-MM-DD, default today; note). An outfit wear also counts each of its items' },
     },
 
@@ -58,7 +59,7 @@ module.exports = {
             shape.q = z.string().max(200).optional().describe('list, outfits: words to look for');
             shape.limit = z.number().int().min(1).max(LIST_MAX).optional().describe(`list, outfits: how many (1-${LIST_MAX})`);
         }
-        if (has('get', 'outfit', 'view', 'edit', 'retire', 'restore', 'set_outfit_items')) shape.id = z.number().int().positive().optional().describe('the item id, or the outfit id for outfit and set_outfit_items');
+        if (has('get', 'outfit', 'view', 'edit', 'retire', 'restore', 'set_outfit_items', 'arrange')) shape.id = z.number().int().positive().optional().describe('the item id, or the outfit id for outfit and set_outfit_items');
         if (has('add', 'edit')) {
             shape.name = z.string().max(120).optional().describe('add, edit: the item name');
             shape.category = z.string().max(40).optional().describe('add, edit: category, like jacket or shoes');
@@ -77,6 +78,13 @@ module.exports = {
         }
         if (has('add_outfit', 'set_outfit_items')) {
             shape.items = z.array(z.number().int().positive()).max(wardrobe.OUTFIT_ITEMS_MAX).optional().describe('add_outfit, set_outfit_items: item ids');
+        }
+        if (has('arrange')) {
+            shape.layout = z.array(z.object({
+                item_id: z.number().int().positive(),
+                x: z.number().nullable().optional(), y: z.number().nullable().optional(), w: z.number().nullable().optional(),
+                angle: z.number().nullable().optional(), z: z.number().int().nullable().optional(),
+            })).max(wardrobe.OUTFIT_ITEMS_MAX).optional().describe('arrange: the places, one per item');
         }
         if (has('retire', 'restore')) shape.note = z.string().max(200).optional().describe('retire, restore: why');
         if (has('wear')) {
@@ -134,6 +142,8 @@ module.exports = {
                 return guard(() => wardrobe.createOutfit(db, pickFields(args, ['name', 'notes', 'items']), actor));
             case 'set_outfit_items':
                 return guard(() => wardrobe.setOutfitItems(db, need(args.id, 'an id'), need(args.items, 'a list of item ids')));
+            case 'arrange':
+                return guard(() => wardrobe.setOutfitLayout(db, need(args.id, 'an id'), need(args.layout, 'a layout list')));
             case 'wear':
                 return guard(() => wardrobe.logWear(db, pickFields(args, ['item_id', 'outfit_id', 'worn_on', 'note']), actor));
             default:
