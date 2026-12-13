@@ -91,8 +91,8 @@ function createAdminRouter({ loginMax = 5, loginWindowMs = 15 * 60 * 1000 } = {}
     const api = express.Router();
     router.use('/api', api);
     const smallJson = express.json({ limit: '20kb' });
-    // The paper doc upload and file writes have their own larger parsers, behind the session check (routes/admin/api/papers.js).
-    const ownParser = (req) => (req.method === 'POST' && /^\/papers\/[^/]+\/docs\/?$/i.test(req.path)) || (req.method !== 'GET' && /^\/papers\/[^/]+\/file(\/move)?\/?$/i.test(req.path));
+    // The paper doc upload, file writes and wardrobe photo have their own larger parsers, behind the session check (routes/admin/api/papers.js, routes/admin/api/wardrobe.js).
+    const ownParser = (req) => (req.method === 'POST' && /^\/papers\/[^/]+\/docs\/?$/i.test(req.path)) || (req.method !== 'GET' && /^\/papers\/[^/]+\/file(\/move)?\/?$/i.test(req.path)) || (req.method === 'PUT' && /^\/wardrobe\/items\/[^/]+\/photo\/?$/i.test(req.path));
     api.use((req, res, next) => (ownParser(req) ? next() : smallJson(req, res, next)));
 
     // Cookies are SameSite=Strict already; requiring a custom header on every change adds a second lock.

@@ -209,7 +209,8 @@ function getItem(db, id) {
 
 // Filters: status (default active; 'all' for both), category, colour, occasion, never_worn, q (name, tags, notes),
 // limit (default 50, max 200) and offset. Ordered by name.
-function listItems(db, opts = {}) {
+// The WHERE clause and its arguments for the item filters. No paging.
+function itemWhere(db, opts = {}) {
     const where = [];
     const args = {};
     const status = opts.status == null || opts.status === '' ? 'active' : opts.status;
@@ -227,11 +228,21 @@ function listItems(db, opts = {}) {
         where.push("(instr(lower(name), @q) > 0 OR instr(lower(tags), @q) > 0 OR instr(lower(coalesce(notes, '')), @q) > 0)");
         args.q = q.toLowerCase();
     }
+    return { where: where.length ? `WHERE ${where.join(' AND ')}` : '', args };
+}
+
+// Items that match the filters, by name, one page.
+function listItems(db, opts = {}) {
+    const { where, args } = itemWhere(db, opts);
     args.limit = limitOrDefault(opts.limit, 50, LIST_MAX);
     args.offset = clampOffset(opts.offset);
-    const sql = `SELECT * FROM wardrobe_items ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-        ORDER BY lower(name), id LIMIT @limit OFFSET @offset`;
-    return db.prepare(sql).all(args).map((row) => shape(row));
+    return db.prepare(`SELECT * FROM wardrobe_items ${where} ORDER BY lower(name), id LIMIT @limit OFFSET @offset`).all(args).map((row) => shape(row));
+}
+
+// How many items match the filters, ignoring the paging.
+function countItems(db, opts = {}) {
+    const { where, args } = itemWhere(db, opts);
+    return db.prepare(`SELECT COUNT(*) AS n FROM wardrobe_items ${where}`).get(args).n;
 }
 
 function setStatus(db, id, to, actor, note) {
@@ -344,6 +355,42 @@ function logWear(db, input, actor, { now } = {}) {
     })();
 }
 
+/* ---------- reads and edits for the dashboard ---------- */
+
+// The values of one list column over the active items, each with how many items carry it.
+const valueCounts = (db, column) => db.prepare(`SELECT value AS name, COUNT(*) AS count FROM wardrobe_items, json_each(wardrobe_items.${column})
+    WHERE status = 'active' GROUP BY value ORDER BY count DESC, value`).all();
+
+// What filters and suggestions can offer, counted over the active items.
+function facets(db) {
+    const categories = db.prepare(`SELECT MIN(category) AS name, COUNT(*) AS count FROM wardrobe_items
+        WHERE status = 'active' AND category IS NOT NULL AND category <> '' GROUP BY lower(category) ORDER BY count DESC, lower(category)`).all();
+    return { categories, colours: valueCounts(db, 'colours'), occasions: valueCounts(db, 'occasions'), tags: valueCounts(db, 'tags') };
+}
+
+// The latest wears of one item, newest first: its own wears, and the wears of each outfit it is in.
+function wearLog(db, itemId, limit = 30) {
+    return db.prepare(`SELECT id, worn_on, item_id, outfit_id, note, created_at FROM wardrobe_wear
+        WHERE item_id = @id OR outfit_id IN (SELECT outfit_id FROM wardrobe_outfit_items WHERE item_id = @id)
+        ORDER BY worn_on DESC, id DESC LIMIT @limit`).all({ id: itemId, limit });
+}
+
+// Changes an outfit's name and/or its items. An absent key keeps its value; a bad item id changes nothing.
+function editOutfit(db, id, input) {
+    const given = input || {};
+    if (given.name === undefined && given.items === undefined) throw bad('bad_request', 'Send at least one of: name, items.');
+    return db.transaction(() => {
+        const row = needOutfit(db, id);
+        if (given.name !== undefined) {
+            const name = text(bad, given.name, 'name', 120, { collapse: true, field: true });
+            db.prepare('UPDATE wardrobe_outfits SET name = ?, updated_at = ? WHERE id = ?').run(name, stamp(), row.id);
+        }
+        if (given.items !== undefined) setMembership(db, row.id, given.items);
+        db.prepare('UPDATE wardrobe_outfits SET updated_at = ? WHERE id = ?').run(stamp(), row.id);
+        return outfitShape(db, needOutfit(db, row.id));
+    })();
+}
+
 /* ---------- panel ---------- */
 
 function stats(db) {
@@ -358,6 +405,6 @@ function stats(db) {
 
 module.exports = {
     WardrobeError, STATUSES, EDITABLE, OUTFIT_ITEMS_MAX,
-    createItem, updateItem, getItem, listItems, retireItem, restoreItem,
-    createOutfit, setOutfitItems, getOutfit, listOutfits, logWear, stats,
+    createItem, updateItem, getItem, listItems, countItems, retireItem, restoreItem,
+    createOutfit, setOutfitItems, editOutfit, getOutfit, listOutfits, logWear, wearLog, facets, stats,
 };

@@ -1,0 +1,144 @@
+// The admin wardrobe API: the dashboard's reads and writes. Every item, outfit and photo here is invented; the photo is
+// generated in the test. The database is a temp file so that photos have a folder next to it.
+const KEY = 'w'.repeat(40);
+process.env.ADMIN_KEY = KEY;
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-wardrobe-'));
+process.env.HUB_DB_FILE = path.join(tmp, 'global', 'hub.db');
+
+const request = require('supertest');
+const sharp = require('sharp');
+const db = require('../db');
+const app = require('../app');
+
+const H = { 'X-Requested-With': 'hub-admin' };
+const png = () => sharp({ create: { width: 300, height: 200, channels: 4, background: { r: 40, g: 90, b: 160, alpha: 1 } } }).png().toBuffer();
+const ids = {};
+let agent;
+
+beforeAll(async () => {
+    agent = request.agent(app);
+    await agent.post('/admin/api/login').set(H).send({ key: KEY }).expect(200);
+});
+afterAll(() => {
+    db.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+const make = async (body) => (await agent.post('/admin/api/wardrobe/items').set(H).send(body).expect(201)).body;
+
+describe('admin wardrobe: access', () => {
+    test('every route refuses without a session, and writes without the header', async () => {
+        await request(app).get('/admin/api/wardrobe/items').expect(401);
+        await request(app).get('/admin/api/wardrobe/facets').expect(401);
+        await request(app).post('/admin/api/wardrobe/items').set(H).send({ name: 'x' }).expect(401);
+        await request(app).put('/admin/api/wardrobe/items/1/photo').set(H).set('Content-Type', 'image/png').send(await png()).expect(401);
+        await request(app).delete('/admin/api/wardrobe/items/1/photo').set(H).expect(401);
+        await agent.post('/admin/api/wardrobe/items').send({ name: 'x' }).expect(403);
+        expect((await agent.get('/admin/api/wardrobe/items').expect(200)).body.total).toBe(0);
+    });
+});
+
+describe('admin wardrobe: create, list and get', () => {
+    test('creates items, filters the list, and leaves notes out of it', async () => {
+        const shirt = await make({ name: 'Navy linen shirt', category: 'Shirt', colours: ['Navy'], occasions: ['work'], tags: ['summer'], notes: 'private note' });
+        const jeans = await make({ name: 'Black jeans', category: 'trousers', colours: ['black'], occasions: ['casual'] });
+        const hoodie = await make({ name: 'Old grey hoodie', category: 'top', colours: ['grey'] });
+        ids.shirt = shirt.id;
+        ids.jeans = jeans.id;
+        ids.hoodie = hoodie.id;
+        expect(shirt).toMatchObject({ name: 'Navy linen shirt', colours: ['navy'], status: 'active', worn_count: 0 });
+
+        const all = (await agent.get('/admin/api/wardrobe/items').expect(200)).body;
+        expect(all.total).toBe(3);
+        expect(all.items[0]).not.toHaveProperty('notes');
+        expect(all.items[0]).toMatchObject({ name: 'Black jeans', has_photo: false, photo: null });
+        expect((await agent.get('/admin/api/wardrobe/items?colour=navy').expect(200)).body.total).toBe(1);
+        expect((await agent.get('/admin/api/wardrobe/items?occasion=casual&never_worn=true').expect(200)).body.total).toBe(1);
+        expect((await agent.get('/admin/api/wardrobe/items?q=private').expect(200)).body.total).toBe(1);
+        expect((await agent.get('/admin/api/wardrobe/items?status=all').expect(200)).body.total).toBe(3);
+        expect((await agent.get('/admin/api/wardrobe/items?category=trousers&limit=1&offset=0').expect(200)).body)
+            .toMatchObject({ total: 1, items: [expect.objectContaining({ name: 'Black jeans' })] });
+        await agent.get('/admin/api/wardrobe/items?status=bogus').expect(400);
+    });
+
+    test('gets one item with its outfits and wear log', async () => {
+        const one = (await agent.get(`/admin/api/wardrobe/items/${ids.shirt}`).expect(200)).body;
+        expect(one).toMatchObject({ id: ids.shirt, notes: 'private note', outfits: [], wear_log: [], has_photo: false });
+        await agent.get('/admin/api/wardrobe/items/9999').expect(404);
+    });
+});
+
+describe('admin wardrobe: edit, retire and restore', () => {
+    test('edits change fields, a blank name is refused, retire and restore flip the status', async () => {
+        const edited = (await agent.patch(`/admin/api/wardrobe/items/${ids.shirt}`).set(H).send({ colours: ['blue'], note: 'recoloured' }).expect(200)).body;
+        expect(edited.colours).toEqual(['blue']);
+        expect(edited.current_rev).toBeGreaterThan(1);
+        await agent.patch(`/admin/api/wardrobe/items/${ids.shirt}`).set(H).send({ name: '   ' }).expect(400);
+
+        await agent.post(`/admin/api/wardrobe/items/${ids.hoodie}/retire`).set(H).send({}).expect(200);
+        expect((await agent.get('/admin/api/wardrobe/items').expect(200)).body.total).toBe(2);
+        await agent.post(`/admin/api/wardrobe/items/${ids.hoodie}/retire`).set(H).send({}).expect(409);
+        const back = (await agent.post(`/admin/api/wardrobe/items/${ids.hoodie}/restore`).set(H).send({}).expect(200)).body;
+        expect(back.status).toBe('active');
+    });
+});
+
+describe('admin wardrobe: outfits and wear', () => {
+    test('an outfit wear bumps the outfit and each of its items once', async () => {
+        const outfit = (await agent.post('/admin/api/wardrobe/outfits').set(H).send({ name: 'Work day', items: [ids.shirt, ids.jeans] }).expect(201)).body;
+        expect(outfit.items).toHaveLength(2);
+        const renamed = (await agent.patch(`/admin/api/wardrobe/outfits/${outfit.id}`).set(H).send({ name: 'Work Friday' }).expect(200)).body;
+        expect(renamed.name).toBe('Work Friday');
+        await agent.patch(`/admin/api/wardrobe/outfits/${outfit.id}`).set(H).send({ items: [999] }).expect(404);
+        expect((await agent.get(`/admin/api/wardrobe/outfits/${outfit.id}`).expect(200)).body.items).toHaveLength(2);
+        expect((await agent.get('/admin/api/wardrobe/outfits').expect(200)).body.outfits).toHaveLength(1);
+
+        const wear = (await agent.post('/admin/api/wardrobe/wear').set(H).send({ outfit_id: outfit.id, date: '2026-12-01' }).expect(201)).body;
+        expect(wear).toMatchObject({ outfit_id: outfit.id, items_worn: 2, worn_on: '2026-12-01' });
+        const shirt = (await agent.get(`/admin/api/wardrobe/items/${ids.shirt}`).expect(200)).body;
+        expect(shirt).toMatchObject({ worn_count: 1, last_worn_on: '2026-12-01' });
+        expect(shirt.wear_log).toEqual([expect.objectContaining({ outfit_id: outfit.id, worn_on: '2026-12-01' })]);
+        expect(shirt.outfits).toEqual([expect.objectContaining({ id: outfit.id })]);
+
+        await agent.post('/admin/api/wardrobe/wear').set(H).send({ item_id: ids.jeans, outfit_id: outfit.id }).expect(400);
+        await agent.post('/admin/api/wardrobe/wear').set(H).send({ item_id: ids.jeans }).expect(201);
+        expect((await agent.get(`/admin/api/wardrobe/items/${ids.jeans}`).expect(200)).body.worn_count).toBe(2);
+    });
+});
+
+describe('admin wardrobe: facets', () => {
+    test('counts the active items only', async () => {
+        const f = (await agent.get('/admin/api/wardrobe/facets').expect(200)).body;
+        expect(f.colours).toEqual(expect.arrayContaining([{ name: 'blue', count: 1 }, { name: 'black', count: 1 }, { name: 'grey', count: 1 }]));
+        expect(f.colours.find((c) => c.name === 'navy')).toBeUndefined();
+        expect(f.tags).toEqual([{ name: 'summer', count: 1 }]);
+        expect(f.occasions.map((o) => o.name).sort()).toEqual(['casual', 'work']);
+        expect(f.categories).toEqual(expect.arrayContaining([{ name: 'trousers', count: 1 }]));
+        expect(f.categories).toHaveLength(3);
+    });
+});
+
+describe('admin wardrobe: photo', () => {
+    test('a photo shows as has_photo, serves as an image, and removal clears it', async () => {
+        const up = (await agent.put(`/admin/api/wardrobe/items/${ids.jeans}/photo`).set(H).set('Content-Type', 'image/png').send(await png()).expect(200)).body;
+        expect(up).toMatchObject({ id: ids.jeans, has_photo: true });
+        expect(up.photo).toMatch(/^[a-f0-9]{16}\.webp$/);
+        const file = await agent.get(`/admin/api/wardrobe/photo/${up.photo}`).expect(200);
+        expect(file.headers['content-type']).toMatch(/image\/webp/);
+        expect((await agent.get(`/admin/api/wardrobe/items/${ids.jeans}`).expect(200)).body.has_photo).toBe(true);
+        expect((await agent.get('/admin/api/wardrobe/items?q=jeans').expect(200)).body.items[0]).toMatchObject({ has_photo: true });
+
+        const gone = (await agent.delete(`/admin/api/wardrobe/items/${ids.jeans}/photo`).set(H).expect(200)).body;
+        expect(gone).toMatchObject({ has_photo: false, photo: null, removed: true });
+        await agent.get(`/admin/api/wardrobe/photo/${up.photo}`).expect(404);
+    });
+
+    test('a file that is not a picture is refused and the item keeps no photo', async () => {
+        const bad = await agent.put(`/admin/api/wardrobe/items/${ids.shirt}/photo`).set(H).set('Content-Type', 'image/png').send(Buffer.from('not a picture at all')).expect(400);
+        expect(bad.body.error).toMatch(/PNG, JPEG or WebP/);
+        expect((await agent.get(`/admin/api/wardrobe/items/${ids.shirt}`).expect(200)).body.has_photo).toBe(false);
+    });
+});

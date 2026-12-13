@@ -1,12 +1,66 @@
+const express = require('express');
 const fs = require('fs');
 const db = require('../../../db');
+const wardrobe = require('../../../services/wardrobe');
 const wardrobePhotos = require('../../../services/wardrobePhotos');
+const { HubError } = require('../../../services/errors');
+const { NAMES } = require('../../../services/mcpAudit');
+const { adminHandler } = require('../../lib/handle');
+const { adminChanged } = require('../../lib/changed');
 
 const NOT_FOUND = { error: 'There is no such photo.' };
+const ADMIN = 'admin';
+const WEAR_LOG = 30;
+const PHOTO_BYTES = '15mb';
+
+// An item without its notes, with whether it has a photo: what the lists show.
+const card = (item) => {
+    const { notes, ...rest } = item; // eslint-disable-line no-unused-vars
+    return { ...rest, has_photo: Boolean(item.photo) };
+};
+
+const itemFilters = (q) => ({ category: q.category, colour: q.colour, occasion: q.occasion, status: q.status, never_worn: q.never_worn, q: q.q, limit: q.limit, offset: q.offset });
 
 module.exports = (api) => {
-    // A stored wardrobe photo by its content name. The session guard in admin.js runs first. Names never change for the
-    // same picture, so the browser may keep the file for a year.
+    // ---- wardrobe: the dashboard's API. The admin session guard in admin.js runs before every route here, and the photo
+    // PUT parses its raw body only after it. Writes are audited as `admin` with identifiers and statuses only: never
+    // names, notes or photo bytes. The photo routes are audited inside the service. ----
+    const handler = adminHandler(HubError, 'admin wardrobe error:', { extra: true });
+    const asyncHandler = adminHandler(HubError, 'admin wardrobe error:', { extra: true, async: true });
+    const idOf = (req) => Number(req.params.id);
+    const body = (req) => req.body || {};
+    const itemChanged = adminChanged((r) => ({ id: r.id, status: r.status }));
+    const outfitChanged = adminChanged((r) => ({ id: r.id, item_count: r.items.length }));
+    const wearChanged = adminChanged((r) => ({ id: r.id, item_id: r.item_id, outfit_id: r.outfit_id, items_worn: r.items_worn }));
+
+    // ---- items ----
+    api.get('/wardrobe/items', handler((req, res, conn) => {
+        const opts = itemFilters(req.query);
+        res.json({ items: wardrobe.listItems(conn, opts).map(card), total: wardrobe.countItems(conn, opts) });
+    }));
+
+    api.post('/wardrobe/items', handler((req, res, conn) => {
+        itemChanged(req, res, conn, NAMES.wardrobe.add, wardrobe.createItem(conn, body(req), ADMIN), 201);
+    }));
+
+    api.get('/wardrobe/items/:id', handler((req, res, conn) => {
+        const item = wardrobe.getItem(conn, idOf(req));
+        res.json({ ...item, has_photo: Boolean(item.photo), wear_log: wardrobe.wearLog(conn, item.id, WEAR_LOG) });
+    }));
+
+    api.patch('/wardrobe/items/:id', handler((req, res, conn) => {
+        itemChanged(req, res, conn, NAMES.wardrobe.edit, wardrobe.updateItem(conn, idOf(req), body(req), ADMIN, { note: body(req).note }));
+    }));
+
+    api.post('/wardrobe/items/:id/retire', handler((req, res, conn) => {
+        itemChanged(req, res, conn, NAMES.wardrobe.retire, wardrobe.retireItem(conn, idOf(req), ADMIN, { note: body(req).note }));
+    }));
+
+    api.post('/wardrobe/items/:id/restore', handler((req, res, conn) => {
+        itemChanged(req, res, conn, NAMES.wardrobe.restore, wardrobe.restoreItem(conn, idOf(req), ADMIN, { note: body(req).note }));
+    }));
+
+    // ---- photos: a stored picture by its content name ----
     api.get('/wardrobe/photo/:name', (req, res) => {
         const file = wardrobePhotos.pathFor(db.get(), req.params.name);
         if (!file) return res.status(404).json(NOT_FOUND);
@@ -16,4 +70,45 @@ module.exports = (api) => {
             res.send(data);
         });
     });
+
+    // The body is the raw image, read only here (after the session check in admin.js and the header rule).
+    api.put('/wardrobe/items/:id/photo', express.raw({ type: () => true, limit: PHOTO_BYTES }), asyncHandler((req, res, conn) => (
+        wardrobePhotos.store(conn, idOf(req), req.body, ADMIN)
+            .then(() => res.json(card(wardrobe.getItem(conn, idOf(req)))))
+    )));
+
+    api.delete('/wardrobe/items/:id/photo', handler((req, res, conn) => {
+        const out = wardrobePhotos.removePhoto(conn, idOf(req), ADMIN);
+        res.json({ ...card(wardrobe.getItem(conn, idOf(req))), removed: out.removed });
+    }));
+
+    // ---- wear ----
+    api.post('/wardrobe/wear', handler((req, res, conn) => {
+        const b = body(req);
+        const out = wardrobe.logWear(conn, { item_id: b.item_id, outfit_id: b.outfit_id, worn_on: b.date, note: b.note }, ADMIN);
+        wearChanged(req, res, conn, NAMES.wardrobe.wear, out, 201);
+    }));
+
+    // ---- outfits ----
+    api.get('/wardrobe/outfits', handler((req, res, conn) => {
+        const outfits = wardrobe.listOutfits(conn, { q: req.query.q, limit: req.query.limit, offset: req.query.offset });
+        res.json({ outfits, total: outfits.length });
+    }));
+
+    api.get('/wardrobe/outfits/:id', handler((req, res, conn) => {
+        res.json(wardrobe.getOutfit(conn, idOf(req)));
+    }));
+
+    api.post('/wardrobe/outfits', handler((req, res, conn) => {
+        outfitChanged(req, res, conn, NAMES.wardrobe.add_outfit, wardrobe.createOutfit(conn, body(req), ADMIN), 201);
+    }));
+
+    api.patch('/wardrobe/outfits/:id', handler((req, res, conn) => {
+        outfitChanged(req, res, conn, NAMES.wardrobe.set_outfit_items, wardrobe.editOutfit(conn, idOf(req), body(req)));
+    }));
+
+    // ---- filters and suggestions ----
+    api.get('/wardrobe/facets', handler((req, res, conn) => {
+        res.json(wardrobe.facets(conn));
+    }));
 };

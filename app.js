@@ -67,7 +67,8 @@ app.use(limiter);
 // A paper doc upload or file write is large: its route parses the body itself, only after the admin session check.
 const DOC_UPLOAD = /^\/admin(?:-classic)?\/api\/papers\/[^/]+\/docs\/?$/i;
 const FILE_WRITE = /^\/admin(?:-classic)?\/api\/papers\/[^/]+\/file(\/move)?\/?$/i;
-const exceptDocUpload = (parse) => (req, res, next) => ((req.method === 'POST' && DOC_UPLOAD.test(req.path)) || (req.method !== 'GET' && FILE_WRITE.test(req.path)) ? next() : parse(req, res, next));
+const WARDROBE_PHOTO = /^\/admin(?:-classic)?\/api\/wardrobe\/items\/[^/]+\/photo\/?$/i;
+const exceptDocUpload = (parse) => (req, res, next) => ((req.method === 'POST' && DOC_UPLOAD.test(req.path)) || (req.method !== 'GET' && FILE_WRITE.test(req.path)) || (req.method === 'PUT' && WARDROBE_PHOTO.test(req.path)) ? next() : parse(req, res, next));
 app.use(exceptDocUpload(express.json({ limit: '10mb' })));
 app.use(exceptDocUpload(express.urlencoded({ extended: true, limit: '10mb' })));
 
