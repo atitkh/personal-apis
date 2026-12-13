@@ -1,4 +1,4 @@
-import { Alert, Autocomplete, Badge, Button, Drawer, Group, Loader, Modal, NumberInput, Stack, TagsInput, Text, Textarea, TextInput, Title } from '@mantine/core';
+import { Alert, Anchor, Autocomplete, Badge, Button, Drawer, Group, Loader, Modal, NumberInput, Stack, TagsInput, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChangeEvent, FormEvent, useRef, useState } from 'react';
@@ -28,19 +28,19 @@ function changesOf(form: Form, saved: Form): Record<string, unknown> {
 
 const fail = (title: string) => (e: unknown) => { notifications.show({ color: 'red', title, message: errorText(e) }); };
 
-export function ItemDrawer({ id, onClose }: { id: number; onClose: () => void }) {
+export function ItemDrawer({ id, onClose, onOpenOutfit }: { id: number; onClose: () => void; onOpenOutfit?: (id: number) => void }) {
   const detail = useQuery({ queryKey: ['wardrobe', 'item', id], queryFn: () => api<ItemDetail>(`/wardrobe/items/${id}`) });
   return (
     <Drawer opened onClose={() => guard(onClose)} position="right" size="lg" title={detail.data ? detail.data.name : 'Item'}>
       {detail.isError && <Alert color="red">{errorText(detail.error)}</Alert>}
       {detail.data
-        ? <ItemBody key={`${detail.data.id}:${detail.data.current_rev ?? ''}:${detail.data.updated_at ?? ''}`} item={detail.data} />
+        ? <ItemBody key={`${detail.data.id}:${detail.data.current_rev ?? ''}:${detail.data.updated_at ?? ''}`} item={detail.data} onOpenOutfit={onOpenOutfit} />
         : !detail.isError && <Loader size="sm" />}
     </Drawer>
   );
 }
 
-function ItemBody({ item }: { item: ItemDetail }) {
+function ItemBody({ item, onOpenOutfit }: { item: ItemDetail; onOpenOutfit?: (id: number) => void }) {
   const qc = useQueryClient();
   const allItems = useAllItems();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -119,7 +119,9 @@ function ItemBody({ item }: { item: ItemDetail }) {
       <Stack gap={4}>
         <Title order={5}>Outfits</Title>
         {outfitsWithItem.length === 0 && <Text size="sm" c="dimmed">Not in any outfit.</Text>}
-        {outfitsWithItem.map((o) => <Text key={o.id} size="sm">{outfitName(o)}</Text>)}
+        {outfitsWithItem.map((o) => onOpenOutfit
+          ? <Anchor key={o.id} size="sm" component="button" type="button" onClick={() => onOpenOutfit(o.id)}>{outfitName(o)}</Anchor>
+          : <Text key={o.id} size="sm">{outfitName(o)}</Text>)}
       </Stack>
 
       <Stack gap={4}>

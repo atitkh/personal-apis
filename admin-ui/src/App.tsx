@@ -56,6 +56,7 @@ export function App() {
         <Route path="/flights" element={<Flights />} />
         <Route path="/trips" element={<Trips />} />
         <Route path="/wardrobe" element={<Wardrobe />} />
+        <Route path="/wardrobe/outfit/:oid" element={<Wardrobe />} />
         <Route path="/wardrobe/:id" element={<Wardrobe />} />
         <Route path="/Agents" element={<Agents />} />
         <Route path="/Keys" element={<Keys />} />

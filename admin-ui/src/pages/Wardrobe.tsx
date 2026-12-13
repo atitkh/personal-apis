@@ -15,7 +15,7 @@ const PAGE = 48;
 const STATUSES = [{ value: 'active', label: 'Active' }, { value: 'retired', label: 'Retired' }];
 
 export function Wardrobe() {
-  const { id } = useParams();
+  const { id, oid } = useParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const facets = useFacets();
@@ -62,7 +62,7 @@ export function Wardrobe() {
         <Button leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>Add item</Button>
       </Group>
 
-      <Tabs value={tab} onChange={setTab}>
+      <Tabs value={oid ? 'outfits' : tab} onChange={(v) => { setTab(v); if (oid) navigate('/wardrobe'); }}>
         <Tabs.List>
           <Tabs.Tab value="items">Items</Tabs.Tab>
           <Tabs.Tab value="outfits">Outfits</Tabs.Tab>
@@ -103,7 +103,7 @@ export function Wardrobe() {
         </Tabs.Panel>
 
         <Tabs.Panel value="outfits" pt="md">
-          <OutfitsTab onOpenItem={(itemId) => navigate(`/wardrobe/${itemId}`)} />
+          <OutfitsTab onOpenItem={(itemId) => navigate(`/wardrobe/${itemId}`)} routeId={oid ? Number(oid) : undefined} onRouteClose={() => navigate('/wardrobe')} />
         </Tabs.Panel>
       </Tabs>
 
@@ -116,7 +116,7 @@ export function Wardrobe() {
           navigate(`/wardrobe/${newId}`);
         }}
       />
-      {id && <ItemDrawer id={Number(id)} onClose={() => navigate('/wardrobe')} />}
+      {id && <ItemDrawer id={Number(id)} onClose={() => navigate('/wardrobe')} onOpenOutfit={(o) => navigate(`/wardrobe/outfit/${o}`)} />}
     </Stack>
   );
 }

@@ -10,10 +10,11 @@ import { errorText, Outfit, outfitName, Photo, useAllItems, useOutfits } from '.
 
 // The outfits tab: a grid of outfits, and a drawer to rename one, change its members and log a wear.
 // Member names and the outfit name are plain text.
-export function OutfitsTab({ onOpenItem }: { onOpenItem: (id: number) => void }) {
+export function OutfitsTab({ onOpenItem, routeId, onRouteClose }: { onOpenItem: (id: number) => void; routeId?: number; onRouteClose?: () => void }) {
   const outfits = useOutfits();
   const allItems = useAllItems();
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [localId, setOpenId] = useState<number | null>(null);
+  const openId = routeId ?? localId;
   const [adding, setAdding] = useState(false);
   const photos = useMemo(() => new Map((allItems.data?.items ?? []).map((i) => [i.id, i.photo] as const)), [allItems.data]);
   const list = outfits.data?.pages.flatMap((p) => p.outfits) ?? [];
@@ -52,7 +53,7 @@ export function OutfitsTab({ onOpenItem }: { onOpenItem: (id: number) => void })
         onClose={() => setAdding(false)}
         onCreated={(id) => { setAdding(false); setOpenId(id); }}
       />
-      {openId !== null && <OutfitDrawer id={openId} onClose={() => setOpenId(null)} onOpenItem={onOpenItem} photos={photos} />}
+      {openId !== null && <OutfitDrawer id={openId} onClose={() => { setOpenId(null); if (routeId !== undefined) onRouteClose?.(); }} onOpenItem={onOpenItem} photos={photos} />}
     </Stack>
   );
 }
