@@ -42,8 +42,16 @@ function autoPlaces(sized, ratio) {
     const out = new Map();
     const byGroup = {};
     for (const s of sized) (byGroup[s.group] = byGroup[s.group] || []).push(s);
+    // A jacket over a top (or a dress) would hide it, so the jacket sits up and to the left, behind, and the top
+    // down and to the right, in front: both stay readable, like the stacked outfits imported from Whering.
+    const boxes = { ...BOXES };
+    if (byGroup.outer && (byGroup.top || byGroup.full)) {
+        boxes.outer = { x: 0.03, y: 0.02, w: 0.66, h: 0.42, z: 1 };
+        boxes.top = { x: 0.31, y: 0.10, w: 0.64, h: 0.34, z: 2 };
+        boxes.full = { x: 0.31, y: 0.08, w: 0.62, h: 0.64, z: 2 };
+    }
     for (const [group, list] of Object.entries(byGroup)) {
-        const b = BOXES[group];
+        const b = boxes[group];
         const slotW = b.w / list.length;
         list.forEach((s, i) => {
             // Fit the picture inside its slot: box sizes are fractions of the canvas, so heights are scaled by the canvas ratio.

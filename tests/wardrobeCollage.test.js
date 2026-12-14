@@ -120,4 +120,21 @@ describe('collage', () => {
         expect(['Sports shoes', 'Jeans', 'Hats', 'Dresses', 'Jackets', 'T-shirts', 'Flats'].map(collage.groupOf))
             .toEqual(['shoes', 'bottom', 'accessory', 'full', 'outer', 'top', 'shoes']);
     });
+    test('a jacket and a top are offset so both stay visible', () => {
+        const place = collage.autoPlaces([{ id: 1, group: 'outer', aspect: 1 }, { id: 2, group: 'top', aspect: 1 }], 1);
+        const jacket = place.get(1);
+        const top = place.get(2);
+        expect(jacket.z).toBeLessThan(top.z);
+        expect(top.x).toBeGreaterThan(jacket.x + 0.1);
+        expect(top.y).toBeGreaterThan(jacket.y);
+        const overlapW = Math.max(0, Math.min(jacket.x + jacket.w, top.x + top.w) - Math.max(jacket.x, top.x));
+        expect(overlapW).toBeLessThan(Math.min(jacket.w, top.w) * 0.6);
+    });
+
+    test('a lone jacket keeps its normal place', () => {
+        const place = collage.autoPlaces([{ id: 1, group: 'outer', aspect: 1 }], 1);
+        const jacket = place.get(1);
+        expect(Math.abs(jacket.x + jacket.w / 2 - 0.5)).toBeLessThan(0.01); // centred, as before
+        expect(jacket.y).toBeLessThan(0.1);
+    });
 });
