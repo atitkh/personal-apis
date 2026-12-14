@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Anchor, Badge, Box, Button, Card, Code, CopyButton, Grid, Group, List, Modal, Select, Skeleton, Stack, Text, Textarea, Title, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Anchor, Badge, Box, Button, Card, Code, CopyButton, Grid, Group, List, Modal, Select, SimpleGrid, Skeleton, Stack, Text, Textarea, Title, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconArrowLeft, IconCheck, IconCopy, IconExternalLink, IconGitBranch, IconRefresh } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -181,6 +181,7 @@ function ProjectView({ slug }: { slug: string }) {
   const tech = p.tech ?? [];
   const [, statusLabel, statusColor] = STATUSES.find(([k]) => k === p.status) ?? [p.status, p.status, 'gray'];
   const repo = p.repos.map((r) => r.url).find(isWeb);
+  const repos = p.activity?.repos ?? [];
   const site = p.deployments.map((d) => d.url).find(isWeb);
 
   return (
@@ -204,18 +205,46 @@ function ProjectView({ slug }: { slug: string }) {
               data={STATUSES.map(([value, label]) => ({ value, label }))} />
           </Group>
         } />
+      <Card padding="lg">
+        <Stack gap="md">
+          {(p.summary || cats.length > 0 || tech.length > 0) && (
+            <Stack gap={8}>
+              {p.summary && <Text size="sm" style={{ overflowWrap: 'anywhere' }}>{p.summary}</Text>}
+              <Group gap={6}>
+                {tech.map((t) => <Badge key={`t${t}`} size="sm" variant="light" tt="none">{t}</Badge>)}
+                {cats.map((c) => <Badge key={`c${c}`} size="sm" variant="outline" color="gray" tt="none">{c}</Badge>)}
+              </Group>
+            </Stack>
+          )}
+          <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="md">
+            {([
+              ['Commits, 30 days', repos.length ? String(repos.reduce((n, r) => n + (r.commit_count_30d ?? 0), 0)) : '–'],
+              ['Open PRs and issues', repos.length ? String(repos.reduce((n, r) => n + (r.open_prs ?? 0) + (r.open_issues ?? 0), 0)) : '–'],
+              ['Latest tag', repos.map((r) => r.latest_tag).find(Boolean) ?? 'None'],
+              ['Repos / locations', `${p.repos.length} / ${p.locations.length}`],
+            ] as [string, string][]).map(([label, value]) => (
+              <Box key={label}>
+                <Text fw={700} fz={22} lh={1.1} style={{ overflowWrap: 'anywhere' }}>{value}</Text>
+                <Text size="xs" c="dimmed">{label}</Text>
+              </Box>
+            ))}
+          </SimpleGrid>
+        </Stack>
+      </Card>
       <Grid gutter="md">
         <Grid.Col span={{ base: 12, md: 8 }} style={{ minWidth: 0 }}>
           <Stack gap="md">
-            <EditableText title="Brief" value={p.brief} max={1500} save={save('brief')} />
-            <EditableText title="Next step" value={p.next_step} max={500} save={save('next_step')} />
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+              <EditableText title="Brief" value={p.brief} max={1500} save={save('brief')} />
+              <EditableText title="Next step" value={p.next_step} max={500} save={save('next_step')} />
+            </SimpleGrid>
+            <ProjectLog slug={slug} />
             <EditableText title="Summary" value={p.summary} max={2000} save={save('summary')} />
             <EditableText title="Gotchas" value={p.gotchas} max={4000} save={save('gotchas')} />
             <MarkdownEditor title="Working notes (markdown)" value={p.notes_md ?? null} max={100000} save={save('notes_md')} />
             <PublicFields p={p} save={saveBody} />
             <MarkdownEditor title="Public page (markdown)" value={p.page_md ?? null} max={100000} save={save('page_md')} />
             <ListEditors p={p} save={saveBody} />
-            <ProjectLog slug={slug} />
           </Stack>
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 4 }} style={{ minWidth: 0 }}>

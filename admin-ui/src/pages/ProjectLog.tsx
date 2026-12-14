@@ -1,4 +1,5 @@
-import { Alert, Badge, Box, Button, Card, Group, SegmentedControl, Select, Skeleton, Stack, Text, Textarea, Timeline, Title } from '@mantine/core';
+import { Alert, Badge, Button, Card, Group, SegmentedControl, Select, Skeleton, Stack, Text, Textarea, ThemeIcon, Timeline, Title } from '@mantine/core';
+import { Icon, IconAlertTriangle, IconCompass, IconNote, IconRocket } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
@@ -7,6 +8,15 @@ import { useDirtyGuard } from '../components/dirty';
 
 const TYPES = ['note', 'decision', 'shipped', 'blocker'];
 const COLORS: Record<string, string> = { note: 'gray', decision: 'blue', shipped: 'teal', blocker: 'red' };
+const ICONS: Record<string, Icon> = { note: IconNote, decision: IconCompass, shipped: IconRocket, blocker: IconAlertTriangle };
+const ago = (iso: string) => {
+  const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `${h} h ago`;
+  return `${Math.round(h / 24)} days ago`;
+};
 
 interface Entry {
   id: number;
@@ -75,16 +85,20 @@ export function ProjectLog({ slug, domain = 'projects' }: { slug: string; domain
         ) : !entries.length ? (
           <Text c="dimmed" size="sm">{filter ? `No ${filter} entries.` : 'Nothing in the log yet.'}</Text>
         ) : (
-          <Timeline bulletSize={14} lineWidth={2} active={-1}>
-            {entries.map((e) => (
-              <Timeline.Item key={e.id} bullet={<Box w={8} h={8} bg={`${COLORS[e.type] ?? 'gray'}.6`} style={{ borderRadius: '50%' }} />}>
-                <Group gap="xs">
-                  <Badge size="xs" color={COLORS[e.type] ?? 'gray'} variant="light">{e.type}</Badge>
-                  <Text size="xs" c="dimmed">{new Date(e.at).toLocaleString()} · {e.actor}</Text>
-                </Group>
-                <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{e.text}</Text>
-              </Timeline.Item>
-            ))}
+          <Timeline bulletSize={26} lineWidth={2} active={-1}>
+            {entries.map((e) => {
+              const Ico = ICONS[e.type] ?? IconNote;
+              const c = COLORS[e.type] ?? 'gray';
+              return (
+                <Timeline.Item key={e.id} bullet={<ThemeIcon size={26} radius="xl" variant="light" color={c}><Ico size={14} /></ThemeIcon>}>
+                  <Group gap="xs">
+                    <Badge size="xs" color={c} variant="light">{e.type}</Badge>
+                    <Text size="xs" c="dimmed" title={new Date(e.at).toLocaleString()}>{ago(e.at)} · {e.actor}</Text>
+                  </Group>
+                  <Text size="sm" mt={2} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{e.text}</Text>
+                </Timeline.Item>
+              );
+            })}
           </Timeline>
         )}
         {log.hasNextPage && <Button variant="subtle" loading={log.isFetchingNextPage} onClick={() => log.fetchNextPage()}>Older entries</Button>}

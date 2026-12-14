@@ -1,6 +1,6 @@
-import { Alert, Anchor, Badge, Box, Button, Card, Center, Collapse, Group, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Table, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Box, Button, Card, Center, Collapse, Group, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Table, Text, TextInput, ThemeIcon, Title, Tooltip } from '@mantine/core';
 import {
-  IconArchive, IconBulb, IconChevronDown, IconChevronRight, IconFolders, IconPlayerPause, IconPlayerPlay, IconRocket, IconSearch,
+  IconArchive, IconBulb, IconChevronDown, IconChevronRight, IconFolders, IconGitBranch, IconLock, IconMapPin, IconPlayerPause, IconPlayerPlay, IconRocket, IconSearch,
 } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -18,6 +18,7 @@ interface Project {
   status: string;
   published?: number | boolean;
   categories?: string[];
+  tech?: string[];
   repo_count?: number;
   unlinked_hosts?: number;
   location_count?: number;
@@ -98,13 +99,22 @@ function Tags({ p, max }: { p: Project; max: number }) {
 function ProjectCard({ p }: { p: Project }) {
   const navigate = useNavigate();
   const missing = missingOf(p);
+  const Icon = STATUS_ICONS[p.status as keyof typeof STATUS_ICONS] ?? IconFolders;
+  const color = statusColor(p);
+  const tech = (p.tech ?? []).slice(0, 4);
   return (
-    <Card padding="sm" radius="md" className="project-card" style={{ '--accent': `var(--mantine-color-${statusColor(p)}-6)` }}
-      onClick={() => navigate(`/projects/${p.slug}`)}>
-      <Stack gap={8} h="100%">
-        <Anchor component={Link} to={`/projects/${p.slug}`} fw={600} c="inherit" onClick={(e) => e.stopPropagation()}>
-          {p.title}
-        </Anchor>
+    <Card padding="md" className="project-card" style={{ '--accent': `var(--mantine-color-${color}-6)` }} onClick={() => navigate(`/projects/${p.slug}`)}>
+      <Stack gap={10} h="100%">
+        <Group wrap="nowrap" gap="sm" align="flex-start">
+          <ThemeIcon variant="light" color={color} size={36} radius="md"><Icon size={19} stroke={1.7} /></ThemeIcon>
+          <Box style={{ minWidth: 0, flex: 1 }}>
+            <Anchor component={Link} to={`/projects/${p.slug}`} fw={600} c="inherit" lineClamp={1} onClick={(e) => e.stopPropagation()}>{p.title}</Anchor>
+            <Group gap={6} wrap="nowrap">
+              <Text size="xs" c={color} fw={500} tt="capitalize">{p.status}</Text>
+              {!p.published && <Group gap={2} wrap="nowrap"><IconLock size={11} color="var(--mantine-color-dimmed)" /><Text size="xs" c="dimmed">Private</Text></Group>}
+            </Group>
+          </Box>
+        </Group>
         {p.next_step ? (
           <Text size="sm" lineClamp={2}><Text span c="dimmed">Next: </Text>{p.next_step}</Text>
         ) : p.summary ? (
@@ -112,10 +122,19 @@ function ProjectCard({ p }: { p: Project }) {
         ) : wantsNext(p) ? (
           <Text size="sm" c="orange">No next step yet</Text>
         ) : null}
+        {tech.length > 0 && (
+          <Group gap={4}>
+            {tech.map((t) => <Badge key={t} size="xs" variant="light" tt="none">{t}</Badge>)}
+            {(p.tech?.length ?? 0) > tech.length && <Text size="xs" c="dimmed">+{(p.tech?.length ?? 0) - tech.length}</Text>}
+          </Group>
+        )}
         <Tags p={p} max={3} />
-        <Group gap={6} justify="space-between">
-          <Text size="xs" c={isStale(p) ? 'orange' : 'dimmed'} title={activityTitle(p)}>{touchedText(p)}</Text>
-          {!p.published && <Text size="xs" c="dimmed">Private</Text>}
+        <Group gap="sm" justify="space-between" mt="auto" wrap="nowrap">
+          <Text size="xs" c={isStale(p) ? 'orange' : 'dimmed'} title={activityTitle(p)} lineClamp={1}>{touchedText(p)}</Text>
+          <Group gap={8} wrap="nowrap" style={{ flex: 'none' }}>
+            {(p.repo_count ?? 0) > 0 && <Tooltip label={`${p.repo_count} repo${p.repo_count === 1 ? '' : 's'}`}><Group gap={2} wrap="nowrap"><IconGitBranch size={13} color="var(--mantine-color-dimmed)" /><Text size="xs" c="dimmed">{p.repo_count}</Text></Group></Tooltip>}
+            {(p.location_count ?? 0) > 0 && <Tooltip label={`${p.location_count} location${p.location_count === 1 ? '' : 's'}`}><Group gap={2} wrap="nowrap"><IconMapPin size={13} color="var(--mantine-color-dimmed)" /><Text size="xs" c="dimmed">{p.location_count}</Text></Group></Tooltip>}
+          </Group>
         </Group>
         {missing.length > 0 && <Badge size="sm" variant="dot" color="orange" tt="none">Needs {missing.join(', ')}</Badge>}
       </Stack>
@@ -174,7 +193,7 @@ export function Projects() {
     sort: SORTS.some(([k]) => k === get('sort')) ? get('sort') : 'activity',
     q: get('q').trim().slice(0, 80),
   };
-  const view = get('view') === 'table' ? 'table' : 'board';
+  const view = get('view') === 'table' ? 'table' : get('view') === 'cards' ? 'cards' : 'board';
   const [archivedOpen, setArchivedOpen] = useState(false);
   const set = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
@@ -227,8 +246,8 @@ export function Projects() {
       <PageHeader title="Projects" description={<span aria-live="polite">{anyFilter ? `${shown.length} of ` : ''}{rows.length} projects</span>}
         actions={
           <Group gap="sm">
-            <SegmentedControl aria-label="View" value={view} onChange={(v) => set({ view: v === 'table' ? v : '' })}
-            data={[{ value: 'board', label: 'Board' }, { value: 'table', label: 'Table' }]} />
+            <SegmentedControl aria-label="View" value={view} onChange={(v) => set({ view: v === 'board' ? '' : v })}
+            data={[{ value: 'board', label: 'Board' }, { value: 'cards', label: 'Cards' }, { value: 'table', label: 'Table' }]} />
             <BoardMenu />
             <QuickAdd categories={catList.map((c) => c.name)} />
           </Group>
@@ -274,7 +293,7 @@ export function Projects() {
         </Card>
       ) : !main.length ? null : view === 'table' ? (
         <ProjectTable items={main} />
-      ) : f.status ? (
+      ) : f.status || view === 'cards' ? (
         <CardGrid items={main} />
       ) : (
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="md">
