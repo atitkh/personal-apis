@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Anchor, Badge, Box, Button, Card, Center, Group, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Table, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Box, Button, Card, Center, Group, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import {
   IconArchive, IconBulb, IconCircleCheck, IconFileText, IconGitBranch, IconPencil, IconRefresh, IconSearch, IconSend, IconTool, IconWorld,
@@ -11,10 +11,10 @@ import { EmptyState, PageHeader, StatCard } from '../components/ui';
 import { NewPaper } from './NewPaper';
 
 export const PAPER_STATUSES: [string, string, string][] = [
-  ['drafting', 'Drafting', 'green'],
-  ['revision', 'Revision', 'orange'],
-  ['submitted', 'Submitted', 'blue'],
   ['idea', 'Idea', 'violet'],
+  ['drafting', 'Drafting', 'green'],
+  ['submitted', 'Submitted', 'blue'],
+  ['revision', 'Revision', 'orange'],
   ['accepted', 'Accepted', 'teal'],
   ['published', 'Published', 'cyan'],
   ['archived', 'Archived', 'gray'],
@@ -65,9 +65,12 @@ export function DeadlineBadge({ p }: { p: { status: string; deadline: string | n
   return <Badge size="sm" variant="light" color={color} tt="none" title={deadlineWords(p) ?? undefined}>{words}</Badge>;
 }
 
-// Whether the paper is linked to an Overleaf project. Not having one is normal, so it stays quiet.
-function OverleafMark({ linked }: { linked?: boolean }) {
-  return <Badge size="sm" w="fit-content" variant={linked ? 'light' : 'outline'} color={linked ? 'green' : 'gray'} tt="none">{linked ? 'Overleaf' : 'No Overleaf'}</Badge>;
+// One chip for the Overleaf link: a conflict is the loud state, not being linked is normal and stays quiet.
+function SyncChip({ p }: { p: { has_overleaf?: boolean; open_conflicts?: number } }) {
+  const n = p.open_conflicts ?? 0;
+  const [color, variant, text] = n > 0 ? ['red', 'filled', `Conflict${n > 1 ? ` ×${n}` : ''}`]
+    : p.has_overleaf ? ['green', 'light', 'Overleaf · in sync'] : ['gray', 'outline', 'No Overleaf'];
+  return <Badge size="sm" w="fit-content" variant={variant} color={color} tt="none">{text}</Badge>;
 }
 
 function RepoStatus({ r }: { r: Repo }) {
@@ -122,8 +125,7 @@ function PaperCard({ p }: { p: Paper }) {
             <DeadlineBadge p={p} />
           </Group>
         )}
-        <OverleafMark linked={p.has_overleaf} />
-        {!!p.open_conflicts && <Badge size="sm" color="yellow" variant="light" tt="none">Overleaf conflict{p.open_conflicts > 1 ? ` ×${p.open_conflicts}` : ''}</Badge>}
+        <SyncChip p={p} />
         {p.tags.length > 0 && <Group gap={4}>{p.tags.map((t) => <Badge key={t} size="xs" variant="light" color="gray">{t}</Badge>)}</Group>}
         {p.co_authors > 0 && <Text size="xs" c="dimmed">{p.co_authors} {p.co_authors === 1 ? 'co-author' : 'co-authors'}</Text>}
       </Stack>
@@ -155,7 +157,7 @@ function PaperTable({ items }: { items: Paper[] }) {
                     <Text size="xs" c="dimmed">{p.deadline || '-'}</Text>
                     <DeadlineBadge p={p} />
                   </Table.Td>
-                  <Table.Td><OverleafMark linked={p.has_overleaf} /></Table.Td>
+                  <Table.Td><SyncChip p={p} /></Table.Td>
                   <Table.Td maw={380}><Text size="sm" lineClamp={2}>{p.next_step || '-'}</Text></Table.Td>
                   <Table.Td><Text size="xs" c="dimmed">{p.tags.map((t) => `#${t}`).join(' ')}</Text></Table.Td>
                 </Table.Tr>
@@ -172,6 +174,7 @@ export function Papers() {
   const [adding, setAdding] = useState(/[?&]new=1/.test(window.location.hash));
   const [params, setParams] = useSearchParams();
   const status = PAPER_STATUSES.some(([k]) => k === params.get('status')) ? params.get('status')! : '';
+  const archived = params.get('archived') === '1' || status === 'archived';
   const view = params.get('view') === 'table' ? 'table' : 'board';
   const tag = params.get('tag') ?? '';
   const q = params.get('q') ?? '';
@@ -189,17 +192,19 @@ export function Papers() {
   const tags = [...new Set(rows.flatMap((p) => p.tags))].sort();
   const needle = q.toLowerCase();
   const shown = rows.filter((p) =>
+    (archived || p.status !== 'archived') &&
     (!status || p.status === status) &&
     (!tag || p.tags.includes(tag)) &&
     (!needle || [p.title, p.slug, p.venue, p.next_step, ...p.tags].some((x) => x && x.toLowerCase().includes(needle))));
   const anyFilter = !!(status || tag || q);
-  const columns = PAPER_STATUSES.filter(([k]) => k !== 'archived' || shown.some((p) => p.status === k));
+  const columns = PAPER_STATUSES.filter(([k]) => k !== 'archived' || archived);
+  const archivedCount = rows.filter((p) => p.status === 'archived').length;
 
   const clear = () => set({ status: '', tag: '', q: '' });
 
   return (
     <Stack gap="md">
-      <PageHeader title="Papers" description={<span aria-live="polite">{anyFilter ? `${shown.length} of ` : ''}{rows.length} {rows.length === 1 ? 'paper' : 'papers'}</span>}
+      <PageHeader title="Papers" description={<span aria-live="polite">{anyFilter || shown.length !== rows.length ? `${shown.length} of ` : ''}{rows.length} {rows.length === 1 ? 'paper' : 'papers'}</span>}
         actions={
           <Group gap="sm">
             <SegmentedControl aria-label="View" value={view} onChange={(v) => set({ view: v === 'table' ? v : '' })}
@@ -224,6 +229,8 @@ export function Papers() {
             <Select aria-label="Tag" w={{ base: '100%', xs: 190 }} allowDeselect={false} value={tag} onChange={(v) => set({ tag: v ?? '' })}
               data={[{ value: '', label: 'Any tag' }, ...tags.map((t) => ({ value: t, label: `#${t}` }))]} />
           )}
+          <Switch size="sm" label={`Archived${archivedCount ? ` (${archivedCount})` : ''}`} checked={archived} disabled={status === 'archived'}
+            onChange={(e) => set({ archived: e.currentTarget.checked ? '1' : '' })} />
           {anyFilter && <Button variant="subtle" size="compact-sm" onClick={clear}>Clear filters</Button>}
         </Group>
       </Card>
