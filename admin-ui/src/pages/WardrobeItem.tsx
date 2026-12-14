@@ -1,10 +1,10 @@
-import { Alert, Anchor, Autocomplete, Badge, Button, Drawer, Group, Loader, Modal, NumberInput, Stack, TagsInput, Text, Textarea, TextInput, Title } from '@mantine/core';
+import { Alert, Anchor, Autocomplete, Badge, Box, Button, Drawer, Group, Loader, Modal, NumberInput, SimpleGrid, Stack, TagsInput, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChangeEvent, FormEvent, useRef, useState } from 'react';
 import { api } from '../api';
 import { guard, useDirtyGuard } from '../components/dirty';
-import { Count, errorText, Facets, ItemDetail, names, outfitName, Photo, PHOTO_MAX, PHOTO_TYPES, useFacets, WardrobeItem, useAllItems } from './wardrobeShared';
+import { CHECKER, Count, errorText, Facets, ItemDetail, names, outfitName, Photo, PHOTO_MAX, PHOTO_TYPES, useFacets, WardrobeItem, useAllItems } from './wardrobeShared';
 
 // The item drawer: the photo, the editable fields (only changed ones are sent), wear, retire/restore, and read-only links.
 // Every hub text is rendered as plain text.
@@ -44,6 +44,23 @@ function ItemBody({ item, onOpenOutfit }: { item: ItemDetail; onOpenOutfit?: (id
   const qc = useQueryClient();
   const allItems = useAllItems();
   const fileRef = useRef<HTMLInputElement>(null);
+  const [picked, setPicked] = useState<{ file: File; url: string } | null>(null);
+  const [cut, setCut] = useState<{ state: 'working' } | { state: 'ready'; blob: Blob; url: string } | { state: 'failed'; message: string } | null>(null);
+  const closePreview = () => { if (picked) URL.revokeObjectURL(picked.url); if (cut && cut.state === 'ready') URL.revokeObjectURL(cut.url); setPicked(null); setCut(null); };
+  const runCut = async (file: File) => {
+    setCut({ state: 'working' });
+    try {
+      const res = await fetch('/admin/api/wardrobe/photo/cutout', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'hub-admin', 'Content-Type': file.type }, body: file });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error((body as { error?: string }).error || `Background removal failed (${res.status}).`);
+      }
+      const blob = await res.blob();
+      setCut({ state: 'ready', blob, url: URL.createObjectURL(blob) });
+    } catch (e) {
+      setCut({ state: 'failed', message: e instanceof Error ? e.message : 'Background removal failed.' });
+    }
+  };
   const refresh = () => qc.invalidateQueries({ queryKey: ['wardrobe'] });
 
   const save = useMutation({
@@ -63,7 +80,7 @@ function ItemBody({ item, onOpenOutfit }: { item: ItemDetail; onOpenOutfit?: (id
   });
   const storePhoto = useMutation({
     mutationFn: (file: File) => api(`/wardrobe/items/${item.id}/photo`, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file }),
-    onSuccess: () => { notifications.show({ color: 'green', message: 'Photo saved' }); refresh(); },
+    onSuccess: () => { notifications.show({ color: 'green', message: 'Photo saved' }); closePreview(); refresh(); },
     onError: fail('Could not save the photo'),
   });
   const removePhoto = useMutation({
@@ -84,7 +101,8 @@ function ItemBody({ item, onOpenOutfit }: { item: ItemDetail; onOpenOutfit?: (id
       notifications.show({ color: 'red', title: 'Photo not saved', message: 'The picture is larger than 15 MB.' });
       return;
     }
-    storePhoto.mutate(file);
+    setPicked({ file, url: URL.createObjectURL(file) });
+    void runCut(file);
   };
 
   const outfitsWithItem = item.outfits ?? [];
@@ -104,6 +122,39 @@ function ItemBody({ item, onOpenOutfit }: { item: ItemDetail; onOpenOutfit?: (id
         )}
         <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={chosen} />
       </Group>
+
+      <Modal opened={picked !== null} onClose={closePreview} title="New photo" size="lg">
+        {picked && (
+          <Stack gap="md">
+            <SimpleGrid cols={2} spacing="md">
+              <Stack gap={4}>
+                <Text size="xs" c="dimmed">Original</Text>
+                <Box h={260} style={{ borderRadius: 'var(--mantine-radius-sm)', overflow: 'hidden', background: CHECKER }}>
+                  <img src={picked.url} alt="Original" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                </Box>
+              </Stack>
+              <Stack gap={4}>
+                <Text size="xs" c="dimmed">Background removed</Text>
+                <Box h={260} style={{ borderRadius: 'var(--mantine-radius-sm)', overflow: 'hidden', background: CHECKER, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  {cut?.state === 'working' && <Loader size="sm" />}
+                  {cut?.state === 'ready' && <img src={cut.url} alt="Cut-out" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />}
+                  {cut?.state === 'failed' && <Text size="sm" c="dimmed" p="sm" ta="center">Not available right now.</Text>}
+                </Box>
+              </Stack>
+            </SimpleGrid>
+            {cut?.state === 'failed' && <Alert color="yellow">{cut.message}</Alert>}
+            <Group justify="space-between">
+              <Button variant="subtle" onClick={closePreview}>Cancel</Button>
+              <Group>
+                <Button variant="default" disabled={cut?.state === 'working'} onClick={() => void runCut(picked.file)}>Retry</Button>
+                <Button variant="default" loading={storePhoto.isPending} disabled={cut?.state === 'working'} onClick={() => storePhoto.mutate(picked.file)}>Keep original</Button>
+                <Button disabled={cut?.state !== 'ready'} loading={storePhoto.isPending}
+                  onClick={() => { if (cut?.state === 'ready') storePhoto.mutate(new File([cut.blob], 'cutout.png', { type: 'image/png' })); }}>Keep cut-out</Button>
+              </Group>
+            </Group>
+          </Stack>
+        )}
+      </Modal>
 
       <Group>
         <Button loading={wear.isPending} onClick={() => wear.mutate()}>Wore it today</Button>

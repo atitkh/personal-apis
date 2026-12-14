@@ -24,7 +24,7 @@ export interface Outfit {
 export const PHOTO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 export const PHOTO_MAX = 15 * 1024 * 1024;
 // Photos are transparent cut-outs, so they sit on a light checker.
-const CHECKER = '#ffffff';
+export const CHECKER = '#ffffff';
 
 export const errorText = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : 'Something went wrong.');
 export const outfitName = (o: { id: number; name: string | null }) => (o.name && o.name.trim() ? o.name : `Outfit ${o.id}`);
