@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Card, Drawer, Group, Loader, Modal, Select, SimpleGrid, Stack, Text, TextInput, UnstyledButton, ActionIcon } from '@mantine/core';
+import { Alert, Box, Button, Card, Group, Loader, Modal, Select, SimpleGrid, Stack, Text, TextInput, UnstyledButton, ActionIcon } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconPlus, IconX } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -6,7 +6,7 @@ import { FormEvent, useMemo, useState } from 'react';
 import { api } from '../api';
 import { guard, useDirtyGuard } from '../components/dirty';
 import { CollageEditor } from './CollageEditor';
-import { errorText, Outfit, outfitName, Photo, useAllItems, useOutfits } from './wardrobeShared';
+import { DetailModal, errorText, Outfit, outfitName, Photo, useAllItems, useOutfits } from './wardrobeShared';
 
 // The outfits tab: a grid of outfits, and a drawer to rename one, change its members and log a wear.
 // Member names and the outfit name are plain text.
@@ -93,12 +93,12 @@ function NewOutfitModal({ opened, onClose, onCreated }: { opened: boolean; onClo
 function OutfitDrawer({ id, onClose, onOpenItem, photos }: { id: number; onClose: () => void; onOpenItem: (id: number) => void; photos: Map<number, string | null> }) {
   const detail = useQuery({ queryKey: ['wardrobe', 'outfit', id], queryFn: () => api<Outfit>(`/wardrobe/outfits/${id}`) });
   return (
-    <Drawer opened onClose={() => guard(onClose)} position="right" size="lg" title={detail.data ? outfitName(detail.data) : 'Outfit'}>
+    <DetailModal onClose={onClose} title={detail.data ? outfitName(detail.data) : 'Outfit'}>
       {detail.isError && <Alert color="red">{errorText(detail.error)}</Alert>}
       {detail.data
         ? <OutfitBody key={`${detail.data.id}:${detail.data.updated_at ?? ''}`} outfit={detail.data} onOpenItem={onOpenItem} photos={photos} onDeleted={onClose} />
         : !detail.isError && <Loader size="sm" />}
-    </Drawer>
+    </DetailModal>
   );
 }
 
@@ -138,6 +138,8 @@ function OutfitBody({ outfit, onOpenItem, photos, onDeleted }: { outfit: Outfit;
     .map((i) => ({ value: String(i.id), label: i.name }));
 
   return (
+    <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xl" verticalSpacing="lg">
+      <CollageEditor outfitId={outfit.id} savedAt={outfit.updated_at ?? ''} />
     <Stack gap="md">
       <form onSubmit={(e: FormEvent) => { e.preventDefault(); if (nameChanged && name.trim()) rename.mutate(name.trim()); }}>
         <Group align="flex-end">
@@ -154,8 +156,6 @@ function OutfitBody({ outfit, onOpenItem, photos, onDeleted }: { outfit: Outfit;
         </Button>
         <Text size="sm" c="dimmed">Worn {outfit.worn_count} {outfit.worn_count === 1 ? 'time' : 'times'}{outfit.last_worn_on ? `, last on ${outfit.last_worn_on}` : ''}.</Text>
       </Group>
-
-      <CollageEditor outfitId={outfit.id} savedAt={outfit.updated_at ?? ''} />
 
       <Stack gap="xs">
         <Text fw={500} size="sm">Items</Text>
@@ -189,5 +189,6 @@ function OutfitBody({ outfit, onOpenItem, photos, onDeleted }: { outfit: Outfit;
         }}
       />
     </Stack>
+    </SimpleGrid>
   );
 }

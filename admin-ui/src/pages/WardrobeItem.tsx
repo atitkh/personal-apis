@@ -1,10 +1,10 @@
-import { Alert, Anchor, Autocomplete, Badge, Box, Button, Drawer, Group, Loader, Modal, NumberInput, SimpleGrid, Stack, TagsInput, Text, Textarea, TextInput, Title } from '@mantine/core';
+import { Alert, Autocomplete, Badge, Box, Button, Group, Loader, Modal, NumberInput, SimpleGrid, Stack, TagsInput, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChangeEvent, FormEvent, useRef, useState } from 'react';
 import { api } from '../api';
-import { guard, useDirtyGuard } from '../components/dirty';
-import { CHECKER, Count, errorText, Facets, ItemDetail, names, outfitName, Photo, PHOTO_MAX, PHOTO_TYPES, useFacets, WardrobeItem, useAllItems } from './wardrobeShared';
+import { useDirtyGuard } from '../components/dirty';
+import { CHECKER, Count, DetailModal, errorText, Facets, ItemDetail, names, outfitName, Photo, PHOTO_MAX, PHOTO_TYPES, useFacets, WardrobeItem, useAllItems } from './wardrobeShared';
 
 // The item drawer: the photo, the editable fields (only changed ones are sent), wear, retire/restore, and read-only links.
 // Every hub text is rendered as plain text.
@@ -31,12 +31,12 @@ const fail = (title: string) => (e: unknown) => { notifications.show({ color: 'r
 export function ItemDrawer({ id, onClose, onOpenOutfit }: { id: number; onClose: () => void; onOpenOutfit?: (id: number) => void }) {
   const detail = useQuery({ queryKey: ['wardrobe', 'item', id], queryFn: () => api<ItemDetail>(`/wardrobe/items/${id}`) });
   return (
-    <Drawer opened onClose={() => guard(onClose)} position="right" size="lg" title={detail.data ? detail.data.name : 'Item'}>
+    <DetailModal onClose={onClose} title={detail.data ? detail.data.name : 'Item'}>
       {detail.isError && <Alert color="red">{errorText(detail.error)}</Alert>}
       {detail.data
         ? <ItemBody key={`${detail.data.id}:${detail.data.current_rev ?? ''}:${detail.data.updated_at ?? ''}`} item={detail.data} onOpenOutfit={onOpenOutfit} onDeleted={onClose} />
         : !detail.isError && <Loader size="sm" />}
-    </Drawer>
+    </DetailModal>
   );
 }
 
@@ -113,8 +113,9 @@ function ItemBody({ item, onOpenOutfit, onDeleted }: { item: ItemDetail; onOpenO
   const outfitsWithItem = item.outfits ?? [];
 
   return (
+    <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xl" verticalSpacing="lg">
     <Stack gap="md">
-      <Photo name={item.photo} alt={item.name} h={360} />
+      <Photo name={item.photo} alt={item.name} h={440} />
       <Group>
         <Button variant="default" size="xs" loading={storePhoto.isPending} onClick={() => fileRef.current?.click()}>
           {item.photo ? 'Replace photo' : 'Add photo'}
@@ -176,14 +177,14 @@ function ItemBody({ item, onOpenOutfit, onDeleted }: { item: ItemDetail; onOpenO
       </Group>
       <Text size="sm" c="dimmed">Worn {item.worn_count} {item.worn_count === 1 ? 'time' : 'times'}{item.last_worn_on ? `, last on ${item.last_worn_on}` : ''}.</Text>
 
-      <ItemForm item={item} saving={save.isPending} onSave={(patch) => save.mutate(patch)} />
-
       <Stack gap={4}>
         <Title order={5}>Outfits</Title>
         {outfitsWithItem.length === 0 && <Text size="sm" c="dimmed">Not in any outfit.</Text>}
-        {outfitsWithItem.map((o) => onOpenOutfit
-          ? <Anchor key={o.id} size="sm" component="button" type="button" onClick={() => onOpenOutfit(o.id)}>{outfitName(o)}</Anchor>
-          : <Text key={o.id} size="sm">{outfitName(o)}</Text>)}
+        <Group gap={6}>
+          {outfitsWithItem.map((o) => onOpenOutfit
+            ? <Button key={o.id} variant="light" size="compact-sm" radius="xl" onClick={() => onOpenOutfit(o.id)}>{outfitName(o)}</Button>
+            : <Badge key={o.id} variant="light">{outfitName(o)}</Badge>)}
+        </Group>
       </Stack>
 
       <Stack gap={4}>
@@ -197,6 +198,11 @@ function ItemBody({ item, onOpenOutfit, onDeleted }: { item: ItemDetail; onOpenO
       </Stack>
       {allItems.isError && <Text size="xs" c="dimmed">Could not load outfit photos.</Text>}
     </Stack>
+    <Stack gap="md">
+      <Title order={5}>Details</Title>
+      <ItemForm item={item} saving={save.isPending} onSave={(patch) => save.mutate(patch)} />
+    </Stack>
+    </SimpleGrid>
   );
 }
 
