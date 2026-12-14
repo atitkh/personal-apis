@@ -1,5 +1,5 @@
-import { Alert, Anchor, Badge, Button, Card, Code, CopyButton, Drawer, Group, Select, SimpleGrid, Skeleton, Stack, Text, TextInput } from '@mantine/core';
-import { IconMapPin, IconPlus, IconSearch } from '@tabler/icons-react';
+import { Alert, Anchor, Badge, Box, Button, Card, Code, CopyButton, Group, Select, SimpleGrid, Skeleton, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
+import { Icon, IconBuildingStore, IconBus, IconHome, IconMapPin, IconPlus, IconSchool, IconSearch, IconUserHeart, IconUsers } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -7,7 +7,7 @@ import { Linked } from '../components/notes';
 import { api } from '../api';
 import { Field, RecordForm, valuesOf } from '../components/fields';
 import { Ask, ConfirmModal, DeleteModal, Doomed,  Revision, toast, useAct, HistoryCompare } from '../components/records';
-import { guard } from '../components/dirty';
+import { DetailModal } from '../components/DetailModal';
 import { EmptyState, PageHeader } from '../components/ui';
 
 interface Rule { id: number; type: string; value: string | null; lat: number | null; lon: number | null; radius_m: number | null; exclude: boolean | number; priority: number }
@@ -18,6 +18,14 @@ interface Hit { id: number; label: string; kind: string; matched_rule: Rule & { 
 interface Resolved { match: Omit<Hit, 'matched_rule'> | null; matched_rule?: Hit['matched_rule']; confidence?: string; alternatives?: Hit[]; excluded?: Hit[] }
 
 const KINDS = ['home', 'campus', 'family', 'friend', 'store', 'transit', 'other'];
+const KIND_META: Record<string, { icon: Icon; color: string; label: string }> = {
+  home: { icon: IconHome, color: 'blue', label: 'Home' }, campus: { icon: IconSchool, color: 'violet', label: 'Campus' },
+  family: { icon: IconUsers, color: 'pink', label: 'Family' }, friend: { icon: IconUserHeart, color: 'teal', label: 'Friends' },
+  store: { icon: IconBuildingStore, color: 'orange', label: 'Stores' }, transit: { icon: IconBus, color: 'cyan', label: 'Transit' },
+  other: { icon: IconMapPin, color: 'gray', label: 'Other' },
+};
+const kindMeta = (k: string) => KIND_META[k] ?? KIND_META.other;
+const ruleChip = (r: Rule) => `${r.exclude ? 'not ' : ''}${r.type === 'radius' ? `${r.radius_m} m circle` : r.type === 'zone' ? String(r.value) : `“${r.value}”`}`;
 const placeFields: Field[] = [
   { name: 'label', label: 'Name', required: true }, { name: 'kind', label: 'Kind', type: 'select', options: KINDS.map((k) => [k, k]) },
   { name: 'notes', label: 'Notes', type: 'textarea' },
@@ -145,6 +153,18 @@ export function Places() {
         <Button size="xs" variant={queue ? 'default' : 'filled'} onClick={() => set({ tab: '' })}>Places</Button>
         <Button size="xs" variant={queue ? 'filled' : 'default'} onClick={() => set({ tab: 'queue' })}>Suggestions</Button>
       </Group>
+      {!queue && all.length > 0 && (
+        <Group gap="xs" wrap="wrap">
+          <Button size="compact-md" radius="xl" variant={kind ? 'default' : 'filled'} onClick={() => set({ kind: '' })}>All <Badge ml={6} size="sm" variant="white" color="dark" circle>{all.length}</Badge></Button>
+          {KINDS.filter((k) => all.some((p) => p.kind === k)).map((k) => {
+            const m = kindMeta(k);
+            return (
+              <Button key={k} size="compact-md" radius="xl" color={m.color} variant={kind === k ? 'filled' : 'light'} leftSection={<m.icon size={14} />}
+                onClick={() => set({ kind: kind === k ? '' : k })}>{m.label} <Text span ml={6} fw={700}>{all.filter((p) => p.kind === k).length}</Text></Button>
+            );
+          })}
+        </Group>
+      )}
       <Card padding="sm">
         <Group gap="sm">
           {queue ? <Select aria-label="Status" data={[{ value: 'pending', label: 'Waiting' }, { value: 'accepted', label: 'Named' }, { value: 'dismissed', label: 'Dismissed' }, { value: 'all', label: 'All' }]} value={status} allowDeselect={false} onChange={(x) => set({ status: x ?? '' })} /> : (
@@ -182,18 +202,28 @@ export function Places() {
           ))}
         </Stack>
       ) : !shown.length ? <Card><EmptyState icon={IconMapPin} action={all.length ? undefined : <Button size="xs" onClick={() => set({ new: '1', id: '' })}>New place</Button>}>{all.length ? 'No place matches.' : 'No places yet.'}</EmptyState></Card> : (
-        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
-          {shown.map((p) => (
-            <Card key={p.id} padding="sm">
-              <Group justify="space-between" wrap="nowrap">
-                <div style={{ minWidth: 0 }}>
-                  <Group gap={6}><Text size="sm" fw={500}>{p.label}</Text><Badge size="xs" variant="light">{p.kind}</Badge></Group>
-                  <Text size="xs" c="dimmed">{p.rules.length} rule(s){p.notes ? `, ${p.notes}` : ''}</Text>
-                </div>
-                <Button size="compact-xs" variant="subtle" onClick={() => set({ id: String(p.id), new: '' })}>Open</Button>
-              </Group>
-            </Card>
-          ))}
+        <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
+          {shown.map((p) => {
+            const m = kindMeta(p.kind);
+            const rules = p.rules.slice(0, 3);
+            return (
+              <Card key={p.id} padding="md" className="place-card" style={{ cursor: 'pointer', borderTop: `3px solid var(--mantine-color-${m.color}-6)` }} onClick={() => set({ id: String(p.id), new: '' })}>
+                <Group wrap="nowrap" align="flex-start" gap="md">
+                  <ThemeIcon variant="light" color={m.color} size={44} radius="md"><m.icon size={24} stroke={1.7} /></ThemeIcon>
+                  <Box style={{ minWidth: 0, flex: 1 }}>
+                    <Text fw={600} lineClamp={1}>{p.label}</Text>
+                    <Badge size="xs" variant="light" color={m.color}>{m.label}</Badge>
+                  </Box>
+                </Group>
+                {p.notes && <Text size="sm" c="dimmed" mt="sm" lineClamp={2}>{p.notes}</Text>}
+                <Group gap={6} mt="sm">
+                  {rules.map((r) => <Badge key={r.id} size="sm" variant={r.exclude ? 'outline' : 'default'} color={r.exclude ? 'red' : 'gray'} tt="none" fw={500}>{ruleChip(r)}</Badge>)}
+                  {p.rules.length > rules.length && <Text size="xs" c="dimmed">+{p.rules.length - rules.length} more</Text>}
+                  {p.rules.length === 0 && <Text size="xs" c="dimmed">No rules yet</Text>}
+                </Group>
+              </Card>
+            );
+          })}
         </SimpleGrid>
       )}
 
@@ -207,14 +237,17 @@ export function Places() {
         </Card>
       )}
 
-      <Drawer opened={adding || !!names} onClose={() => guard(() => { setNames(null); set({ new: '' }); })} position="right" size="md" title={names ? `Name ${names.street}` : 'New place'} closeOnClickOutside={false}>
+      {(adding || !!names) && (
+        <DetailModal onClose={() => { setNames(null); set({ new: '' }); }} title={names ? `Name ${names.street}` : 'New place'} size="min(560px, 94vw)">
         {(adding || names) && <RecordForm key={names?.id ?? 'new'} fields={placeFields} initial={{ label: '', kind: 'other', notes: '' }} submit={names ? 'Name it' : 'Add place'}
           onSave={async (changed) => {
             const body = { kind: 'other', ...changed };
             if (await act(() => send('POST', names ? `/places/suggestions/${names.id}/accept` : '/places', body), 'Saved')) { setNames(null); set({ new: '' }); }
           }} />}
-      </Drawer>
-      <Drawer opened={!!openId} onClose={() => guard(close)} position="right" size="lg" title={d?.label ?? 'Place'} closeOnClickOutside={false}>
+        </DetailModal>
+      )}
+      {openId && (
+        <DetailModal onClose={close} title={d?.label ?? 'Place'} size="min(820px, 94vw)">
         {item.error && <Alert color="red">{(item.error as Error).message}</Alert>}
         {openId && !d && !item.error && <Skeleton h={200} />}
         {d && (
@@ -246,7 +279,8 @@ export function Places() {
             <HistoryCompare path={`/places/${d.id}`} current={d} history={past.data?.revisions ?? []} onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'It becomes a new revision.', confirm: 'Restore', run: () => act(() => send('POST', `/places/${d.id}/restore`, { rev }), 'Restored') })} />
           </Stack>
         )}
-      </Drawer>
+        </DetailModal>
+      )}
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
       <DeleteModal doomed={doomed} queryKey="places" onClose={() => setDoomed(null)} />
     </Stack>

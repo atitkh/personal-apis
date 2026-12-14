@@ -1,9 +1,11 @@
-import { Alert, Badge, Button, Card, Checkbox, Drawer, Group, Modal, Select, Stack, Table, Text, TextInput, Textarea, Title } from '@mantine/core';
-import { IconAlertTriangle, IconPlus } from '@tabler/icons-react';
+import { Alert, Badge, Box, Button, Card, Checkbox, Group, Loader, Modal, ScrollArea, SegmentedControl, Select, SimpleGrid, Stack, Table, Text, TextInput, Textarea, ThemeIcon, Timeline, Title, UnstyledButton } from '@mantine/core';
+import { IconAlertTriangle, IconCheck, IconFolder, IconLayoutKanban, IconList, IconPlus, IconRobot } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
+import { DetailModal } from '../components/DetailModal';
+import { PageHeader } from '../components/ui';
 
 // Agent tasks: the admin approves what agents propose, releases a claim, cancels, and adds tasks of its own.
 // Task text is untrusted: it is rendered as plain text only (React escapes it), never as HTML or Markdown.
@@ -23,6 +25,17 @@ const WORD = Object.fromEntries(STATUSES);
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const errorText = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : 'Something went wrong.');
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
+const ago = (iso: string) => {
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `${h} h ago`;
+  return `${Math.round(h / 24)} d ago`;
+};
+// The board shows these columns; cancelled tasks only appear in the list view or when filtered to.
+const BOARD = ['proposed', 'open', 'claimed', 'blocked', 'done'];
+const DONE_SHOWN = 8;
 
 export function AgentTasks() {
   const qc = useQueryClient();
@@ -31,6 +44,7 @@ export function AgentTasks() {
   const [status, setStatus] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [staleOnly, setStaleOnly] = useState(false);
+  const [view, setView] = useState<'board' | 'list'>('board');
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState('');
   const [brief, setBrief] = useState('');
@@ -93,25 +107,91 @@ export function AgentTasks() {
   const run = (path: string, body: Record<string, unknown> = {}) => act.mutate({ path, body });
   const cancelTask = () => { if (current && window.confirm('Cancel this task? It cannot be reopened.')) run(`${current.id}/cancel`, { text: note }); };
 
+  const tasks = list.data?.tasks ?? [];
+  const byStatus = (st: string) => tasks.filter((t) => t.status === st).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const waiting = tasks.filter((t) => t.status === 'proposed').length;
+  const columns = status ? [status] : BOARD;
+
+  const TaskCard = ({ t }: { t: AgentTask }) => (
+    <UnstyledButton onClick={() => setParams({ id: String(t.id) })} className="task-card" style={{ display: 'block', width: '100%', textAlign: 'left' }}>
+      <Card padding="sm" style={{ borderLeft: `3px solid var(--mantine-color-${COLOR[t.status] ?? 'gray'}-6)` }}>
+        <Text size="sm" fw={600} lineClamp={2}>{t.title}</Text>
+        <Group gap={8} mt={6} wrap="wrap">
+          <Text size="xs" c="dimmed">#{t.id}</Text>
+          {t.project_id != null && <Badge size="xs" variant="light" color="gray" leftSection={<IconFolder size={10} />} tt="none">{projectName(t.project_id)}</Badge>}
+          {t.stale && <Badge size="xs" color="red" variant="filled" leftSection={<IconAlertTriangle size={10} />}>Stale</Badge>}
+        </Group>
+        <Group justify="space-between" mt={8} gap="xs" wrap="nowrap">
+          <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+            {(t.claimed_by || t.assignee) && (
+              <Badge size="sm" variant="outline" color="gray" tt="none" leftSection={<IconRobot size={12} />}>{t.claimed_by || t.assignee}</Badge>
+            )}
+          </Group>
+          <Text size="xs" c="dimmed" style={{ flex: 'none' }}>{ago(t.updated_at)}</Text>
+        </Group>
+        {t.status === 'proposed' && (
+          <Button mt={8} size="compact-sm" fullWidth leftSection={<IconCheck size={14} />} loading={act.isPending && act.variables?.path === `${t.id}/approve`}
+            onClick={(e) => { e.stopPropagation(); run(`${t.id}/approve`); }}>
+            Approve
+          </Button>
+        )}
+      </Card>
+    </UnstyledButton>
+  );
+
   return (
     <Stack gap="md">
-      <Group justify="space-between" align="flex-end">
-        <div>
-          <Title order={2}>Agent tasks</Title>
-          <Text c="dimmed" size="sm">Work the agents propose or the admin adds. Task text is shown as plain text.</Text>
-        </div>
-        <Button leftSection={<IconPlus size={16} />} onClick={() => { setAdding(true); setError(null); }}>New task</Button>
+      <PageHeader
+        title="Agent tasks"
+        description={waiting > 0 ? `${waiting} waiting for your approval. Task text is shown as plain text.` : 'Work the agents propose or you add. Task text is shown as plain text.'}
+        actions={<Button leftSection={<IconPlus size={16} />} onClick={() => { setAdding(true); setError(null); }}>New task</Button>}
+      />
+
+      <Group align="flex-end" wrap="wrap" justify="space-between">
+        <Group align="flex-end" wrap="wrap">
+          <Select label="Status" placeholder="All" clearable data={STATUSES.map(([value, label]) => ({ value, label }))} value={status} onChange={setStatus} w={170} />
+          <Select label="Project" placeholder="All" clearable searchable data={projectOptions} value={projectId} onChange={setProjectId} w={220} />
+          <Checkbox label="Stale claims only" checked={staleOnly} onChange={(e) => setStaleOnly(e.currentTarget.checked)} mb={6} />
+        </Group>
+        <SegmentedControl value={view} onChange={(v) => setView(v as 'board' | 'list')}
+          data={[{ value: 'board', label: <Group gap={6} wrap="nowrap"><IconLayoutKanban size={16} />Board</Group> }, { value: 'list', label: <Group gap={6} wrap="nowrap"><IconList size={16} />List</Group> }]} />
       </Group>
 
-      <Group align="flex-end" wrap="wrap">
-        <Select label="Status" placeholder="All" clearable data={STATUSES.map(([value, label]) => ({ value, label }))} value={status} onChange={setStatus} w={180} />
-        <Select label="Project" placeholder="All" clearable searchable data={projectOptions} value={projectId} onChange={setProjectId} w={240} />
-        <Checkbox label="Stale claims only" checked={staleOnly} onChange={(e) => setStaleOnly(e.currentTarget.checked)} mb={6} />
-      </Group>
-
+      {error && !selected && <Alert color="red" withCloseButton onClose={() => setError(null)}>{error}</Alert>}
       {list.isError && <Alert color="red">Could not load agent tasks.</Alert>}
-      {list.data && list.data.tasks.length === 0 && <Text c="dimmed">No agent tasks match.</Text>}
-      {list.data && list.data.tasks.length > 0 && (
+      {list.isPending && <Group justify="center" p="xl"><Loader size="sm" /></Group>}
+      {list.data && tasks.length === 0 && <Text c="dimmed">No agent tasks match.</Text>}
+
+      {list.data && tasks.length > 0 && view === 'board' && (
+        <ScrollArea type="auto" offsetScrollbars>
+          <Group align="flex-start" wrap="nowrap" gap="md" pb="xs">
+            {columns.map((st) => {
+              const all = byStatus(st);
+              const shown = st === 'done' && !status ? all.slice(0, DONE_SHOWN) : all;
+              return (
+                <Box key={st} w={280} style={{ flex: 'none' }}>
+                  <Group justify="space-between" mb="xs" px={4}>
+                    <Group gap={8}>
+                      <Box w={10} h={10} style={{ borderRadius: '50%', background: `var(--mantine-color-${COLOR[st]}-6)` }} />
+                      <Text fw={600} size="sm">{WORD[st]}</Text>
+                    </Group>
+                    <Badge variant="light" color={COLOR[st]} circle={all.length < 10}>{all.length}</Badge>
+                  </Group>
+                  <Stack gap="xs" p="xs" style={{ background: 'var(--mantine-color-default-hover)', borderRadius: 'var(--mantine-radius-lg)', minHeight: 90 }}>
+                    {shown.length === 0 && <Text size="xs" c="dimmed" ta="center" py="md">Nothing here</Text>}
+                    {shown.map((t) => <TaskCard key={t.id} t={t} />)}
+                    {all.length > shown.length && (
+                      <Button variant="subtle" size="compact-sm" onClick={() => { setStatus(st); }}>Show all {all.length}</Button>
+                    )}
+                  </Stack>
+                </Box>
+              );
+            })}
+          </Group>
+        </ScrollArea>
+      )}
+
+      {list.data && tasks.length > 0 && view === 'list' && (
         <Card withBorder p={0}>
           <Table.ScrollContainer minWidth={640}>
             <Table highlightOnHover verticalSpacing="sm">
@@ -119,7 +199,7 @@ export function AgentTasks() {
                 <Table.Tr><Table.Th>Task</Table.Th><Table.Th>Status</Table.Th><Table.Th>Project</Table.Th><Table.Th>Assignee</Table.Th><Table.Th>Updated</Table.Th></Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {list.data.tasks.map((t) => (
+                {tasks.map((t) => (
                   <Table.Tr key={t.id} style={{ cursor: 'pointer' }} onClick={() => setParams({ id: String(t.id) })}>
                     <Table.Td>
                       <Text size="sm" fw={500}>{t.title}</Text>
@@ -142,7 +222,7 @@ export function AgentTasks() {
         </Card>
       )}
 
-      <Modal opened={adding} onClose={() => setAdding(false)} title="New agent task">
+      <Modal opened={adding} onClose={() => setAdding(false)} title="New agent task" radius="lg">
         <form onSubmit={submitNew}>
           <Stack gap="sm">
             <TextInput label="Title" required maxLength={160} value={title} onChange={(e) => setTitle(e.currentTarget.value)} />
@@ -159,54 +239,66 @@ export function AgentTasks() {
         </form>
       </Modal>
 
-      <Drawer opened={!!selected} onClose={closeTask} position="right" size="lg" title={current ? `Task #${current.id}` : 'Task'}>
-        {detail.isError && <Alert color="red">Could not load this task.</Alert>}
-        {!current && !detail.isError && <Text c="dimmed">Loading…</Text>}
-        {current && (
-          <Stack gap="md">
-            <Group gap={6}>
-              <Badge variant="light" color={COLOR[current.status] ?? 'gray'}>{WORD[current.status] ?? current.status}</Badge>
-              {current.stale && <Badge color="red" variant="filled" leftSection={<IconAlertTriangle size={12} />}>Stale</Badge>}
-            </Group>
-            <Text fw={600}>{current.title}</Text>
-            {current.brief && <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{current.brief}</Text>}
-            <Table withRowBorders={false} verticalSpacing={4}>
-              <Table.Tbody>
-                <Table.Tr><Table.Td c="dimmed">Project</Table.Td><Table.Td>{projectName(current.project_id) || '—'}</Table.Td></Table.Tr>
-                <Table.Tr><Table.Td c="dimmed">Machine</Table.Td><Table.Td>{machineName(current.machine_id) || '—'}</Table.Td></Table.Tr>
-                <Table.Tr><Table.Td c="dimmed">Assignee</Table.Td><Table.Td>{current.assignee || 'anyone'}</Table.Td></Table.Tr>
-                <Table.Tr><Table.Td c="dimmed">Claimed by</Table.Td><Table.Td>{current.claimed_by || '—'}</Table.Td></Table.Tr>
-                <Table.Tr><Table.Td c="dimmed">Created</Table.Td><Table.Td>{current.created_by} · {when(current.created_at)}</Table.Td></Table.Tr>
-              </Table.Tbody>
-            </Table>
+      {selected && (
+        <DetailModal onClose={closeTask} title={current ? `Task #${current.id}` : 'Task'} size="min(980px, 94vw)">
+          {detail.isError && <Alert color="red">Could not load this task.</Alert>}
+          {!current && !detail.isError && <Group justify="center" p="xl"><Loader size="sm" /></Group>}
+          {current && (
+            <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xl" verticalSpacing="lg">
+              <Stack gap="md">
+                <Group gap={6}>
+                  <Badge size="lg" variant="light" color={COLOR[current.status] ?? 'gray'}>{WORD[current.status] ?? current.status}</Badge>
+                  {current.stale && <Badge size="lg" color="red" variant="filled" leftSection={<IconAlertTriangle size={14} />}>Stale claim</Badge>}
+                </Group>
+                <Title order={3} fz={22} lh={1.25}>{current.title}</Title>
+                {current.brief && <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{current.brief}</Text>}
 
-            {error && <Alert color="red">{error}</Alert>}
-            <Textarea label="Note or reason" description="Used for notes, releases and cancellations." maxLength={2000} autosize minRows={2} value={note} onChange={(e) => setNote(e.currentTarget.value)} />
-            <Group>
-              {s === 'proposed' && <Button loading={act.isPending} onClick={() => run(`${current.id}/approve`)}>Approve</Button>}
-              {(s === 'claimed' || s === 'blocked') && <Button variant="default" loading={act.isPending} onClick={() => run(`${current.id}/release`, { text: note })}>Release</Button>}
-              {open && <Button variant="light" loading={act.isPending} disabled={!note.trim()} onClick={() => run(`${current.id}/note`, { text: note })}>Add note</Button>}
-              {open && <Button color="red" variant="light" loading={act.isPending} onClick={cancelTask}>Cancel task</Button>}
-            </Group>
+                <SimpleGrid cols={2} spacing="xs" verticalSpacing="xs">
+                  {([['Project', projectName(current.project_id) || '—'], ['Machine', machineName(current.machine_id) || '—'], ['Assignee', current.assignee || 'anyone'], ['Claimed by', current.claimed_by || '—'], ['Created', `${current.created_by} · ${when(current.created_at)}`]] as const).map(([k, v]) => (
+                    <Card key={k} padding="xs" radius="md" withBorder shadow="none">
+                      <Text size="xs" c="dimmed">{k}</Text>
+                      <Text size="sm" fw={500} lineClamp={2}>{v}</Text>
+                    </Card>
+                  ))}
+                </SimpleGrid>
 
-            <Text fw={600} size="sm" mt="sm">Log</Text>
-            {current.handoff && (
-              <Alert color="blue" title={`Handoff from ${current.handoff.by}, ${when(current.handoff.at)}`}>
-                {([['Done', current.handoff.done], ['Left', current.handoff.left], ['Branch', current.handoff.branch], ['Watch out', current.handoff.watch]] as const)
-                  .filter(([, v]) => v).map(([label, v]) => <Text key={label} size="sm"><b>{label}:</b> {v}</Text>)}
-              </Alert>
-            )}
-            <Stack gap="xs">
-              {(current.log ?? []).map((l) => (
-                <Card key={l.id} withBorder p="xs">
-                  <Text size="xs" c="dimmed">{when(l.at)} · {l.actor} · {WORD[l.status] ?? l.status}</Text>
-                  {l.text && <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{l.text}</Text>}
-                </Card>
-              ))}
-            </Stack>
-          </Stack>
-        )}
-      </Drawer>
+                {(current.result_commit || current.result_branch) && (
+                  <Text size="sm" c="dimmed">Result: {current.result_branch ? `branch ${current.result_branch}` : ''}{current.result_commit ? ` · commit ${current.result_commit}` : ''}</Text>
+                )}
+
+                {error && <Alert color="red">{error}</Alert>}
+                <Textarea label="Note or reason" description="Used for notes, releases and cancellations." maxLength={2000} autosize minRows={2} value={note} onChange={(e) => setNote(e.currentTarget.value)} />
+                <Group>
+                  {s === 'proposed' && <Button loading={act.isPending} onClick={() => run(`${current.id}/approve`)}>Approve</Button>}
+                  {(s === 'claimed' || s === 'blocked') && <Button variant="default" loading={act.isPending} onClick={() => run(`${current.id}/release`, { text: note })}>Release</Button>}
+                  {open && <Button variant="light" loading={act.isPending} disabled={!note.trim()} onClick={() => run(`${current.id}/note`, { text: note })}>Add note</Button>}
+                  {open && <Button color="red" variant="subtle" loading={act.isPending} onClick={cancelTask}>Cancel task</Button>}
+                </Group>
+              </Stack>
+
+              <Stack gap="md">
+                <Title order={5}>History</Title>
+                {current.handoff && (
+                  <Alert color="blue" title={`Handoff from ${current.handoff.by}, ${when(current.handoff.at)}`}>
+                    {([['Done', current.handoff.done], ['Left', current.handoff.left], ['Branch', current.handoff.branch], ['Watch out', current.handoff.watch]] as const)
+                      .filter(([, v]) => v).map(([label, v]) => <Text key={label} size="sm"><b>{label}:</b> {v}</Text>)}
+                  </Alert>
+                )}
+                <Timeline active={(current.log ?? []).length} bulletSize={22} lineWidth={2}>
+                  {[...(current.log ?? [])].reverse().map((l) => (
+                    <Timeline.Item key={l.id} color={COLOR[l.status] ?? 'gray'}
+                      bullet={<ThemeIcon size={22} radius="xl" color={COLOR[l.status] ?? 'gray'} variant="filled"><IconCheck size={12} /></ThemeIcon>}
+                      title={<Text size="sm" fw={600}>{WORD[l.status] ?? l.status}</Text>}>
+                      <Text size="xs" c="dimmed">{l.actor} · {when(l.at)}</Text>
+                      {l.text && <Text size="sm" mt={4} style={{ whiteSpace: 'pre-wrap' }}>{l.text}</Text>}
+                    </Timeline.Item>
+                  ))}
+                </Timeline>
+              </Stack>
+            </SimpleGrid>
+          )}
+        </DetailModal>
+      )}
     </Stack>
   );
 }

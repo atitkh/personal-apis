@@ -1,14 +1,15 @@
 import { EntityPicker } from '../components/pickers';
-import { Alert, Anchor, Badge, Button, Card, Drawer, Group, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Switch, Table, Text, Textarea, TextInput } from '@mantine/core';
-import { IconAlertTriangle, IconCalendarDue, IconClockHour4, IconPlus, IconReceipt, IconSearch } from '@tabler/icons-react';
+import { Alert, Anchor, Badge, Box, Button, Card, Group, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Switch, Table, Text, Textarea, TextInput } from '@mantine/core';
+import { IconAlertTriangle, IconCalendarDue, IconCheck, IconClockHour4, IconPlus, IconReceipt, IconRepeat, IconSearch, IconTable, IconTimeline } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Linked } from '../components/notes';
 import { api, ApiError } from '../api';
 import { Ask, ConfirmModal, DeleteModal, Doomed, History, Revision, toast, useAct } from '../components/records';
-import { guard, useDirtyGuard } from '../components/dirty';
+import { useDirtyGuard } from '../components/dirty';
 import { EmptyState, PageHeader, StatCard } from '../components/ui';
+import { DetailModal } from '../components/DetailModal';
 
 interface Deadline {
   id: number; title: string; kind: string; status: string; due_date: string; due_time?: string | null; repeat_kind: string; repeat_n?: number | null;
@@ -220,6 +221,69 @@ function Compare({ current, rev }: { current: Deadline; rev: number }) {
 
 /* ---------- page ---------- */
 
+/* ---------- timeline: what is due, grouped by how soon ---------- */
+
+const GROUPS: { key: string; label: string; hint: string; color: string; test: (d: Deadline) => boolean }[] = [
+  { key: 'overdue', label: 'Overdue', hint: 'Past the date', color: 'red', test: (d) => !!d.overdue },
+  { key: 'week', label: 'This week', hint: 'Next 7 days', color: 'orange', test: (d) => d.days_left <= 7 },
+  { key: 'month', label: 'This month', hint: 'Next 30 days', color: 'yellow', test: (d) => d.days_left <= 30 },
+  { key: 'later', label: 'Later', hint: 'More than 30 days away', color: 'blue', test: () => true },
+];
+
+function DayChip({ d, color }: { d: Deadline; color: string }) {
+  const n = d.days_left;
+  const big = n === 0 ? 'Today' : String(Math.abs(n));
+  const small = n === 0 ? '' : n < 0 ? (Math.abs(n) === 1 ? 'day late' : 'days late') : n === 1 ? 'day' : 'days';
+  return (
+    <Box w={64} h={64} style={{ flex: 'none', borderRadius: 'var(--mantine-radius-md)', background: `var(--mantine-color-${color}-light)`, color: `var(--mantine-color-${color}-light-color)`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+      <Text fw={700} fz={n === 0 ? 15 : 22} lh={1} c="inherit">{big}</Text>
+      {small && <Text fz={11} fw={500} c="inherit">{small}</Text>}
+    </Box>
+  );
+}
+
+function Timeline({ rows, onOpen, onDone }: { rows: Deadline[]; onOpen: (id: number) => void; onDone: (d: Deadline) => void }) {
+  const placed = new Map<string, Deadline[]>();
+  for (const d of [...rows].sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id)) {
+    const g = GROUPS.find((x) => x.test(d))!;
+    placed.set(g.key, [...(placed.get(g.key) ?? []), d]);
+  }
+  return (
+    <Stack gap="lg">
+      {GROUPS.filter((g) => placed.has(g.key)).map((g) => (
+        <Stack key={g.key} gap="xs">
+          <Group gap={8}>
+            <Box w={10} h={10} style={{ borderRadius: '50%', background: `var(--mantine-color-${g.color}-6)` }} />
+            <Text fw={600}>{g.label}</Text>
+            <Badge variant="light" color={g.color} circle={placed.get(g.key)!.length < 10}>{placed.get(g.key)!.length}</Badge>
+            <Text size="xs" c="dimmed">{g.hint}</Text>
+          </Group>
+          <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="sm">
+            {placed.get(g.key)!.map((d) => (
+              <Card key={d.id} padding="sm" className="deadline-card" style={{ cursor: 'pointer' }} onClick={() => onOpen(d.id)}>
+                <Group wrap="nowrap" gap="md" align="center">
+                  <DayChip d={d} color={g.color} />
+                  <Box style={{ flex: 1, minWidth: 0 }}>
+                    <Text fw={600} size="sm" lineClamp={1}>{d.title}</Text>
+                    <Group gap={6} mt={2} wrap="wrap">
+                      <Badge size="xs" variant="outline" color="gray">{KIND[d.kind] ?? d.kind}</Badge>
+                      {d.issuer && <Text size="xs" c="dimmed">{d.issuer}</Text>}
+                      {repeatText(d) && <Badge size="xs" variant="light" color="gray" leftSection={<IconRepeat size={10} />} tt="none">{repeatText(d)}</Badge>}
+                    </Group>
+                    <Text size="xs" c="dimmed" mt={2}>{day(d.due_date)}{d.due_time ? ` ${d.due_time}` : ''}{amountText(d) ? ` · ${amountText(d)}` : ''}</Text>
+                  </Box>
+                  <Button size="compact-sm" variant="light" color={g.color} leftSection={<IconCheck size={14} />} style={{ flex: 'none' }}
+                    onClick={(e) => { e.stopPropagation(); onDone(d); }}>Done</Button>
+                </Group>
+              </Card>
+            ))}
+          </SimpleGrid>
+        </Stack>
+      ))}
+    </Stack>
+  );
+}
+
 export function Deadlines() {
   const [params, setParams] = useSearchParams();
   const get = (k: string) => params.get(k) ?? '';
@@ -237,6 +301,7 @@ export function Deadlines() {
     for (const [k, v] of Object.entries(patch)) if (v) next.set(k, v); else next.delete(k);
     setParams(next, { replace: true });
   };
+  const [view, setView] = useState<'timeline' | 'table'>('timeline');
   const [ask, setAsk] = useState<Ask | null>(null);
   const [doomed, setDoomed] = useState<Doomed | null>(null);
   const [compare, setCompare] = useState(0);
@@ -303,6 +368,7 @@ export function Deadlines() {
       <Card padding="sm">
         <Group gap="sm">
           <SegmentedControl value={tab} onChange={(x) => set({ tab: x === 'upcoming' ? '' : x, overdue: '', status: '' })} data={[{ value: 'upcoming', label: 'Upcoming' }, { value: 'all', label: 'All' }, { value: 'done', label: 'Done' }]} />
+          {tab === 'upcoming' && <SegmentedControl value={view} onChange={(x) => setView(x as 'timeline' | 'table')} data={[{ value: 'timeline', label: <Group gap={6} wrap="nowrap"><IconTimeline size={16} />Timeline</Group> }, { value: 'table', label: <Group gap={6} wrap="nowrap"><IconTable size={16} />Table</Group> }]} />}
           <TextInput placeholder="Search deadlines" aria-label="Search deadlines" leftSection={<IconSearch size={16} />} value={f.q} maxLength={80} onChange={(e) => set({ q: e.currentTarget.value })} style={{ flex: 1, minWidth: 200 }} />
           <Select aria-label="Kind" placeholder="All kinds" clearable data={options(KINDS)} value={f.kind || null} onChange={(x) => set({ kind: x ?? '' })} />
           {tab === 'all' && <Select aria-label="Status" placeholder="Any status" clearable data={options(Object.entries(STATUS))} value={f.status || null} onChange={(x) => set({ status: x ?? '' })} />}
@@ -313,7 +379,9 @@ export function Deadlines() {
       {active.isPending || done.isPending || ended.isPending ? <Skeleton h={240} /> : !shown.length ? (
         <Card><EmptyState icon={IconCalendarDue}>{rows.length ? 'No deadline matches.' : tab === 'done' ? 'Nothing finished yet.' : 'No deadlines yet. Add the dates you must not miss.'}</EmptyState></Card>
       ) : (
-        <Card padding={0}>
+        tab === 'upcoming' && view === 'timeline'
+          ? <Timeline rows={shown} onOpen={open} onDone={markDone} />
+          : <Card padding={0}>
           <Table.ScrollContainer minWidth={760}>
             <Table verticalSpacing="sm" horizontalSpacing="md">
               <Table.Thead><Table.Tr>{['Deadline', 'Kind', 'Due', 'When', 'Repeats', 'Amount', ''].map((h) => <Table.Th key={h}>{h}</Table.Th>)}</Table.Tr></Table.Thead>
@@ -347,15 +415,18 @@ export function Deadlines() {
       )}
       {total > rows.length && <Text size="xs" c="dimmed">Showing the first {rows.length} of {total} deadlines.</Text>}
 
-      <Drawer opened={adding} onClose={() => guard(() => set({ new: '' }))} position="right" size="lg" title="Add deadline" closeOnClickOutside={false}>
-        {adding && <DeadlineForm onSave={async (body) => {
-          await post('/deadlines', body);
-          set({ new: '' });
-          await act(async () => {}, 'Deadline added');
-        }} />}
-      </Drawer>
+      {adding && (
+        <DetailModal onClose={() => set({ new: '' })} title="Add deadline" size="min(640px, 94vw)">
+          <DeadlineForm onSave={async (body) => {
+            await post('/deadlines', body);
+            set({ new: '' });
+            await act(async () => {}, 'Deadline added');
+          }} />
+        </DetailModal>
+      )}
 
-      <Drawer opened={!!openId} onClose={() => guard(() => set({ id: '' }))} position="right" size="lg" title={it?.title ?? 'Deadline'} closeOnClickOutside={false}>
+      {openId && (
+        <DetailModal onClose={() => set({ id: '' })} title={it?.title ?? 'Deadline'} size="min(900px, 94vw)">
         {item.error ? <Alert color="red">{(item.error as Error).message}</Alert> : !it ? <Skeleton h={300} /> : (
           <Stack gap="lg">
             <Group gap="xs">
@@ -383,7 +454,8 @@ export function Deadlines() {
             <Group><Button variant="subtle" color="red" onClick={() => destroy(it)}>Delete permanently</Button></Group>
           </Stack>
         )}
-      </Drawer>
+        </DetailModal>
+      )}
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
       <DeleteModal doomed={doomed} queryKey="deadlines" onClose={() => setDoomed(null)} />
     </Stack>

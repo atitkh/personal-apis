@@ -1,10 +1,11 @@
-import { Alert, Anchor, Badge, Button, Code, CopyButton, Drawer, Group, Skeleton, Stack, Table, Tabs, Text, TextInput, UnstyledButton } from '@mantine/core';
+import { Alert, Anchor, Badge, Box, Button, Card, Code, CopyButton, Group, SimpleGrid, Skeleton, Stack, Tabs, Text, TextInput, ThemeIcon, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconRobot } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { ChannelBoard } from '../components/channels';
+import { DetailModal } from '../components/DetailModal';
 import { when } from '../components/records';
 import { EmptyState, PageHeader, SectionCard } from '../components/ui';
 import { Key, KeyEditor } from './Keys';
@@ -71,33 +72,58 @@ export function Agents() {
       {!a || !d.data ? !error && <Skeleton h={200} /> : <>
         <SectionCard title="Key access" action={<Anchor component={Link} to="/agents?tab=access" size="sm">Change domain access</Anchor>}>
           {!active.length || !tools.length ? <EmptyState icon={IconRobot}>No active keys or tools yet.</EmptyState> : (
-            <Table.ScrollContainer minWidth={800}>
-              <Table withColumnBorders>
-                <Table.Thead><Table.Tr>
-                  <Table.Th>Key</Table.Th>
-                  {tools.map((t) => { const dom = domainOf(t.domain); return <Table.Th key={t.tool}>{t.title || t.domain}<Text size="xs" c="dimmed">Domain: {!dom?.enabled ? 'off' : dom.mcpMode}</Text></Table.Th>; })}
-                  <Table.Th>General tools</Table.Th><Table.Th>Calls, 30 days</Table.Th><Table.Th>Last call</Table.Th>
-                </Table.Tr></Table.Thead>
-                <Table.Tbody>{active.map((k) => (
-                  <Table.Tr key={k.id}>
-                    <Table.Td><Anchor component={Link} to={`/keys?id=${k.id}`} size="sm">{k.name}</Anchor></Table.Td>
-                    {tools.map((t) => { const verbs = access(k, t, domainOf(t.domain)); return (
-                      <Table.Td key={t.tool}>
-                        <UnstyledButton aria-label={`${k.name}, ${t.title || t.domain}: change access`} onClick={() => setCell({ id: k.id, tool: t.tool })}>
-                          <Group gap={4}>{verbs.map((v) => <Badge key={v.verb} variant={v.yes ? 'light' : 'outline'} color={!v.yes ? 'gray' : v.write ? 'orange' : 'teal'} title={v.yes ? 'Yes' : `No: ${v.why}`}>{VERB[v.verb] || v.verb}</Badge>)}</Group>
-                          {!verbs.some((v) => v.yes) && verbs[0] && <Text size="xs" c="dimmed">No access: {verbs[0].why}.</Text>}
-                        </UnstyledButton>
-                      </Table.Td>
-                    ); })}
-                    <Table.Td>{general(k)}</Table.Td><Table.Td>{k.calls30d ?? 0}</Table.Td><Table.Td>{k.lastCallAt ? when(k.lastCallAt) : 'Never'}</Table.Td>
-                  </Table.Tr>
-                ))}</Table.Tbody>
-              </Table>
-            </Table.ScrollContainer>
+            <Stack gap="md">
+              <Group gap="md" wrap="wrap">
+                <Badge variant="light" color="orange" leftSection={<Box w={8} h={8} style={{ borderRadius: '50%', background: 'var(--mantine-color-orange-6)' }} />}>Can change data</Badge>
+                <Badge variant="light" color="teal" leftSection={<Box w={8} h={8} style={{ borderRadius: '50%', background: 'var(--mantine-color-teal-6)' }} />}>Read or suggest</Badge>
+                <Badge variant="outline" color="gray" leftSection={<Box w={8} h={8} style={{ borderRadius: '50%', border: '1px solid var(--mantine-color-gray-6)' }} />}>No access</Badge>
+                <Text size="xs" c="dimmed">Click a domain to change what a key may do there.</Text>
+              </Group>
+              <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
+                {active.map((k) => (
+                  <Card key={k.id} padding="md">
+                    <Group justify="space-between" wrap="nowrap" align="flex-start">
+                      <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
+                        <ThemeIcon size={40} radius="md" variant="light"><IconRobot size={22} /></ThemeIcon>
+                        <Box style={{ minWidth: 0 }}>
+                          <Anchor component={Link} to={`/keys?id=${k.id}`} fw={600} lineClamp={1}>{k.name}</Anchor>
+                          <Text size="xs" c="dimmed">{k.lastCallAt ? `Last call ${when(k.lastCallAt)}` : 'Never called'}</Text>
+                        </Box>
+                      </Group>
+                      <Box ta="right" style={{ flex: 'none' }}>
+                        <Text fw={700} fz={22} lh={1}>{k.calls30d ?? 0}</Text>
+                        <Text size="xs" c="dimmed">calls, 30 days</Text>
+                      </Box>
+                    </Group>
+                    <Group gap={6} mt="md">
+                      {tools.map((t) => {
+                        const verbs = access(k, t, domainOf(t.domain));
+                        const yes = verbs.filter((v) => v.yes);
+                        const writes = yes.some((v) => v.write);
+                        const color = yes.length === 0 ? 'gray' : writes ? 'orange' : 'teal';
+                        const tip = yes.length ? yes.map((v) => VERB[v.verb] || v.verb).join(', ') : `No access: ${verbs[0]?.why ?? 'not offered'}`;
+                        return (
+                          <Tooltip key={t.tool} label={tip} withArrow multiline maw={260}>
+                            <UnstyledButton aria-label={`${k.name}, ${t.title || t.domain}: change access`} onClick={() => setCell({ id: k.id, tool: t.tool })}>
+                              <Badge size="lg" radius="md" tt="none" fw={500} variant={yes.length ? 'light' : 'default'} color={color} c={yes.length ? undefined : 'dimmed'} style={{ cursor: 'pointer' }}>{t.title || t.domain}</Badge>
+                            </UnstyledButton>
+                          </Tooltip>
+                        );
+                      })}
+                    </Group>
+                    <Text size="xs" c="dimmed" mt="sm">General tools: {general(k)}</Text>
+                  </Card>
+                ))}
+              </SimpleGrid>
+              <Group gap={6} wrap="wrap">
+                <Text size="xs" c="dimmed">Domain modes:</Text>
+                {tools.map((t) => { const dom = domainOf(t.domain); const mode = !dom?.enabled ? 'off' : dom.mcpMode; return <Badge key={t.tool} size="sm" variant="dot" color={mode === 'write' ? 'orange' : mode === 'read' ? 'teal' : 'gray'} tt="none">{t.title || t.domain}: {mode}</Badge>; })}
+              </Group>
+            </Stack>
           )}
         </SectionCard>
         <SectionCard title="Recent calls" action={<Anchor component={Link} to="/activity?type=agents" size="sm">All agent activity</Anchor>}>
-          {!a.recent.length ? <EmptyState>No agent calls yet.</EmptyState> : <Stack gap={4}>{a.recent.slice(0, 15).map((c, i) => <Group key={i} justify="space-between"><Text size="sm">{c.key} · <Code>{c.tool || 'unknown'}{c.action ? `.${c.action}` : ''}</Code></Text><Text size="xs" c={c.ok ? 'dimmed' : 'red'}>{c.ok ? '' : 'Failed · '}{when(c.at)}</Text></Group>)}</Stack>}
+          {!a.recent.length ? <EmptyState>No agent calls yet.</EmptyState> : <Stack gap={6}>{a.recent.slice(0, 15).map((c, i) => <Group key={i} justify="space-between" wrap="nowrap"><Text size="sm">{c.key} · <Code>{c.tool || 'unknown'}{c.action ? `.${c.action}` : ''}</Code></Text><Text size="xs" c={c.ok ? 'dimmed' : 'red'}>{c.ok ? '' : 'Failed · '}{when(c.at)}</Text></Group>)}</Stack>}
         </SectionCard>
         <SectionCard title="Endpoint">
           <Group align="end">
@@ -110,9 +136,11 @@ export function Agents() {
       </>}
         </Stack></Tabs.Panel>
       </Tabs>
-      <Drawer opened={!!key && !!tool} onClose={() => setCell(null)} position="right" size="md" title={`${key?.name}: ${tool?.title || tool?.domain}`}>
+      {!!key && !!tool && (
+        <DetailModal onClose={() => setCell(null)} title={`${key.name}: ${tool.title || tool.domain}`} size="min(640px, 94vw)">
         {key && tool && <KeyEditor key={`${key.id}:${tool.tool}`} k={key} only={tool.domain} onSaved={() => setCell(null)} />}
-      </Drawer>
+        </DetailModal>
+      )}
     </Stack>
   );
 }

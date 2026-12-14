@@ -1,10 +1,7 @@
-import { Box, Modal } from '@mantine/core';
-import { useMediaQuery } from '@mantine/hooks';
-import { ReactNode } from 'react';
+import { Box } from '@mantine/core';
 import { IconShirt } from '@tabler/icons-react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { api, ApiError } from '../api';
-import { guard } from '../components/dirty';
 
 // Types, the photo element and data hooks shared by the wardrobe pages. Names, notes and tags are shown as plain text.
 export interface Count { name: string; count: number }
@@ -58,25 +55,4 @@ export const useOutfits = () => useInfiniteQuery({
 // Every item, retired ones too, for outfit photos and the member pickers.
 export const useAllItems = () => useQuery({ queryKey: ['wardrobe', 'all-items'], queryFn: () => api<{ items: WardrobeItem[] }>('/wardrobe/items?status=all&limit=500') });
 
-// The floating window for an item or an outfit: centred and wide on a computer, a full-screen sheet on a phone. Closing asks
-// first when there are unsaved changes (the same guard the side panels used).
-export function DetailModal({ title, onClose, children }: { title: ReactNode; onClose: () => void; children: ReactNode }) {
-  const phone = useMediaQuery('(max-width: 48em)');
-  return (
-    <Modal
-      opened
-      onClose={() => guard(onClose)}
-      title={title}
-      size="min(1100px, 94vw)"
-      fullScreen={!!phone}
-      centered={!phone}
-      radius="lg"
-      padding="lg"
-      overlayProps={{ backgroundOpacity: 0.55, blur: 4 }}
-      transitionProps={{ transition: 'pop', duration: 150 }}
-      styles={{ title: { fontWeight: 600, fontSize: 'var(--mantine-font-size-lg)' }, header: { paddingBottom: 4 } }}
-    >
-      {children}
-    </Modal>
-  );
-}
+export { DetailModal } from '../components/DetailModal';
