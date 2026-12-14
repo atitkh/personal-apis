@@ -5,6 +5,8 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+## 1.6.0 - 2026-12-14
+
 ### Changed
 
 - The React admin is at `/admin`; the old pages are at `/admin-classic`, only with `ADMIN_CLASSIC_UI=on` (or `OAUTH_CONSENT_UI=classic`); `/admin-next` redirects. Agent tasks domain (migration 041): agents propose, the admin approves, agents claim, note, hand off, block and finish; claim returns the project's next step, gotchas and commands. MCP sends short server instructions on connect. `projects activity` takes `since`. Project and paper history drawers show one activity feed; the Activity page records every agent write (identifiers only) with agent calls under their own filter. Paper files: one-time upload links, image view, Office text copies. The OAuth router is built at startup. `scripts/deploy-ui.sh` builds and deploys the admin UI.
