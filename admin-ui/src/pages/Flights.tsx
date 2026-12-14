@@ -148,7 +148,7 @@ function Pass({ f, unit, onOpen, actions, note }: { f: Flight; unit: string; onO
             </Box>
             <Box style={{ flex: 1, minWidth: 40, display: 'flex', alignItems: 'center', gap: 4, color: 'var(--mantine-color-dimmed)' }}>
               <Box style={{ flex: 1, borderTop: '2px dotted var(--mantine-color-default-border)' }} />
-              <IconPlane size={20} style={{ transform: 'rotate(90deg)' }} />
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path transform="rotate(90 12 12)" d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z" /></svg>
               <Box style={{ flex: 1, borderTop: '2px dotted var(--mantine-color-default-border)' }} />
             </Box>
             <Box ta="right">
