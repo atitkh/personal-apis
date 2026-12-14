@@ -121,7 +121,7 @@ export function Wardrobe() {
         </Tabs.Panel>
 
         <Tabs.Panel value="outfits" pt="md">
-          <OutfitsTab onOpenItem={(itemId) => navigate(`/wardrobe/${itemId}`)} routeId={oid ? Number(oid) : undefined} onRouteClose={() => navigate('/wardrobe')} />
+          <OutfitsTab onOpenItem={(itemId) => navigate(`/wardrobe/${itemId}`)} onOpenOutfit={(outfitId) => navigate(`/wardrobe/outfit/${outfitId}`)} routeId={oid ? Number(oid) : undefined} onRouteClose={() => navigate('/wardrobe')} />
         </Tabs.Panel>
       </Tabs>
 

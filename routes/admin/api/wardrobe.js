@@ -83,7 +83,12 @@ module.exports = (api) => {
     const approvedChanged = adminChanged((r) => ({ id: r.proposal ? r.proposal.id : r.id, status: r.proposal ? r.proposal.status : r.status }));
     api.get('/wardrobe/proposals', handler((req, res, conn) => {
         const out = proposals.list(conn, { status: req.query.status, kind: req.query.kind, proposed_by: req.query.proposed_by, limit: req.query.limit, offset: req.query.offset });
-        res.json({ ...out, proposals: out.proposals.map((p) => ({ ...p, stale: p.status === 'pending' ? proposals.staleReason(conn, { ...p, payload: JSON.stringify(p.payload) }) : null })) });
+        const same = (p) => {
+            if (p.status !== 'pending') return undefined;
+            const items = p.kind === 'new_outfit' ? p.payload.items : p.kind === 'outfit_change' && p.payload.changes ? p.payload.changes.items : null;
+            return items ? wardrobe.outfitsWithSameItems(conn, items, p.outfit_id) : undefined;
+        };
+        res.json({ ...out, proposals: out.proposals.map((p) => ({ ...p, same_items_as: same(p), stale: p.status === 'pending' ? proposals.staleReason(conn, { ...p, payload: JSON.stringify(p.payload) }) : null })) });
     }));
     api.get('/wardrobe/proposals/pending-count', handler((req, res, conn) => { res.json({ pending: proposals.pendingCount(conn) }); }));
     api.get('/wardrobe/proposals/:id', handler((req, res, conn) => {

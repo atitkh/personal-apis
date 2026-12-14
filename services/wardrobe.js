@@ -399,8 +399,19 @@ function deleteOutfit(db, id) {
     })();
 }
 
+// Outfits (other than excludeId) whose items are exactly these ids: [{ id, name }]. An empty list matches nothing.
+function outfitsWithSameItems(db, ids, excludeId = null) {
+    const set = [...new Set((Array.isArray(ids) ? ids : []).map((v) => toId(v)).filter((v) => v != null))];
+    if (!set.length) return [];
+    return db.prepare(`SELECT o.id, o.name FROM wardrobe_outfits o
+        WHERE o.id IS NOT ? AND (SELECT COUNT(*) FROM wardrobe_outfit_items i WHERE i.outfit_id = o.id) = ?
+        AND NOT EXISTS (SELECT 1 FROM wardrobe_outfit_items i WHERE i.outfit_id = o.id AND i.item_id NOT IN (${set.map(() => '?').join(',')}))
+        ORDER BY o.id`).all(excludeId, set.length, ...set);
+}
+
 function getOutfit(db, id) {
-    return outfitShape(db, needOutfit(db, id));
+    const outfit = outfitShape(db, needOutfit(db, id));
+    return { ...outfit, same_items_as: outfitsWithSameItems(db, outfit.items.map((i) => i.id), outfit.id) };
 }
 
 // How many outfits match q, ignoring the paging.
@@ -588,5 +599,5 @@ function stats(db) {
 module.exports = {
     WardrobeError, STATUSES, EDITABLE, OUTFIT_ITEMS_MAX,
     createItem, updateItem, getItem, listItems, countItems, retireItem, restoreItem,
-    deleteItem, deleteOutfit, insights, countOutfits, createOutfit, setOutfitItems, setOutfitLayout, editOutfit, getOutfit, listOutfits, logWear, wearLog, facets, stats,
+    deleteItem, deleteOutfit, insights, outfitsWithSameItems, countOutfits, createOutfit, setOutfitItems, setOutfitLayout, editOutfit, getOutfit, listOutfits, logWear, wearLog, facets, stats,
 };

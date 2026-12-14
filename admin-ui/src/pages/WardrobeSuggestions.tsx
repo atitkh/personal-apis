@@ -26,6 +26,7 @@ interface Proposal {
   decided_at: string | null;
   decision_note: string | null;
   stale: string | null;
+  same_items_as?: { id: number; name: string | null }[];
 }
 interface ProposalList { proposals: Proposal[]; total: number }
 
@@ -252,6 +253,14 @@ function ProposalCard({ p, byId, onOpenItem, onOpenOutfit }: { p: Proposal; byId
         )}
 
         {p.kind === 'log_wear' && <Text size="sm">Worn on {p.payload.worn_on ?? 'today'}{p.payload.name ? `: ${p.payload.name}` : ''}.</Text>}
+
+        {pending && (p.same_items_as?.length ?? 0) > 0 && (
+          <Alert color="yellow" p="xs" title="Same items as an outfit you already have">
+            <Group gap={6}>
+              {p.same_items_as!.map((o) => <Button key={o.id} size="compact-xs" variant="light" color="yellow" onClick={() => onOpenOutfit(o.id)}>{o.name || `Outfit ${o.id}`}</Button>)}
+            </Group>
+          </Alert>
+        )}
 
         {p.stale && pending && <Alert color="yellow" p="xs">{p.stale} Approving now needs "Approve anyway".</Alert>}
         {!pending && (p.decision_note || p.decided_by) && (

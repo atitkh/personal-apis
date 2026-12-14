@@ -115,3 +115,32 @@ describe('a wear', () => {
         expect(wardrobe.getItem(conn, a)).toMatchObject({ worn_count: 1, last_worn_on: '2026-12-01' });
     });
 });
+
+describe('outfits with the same items', () => {
+    test('outfitsWithSameItems matches exact sets only, ignores the outfit itself, and getOutfit reports them', () => {
+        const a = item('A'); const b = item('B'); const c = item('C');
+        const first = outfit('First', [a, b]);
+        const second = outfit('Second', [b, a]);
+        outfit('Bigger', [a, b, c]);
+        outfit('Smaller', [a]);
+        expect(wardrobe.outfitsWithSameItems(conn, [a, b]).map((o) => o.id)).toEqual([first.id, second.id]);
+        expect(wardrobe.outfitsWithSameItems(conn, [a, b], first.id).map((o) => o.id)).toEqual([second.id]);
+        expect(wardrobe.outfitsWithSameItems(conn, [a, b, b, a]).length).toBe(2);
+        expect(wardrobe.outfitsWithSameItems(conn, [])).toEqual([]);
+        expect(wardrobe.getOutfit(conn, first.id).same_items_as).toEqual([{ id: second.id, name: 'Second' }]);
+        expect(wardrobe.getOutfit(conn, second.id).same_items_as.map((o) => o.id)).toEqual([first.id]);
+    });
+
+    test('a suggested outfit or outfit change with identical items is filed with a notice for the agent', () => {
+        const a = item('A'); const b = item('B'); const c = item('C');
+        const existing = outfit('Existing', [a, b]);
+        const proposed = proposals.proposeOutfit(conn, { name: 'Copy', items: [a, b] }, AGENT);
+        expect(proposed.same_items_as).toEqual([{ id: existing.id, name: 'Existing' }]);
+        expect(proposed.note).toMatch(/exactly the items of outfit/);
+        const fresh = proposals.proposeOutfit(conn, { name: 'Different', items: [a, c] }, AGENT);
+        expect(fresh.same_items_as).toBeUndefined();
+        const other = outfit('Other', [a, c]);
+        const change = proposals.proposeOutfitChange(conn, { outfit_id: other.id, changes: { items: [a, b] } }, AGENT);
+        expect(change.same_items_as.map((o) => o.id)).toEqual([existing.id]);
+    });
+});

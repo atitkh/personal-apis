@@ -233,6 +233,24 @@ describe('admin wardrobe: insights', () => {
     });
 });
 
+describe('admin wardrobe: duplicate outfits', () => {
+    const proposals = require('../services/wardrobeProposals');
+    const AGENT = { name: 'helper', admin: false };
+
+    test('an outfit with the same items as another says so, and so does a suggested copy', async () => {
+        const a = (await make({ name: 'Twin shirt' })).id;
+        const b = (await make({ name: 'Twin coat' })).id;
+        const one = (await agent.post('/admin/api/wardrobe/outfits').set(H).send({ name: 'Twin one', items: [a, b] }).expect(201)).body.id;
+        const two = (await agent.post('/admin/api/wardrobe/outfits').set(H).send({ name: 'Twin two', items: [b, a] }).expect(201)).body.id;
+        expect((await agent.get(`/admin/api/wardrobe/outfits/${two}`).expect(200)).body.same_items_as).toEqual([{ id: one, name: 'Twin one' }]);
+        const lone = (await agent.post('/admin/api/wardrobe/outfits').set(H).send({ name: 'Not a twin', items: [a] }).expect(201)).body.id;
+        expect((await agent.get(`/admin/api/wardrobe/outfits/${lone}`).expect(200)).body.same_items_as).toEqual([]);
+        const copy = proposals.proposeOutfit(db.get(), { name: 'Twin copy', items: [a, b] }, AGENT);
+        const list = (await agent.get('/admin/api/wardrobe/proposals?status=pending').expect(200)).body.proposals;
+        expect(list.find((x) => x.id === copy.id).same_items_as.map((o) => o.id)).toEqual([one, two]);
+    });
+});
+
 describe('admin wardrobe: proposals', () => {
     const proposals = require('../services/wardrobeProposals');
     const AGENT = { name: 'helper', admin: false };

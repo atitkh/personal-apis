@@ -286,3 +286,23 @@ describe('suggestions of every kind over MCP', () => {
         expect(wardrobe.getOutfit(db.get(), outfitId).name).toBe('Base look');
     });
 });
+
+describe('duplicate outfits over MCP', () => {
+    test('add_outfit and set_outfit_items refuse an exact copy unless allow_duplicate is true', async () => {
+        domains.setMcpMode(db.get(), 'wardrobe', 'write', 'test');
+        const a = wardrobe.createItem(db.get(), { name: 'Dup shirt' }, 'seed').id;
+        const b = wardrobe.createItem(db.get(), { name: 'Dup coat' }, 'seed').id;
+        const first = jsonOf(await call('worker', { action: 'add_outfit', name: 'Original', items: [a, b] }));
+        const refused = errOf(await call('worker', { action: 'add_outfit', name: 'Copy', items: [b, a] }));
+        expect(refused.error).toBe('duplicate_outfit');
+        expect(refused.message || JSON.stringify(refused)).toMatch(/Original|allow_duplicate/);
+        const allowed = jsonOf(await call('worker', { action: 'add_outfit', name: 'Copy', items: [b, a], allow_duplicate: true }));
+        expect(allowed.name).toBe('Copy');
+        const c = wardrobe.createItem(db.get(), { name: 'Dup hat' }, 'seed').id;
+        const third = jsonOf(await call('worker', { action: 'add_outfit', name: 'Third', items: [a, c] }));
+        expect(errOf(await call('worker', { action: 'set_outfit_items', id: third.id, items: [a, b] })).error).toBe('duplicate_outfit');
+        const ok = jsonOf(await call('worker', { action: 'set_outfit_items', id: third.id, items: [a, c, b] }));
+        expect(ok.items).toHaveLength(3);
+        expect(first.id).toBeGreaterThan(0);
+    });
+});

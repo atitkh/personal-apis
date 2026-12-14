@@ -10,7 +10,7 @@ import { DetailModal, errorText, Outfit, outfitName, Photo, useAllItems, useOutf
 
 // The outfits tab: a grid of outfits, and a drawer to rename one, change its members and log a wear.
 // Member names and the outfit name are plain text.
-export function OutfitsTab({ onOpenItem, routeId, onRouteClose }: { onOpenItem: (id: number) => void; routeId?: number; onRouteClose?: () => void }) {
+export function OutfitsTab({ onOpenItem, onOpenOutfit, routeId, onRouteClose }: { onOpenItem: (id: number) => void; onOpenOutfit?: (id: number) => void; routeId?: number; onRouteClose?: () => void }) {
   const outfits = useOutfits();
   const allItems = useAllItems();
   const [localId, setOpenId] = useState<number | null>(null);
@@ -53,7 +53,7 @@ export function OutfitsTab({ onOpenItem, routeId, onRouteClose }: { onOpenItem: 
         onClose={() => setAdding(false)}
         onCreated={(id) => { setAdding(false); setOpenId(id); }}
       />
-      {openId !== null && <OutfitDrawer id={openId} onClose={() => { setOpenId(null); if (routeId !== undefined) onRouteClose?.(); }} onOpenItem={onOpenItem} photos={photos} />}
+      {openId !== null && <OutfitDrawer id={openId} onClose={() => { setOpenId(null); if (routeId !== undefined) onRouteClose?.(); }} onOpenItem={onOpenItem} onOpenOutfit={(id) => (onOpenOutfit ? onOpenOutfit(id) : setOpenId(id))} photos={photos} />}
     </Stack>
   );
 }
@@ -90,19 +90,19 @@ function NewOutfitModal({ opened, onClose, onCreated }: { opened: boolean; onClo
   );
 }
 
-function OutfitDrawer({ id, onClose, onOpenItem, photos }: { id: number; onClose: () => void; onOpenItem: (id: number) => void; photos: Map<number, string | null> }) {
+function OutfitDrawer({ id, onClose, onOpenItem, onOpenOutfit, photos }: { id: number; onClose: () => void; onOpenItem: (id: number) => void; onOpenOutfit: (id: number) => void; photos: Map<number, string | null> }) {
   const detail = useQuery({ queryKey: ['wardrobe', 'outfit', id], queryFn: () => api<Outfit>(`/wardrobe/outfits/${id}`) });
   return (
     <DetailModal onClose={onClose} title={detail.data ? outfitName(detail.data) : 'Outfit'}>
       {detail.isError && <Alert color="red">{errorText(detail.error)}</Alert>}
       {detail.data
-        ? <OutfitBody key={`${detail.data.id}:${detail.data.updated_at ?? ''}`} outfit={detail.data} onOpenItem={onOpenItem} photos={photos} onDeleted={onClose} />
+        ? <OutfitBody key={`${detail.data.id}:${detail.data.updated_at ?? ''}`} outfit={detail.data} onOpenItem={onOpenItem} onOpenOutfit={onOpenOutfit} photos={photos} onDeleted={onClose} />
         : !detail.isError && <Loader size="sm" />}
     </DetailModal>
   );
 }
 
-function OutfitBody({ outfit, onOpenItem, photos, onDeleted }: { outfit: Outfit; onOpenItem: (id: number) => void; photos: Map<number, string | null>; onDeleted: () => void }) {
+function OutfitBody({ outfit, onOpenItem, onOpenOutfit, photos, onDeleted }: { outfit: Outfit; onOpenItem: (id: number) => void; onOpenOutfit: (id: number) => void; photos: Map<number, string | null>; onDeleted: () => void }) {
   const qc = useQueryClient();
   const allItems = useAllItems();
   const [name, setName] = useState(outfit.name ?? '');
@@ -156,6 +156,14 @@ function OutfitBody({ outfit, onOpenItem, photos, onDeleted }: { outfit: Outfit;
         </Button>
         <Text size="sm" c="dimmed">Worn {outfit.worn_count} {outfit.worn_count === 1 ? 'time' : 'times'}{outfit.last_worn_on ? `, last on ${outfit.last_worn_on}` : ''}.</Text>
       </Group>
+
+      {(outfit.same_items_as?.length ?? 0) > 0 && (
+        <Alert color="yellow" p="xs" title="Same items as another outfit">
+          <Group gap={6}>
+            {outfit.same_items_as!.map((o) => <Button key={o.id} size="compact-sm" variant="light" color="yellow" onClick={() => guard(() => onOpenOutfit(o.id))}>{o.name || `Outfit ${o.id}`}</Button>)}
+          </Group>
+        </Alert>
+      )}
 
       <Stack gap="xs">
         <Text fw={500} size="sm">Items</Text>

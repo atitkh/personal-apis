@@ -79,7 +79,7 @@ function proposeOutfit(db, input, caller) {
         noDuplicate(db, 'new_outfit', null, json);
         const id = Number(db.prepare(`INSERT INTO wardrobe_proposals (kind, payload, reason, proposed_by, created_at) VALUES ('new_outfit', ?, ?, ?, ?)`)
             .run(json, reason, c.name, stamp()).lastInsertRowid);
-        return shape(need(db, id));
+        return withDuplicates(db, shape(need(db, id)), items, null);
     })();
 }
 
@@ -112,6 +112,14 @@ function proposeChange(db, input, caller) {
             .run(itemId, item.current_rev, json, reason, c.name, stamp()).lastInsertRowid);
         return shape(need(db, id));
     })();
+}
+
+// A filed proposal plus, when its item list is exactly another outfit's, who that is and a note the agent can act on.
+function withDuplicates(db, proposal, items, excludeId) {
+    const same = wardrobe.outfitsWithSameItems(db, items, excludeId);
+    if (!same.length) return proposal;
+    const names = same.map((o) => `#${o.id}${o.name ? ` "${o.name}"` : ''}`).join(', ');
+    return { ...proposal, same_items_as: same, note: `These are exactly the items of outfit ${names}. The suggestion is filed and the owner will see a duplicate notice on it; a different combination may be more useful.` };
 }
 
 // Files one proposal (after the caller's checks): refuses an identical pending one, returns the stored proposal.
@@ -176,7 +184,8 @@ function proposeOutfitChange(db, input, caller) {
         }
         if (ch.layout !== undefined) changes.layout = ch.layout;
         if (!Object.keys(changes).length) throw bad('no_change', 'Those values are already what the outfit has.', 409);
-        return file(db, c, { kind: 'outfit_change', outfitId, baseStamp: row.updated_at, payload: { changes, before, name: beforeShape.name }, reason });
+        const filed = file(db, c, { kind: 'outfit_change', outfitId, baseStamp: row.updated_at, payload: { changes, before, name: beforeShape.name }, reason });
+        return changes.items ? withDuplicates(db, filed, changes.items, outfitId) : filed;
     })();
 }
 

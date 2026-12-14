@@ -20,6 +20,16 @@ function guard(fn) {
     }
 }
 
+// An outfit with exactly these items already exists: say which, unless the caller said it is fine.
+function refuseDuplicate(db, items, excludeId, allow) {
+    if (allow === true) return;
+    const same = wardrobe.outfitsWithSameItems(db, items, excludeId == null ? null : Number(excludeId));
+    if (same.length) {
+        const o = same[0];
+        throw new ToolError('duplicate_outfit', `Outfit ${o.id}${o.name ? ` "${o.name}"` : ''} already has exactly these items. Pass allow_duplicate: true to do it anyway.`);
+    }
+}
+
 // The fields of `keys` that the caller actually sent.
 const pickFields = (args, keys) => Object.fromEntries(keys.filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
 
@@ -100,6 +110,7 @@ module.exports = {
             shape.name = z.string().max(120).optional().describe('add_outfit, propose_outfit: the outfit name');
             shape.notes = z.string().max(2000).optional().describe('add_outfit, propose_outfit: notes');
         }
+        if (has('add_outfit', 'set_outfit_items')) shape.allow_duplicate = z.boolean().optional().describe('add_outfit, set_outfit_items: true = allow an outfit whose items are exactly another outfit\'s (refused by default)');
         if (has('add_outfit', 'set_outfit_items', 'propose_outfit')) {
             shape.items = z.array(z.number().int().positive()).max(wardrobe.OUTFIT_ITEMS_MAX).optional().describe('add_outfit, set_outfit_items, propose_outfit: item ids');
         }
@@ -227,8 +238,10 @@ module.exports = {
             case 'restore':
                 return guard(() => wardrobe.restoreItem(db, need(args.id, 'an id'), actor, { note: args.note }));
             case 'add_outfit':
+                refuseDuplicate(db, args.items, null, args.allow_duplicate);
                 return guard(() => wardrobe.createOutfit(db, pickFields(args, ['name', 'notes', 'items']), actor));
             case 'set_outfit_items':
+                refuseDuplicate(db, args.items, args.id, args.allow_duplicate);
                 return guard(() => wardrobe.setOutfitItems(db, need(args.id, 'an id'), need(args.items, 'a list of item ids')));
             case 'arrange':
                 return guard(() => wardrobe.setOutfitLayout(db, need(args.id, 'an id'), need(args.layout, 'a layout list')));

@@ -18,7 +18,7 @@ export interface ItemDetail extends WardrobeItem { notes: string | null; wear_lo
 export interface OutfitItem { id: number; name: string; category: string | null; status: string }
 export interface Outfit {
   id: number; name: string | null; notes: string | null; worn_count: number; last_worn_on: string | null;
-  canvas_ratio: number | null; items: OutfitItem[]; updated_at?: string;
+  canvas_ratio: number | null; items: OutfitItem[]; updated_at?: string; same_items_as?: { id: number; name: string | null }[];
 }
 
 export const PHOTO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
