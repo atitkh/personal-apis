@@ -96,13 +96,13 @@ function OutfitDrawer({ id, onClose, onOpenItem, photos }: { id: number; onClose
     <Drawer opened onClose={() => guard(onClose)} position="right" size="lg" title={detail.data ? outfitName(detail.data) : 'Outfit'}>
       {detail.isError && <Alert color="red">{errorText(detail.error)}</Alert>}
       {detail.data
-        ? <OutfitBody key={`${detail.data.id}:${detail.data.updated_at ?? ''}`} outfit={detail.data} onOpenItem={onOpenItem} photos={photos} />
+        ? <OutfitBody key={`${detail.data.id}:${detail.data.updated_at ?? ''}`} outfit={detail.data} onOpenItem={onOpenItem} photos={photos} onDeleted={onClose} />
         : !detail.isError && <Loader size="sm" />}
     </Drawer>
   );
 }
 
-function OutfitBody({ outfit, onOpenItem, photos }: { outfit: Outfit; onOpenItem: (id: number) => void; photos: Map<number, string | null> }) {
+function OutfitBody({ outfit, onOpenItem, photos, onDeleted }: { outfit: Outfit; onOpenItem: (id: number) => void; photos: Map<number, string | null>; onDeleted: () => void }) {
   const qc = useQueryClient();
   const allItems = useAllItems();
   const [name, setName] = useState(outfit.name ?? '');
@@ -111,6 +111,11 @@ function OutfitBody({ outfit, onOpenItem, photos }: { outfit: Outfit; onOpenItem
   useDirtyGuard(nameChanged);
   const refresh = () => qc.invalidateQueries({ queryKey: ['wardrobe'] });
 
+  const del = useMutation({
+    mutationFn: () => api(`/wardrobe/outfits/${outfit.id}`, { method: 'DELETE' }),
+    onSuccess: () => { notifications.show({ color: 'green', message: 'Outfit deleted' }); refresh(); onDeleted(); },
+    onError: (e) => notifications.show({ color: 'red', title: 'Could not delete the outfit', message: errorText(e) }),
+  });
   const rename = useMutation({
     mutationFn: (n: string) => api(`/wardrobe/outfits/${outfit.id}`, { method: 'PATCH', body: JSON.stringify({ name: n }) }),
     onSuccess: () => { notifications.show({ color: 'green', message: 'Name saved' }); refresh(); },
@@ -143,6 +148,10 @@ function OutfitBody({ outfit, onOpenItem, photos }: { outfit: Outfit; onOpenItem
 
       <Group>
         <Button loading={wear.isPending} onClick={() => wear.mutate()}>Wore it today</Button>
+        <Button variant="subtle" color="red" loading={del.isPending}
+          onClick={() => { if (window.confirm(`Delete this outfit? Its items stay in your wardrobe. This cannot be undone.`)) del.mutate(); }}>
+          Delete outfit
+        </Button>
         <Text size="sm" c="dimmed">Worn {outfit.worn_count} {outfit.worn_count === 1 ? 'time' : 'times'}{outfit.last_worn_on ? `, last on ${outfit.last_worn_on}` : ''}.</Text>
       </Group>
 

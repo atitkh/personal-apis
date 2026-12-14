@@ -177,6 +177,52 @@ describe('admin wardrobe: background removal', () => {
     });
 });
 
+describe('admin wardrobe: delete', () => {
+    test('routes refuse without a session or the header', async () => {
+        await request(app).delete('/admin/api/wardrobe/items/1').set(H).expect(401);
+        await request(app).delete('/admin/api/wardrobe/outfits/1').set(H).expect(401);
+        await agent.delete('/admin/api/wardrobe/items/1').expect(403);
+    });
+
+    test('an item is deleted only when retired, never worn and in no outfit', async () => {
+        const item = (await make({ name: 'Delete me', category: 'top' })).id;
+        let r = await agent.delete(`/admin/api/wardrobe/items/${item}`).set(H).expect(409);
+        expect(r.body.code || r.body.error).toMatch(/not_retired|Retire the item first/);
+        await agent.post(`/admin/api/wardrobe/items/${item}/retire`).set(H).send({}).expect(200);
+
+        const outfit = (await agent.post('/admin/api/wardrobe/outfits').set(H).send({ name: 'Keeps it', items: [item] }).expect(201)).body.id;
+        r = await agent.delete(`/admin/api/wardrobe/items/${item}`).set(H).expect(409);
+        expect(JSON.stringify(r.body)).toMatch(/in_outfits|outfit/);
+        await agent.patch(`/admin/api/wardrobe/outfits/${outfit}`).set(H).send({ items: [] }).expect(200);
+
+        const del = (await agent.delete(`/admin/api/wardrobe/items/${item}`).set(H).expect(200)).body;
+        expect(del).toMatchObject({ deleted: true, id: item });
+        await agent.get(`/admin/api/wardrobe/items/${item}`).expect(404);
+    });
+
+    test('a worn item stays, and an outfit delete keeps its items', async () => {
+        const worn = (await make({ name: 'Worn once', category: 'top' })).id;
+        await agent.post('/admin/api/wardrobe/wear').set(H).send({ item_id: worn }).expect(201);
+        await agent.post(`/admin/api/wardrobe/items/${worn}/retire`).set(H).send({}).expect(200);
+        const r = await agent.delete(`/admin/api/wardrobe/items/${worn}`).set(H).expect(409);
+        expect(JSON.stringify(r.body)).toMatch(/has_history|worn/);
+
+        const keep = (await make({ name: 'Stays', category: 'top' })).id;
+        const outfit = (await agent.post('/admin/api/wardrobe/outfits').set(H).send({ name: 'Goes', items: [keep] }).expect(201)).body.id;
+        await agent.delete(`/admin/api/wardrobe/outfits/${outfit}`).set(H).expect(200);
+        await agent.get(`/admin/api/wardrobe/outfits/${outfit}`).expect(404);
+        await agent.get(`/admin/api/wardrobe/items/${keep}`).expect(200);
+    });
+
+    test('deleting an item removes its photo file', async () => {
+        const item = (await make({ name: 'With photo', category: 'top' })).id;
+        const up = (await agent.put(`/admin/api/wardrobe/items/${item}/photo`).set(H).set('Content-Type', 'image/png').send(await png()).expect(200)).body;
+        await agent.post(`/admin/api/wardrobe/items/${item}/retire`).set(H).send({}).expect(200);
+        await agent.delete(`/admin/api/wardrobe/items/${item}`).set(H).expect(200);
+        await agent.get(`/admin/api/wardrobe/photo/${up.photo}`).expect(404);
+    });
+});
+
 describe('admin wardrobe: proposals', () => {
     const proposals = require('../services/wardrobeProposals');
     const AGENT = { name: 'helper', admin: false };

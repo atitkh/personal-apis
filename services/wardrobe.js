@@ -7,7 +7,8 @@
 //   wardrobe_outfits         a named combination; wardrobe_outfit_items is its membership.
 //   wardrobe_wear            one row per wear, against exactly one item or one outfit.
 //
-// STATUS: active <-> retired. Nothing is hard-deleted here; retired items leave the default list only.
+// STATUS: active <-> retired. Retiring hides an item only. deleteItem (dashboard only, never MCP) removes a retired item that was
+//   never worn, is in no outfit and has no pending proposal; deleteOutfit removes an outfit and keeps its items.
 // WEAR: a wear bumps worn_count and moves last_worn_on forward, never back. An outfit wear bumps the outfit and every
 //   item in it, once each, in one transaction. A wear without a date is dated in the hub time zone.
 //
@@ -372,6 +373,32 @@ function setOutfitItems(db, id, ids) {
     })();
 }
 
+// Removes an item for good. Only a retired item that was never worn, is in no outfit and has no pending proposal: anything
+// else keeps its history. Resolves to { id, photo } so the caller can drop the photo file. Dashboard only.
+function deleteItem(db, id) {
+    return db.transaction(() => {
+        const row = needItem(db, id);
+        if (row.status !== 'retired') throw bad('not_retired', 'Retire the item first: only a retired item can be deleted.', 409);
+        const wears = db.prepare('SELECT count(*) n FROM wardrobe_wear WHERE item_id = ?').get(row.id).n;
+        if (wears > 0 || row.worn_count > 0) throw bad('has_history', 'This item has been worn, so it stays (retired) to keep the wear history.', 409);
+        const inOutfits = db.prepare('SELECT count(*) n FROM wardrobe_outfit_items WHERE item_id = ?').get(row.id).n;
+        if (inOutfits > 0) throw bad('in_outfits', `This item is in ${inOutfits} outfit${inOutfits === 1 ? '' : 's'}. Take it out of them first.`, 409);
+        const pending = db.prepare("SELECT count(*) n FROM wardrobe_proposals WHERE item_id = ? AND status = 'pending'").get(row.id).n;
+        if (pending > 0) throw bad('has_proposals', 'There is a suggestion waiting for this item. Decide it first.', 409);
+        db.prepare('DELETE FROM wardrobe_items WHERE id = ?').run(row.id);
+        return { id: row.id, photo: row.photo || null };
+    })();
+}
+
+// Removes an outfit and its wear log entries; the items in it stay. Dashboard only.
+function deleteOutfit(db, id) {
+    return db.transaction(() => {
+        const row = needOutfit(db, id);
+        db.prepare('DELETE FROM wardrobe_outfits WHERE id = ?').run(row.id);
+        return { id: row.id };
+    })();
+}
+
 function getOutfit(db, id) {
     return outfitShape(db, needOutfit(db, id));
 }
@@ -483,5 +510,5 @@ function stats(db) {
 module.exports = {
     WardrobeError, STATUSES, EDITABLE, OUTFIT_ITEMS_MAX,
     createItem, updateItem, getItem, listItems, countItems, retireItem, restoreItem,
-    countOutfits, createOutfit, setOutfitItems, setOutfitLayout, editOutfit, getOutfit, listOutfits, logWear, wearLog, facets, stats,
+    deleteItem, deleteOutfit, countOutfits, createOutfit, setOutfitItems, setOutfitLayout, editOutfit, getOutfit, listOutfits, logWear, wearLog, facets, stats,
 };

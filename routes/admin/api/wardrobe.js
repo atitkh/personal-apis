@@ -7,6 +7,7 @@ const proposals = require('../../../services/wardrobeProposals');
 const wardrobePhotos = require('../../../services/wardrobePhotos');
 const wardrobeBg = require('../../../services/wardrobeBg');
 const { HubError } = require('../../../services/errors');
+const audit = require('../../../services/audit');
 const { NAMES } = require('../../../services/mcpAudit');
 const { adminHandler } = require('../../lib/handle');
 const { adminChanged } = require('../../lib/changed');
@@ -53,6 +54,20 @@ module.exports = (api) => {
 
     api.patch('/wardrobe/items/:id', handler((req, res, conn) => {
         itemChanged(req, res, conn, NAMES.wardrobe.edit, wardrobe.updateItem(conn, idOf(req), body(req), ADMIN, { note: body(req).note }));
+    }));
+
+    // Deleting is for the dashboard only (not MCP). The rules (retired, never worn, in no outfit) live in the service.
+    api.delete('/wardrobe/items/:id', handler((req, res, conn) => {
+        const out = wardrobe.deleteItem(conn, idOf(req));
+        const fileDeleted = out.photo ? wardrobePhotos.dropIfUnused(conn, out.photo) : false;
+        audit.record(conn, ADMIN, 'wardrobe_item_deleted', { id: out.id, photo_file_deleted: Boolean(fileDeleted) }, req.ip);
+        res.json({ deleted: true, id: out.id });
+    }));
+
+    api.delete('/wardrobe/outfits/:id', handler((req, res, conn) => {
+        const out = wardrobe.deleteOutfit(conn, idOf(req));
+        audit.record(conn, ADMIN, 'wardrobe_outfit_deleted', { id: out.id }, req.ip);
+        res.json({ deleted: true, id: out.id });
     }));
 
     api.post('/wardrobe/items/:id/retire', handler((req, res, conn) => {

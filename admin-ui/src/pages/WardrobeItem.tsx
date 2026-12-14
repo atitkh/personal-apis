@@ -34,13 +34,13 @@ export function ItemDrawer({ id, onClose, onOpenOutfit }: { id: number; onClose:
     <Drawer opened onClose={() => guard(onClose)} position="right" size="lg" title={detail.data ? detail.data.name : 'Item'}>
       {detail.isError && <Alert color="red">{errorText(detail.error)}</Alert>}
       {detail.data
-        ? <ItemBody key={`${detail.data.id}:${detail.data.current_rev ?? ''}:${detail.data.updated_at ?? ''}`} item={detail.data} onOpenOutfit={onOpenOutfit} />
+        ? <ItemBody key={`${detail.data.id}:${detail.data.current_rev ?? ''}:${detail.data.updated_at ?? ''}`} item={detail.data} onOpenOutfit={onOpenOutfit} onDeleted={onClose} />
         : !detail.isError && <Loader size="sm" />}
     </Drawer>
   );
 }
 
-function ItemBody({ item, onOpenOutfit }: { item: ItemDetail; onOpenOutfit?: (id: number) => void }) {
+function ItemBody({ item, onOpenOutfit, onDeleted }: { item: ItemDetail; onOpenOutfit?: (id: number) => void; onDeleted: () => void }) {
   const qc = useQueryClient();
   const allItems = useAllItems();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -77,6 +77,11 @@ function ItemBody({ item, onOpenOutfit }: { item: ItemDetail; onOpenOutfit?: (id
     mutationFn: (to: 'retire' | 'restore') => api(`/wardrobe/items/${item.id}/${to}`, { method: 'POST', body: '{}' }),
     onSuccess: (_d, to) => { notifications.show({ color: 'green', message: to === 'retire' ? 'Retired' : 'Restored' }); refresh(); },
     onError: fail('Could not change the status'),
+  });
+  const del = useMutation({
+    mutationFn: () => api(`/wardrobe/items/${item.id}`, { method: 'DELETE' }),
+    onSuccess: () => { notifications.show({ color: 'green', message: 'Item deleted' }); refresh(); onDeleted(); },
+    onError: fail('Could not delete the item'),
   });
   const storePhoto = useMutation({
     mutationFn: (file: File) => api(`/wardrobe/items/${item.id}/photo`, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file }),
@@ -162,6 +167,12 @@ function ItemBody({ item, onOpenOutfit }: { item: ItemDetail; onOpenOutfit?: (id
           ? <Button variant="default" loading={setStatus.isPending} onClick={() => setStatus.mutate('retire')}>Retire</Button>
           : <Button variant="default" loading={setStatus.isPending} onClick={() => setStatus.mutate('restore')}>Restore</Button>}
         {item.status === 'retired' && <Badge color="gray" variant="light">Retired</Badge>}
+        {item.status === 'retired' && (
+          <Button variant="subtle" color="red" loading={del.isPending}
+            onClick={() => { if (window.confirm(`Delete "${item.name}" for good? This cannot be undone. Only items that were never worn and are in no outfit can be deleted.`)) del.mutate(); }}>
+            Delete
+          </Button>
+        )}
       </Group>
       <Text size="sm" c="dimmed">Worn {item.worn_count} {item.worn_count === 1 ? 'time' : 'times'}{item.last_worn_on ? `, last on ${item.last_worn_on}` : ''}.</Text>
 

@@ -290,6 +290,8 @@
     "POST /admin/api/wardrobe/items",
     "GET /admin/api/wardrobe/items/:id",
     "PATCH /admin/api/wardrobe/items/:id",
+    "DELETE /admin/api/wardrobe/items/:id",
+    "DELETE /admin/api/wardrobe/outfits/:id",
     "POST /admin/api/wardrobe/items/:id/retire",
     "POST /admin/api/wardrobe/items/:id/restore",
     "GET /admin/api/wardrobe/proposals",

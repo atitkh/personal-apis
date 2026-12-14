@@ -135,4 +135,4 @@ function mirrorTo(conn, destDir) {
     return { copied, removed: extra.length, total: live.length };
 }
 
-module.exports = { photoDir, store, removePhoto, pathFor, mirrorTo, MAX_BYTES, MAX_SIDE };
+module.exports = { photoDir, store, removePhoto, dropIfUnused, pathFor, mirrorTo, MAX_BYTES, MAX_SIDE };
