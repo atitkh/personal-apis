@@ -33,6 +33,24 @@ services:
         aliases:
           - nodejs
 
+  # Local background removal for wardrobe photos (rembg, small u2netp model). Capped: an uncapped run froze the host twice on 2026-12-13.
+  rembg:
+    image: danielgatis/rembg:latest
+    container_name: rembg
+    restart: unless-stopped
+    entrypoint: ["python3", "/srv/server.py"]
+    mem_limit: 6g
+    memswap_limit: 6g
+    cpus: 2
+    volumes:
+      - rembg_models:/root/.u2net
+      - ./services/rembg/server.py:/srv/server.py:ro
+    networks:
+      - akapi-network
+
 networks:
   akapi-network:
     driver: bridge
+
+volumes:
+  rembg_models:
