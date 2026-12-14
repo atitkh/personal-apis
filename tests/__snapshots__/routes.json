@@ -302,6 +302,7 @@
     "GET /admin/api/wardrobe/outfits/:id/layout",
     "GET /admin/api/wardrobe/outfits/:id/collage.webp",
     "PUT /admin/api/wardrobe/items/:id/photo",
+    "POST /admin/api/wardrobe/photo/cutout",
     "DELETE /admin/api/wardrobe/items/:id/photo",
     "POST /admin/api/wardrobe/wear",
     "GET /admin/api/wardrobe/outfits",

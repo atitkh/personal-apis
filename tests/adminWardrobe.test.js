@@ -12,6 +12,8 @@ const request = require('supertest');
 const sharp = require('sharp');
 const db = require('../db');
 const app = require('../app');
+const wardrobeBg = require('../services/wardrobeBg');
+const { HubError } = require('../services/errors');
 
 const H = { 'X-Requested-With': 'hub-admin' };
 const png = () => sharp({ create: { width: 300, height: 200, channels: 4, background: { r: 40, g: 90, b: 160, alpha: 1 } } }).png().toBuffer();
@@ -140,6 +142,38 @@ describe('admin wardrobe: photo', () => {
         const bad = await agent.put(`/admin/api/wardrobe/items/${ids.shirt}/photo`).set(H).set('Content-Type', 'image/png').send(Buffer.from('not a picture at all')).expect(400);
         expect(bad.body.error).toMatch(/PNG, JPEG or WebP/);
         expect((await agent.get(`/admin/api/wardrobe/items/${ids.shirt}`).expect(200)).body.has_photo).toBe(false);
+    });
+});
+
+describe('admin wardrobe: background removal', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    test('the preview returns a PNG, stores nothing, and refuses without a session', async () => {
+        const cut = await sharp({ create: { width: 20, height: 20, channels: 4, background: { r: 1, g: 2, b: 3, alpha: 1 } } }).png().toBuffer();
+        const spy = jest.spyOn(wardrobeBg, 'removeBackground').mockResolvedValue(cut);
+        await request(app).post('/admin/api/wardrobe/photo/cutout').set(H).set('Content-Type', 'image/png').send(await png()).expect(401);
+        const res = await agent.post('/admin/api/wardrobe/photo/cutout').set(H).set('Content-Type', 'image/png').send(await png()).expect(200);
+        expect(res.headers['content-type']).toMatch(/image\/png/);
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect((await agent.get(`/admin/api/wardrobe/items/${ids.shirt}`).expect(200)).body.has_photo).toBe(false);
+    });
+
+    test('the preview says 503 when the service is down', async () => {
+        jest.spyOn(wardrobeBg, 'removeBackground').mockRejectedValue(new HubError(503, 'bg_unavailable', 'Background removal is not available right now.'));
+        const res = await agent.post('/admin/api/wardrobe/photo/cutout').set(H).set('Content-Type', 'image/png').send(await png()).expect(503);
+        expect(res.body.error).toMatch(/not available/);
+    });
+
+    test('an upload with remove_background stores the cut-out, or the original when the service is down', async () => {
+        const cut = await sharp({ create: { width: 30, height: 30, channels: 4, background: { r: 9, g: 9, b: 9, alpha: 1 } } }).png().toBuffer();
+        jest.spyOn(wardrobeBg, 'removeBackground').mockResolvedValueOnce(cut);
+        const ok = (await agent.put(`/admin/api/wardrobe/items/${ids.shirt}/photo?remove_background=1`).set(H).set('Content-Type', 'image/png').send(await png()).expect(200)).body;
+        expect(ok).toMatchObject({ has_photo: true, background_removed: true });
+
+        jest.spyOn(wardrobeBg, 'removeBackground').mockRejectedValueOnce(new HubError(503, 'bg_unavailable', 'down'));
+        const fallback = (await agent.put(`/admin/api/wardrobe/items/${ids.shirt}/photo?remove_background=1`).set(H).set('Content-Type', 'image/png').send(await png()).expect(200)).body;
+        expect(fallback).toMatchObject({ has_photo: true, background_removed: false });
+        await agent.delete(`/admin/api/wardrobe/items/${ids.shirt}/photo`).set(H).expect(200);
     });
 });
 

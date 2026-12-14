@@ -5,6 +5,7 @@ const wardrobeCollage = require('../../../services/wardrobeCollage');
 const wardrobe = require('../../../services/wardrobe');
 const proposals = require('../../../services/wardrobeProposals');
 const wardrobePhotos = require('../../../services/wardrobePhotos');
+const wardrobeBg = require('../../../services/wardrobeBg');
 const { HubError } = require('../../../services/errors');
 const { NAMES } = require('../../../services/mcpAudit');
 const { adminHandler } = require('../../lib/handle');
@@ -118,10 +119,24 @@ module.exports = (api) => {
     }));
 
     // The body is the raw image, read only here (after the session check in admin.js and the header rule).
-    api.put('/wardrobe/items/:id/photo', express.raw({ type: () => true, limit: PHOTO_BYTES }), asyncHandler((req, res, conn) => (
-        wardrobePhotos.store(conn, idOf(req), req.body, ADMIN)
-            .then(() => res.json(card(wardrobe.getItem(conn, idOf(req)))))
-    )));
+    // With ?remove_background=1 the cut-out is stored instead; when the service is down the original is kept and
+    // background_removed says false, so an upload never fails because of it.
+    api.put('/wardrobe/items/:id/photo', express.raw({ type: () => true, limit: PHOTO_BYTES }), asyncHandler(async (req, res, conn) => {
+        let image = req.body;
+        let removed = false;
+        if (req.query.remove_background === '1') {
+            try { image = await wardrobeBg.removeBackground(req.body); removed = true; } catch (err) { if (!(err instanceof HubError) || err.status === 400) throw err; }
+        }
+        await wardrobePhotos.store(conn, idOf(req), image, ADMIN);
+        res.json({ ...card(wardrobe.getItem(conn, idOf(req))), background_removed: removed });
+    }));
+
+    // A preview: the photo with its background removed, as a PNG. Nothing is stored. Fails with 503 when the service is down.
+    api.post('/wardrobe/photo/cutout', express.raw({ type: () => true, limit: PHOTO_BYTES }), asyncHandler(async (req, res) => {
+        const png = await wardrobeBg.removeBackground(req.body);
+        res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+        res.send(png);
+    }));
 
     api.delete('/wardrobe/items/:id/photo', handler((req, res, conn) => {
         const out = wardrobePhotos.removePhoto(conn, idOf(req), ADMIN);
