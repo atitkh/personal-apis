@@ -14,7 +14,9 @@ const ago = (t?: string | null) => {
   const days = Math.floor(d / 86400000);
   if (days >= 1) return days === 1 ? 'yesterday' : `${days} days ago`;
   const h = Math.floor(d / 3600000);
-  return h >= 1 ? `${h} h ago` : 'just now';
+  if (h >= 1) return `${h} h ago`;
+  const m = Math.floor(d / 60000);
+  return m >= 1 ? `${m} min ago` : 'just now';
 };
 
 /* ---------- Categories manager ---------- */
