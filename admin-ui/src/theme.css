@@ -68,3 +68,11 @@ body { background: var(--app-bg); }
 @media (max-width: 62em) {
   .channel { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name power" "route route" "mode mode"; }
 }
+
+/* Wardrobe stats */
+.wardrobe-tile { transition: transform 120ms ease, box-shadow 120ms ease; border-radius: var(--mantine-radius-lg); }
+.wardrobe-tile:hover { transform: translateY(-2px); }
+.wardrobe-tile:hover .mantine-Card-root { border-color: var(--mantine-color-brand-5); box-shadow: var(--mantine-shadow-md); }
+.wardrobe-pick:hover { color: var(--mantine-color-brand-6); }
+.wardrobe-swatch { border-radius: var(--mantine-radius-md); padding: 4px 0; }
+.wardrobe-swatch:hover { background: var(--mantine-color-default-hover); }
