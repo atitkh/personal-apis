@@ -38,8 +38,8 @@ export const STATUSES: [string, string, string][] = [
   ['archived', 'Archived', 'gray'],
 ];
 const VIS: [string, string][] = [['published', 'Published'], ['private', 'Private']];
-const ACT: [string, string][] = [['recent', 'Recently touched'], ['stale', 'Stale 21+ days'], ['needs', 'Needs details'], ['unlinked', 'Unlinked machines']];
-const SORTS: [string, string][] = [['touched', 'Recently touched'], ['edited', 'Recently edited'], ['name', 'Name']];
+const ACT: [string, string][] = [['recent', 'Has commits'], ['stale', 'Stale 21+ days'], ['needs', 'Needs details'], ['unlinked', 'Unlinked machines']];
+const SORTS: [string, string][] = [['activity', 'Last activity'], ['edited', 'Recently edited'], ['name', 'Name']];
 const STALE_MS = 21 * 86400000;
 const STATUS_ICONS = { active: IconPlayerPlay, paused: IconPlayerPause, idea: IconBulb, shipped: IconRocket, archived: IconArchive };
 
@@ -47,7 +47,7 @@ const ms = (t?: string | null) => (t ? Date.parse(t) || 0 : 0);
 const stamp = (p: Project) => Math.max(ms(p.last_touched_at), ms(p.last_log_at), ms(p.updated_at));
 const byTitle = (a: Project, b: Project) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
 const naHas = (p: Project, k: string) => Array.isArray(p.na) && p.na.includes(k);
-const isStale = (p: Project) => p.status === 'active' && !!p.last_touched_at && Date.now() - ms(p.last_touched_at) >= STALE_MS;
+const isStale = (p: Project) => p.status === 'active' && !!p.last_touched_at && Date.now() - stamp(p) >= STALE_MS;
 const needsDetails = (p: Project) => (!p.repo_count && !naHas(p, 'no_repo')) || (!p.location_count && !naHas(p, 'no_location'));
 
 function sorter(sort: string): (a: Project, b: Project) => number {
@@ -71,7 +71,14 @@ function missingOf(p: Project): string[] {
   return out;
 }
 
-const touchedText = (p: Project) => (p.last_touched_at ? `Touched ${ago(p.last_touched_at)}` : `Edited ${ago(p.updated_at)}`);
+// Last activity: the newest of the last commit (from Gitea), the last log note and the last edit, with the three listed on hover.
+const SOURCE = (p: Project) => {
+  const t = stamp(p);
+  return t === ms(p.last_touched_at) ? 'commit' : t === ms(p.last_log_at) ? 'log note' : 'edit';
+};
+const when3 = (t?: string | null) => (t ? new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'none');
+const activityTitle = (p: Project) => `Last commit: ${when3(p.last_touched_at)}\nLast log note: ${when3(p.last_log_at)}\nLast edit: ${when3(p.updated_at)}`;
+const touchedText = (p: Project) => `Active ${ago(new Date(stamp(p)).toISOString())} · ${SOURCE(p)}`;
 const statusColor = (p: Project) => STATUSES.find(([k]) => k === p.status)?.[2] ?? 'gray';
 const wantsNext = (p: Project) => p.status === 'active' || p.status === 'paused';
 
@@ -105,7 +112,7 @@ function ProjectCard({ p }: { p: Project }) {
         ) : null}
         <Tags p={p} max={3} />
         <Group gap={6} justify="space-between">
-          <Text size="xs" c={isStale(p) ? 'orange' : 'dimmed'}>{touchedText(p)}</Text>
+          <Text size="xs" c={isStale(p) ? 'orange' : 'dimmed'} title={activityTitle(p)}>{touchedText(p)}</Text>
           {!p.published && <Text size="xs" c="dimmed">Private</Text>}
         </Group>
         {missing.length > 0 && <Badge size="sm" variant="dot" color="orange" tt="none">Needs {missing.join(', ')}</Badge>}
@@ -122,7 +129,7 @@ function ProjectTable({ items }: { items: Project[] }) {
         <Table verticalSpacing="sm" horizontalSpacing="md">
           <Table.Thead>
             <Table.Tr>
-              {['Project', 'Status', 'Next step', 'Tags', 'Last touched', 'Missing'].map((h) => <Table.Th key={h}>{h}</Table.Th>)}
+              {['Project', 'Status', 'Next step', 'Tags', 'Last activity', 'Missing'].map((h) => <Table.Th key={h}>{h}</Table.Th>)}
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -137,7 +144,7 @@ function ProjectTable({ items }: { items: Project[] }) {
                   <Text size="sm" lineClamp={2} c={p.next_step ? undefined : wantsNext(p) ? 'orange' : 'dimmed'}>{p.next_step || (wantsNext(p) ? 'No next step yet' : '-')}</Text>
                 </Table.Td>
                 <Table.Td><Tags p={p} max={2} /></Table.Td>
-                <Table.Td><Text size="xs" c={isStale(p) ? 'orange' : 'dimmed'}>{touchedText(p)}</Text></Table.Td>
+                <Table.Td><Text size="xs" c={isStale(p) ? 'orange' : 'dimmed'} title={activityTitle(p)}>{touchedText(p)}</Text></Table.Td>
                 <Table.Td><Text size="xs" c="orange">{missingOf(p).join(', ')}</Text></Table.Td>
               </Table.Tr>
             ))}
@@ -162,7 +169,7 @@ export function Projects() {
     vis: VIS.some(([k]) => k === get('vis')) ? get('vis') : '',
     act: ACT.some(([k]) => k === get('act')) ? get('act') : '',
     cat: get('cat').slice(0, 40),
-    sort: SORTS.some(([k]) => k === get('sort')) ? get('sort') : 'touched',
+    sort: SORTS.some(([k]) => k === get('sort')) ? get('sort') : 'activity',
     q: get('q').trim().slice(0, 80),
   };
   const view = get('view') === 'table' ? 'table' : 'board';
@@ -170,7 +177,7 @@ export function Projects() {
   const set = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch)) {
-      if (v && !(k === 'sort' && v === 'touched')) next.set(k, v);
+      if (v && !(k === 'sort' && v === 'activity')) next.set(k, v);
       else next.delete(k);
     }
     setParams(next, { replace: true });
@@ -251,7 +258,7 @@ export function Projects() {
             <Select aria-label="Category" w={{ base: '100%', xs: 170 }} value={f.cat} onChange={(v) => set({ cat: v ?? '' })} allowDeselect={false}
               data={[{ value: '', label: 'Any category' }, ...catList.map((c) => ({ value: c.name, label: `${c.name}, ${n((p) => (p.categories ?? []).includes(c.name))}` }))]} />
           )}
-          <Select aria-label="Sort" w={{ base: '100%', xs: 210 }} value={f.sort} onChange={(v) => set({ sort: v ?? 'touched' })} allowDeselect={false}
+          <Select aria-label="Sort" w={{ base: '100%', xs: 210 }} value={f.sort} onChange={(v) => set({ sort: v ?? 'activity' })} allowDeselect={false}
             data={SORTS.map(([k, l]) => ({ value: k, label: `Sort: ${l}` }))} />
           {anyFilter && <Button variant="subtle" size="compact-sm" onClick={clear}>Clear filters</Button>}
         </Group>

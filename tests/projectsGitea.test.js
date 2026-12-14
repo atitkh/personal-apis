@@ -210,7 +210,7 @@ describe('scheduler tick', () => {
 });
 
 describe('stale projects and the briefing item', () => {
-    const touch = (slug, iso) => conn().prepare('UPDATE projects SET last_touched_at = ? WHERE slug = ?').run(iso, slug);
+    const touch = (slug, iso) => conn().prepare('UPDATE projects SET last_touched_at = ?, updated_at = ? WHERE slug = ?').run(iso, iso, slug);
     const day = (n) => new Date(NOW.getTime() - n * 86400000).toISOString();
 
     test('active projects untouched for 21+ days, stalest first; unknown dates and other statuses give nothing', () => {
@@ -224,6 +224,17 @@ describe('stale projects and the briefing item', () => {
         conn().prepare(`UPDATE projects SET repos = '[{"url":"https://gitea.example.lan/a/b","host":"gitea"}]'`).run();
         touch('old-one', day(40)); touch('older-one', day(90)); touch('fresh-one', day(2)); touch('edge-twenty', day(20)); touch('edge-twentyone', day(21)); touch('paused-old', day(60));
         expect(svc.stale(conn(), NOW).map((p) => [p.slug, p.days])).toEqual([['older-one', 90], ['old-one', 40], ['edge-twentyone', 21]]);
+    });
+
+    test('a recent log note or edit keeps a project from being stale', () => {
+        mk('Logged', { status: 'active', repos: [gitea('atit', 'logged')] });
+        mk('Edited', { status: 'active', repos: [gitea('atit', 'edited')] });
+        mk('Quiet', { status: 'active', repos: [gitea('atit', 'quiet')] });
+        touch('logged', day(50)); touch('edited', day(50)); touch('quiet', day(50));
+        const id = conn().prepare("SELECT id FROM projects WHERE slug = 'logged'").get().id;
+        conn().prepare("INSERT INTO project_log (project_id, at, type, text, actor, created_at) VALUES (?, ?, 'note', 'did something', 'tester', ?)").run(id, day(2), day(2));
+        conn().prepare("UPDATE projects SET updated_at = ? WHERE slug = 'edited'").run(day(3));
+        expect(svc.stale(conn(), NOW).map((p) => p.slug)).toEqual(['quiet']);
     });
 
     test('a project with no repo (none listed, or marked no_repo) is never stale', () => {

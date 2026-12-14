@@ -1,6 +1,6 @@
 import { ActionIcon, Alert, Anchor, Badge, Box, Button, Card, Code, CopyButton, Grid, Group, List, Modal, Select, Skeleton, Stack, Text, Textarea, Title, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconArrowLeft, IconCheck, IconCopy, IconExternalLink, IconGitBranch } from '@tabler/icons-react';
+import { IconArrowLeft, IconCheck, IconCopy, IconExternalLink, IconGitBranch, IconRefresh } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ReactNode, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -129,6 +129,11 @@ function ProjectView({ slug }: { slug: string }) {
   const nav = useNavigate();
   const base = `/projects/${encodeURIComponent(slug)}`;
   const project = useQuery({ queryKey: ['projects', 'detail', slug], queryFn: () => api<Detail>(base) });
+  const refreshGitea = useMutation({
+    mutationFn: () => api(`${base}/refresh`, { method: 'POST', body: '{}' }),
+    onSuccess: () => { notifications.show({ color: 'green', message: 'Commit activity refreshed from Gitea' }); client.invalidateQueries({ queryKey: ['projects'] }); },
+    onError: (e) => notifications.show({ color: 'red', title: 'Could not refresh', message: e instanceof Error ? e.message : 'Something went wrong.' }),
+  });
   // A save the public-text check held back, waiting for the answer.
   const [held, setHeld] = useState<{ findings: Finding[]; answer: (go: boolean) => void } | null>(null);
 
@@ -190,6 +195,7 @@ function ProjectView({ slug }: { slug: string }) {
         actions={
           <Group gap="xs">
             {repo && <Button component="a" href={repo} target="_blank" rel="noreferrer" variant="default" leftSection={<IconGitBranch size={16} />}>Repo</Button>}
+            {repo && <Button variant="default" leftSection={<IconRefresh size={16} />} loading={refreshGitea.isPending} onClick={() => refreshGitea.mutate()}>Refresh commits</Button>}
             {site && <Button component="a" href={site} target="_blank" rel="noreferrer" variant="default" leftSection={<IconExternalLink size={16} />}>Open site</Button>}
             <PublishControl base={base} published={!!p.published} onDone={() => client.invalidateQueries({ queryKey: ['projects'] })} />
             <ProjectAdmin slug={slug} current={p} history={p.history ?? []} onGone={() => nav('/projects')} />

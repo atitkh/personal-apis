@@ -233,9 +233,14 @@ function commitStats(conn) {
 
 // Active projects untouched for STALE_DAYS or more (last_touched_at known). A project with no repo (none listed, or marked no_repo) is never stale: [{ slug, title, days }], stalest first.
 function stale(conn, now = new Date()) {
-    return conn.prepare(`SELECT slug, title, last_touched_at FROM projects WHERE status = 'active' AND last_touched_at IS NOT NULL
+    // "Untouched" means no commit, no log note and no edit: the newest of the three.
+    return conn.prepare(`SELECT slug, title, last_touched_at, updated_at, (SELECT MAX(at) FROM project_log WHERE project_log.project_id = projects.id) AS last_log_at
+        FROM projects WHERE status = 'active' AND last_touched_at IS NOT NULL
         AND json_array_length(repos) > 0 AND NOT EXISTS (SELECT 1 FROM json_each(projects.na) je WHERE je.value = 'no_repo')`).all()
-        .map((p) => ({ slug: p.slug, title: p.title, days: Math.floor((now.getTime() - Date.parse(p.last_touched_at)) / DAY_MS) }))
+        .map((p) => {
+            const newest = Math.max(...[p.last_touched_at, p.last_log_at, p.updated_at].map((t) => (t ? Date.parse(t) : NaN)).filter(Number.isFinite));
+            return { slug: p.slug, title: p.title, days: Math.floor((now.getTime() - newest) / DAY_MS) };
+        })
         .filter((p) => Number.isFinite(p.days) && p.days >= STALE_DAYS)
         .sort((a, b) => b.days - a.days || a.slug.localeCompare(b.slug));
 }
