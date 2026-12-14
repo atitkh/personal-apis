@@ -198,9 +198,9 @@ describe('mcp flights: audit', () => {
         const rows = audit.recent(db.get(), 300).filter((e) => e.action === 'mcp_call').slice(0, 4).reverse();
         expect(rows.map((r) => r.detail)).toEqual([
             { key: 'reader', key_id: expect.any(Number), tool: 'flights', action: 'list', ok: true },
-            { key: 'reader', key_id: expect.any(Number), tool: 'flights', action: 'get', ok: true },
+            { key: 'reader', key_id: expect.any(Number), tool: 'flights', action: 'get', ok: true, ref: { id: expect.any(Number) } },
             { key: 'job', key_id: expect.any(Number), tool: 'flights', action: 'suggest', ok: true },
-            { key: 'editor', key_id: expect.any(Number), tool: 'flights', action: 'get', ok: false, error: 'not_found' },
+            { key: 'editor', key_id: expect.any(Number), tool: 'flights', action: 'get', ok: false, error: 'not_found', ref: { id: 99999 } },
         ]);
         expect(JSON.stringify(audit.recent(db.get(), 500))).not.toMatch(new RegExp(`${REF}|ZX9CAN|canary`, 'i'));
     });

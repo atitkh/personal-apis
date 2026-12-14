@@ -241,11 +241,11 @@ describe('mcp places: audit', () => {
         const rows = audit.recent(db.get(), 300).filter((e) => e.action === 'mcp_call').slice(0, 6).reverse();
         expect(rows.map((r) => r.detail)).toEqual([
             { key: 'reader', key_id: expect.any(Number), tool: 'places', action: 'list', ok: true },
-            { key: 'reader', key_id: expect.any(Number), tool: 'places', action: 'get', ok: true },
+            { key: 'reader', key_id: expect.any(Number), tool: 'places', action: 'get', ok: true, ref: { id: expect.any(Number) } },
             { key: 'reader', key_id: expect.any(Number), tool: 'places', action: 'resolve', ok: true },
             { key: 'suggester', key_id: expect.any(Number), tool: 'places', action: 'suggest', ok: true },
             { key: 'editor', key_id: expect.any(Number), tool: 'places', action: 'add', ok: true },
-            { key: 'editor', key_id: expect.any(Number), tool: 'places', action: 'get', ok: false, error: 'not_found' },
+            { key: 'editor', key_id: expect.any(Number), tool: 'places', action: 'get', ok: false, error: 'not_found', ref: { id: 99999 } },
         ]);
         expect(JSON.stringify(audit.recent(db.get(), 500))).not.toMatch(/maple|ridge|springfield|larkspur|canary|flat|11\.25|22\.5|brambleworth|tannery|quillfeather/i);
     });

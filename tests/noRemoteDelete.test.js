@@ -13,7 +13,8 @@ const LEGACY_HUB_DELETES = [];
 // deleting it remains dashboard-only. Anything added here is a decision, not a convenience.
 // paper_files delete (domain papers): removes a FILE inside a paper's git clone as a recoverable commit (confirm: true, history and restore bring it
 // back); the paper record itself cannot be deleted over MCP or /hub (stage 1 plan).
-const MCP_PART_REMOVALS = ['trips.remove_item', 'papers.delete'];
+// wardrobe.propose_delete only files a suggestion for the owner to approve on the dashboard; it deletes nothing itself.
+const MCP_PART_REMOVALS = ['trips.remove_item', 'papers.delete', 'wardrobe.propose_delete'];
 
 describe('no delete over /hub or MCP', () => {
     test('/hub has no DELETE route at all', () => {
