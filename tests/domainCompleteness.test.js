@@ -7,16 +7,36 @@ const search = require('../services/search');
 const embeddings = require('../services/embeddings');
 const registry = require('../services/mcp/registry');
 
+const fs = require('fs');
+const path = require('path');
+const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
+// The dashboard and graph surfaces are checked in their source: a domain name has to appear there (a key or a quoted word).
+const mentions = (text, d) => new RegExp(`['"]${d}['"]|\\b${d}\\b\\s*:`).test(text);
+const SRC = {
+    link: read('admin-ui/src/shell/links.ts') + read('admin-ui/src/components/notes.tsx'),
+    graph: read('admin-ui/src/pages/Graph.tsx'),
+    board: read('admin-ui/src/components/channels.tsx'),
+    notice: read('admin-ui/src/shell/DomainNotice.tsx'),
+    lister: read('services/graph.js'),
+};
+
 const SURFACES = {
     'links (services/links.js DESCRIBE)': (d) => Boolean(links.DESCRIBE[d]),
     'search (services/search.js ADAPTERS)': (d) => Boolean(search.ADAPTERS[d]),
     'semantic search (services/embeddings.js SOURCES)': (d) => Boolean(embeddings.SOURCES[d]),
     'MCP tool (services/mcp/domains)': (d) => registry.TOOLS.some((t) => t.domain === d),
+    'record link in the dashboard (shell/links.ts, components/notes.tsx)': (d) => mentions(SRC.link, d),
+    'graph colours and filters (pages/Graph.tsx DOMAINS)': (d) => mentions(SRC.graph, d),
+    'graph "not linked yet" list (services/graph.js LISTERS)': (d) => mentions(SRC.lister, d),
+    'Agents > Access board (components/channels.tsx)': (d) => mentions(SRC.board, d),
+    'switched-off notice (shell/DomainNotice.tsx)': (d) => mentions(SRC.notice, d),
 };
 
 // Domain -> surfaces it is allowed to lack, and why. Keep this short.
 const EXEMPT = {
-    links: { reason: 'it is the link store itself, not a set of records', lacks: ['links (services/links.js DESCRIBE)', 'search (services/search.js ADAPTERS)', 'semantic search (services/embeddings.js SOURCES)'] },
+    links: { reason: 'it is the link store itself, not a set of records', lacks: ['links (services/links.js DESCRIBE)', 'search (services/search.js ADAPTERS)', 'semantic search (services/embeddings.js SOURCES)', 'switched-off notice (shell/DomainNotice.tsx)'] },
+    portfolio: { reason: 'portfolio entries are a file, not database rows', lacks: ['graph "not linked yet" list (services/graph.js LISTERS)'] },
+    agent_tasks: { reason: 'dashboard surfaces for agent tasks are not built yet (task list page only); their record link works', lacks: ['graph colours and filters (pages/Graph.tsx DOMAINS)', 'graph "not linked yet" list (services/graph.js LISTERS)', 'Agents > Access board (components/channels.tsx)', 'switched-off notice (shell/DomainNotice.tsx)'] },
 };
 
 test('every domain is on every surface, or its gap is written down', () => {

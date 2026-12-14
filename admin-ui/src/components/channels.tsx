@@ -24,6 +24,7 @@ WRITE_WARNING.machines = 'Agents holding a machines agent-write scope can change
 WRITE_WARNING.preferences = 'Agents holding a preferences agent-write scope can set preferences (create or change them by area and key) and unset them. Unset only hides a preference; every earlier version is kept and you can restore it here. Text that looks like a password, a long number or a key is refused.';
 WRITE_WARNING.entities = 'Agents holding an entities agent-write scope can add people, projects, organizations and topics and change them (name, aliases, notes). Every earlier version is kept and you can restore it; they cannot delete an entity.';
 WRITE_WARNING.notes = 'Agents holding a notes agent-write scope can add notes, append text to them and change them (title, text, kind, tags, pin). Every earlier version is kept and you can restore it; they cannot delete a note. A [[link]] in the text they write becomes a link in your hub as that agent.';
+WRITE_WARNING.wardrobe = 'Agents holding a wardrobe agent-write scope can add and change items, retire and restore them, build and arrange outfits, log wears and upload item photos (the background is removed unless they ask otherwise). Every earlier version of an item is kept. They cannot delete anything: they can only suggest deletes, which you approve. Suggestions (agent-propose) work even while the domain is on Read only.';
 WRITE_WARNING.lifelog = 'Agents holding a lifelog agent-write scope can add and change episodes, log single observations (always under their own key name as the source) and link or unlink observations. Every earlier version of an episode is kept; forgetting a time range and restoring an older version stay with you.';
 
 // The confirm shown before agents get read and write.
@@ -38,7 +39,7 @@ const caption = (d: Domain) => {
 
 // Fixed groups, so a row never moves when its state changes; unlisted domains go under Other.
 const GROUPS: [string, string[]][] = [
-  ['Daily life', ['lifelog', 'digests', 'deadlines', 'preferences', 'places', 'flights', 'trips']],
+  ['Daily life', ['lifelog', 'digests', 'deadlines', 'preferences', 'places', 'flights', 'trips', 'wardrobe']],
   ['Work', ['projects', 'papers', 'machines', 'portfolio']],
   ['Knowledge', ['notes', 'entities', 'links']],
 ];
@@ -49,7 +50,7 @@ const grouped = (domains: Domain[]) => {
     .filter((g) => g.rows.length);
 };
 // One hue per domain, as on the old board.
-const HUES: Record<string, string> = { digests: 'amber', portfolio: 'cobalt', flights: 'teal', places: 'plum', deadlines: 'rose', preferences: 'brick', trips: 'indigo', lifelog: 'moss', entities: 'sky', notes: 'lime', links: 'neutral', projects: 'cobalt', papers: 'plum', machines: 'teal' };
+const HUES: Record<string, string> = { digests: 'amber', portfolio: 'cobalt', flights: 'teal', places: 'plum', deadlines: 'rose', preferences: 'brick', trips: 'indigo', lifelog: 'moss', entities: 'sky', notes: 'lime', links: 'neutral', projects: 'cobalt', papers: 'plum', machines: 'teal', wardrobe: 'rose' };
 const reach = (d: Domain) => (!d.enabled ? 'off' : !d.mcpTool ? 'none' : d.mcpMode);
 
 const useDomains = () => useQuery({ queryKey: ['domains'], queryFn: () => api<{ domains: Domain[] }>('/domains'), refetchInterval: 60_000, refetchOnWindowFocus: true });

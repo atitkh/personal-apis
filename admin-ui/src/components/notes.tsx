@@ -8,7 +8,7 @@ import { api } from '../api';
 import { toast, useAct } from './records';
 import { SectionCard } from './ui';
 
-export const DOMAIN_WORD: Record<string, string> = { notes: 'Note', entities: 'Entity', trips: 'Trip', places: 'Place', flights: 'Flight', deadlines: 'Deadline', digests: 'Digest', preferences: 'Preference', lifelog: 'Lifelog', portfolio: 'Portfolio', projects: 'Project', papers: 'Paper' };
+export const DOMAIN_WORD: Record<string, string> = { notes: 'Note', entities: 'Entity', trips: 'Trip', places: 'Place', flights: 'Flight', deadlines: 'Deadline', digests: 'Digest', preferences: 'Preference', lifelog: 'Lifelog', portfolio: 'Portfolio', projects: 'Project', papers: 'Paper', wardrobe: 'Wardrobe item', agent_tasks: 'Agent task' };
 export const keyOf = (t: string) => t.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
 
 // Where a record opens: a page of this app, or (for pages not rebuilt yet) the old dashboard.
@@ -18,6 +18,8 @@ export function recordHref(domain: string, id: string | number): string {
   if (domain === 'entities' || domain === 'machines') return `#/${domain}/${i}`;
   if (['deadlines', 'trips', 'flights', 'places', 'preferences'].includes(domain)) return `#/${domain}?id=${i}`;
   if (domain === 'projects' || domain === 'papers') return `#/${domain}/${i}`;
+  if (domain === 'wardrobe') return `#/wardrobe/${i}`;
+  if (domain === 'agent_tasks') return `#/agent-tasks?id=${i}`;
   if (domain === 'digests') return `/admin/#/digests/${String(id).split('/').map(encodeURIComponent).join('/')}`;
   if (domain === 'lifelog') return `/admin/#/lifelog/episode/${i}`;
   return `/admin/#/${encodeURIComponent(domain)}/${i}`;

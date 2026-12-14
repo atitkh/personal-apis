@@ -19,7 +19,7 @@ export function HubSearch() {
   const r = useQuery({ queryKey: ['hub-search', q], enabled: !!q, queryFn: () => api<Out>(`/search?q=${encodeURIComponent(q)}&per_domain=10`) });
   return (
     <Stack>
-      <PageHeader title="Search" description="Look up anything across digests, deadlines, preferences, places, flights, trips, lifelog, entities, notes and the portfolio. Every word must appear." />
+      <PageHeader title="Search" description="Look up anything across digests, deadlines, preferences, places, flights, trips, lifelog, entities, notes, wardrobe and the portfolio. Every word must appear." />
       <form onSubmit={(e) => { e.preventDefault(); setParams(text.trim() ? { q: text.trim() } : {}); }}>
         <Group wrap="nowrap">
           <TextInput style={{ flex: 1 }} type="search" autoFocus value={text} onChange={(e) => setText(e.currentTarget.value)} placeholder="Search every domain" leftSection={<IconSearch size={16} />} aria-label="Search every domain" />

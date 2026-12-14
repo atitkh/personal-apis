@@ -3,7 +3,7 @@ import { useDebouncedValue } from '@mantine/hooks';
 import { IconPlus, IconSearch } from '@tabler/icons-react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { errorText, options, Photo, useFacets, WardrobeItem } from './wardrobeShared';
 import { AddItemModal, ItemDrawer } from './WardrobeItem';
@@ -30,7 +30,10 @@ export function Wardrobe() {
   const [status, setStatus] = useState<string>('active');
   const [neverWorn, setNeverWorn] = useState(false);
   const [missing, setMissing] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  // ?new=1 (the command palette's Add wardrobe item) opens the add form.
+  const [params, setParams] = useSearchParams();
+  const adding = params.get('new') === '1';
+  const setAdding = (on: boolean) => setParams(on ? { new: '1' } : {}, { replace: true });
 
   const qs = new URLSearchParams({ limit: String(PAGE), status });
   if (term.trim()) qs.set('q', term.trim());

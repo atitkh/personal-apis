@@ -235,6 +235,7 @@ const LISTERS = {
     deadlines: (db) => db.prepare('SELECT id, title, kind, due_date AS date FROM deadlines ORDER BY due_date').all(),
     preferences: (db) => db.prepare('SELECT id, area || \' / \' || "key" AS title, area AS kind FROM preferences WHERE removed_at IS NULL ORDER BY area, "key"').all(),
     lifelog: (db) => db.prepare("SELECT id, title, kind, local_date AS date FROM lifelog_episodes WHERE status = 'active' ORDER BY start_at DESC").all(),
+    wardrobe: (db) => db.prepare("SELECT id, name AS title, category AS kind FROM wardrobe_items WHERE status = 'active' ORDER BY name COLLATE NOCASE").all(),
     flights: (db) => db.prepare('SELECT id, airline_iata || flight_number || \' \' || origin_iata || \'-\' || dest_iata AS title, \'flight\' AS kind, dep_local_date AS date FROM flights ORDER BY dep_local_date DESC').all(),
 };
 

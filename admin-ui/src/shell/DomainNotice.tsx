@@ -11,7 +11,7 @@ import { ConfirmModal, type Ask } from '../components/records';
 interface Domain { name: string; title: string; enabled: boolean; mcpMode: string; hasTool?: boolean; confirmOff?: string }
 
 // Route segment -> domain name (the pages that show a domain's records).
-const DOMAIN_OF = ['digests', 'places', 'flights', 'trips', 'projects', 'machines', 'papers', 'lifelog', 'deadlines', 'preferences', 'entities', 'notes', 'portfolio'];
+const DOMAIN_OF = ['digests', 'places', 'flights', 'trips', 'projects', 'machines', 'papers', 'lifelog', 'deadlines', 'preferences', 'entities', 'notes', 'portfolio', 'wardrobe'];
 
 // Above a domain's page: a notice when the domain is switched off (Turn on, agent access), else a quiet Switch off.
 export function DomainNotice() {

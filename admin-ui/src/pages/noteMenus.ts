@@ -13,6 +13,7 @@ const PICK: Record<string, { path: string; title: (x: Rec) => string; hint: (x: 
   places: { path: '/places', title: (x) => String(x.label ?? ''), hint: (x) => x.kind },
   flights: { path: '/flights?limit=200', title: (x) => `${x.airline_iata ?? ''} ${x.flight_number ?? ''} ${x.origin_iata ?? ''} to ${x.dest_iata ?? ''}`.replace(/\s+/g, ' ').trim(), hint: (x) => x.dep_local_date },
   deadlines: { path: '/deadlines?status=active&limit=200', title: (x) => String(x.title ?? ''), hint: (x) => x.due_date },
+  wardrobe: { path: '/wardrobe/items?limit=200', title: (x) => String(x.name ?? ''), hint: (x) => x.category },
 };
 
 const today = () => new Date().toLocaleDateString('en-CA');
@@ -21,6 +22,7 @@ const COMMANDS: [label: string, words: string, text: () => string, caret?: numbe
   ['Link to place', 'place location link', () => '[[places:'],
   ['Link to flight', 'flight plane link', () => '[[flights:'],
   ['Link to deadline', 'deadline due renewal link', () => '[[deadlines:'],
+  ['Link to clothing item', 'wardrobe clothes clothing item shirt link', () => '[[wardrobe:'],
   ["Today's date", 'today date', today],
   ['Task list', 'task todo checkbox list', () => '- [ ] '],
   ['Heading 1', 'heading title h1', () => '# '],
@@ -58,7 +60,7 @@ export async function itemsFor(menu: Menu, selfId: number | null): Promise<Item[
     const domain = scoped[1].toLowerCase();
     const r = await api<Record<string, Rec[]>>(pick.path);
     const q = scoped[2].trim().toLowerCase();
-    found = (r[domain] ?? []).map((x) => ({ domain, id: String(x.id), title: pick.title(x), hint: pick.hint(x) }))
+    found = (r[domain] ?? r.items ?? []).map((x) => ({ domain, id: String(x.id), title: pick.title(x), hint: pick.hint(x) }))
       .filter((x) => x.title && (!q || x.title.toLowerCase().includes(q)));
   } else if (!query) {
     const r = await api<{ notes: { id: number; title: string; kind: string }[] }>('/notes?limit=8');
