@@ -32,6 +32,12 @@ const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 const dayOf = (ms) => (Number.isFinite(ms) ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date(ms)) : null);
 const uniq = (a) => [...new Set(a.filter(Boolean))];
 
+// Whering stores sizes as a list of objects ({ category, gender, size, size_country }); the readable size is each object's `size` text.
+function sizeOf(list) {
+    const sizes = (Array.isArray(list) ? list : []).map((x) => (x && typeof x === 'object' ? x.size : x)).filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim());
+    return [...new Set(sizes)].join(', ') || null;
+}
+
 function itemInput(p) {
     const taxonomy = classes.taxonomies[p.id];
     const slot = classes.slots[p.id];
@@ -44,7 +50,7 @@ function itemInput(p) {
         occasions: uniq(p.occasions || []),
         fabrics: uniq(p.fabric || []),
         tags: uniq([...(p.attributes || []), taxonomy, slot]),
-        size: (p.size || []).join(', ') || null,
+        size: sizeOf(p.size),
         brand: p.brand || null,
         price: typeof p.price === 'number' && p.price > 0 ? p.price : null,
         source: SOURCE,
