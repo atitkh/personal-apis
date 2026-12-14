@@ -223,6 +223,16 @@ describe('admin wardrobe: delete', () => {
     });
 });
 
+describe('admin wardrobe: insights', () => {
+    test('needs a session and returns the summary', async () => {
+        await request(app).get('/admin/api/wardrobe/insights').expect(401);
+        const r = (await agent.get('/admin/api/wardrobe/insights').expect(200)).body;
+        expect(r.totals.active).toBeGreaterThan(0);
+        expect(Array.isArray(r.breakdowns)).toBe(true);
+        expect(r.wears_by_month).toHaveLength(12);
+    });
+});
+
 describe('admin wardrobe: proposals', () => {
     const proposals = require('../services/wardrobeProposals');
     const AGENT = { name: 'helper', admin: false };

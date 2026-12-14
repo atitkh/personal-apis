@@ -189,6 +189,9 @@ module.exports = (api) => {
     }));
 
     // ---- filters and suggestions ----
+    // The Stats tab: totals, breakdowns of whatever values the fields hold, wear, gaps and spend.
+    api.get('/wardrobe/insights', handler((req, res, conn) => { res.json(wardrobe.insights(conn)); }));
+
     api.get('/wardrobe/facets', handler((req, res, conn) => {
         res.json(wardrobe.facets(conn));
     }));

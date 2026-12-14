@@ -56,13 +56,13 @@ describe('scopes and modes', () => {
     });
 
     test('a reader sees the read actions only', async () => {
-        expect(await actionsOf('reader')).toEqual(['collage', 'get', 'list', 'outfit', 'outfits', 'proposals', 'view']);
+        expect(await actionsOf('reader')).toEqual(['collage', 'get', 'list', 'outfit', 'outfits', 'proposals', 'stats', 'view']);
     });
 
     test('write mode adds the write actions for a key with agent-write', async () => {
         domains.setMcpMode(db.get(), 'wardrobe', 'write', 'test');
         expect(await actionsOf('worker')).toEqual(['add', 'add_outfit', 'arrange', 'collage', 'edit', 'get', 'list', 'outfit', 'outfits',
-            'proposals', 'restore', 'retire', 'set_outfit_items', 'set_photo', 'view', 'wear']);
+            'proposals', 'restore', 'retire', 'set_outfit_items', 'set_photo', 'stats', 'view', 'wear']);
     });
 
     test('a key without wardrobe:read does not see the tool at all', async () => {
@@ -175,7 +175,7 @@ describe('add, edit, wear', () => {
 describe('proposals over MCP', () => {
     test('a key with agent-propose can suggest in read mode, cannot write, and sees only the propose and proposals actions it may use', async () => {
         make('suggester', 'wardrobe:read, wardrobe:agent-propose');
-        expect(await actionsOf('suggester')).toEqual(['collage', 'get', 'list', 'outfit', 'outfits', 'proposals', 'propose_change', 'propose_outfit', 'view']);
+        expect(await actionsOf('suggester')).toEqual(['collage', 'get', 'list', 'outfit', 'outfits', 'proposals', 'propose_change', 'propose_outfit', 'stats', 'view']);
         const first = jsonOf(await call('suggester', { action: 'propose_outfit', name: 'Idea', items: [photoItem], reason: 'looks good' }));
         expect(first).toMatchObject({ kind: 'new_outfit', status: 'pending', proposed_by: 'suggester' });
         expect(wardrobe.listOutfits(db.get(), { q: 'Idea' })).toHaveLength(0);
@@ -253,5 +253,16 @@ describe('set_photo: a one-time upload link', () => {
         const item = wardrobe.createItem(db.get(), { name: 'Photo test cap', category: 'hat' }, 'seed').id;
         const link = jsonOf(await call('worker', { action: 'set_photo', id: item, remove_background: false }));
         await put(tokenOf(link.curl), Buffer.from('not a picture')).expect(400);
+    });
+});
+
+describe('stats', () => {
+    test('a reader gets the summary, built from the items that exist', async () => {
+        const r = jsonOf(await call('reader', { action: 'stats' }));
+        expect(r.totals.active).toBeGreaterThan(0);
+        expect(r.breakdowns.map((b) => b.field)).toEqual(expect.arrayContaining(['category', 'colours']));
+        expect(r.wears_by_month).toHaveLength(12);
+        expect(r.gaps.of).toBe(r.totals.active);
+        expect(await actionsOf('reader')).toContain('stats');
     });
 });

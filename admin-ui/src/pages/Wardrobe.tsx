@@ -9,6 +9,7 @@ import { errorText, options, Photo, useFacets, WardrobeItem } from './wardrobeSh
 import { AddItemModal, ItemDrawer } from './WardrobeItem';
 import { OutfitsTab } from './WardrobeOutfits';
 import { SuggestionsTab, usePendingCount } from './WardrobeSuggestions';
+import { StatsFilter, StatsTab } from './WardrobeStats';
 
 // The wardrobe: items with their photos, and outfits. /wardrobe/:id opens that item's drawer over whichever tab is showing.
 const PAGE = 48;
@@ -20,7 +21,7 @@ export function Wardrobe() {
   const qc = useQueryClient();
   const facets = useFacets();
   const waiting = usePendingCount().data?.pending ?? 0;
-  const [tab, setTab] = useState<string | null>('items');
+  const [tab, setTab] = useState<string | null>('stats');
   const [search, setSearch] = useState('');
   const [term] = useDebouncedValue(search, 250);
   const [category, setCategory] = useState<string | null>(null);
@@ -52,6 +53,18 @@ export function Wardrobe() {
   const all = items.data?.pages.flatMap((p) => p.items) ?? [];
   const total = items.data?.pages[0]?.total ?? 0;
 
+  // From the Stats tab: open Items with exactly that filter.
+  const showItems = (f: StatsFilter) => {
+    setSearch(f.q ?? '');
+    setCategory(f.category ?? null);
+    setColour(f.colour ?? null);
+    setOccasion(f.occasion ?? null);
+    setMissing(f.missing ?? null);
+    setNeverWorn(Boolean(f.neverWorn));
+    setStatus('active');
+    setTab('items');
+  };
+
   return (
     <Stack gap="md">
       <Group justify="space-between" align="flex-end">
@@ -64,10 +77,15 @@ export function Wardrobe() {
 
       <Tabs value={oid ? 'outfits' : tab} onChange={(v) => { setTab(v); if (oid) navigate('/wardrobe'); }}>
         <Tabs.List>
+          <Tabs.Tab value="stats">Stats</Tabs.Tab>
           <Tabs.Tab value="items">Items</Tabs.Tab>
           <Tabs.Tab value="outfits">Outfits</Tabs.Tab>
           <Tabs.Tab value="suggestions" rightSection={waiting ? <Badge size="sm" circle={waiting < 10} color="yellow" variant="filled">{waiting}</Badge> : null}>Suggestions</Tabs.Tab>
         </Tabs.List>
+
+        <Tabs.Panel value="stats" pt="md">
+          <StatsTab onFilter={showItems} onOpenItem={(itemId) => navigate(`/wardrobe/${itemId}`)} />
+        </Tabs.Panel>
 
         <Tabs.Panel value="items" pt="md">
           <Stack gap="md">

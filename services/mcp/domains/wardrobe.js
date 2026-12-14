@@ -43,6 +43,7 @@ module.exports = {
     actions: {
         list: { scope: 'wardrobe:read', describe: `list: items by name (status = ${wardrobe.STATUSES.join(' or ')} or all, default active; category; colour; occasion; never_worn = true for items never worn; missing = brand, size, price or fabrics, only items lacking it; q = words in name, tags or notes; since = ISO time, only items changed after it; limit 1-${LIST_MAX}, default 50)` },
         get: { scope: 'wardrobe:read', describe: 'get: one item (id) with the outfits it is in and has_photo (true when it has a photo; the photo itself comes from view)' },
+        stats: { scope: 'wardrobe:read', describe: 'stats: a summary of the wardrobe: totals, breakdowns by category, colour, occasion, brand, fabric, size and tag (built from the values that exist), most worn and never worn items, wears per month, how many items lack a brand, size, price or fabric, and spend (total, average, best cost per wear). Active items unless noted' },
         outfits: { scope: 'wardrobe:read', describe: 'outfits: outfits by name (q = words in name or notes; limit 1-200, default 50)' },
         outfit: { scope: 'wardrobe:read', describe: 'outfit: one outfit (id) with its items' },
         collage: { scope: 'wardrobe:read', describe: 'collage: an outfit drawn as one picture from its items\' current photos (id = the outfit id; optional width, 200 to 1000): the image itself comes back (WebP)' },
@@ -138,6 +139,8 @@ module.exports = {
         const need = (v, what) => { if (v == null || v === '') throw new ToolError('bad_request', `The ${action} action needs ${what}.`); return v; };
         const actor = key.name;
         switch (action) {
+            case 'stats':
+                return wardrobe.insights(db);
             case 'set_photo': {
                 const id = need(args.id, 'an item id');
                 guard(() => wardrobe.getItem(db, id));

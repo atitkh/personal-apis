@@ -472,6 +472,80 @@ function facets(db) {
     return { categories, colours: valueCounts(db, 'colours'), occasions: valueCounts(db, 'occasions'), tags: valueCounts(db, 'tags'), missing };
 }
 
+// ---------- insights: what the wardrobe holds, worked out from the data itself ----------
+// Breakdowns are built from the values that exist, so a new category, brand or tag appears without any change here.
+const BREAKDOWNS = [
+    { field: 'category', label: 'Category', kind: 'scalar' },
+    { field: 'colours', label: 'Colour', kind: 'list' },
+    { field: 'occasions', label: 'Occasion', kind: 'list' },
+    { field: 'brand', label: 'Brand', kind: 'scalar' },
+    { field: 'fabrics', label: 'Fabric', kind: 'list' },
+    { field: 'size', label: 'Size', kind: 'scalar' },
+    { field: 'tags', label: 'Tag', kind: 'list' },
+];
+const TOP_VALUES = 12;
+const TOP_ITEMS = 8;
+const MONTHS = 12;
+
+function breakdown(db, b) {
+    const rows = b.kind === 'list'
+        ? db.prepare(`SELECT MIN(trim(value)) AS name, COUNT(DISTINCT wardrobe_items.id) AS count FROM wardrobe_items, json_each(wardrobe_items.${b.field})
+            WHERE status = 'active' AND trim(value) <> '' GROUP BY lower(trim(value)) ORDER BY count DESC, lower(trim(value))`).all()
+        : db.prepare(`SELECT MIN(trim(${b.field})) AS name, COUNT(*) AS count FROM wardrobe_items
+            WHERE status = 'active' AND ${b.field} IS NOT NULL AND trim(${b.field}) <> '' GROUP BY lower(trim(${b.field})) ORDER BY count DESC, lower(trim(${b.field}))`).all();
+    if (!rows.length) return null;
+    const shown = rows.slice(0, TOP_VALUES);
+    const other = rows.slice(TOP_VALUES).reduce((n, r) => n + r.count, 0);
+    return { field: b.field, label: b.label, distinct: rows.length, values: shown, other_items: other };
+}
+
+// A summary of the whole wardrobe for the dashboard and for agents: totals, adaptive breakdowns, wear, gaps and spend.
+// Counts cover active items unless a name says otherwise.
+function insights(db, { now } = {}) {
+    const n = (sql, ...a) => db.prepare(sql).get(...a).n;
+    const active = n("SELECT COUNT(*) n FROM wardrobe_items WHERE status = 'active'");
+    const light = (r) => ({ id: r.id, name: r.name, category: r.category, photo: r.photo, worn_count: r.worn_count, last_worn_on: r.last_worn_on });
+    const itemCols = 'id, name, category, photo, worn_count, last_worn_on';
+
+    const today = new Date(now || Date.now());
+    const months = [];
+    for (let i = MONTHS - 1; i >= 0; i--) {
+        const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - i, 1));
+        months.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
+    }
+    const perMonth = new Map(db.prepare("SELECT substr(worn_on, 1, 7) AS m, COUNT(*) AS c FROM wardrobe_wear WHERE substr(worn_on, 1, 7) >= ? GROUP BY m").all(months[0]).map((r) => [r.m, r.c]));
+
+    const missing = {};
+    for (const [field, cond] of Object.entries(MISSING)) missing[field] = n(`SELECT COUNT(*) n FROM wardrobe_items WHERE status = 'active' AND ${cond}`);
+
+    const priced = db.prepare("SELECT COUNT(*) AS items, COALESCE(SUM(price), 0) AS total FROM wardrobe_items WHERE status = 'active' AND price IS NOT NULL AND price > 0").get();
+    const perWear = db.prepare(`SELECT ${itemCols}, price, ROUND(price * 1.0 / worn_count, 2) AS cost_per_wear FROM wardrobe_items
+        WHERE status = 'active' AND price > 0 AND worn_count > 0 ORDER BY cost_per_wear ASC, id LIMIT ?`).all(TOP_ITEMS);
+
+    return {
+        totals: {
+            active,
+            retired: n("SELECT COUNT(*) n FROM wardrobe_items WHERE status = 'retired'"),
+            outfits: n('SELECT COUNT(*) n FROM wardrobe_outfits'),
+            never_worn: n("SELECT COUNT(*) n FROM wardrobe_items WHERE status = 'active' AND worn_count = 0"),
+            with_photo: n("SELECT COUNT(*) n FROM wardrobe_items WHERE status = 'active' AND photo IS NOT NULL"),
+            wears: n('SELECT COUNT(*) n FROM wardrobe_wear'),
+        },
+        breakdowns: BREAKDOWNS.map((b) => breakdown(db, b)).filter(Boolean),
+        most_worn: db.prepare(`SELECT ${itemCols} FROM wardrobe_items WHERE status = 'active' AND worn_count > 0 ORDER BY worn_count DESC, last_worn_on DESC, id LIMIT ?`).all(TOP_ITEMS).map(light),
+        never_worn_items: db.prepare(`SELECT ${itemCols} FROM wardrobe_items WHERE status = 'active' AND worn_count = 0 ORDER BY created_at, id LIMIT ?`).all(TOP_ITEMS).map(light),
+        most_worn_outfits: db.prepare('SELECT id, name, worn_count, last_worn_on FROM wardrobe_outfits WHERE worn_count > 0 ORDER BY worn_count DESC, last_worn_on DESC, id LIMIT 5').all(),
+        wears_by_month: months.map((m) => ({ month: m, wears: perMonth.get(m) || 0 })),
+        gaps: { of: active, missing },
+        spend: {
+            priced_items: priced.items,
+            total: Math.round(priced.total * 100) / 100,
+            average: priced.items ? Math.round((priced.total / priced.items) * 100) / 100 : null,
+            best_cost_per_wear: perWear.map((r) => ({ ...light(r), price: r.price, cost_per_wear: r.cost_per_wear })),
+        },
+    };
+}
+
 // The latest wears of one item, newest first: its own wears, and the wears of each outfit it is in.
 function wearLog(db, itemId, limit = 30) {
     return db.prepare(`SELECT id, worn_on, item_id, outfit_id, note, created_at FROM wardrobe_wear
@@ -510,5 +584,5 @@ function stats(db) {
 module.exports = {
     WardrobeError, STATUSES, EDITABLE, OUTFIT_ITEMS_MAX,
     createItem, updateItem, getItem, listItems, countItems, retireItem, restoreItem,
-    deleteItem, deleteOutfit, countOutfits, createOutfit, setOutfitItems, setOutfitLayout, editOutfit, getOutfit, listOutfits, logWear, wearLog, facets, stats,
+    deleteItem, deleteOutfit, insights, countOutfits, createOutfit, setOutfitItems, setOutfitLayout, editOutfit, getOutfit, listOutfits, logWear, wearLog, facets, stats,
 };
