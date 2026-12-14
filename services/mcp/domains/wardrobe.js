@@ -1,12 +1,13 @@
 // MCP tool `wardrobe`: the clothes Atit owns, the outfits he puts together and the days he wears them. services/wardrobe.js does the
 // work and services/wardrobePhotos.js holds the photos. `get` says whether an item has a photo (has_photo) and never returns the photo
-// bytes; `view` returns the photo as an image. No delete and no photo upload over MCP (later).
+// bytes; `view` returns the photo as an image. No delete. set_photo hands out a one-time upload link (like paper_files upload_url).
 const fs = require('fs');
 const pictureLinks = require('../../pictureLinks');
 const proposals = require('../../wardrobeProposals');
 const wardrobeCollage = require('../../wardrobeCollage');
 const wardrobe = require('../../wardrobe');
 const wardrobePhotos = require('../../wardrobePhotos');
+const uploadLinks = require('../../uploadLinks');
 const { ToolError, changedSince, sinceShape, DATA_NOTE } = require('../util');
 
 const LIST_MAX = 200;
@@ -48,6 +49,7 @@ module.exports = {
         view: { scope: 'wardrobe:read', describe: 'view: an item photo (id): the image itself comes back (WebP). It fails when the item has no photo' },
         add: { scope: 'wardrobe:agent-write', write: true, describe: 'add: file a new active item (name; optional category, colours, occasions, fabrics, tags, size, brand, price, notes)' },
         edit: { scope: 'wardrobe:agent-write', write: true, describe: 'edit: change fields of an item (id; any of name, category, colours, occasions, fabrics, tags, size, brand, price, notes). Each change is kept as a revision' },
+        set_photo: { scope: 'wardrobe:agent-write', write: true, describe: 'set_photo: get a one-time link to upload an item photo without sending the bytes through a tool call (id = the item; remove_background default true: the background is removed and only the garment kept, and the original is used when that service is down). Send the file with the curl in the answer, then check it with view' },
         retire: { scope: 'wardrobe:agent-write', write: true, describe: 'retire: take an item out of the default list (id; optional note = why). Nothing is deleted' },
         restore: { scope: 'wardrobe:agent-write', write: true, describe: 'restore: put a retired item back on the default list (id; optional note)' },
         add_outfit: { scope: 'wardrobe:agent-write', write: true, describe: 'add_outfit: create an outfit (name; optional notes; items = a list of item ids)' },
@@ -75,7 +77,7 @@ module.exports = {
             shape.q = z.string().max(200).optional().describe('list, outfits: words to look for');
             shape.limit = z.number().int().min(1).max(LIST_MAX).optional().describe(`list, outfits: how many (1-${LIST_MAX})`);
         }
-        if (has('get', 'outfit', 'proposals', 'view', 'edit', 'retire', 'restore', 'set_outfit_items', 'arrange', 'collage')) shape.id = z.number().int().positive().optional().describe('the item id, the outfit id for outfit and set_outfit_items, or the proposal id for proposals');
+        if (has('get', 'outfit', 'proposals', 'view', 'edit', 'retire', 'restore', 'set_outfit_items', 'arrange', 'collage', 'set_photo')) shape.id = z.number().int().positive().optional().describe('the item id, the outfit id for outfit and set_outfit_items, or the proposal id for proposals');
         if (has('add', 'edit')) {
             shape.name = z.string().max(120).optional().describe('add, edit: the item name');
             shape.category = z.string().max(40).optional().describe('add, edit: category, like jacket or shoes');
@@ -121,6 +123,7 @@ module.exports = {
                 copies: z.array(z.object({ x: z.number(), y: z.number(), w: z.number(), angle: z.number().optional(), z: z.number().int().optional(), flip: z.boolean().optional() })).max(5).optional(),
             })).max(wardrobe.OUTFIT_ITEMS_MAX).optional().describe('arrange: the places, one per item');
         }
+        if (has('set_photo')) shape.remove_background = z.boolean().optional().describe('set_photo: remove the background (default true); false keeps the photo as it is');
         if (has('retire', 'restore')) shape.note = z.string().max(200).optional().describe('retire, restore: why');
         if (has('wear')) {
             shape.item_id = z.number().int().positive().optional().describe('wear: the item worn (or use outfit_id)');
@@ -135,6 +138,15 @@ module.exports = {
         const need = (v, what) => { if (v == null || v === '') throw new ToolError('bad_request', `The ${action} action needs ${what}.`); return v; };
         const actor = key.name;
         switch (action) {
+            case 'set_photo': {
+                const id = need(args.id, 'an item id');
+                guard(() => wardrobe.getItem(db, id));
+                const l = uploadLinks.issuePhoto(key, { item_id: id, remove_background: args.remove_background });
+                const url = `${require('../../oauth').publicUrl() || 'http://localhost:3000'}/hub/upload`;
+                return { item_id: id, remove_background: args.remove_background !== false, expires_at: new Date(l.expires).toISOString(), max_mb: 15,
+                    curl: `curl -sS -X PUT -H 'X-Upload-Token: ${l.token}' -T '<your file>' '${url}'`,
+                    note: 'Replace <your file> with the local path (PNG, JPEG or WebP). The link works once and lasts 10 minutes; the answer is JSON. Then check the result with view.' };
+            }
             case 'list': {
                 const rows = guard(() => wardrobe.listItems(db, {
                     status: args.status,

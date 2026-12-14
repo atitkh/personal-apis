@@ -15,6 +15,8 @@ const wardrobe = require('../services/wardrobe');
 const wardrobePhotos = require('../services/wardrobePhotos');
 const { DATA_NOTE } = require('../services/mcp/util');
 const app = require('../app');
+const wardrobeBg = require('../services/wardrobeBg');
+const { HubError } = require('../services/errors');
 
 const keys = {};
 const make = (name, scopes) => { keys[name] = apiKeys.create(db.get(), { name, scopes: `${scopes}, overview:read, search:read` }).key; };
@@ -60,7 +62,7 @@ describe('scopes and modes', () => {
     test('write mode adds the write actions for a key with agent-write', async () => {
         domains.setMcpMode(db.get(), 'wardrobe', 'write', 'test');
         expect(await actionsOf('worker')).toEqual(['add', 'add_outfit', 'arrange', 'collage', 'edit', 'get', 'list', 'outfit', 'outfits',
-            'proposals', 'restore', 'retire', 'set_outfit_items', 'view', 'wear']);
+            'proposals', 'restore', 'retire', 'set_outfit_items', 'set_photo', 'view', 'wear']);
     });
 
     test('a key without wardrobe:read does not see the tool at all', async () => {
@@ -201,5 +203,55 @@ describe('proposals over MCP', () => {
         const r = await call('suggester3', { action: 'propose_outfit', items: [999999] });
         expect(r.isError).toBe(true);
         expect(count()).toBe(before);
+    });
+});
+
+describe('set_photo: a one-time upload link', () => {
+    const tokenOf = (curl) => /X-Upload-Token: ([\w-]+)'/.exec(curl)[1];
+    const put = (token, body) => request(app).put('/hub/upload').set('X-Upload-Token', token).set('Content-Type', 'application/octet-stream').send(body);
+    afterEach(() => jest.restoreAllMocks());
+
+    test('only write mode offers it, and it needs an existing item', async () => {
+        expect(await actionsOf('worker')).not.toContain('set_photo');
+        domains.setMcpMode(db.get(), 'wardrobe', 'write', 'test');
+        expect(await actionsOf('worker')).toContain('set_photo');
+        expect(await actionsOf('reader')).not.toContain('set_photo');
+        expect(errOf(await call('worker', { action: 'set_photo', id: 999999 })).error).toBe('not_found');
+    });
+
+    test('the link stores the cut-out once, and a second use is refused', async () => {
+        domains.setMcpMode(db.get(), 'wardrobe', 'write', 'test');
+        const item = wardrobe.createItem(db.get(), { name: 'Photo test tee', category: 'top' }, 'seed').id;
+        const cut = await sharp({ create: { width: 40, height: 40, channels: 4, background: { r: 5, g: 5, b: 5, alpha: 1 } } }).png().toBuffer();
+        const spy = jest.spyOn(wardrobeBg, 'removeBackground').mockResolvedValue(cut);
+        const link = jsonOf(await call('worker', { action: 'set_photo', id: item }));
+        expect(link.remove_background).toBe(true);
+        const token = tokenOf(link.curl);
+        const photo = await sharp({ create: { width: 80, height: 60, channels: 3, background: '#888' } }).jpeg().toBuffer();
+        const done = await put(token, photo).expect(201);
+        expect(done.body).toMatchObject({ item_id: item, background_removed: true });
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(jsonOf(await call('reader', { action: 'get', id: item })).has_photo).toBe(true);
+        await put(token, photo).expect(401);
+    });
+
+    test('remove_background false keeps the original, and a down service falls back to it', async () => {
+        domains.setMcpMode(db.get(), 'wardrobe', 'write', 'test');
+        const item = wardrobe.createItem(db.get(), { name: 'Photo test jeans', category: 'trousers' }, 'seed').id;
+        const spy = jest.spyOn(wardrobeBg, 'removeBackground').mockRejectedValue(new HubError(503, 'bg_unavailable', 'down'));
+        const photo = await sharp({ create: { width: 80, height: 60, channels: 3, background: '#888' } }).jpeg().toBuffer();
+        const raw = jsonOf(await call('worker', { action: 'set_photo', id: item, remove_background: false }));
+        expect((await put(tokenOf(raw.curl), photo).expect(201)).body.background_removed).toBe(false);
+        expect(spy).not.toHaveBeenCalled();
+        const down = jsonOf(await call('worker', { action: 'set_photo', id: item }));
+        expect((await put(tokenOf(down.curl), photo).expect(201)).body.background_removed).toBe(false);
+        expect(spy).toHaveBeenCalledTimes(1);
+    });
+
+    test('a file that is not a picture is refused', async () => {
+        domains.setMcpMode(db.get(), 'wardrobe', 'write', 'test');
+        const item = wardrobe.createItem(db.get(), { name: 'Photo test cap', category: 'hat' }, 'seed').id;
+        const link = jsonOf(await call('worker', { action: 'set_photo', id: item, remove_background: false }));
+        await put(tokenOf(link.curl), Buffer.from('not a picture')).expect(400);
     });
 });

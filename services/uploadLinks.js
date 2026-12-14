@@ -56,6 +56,16 @@ function issue(key, { slug, path: to, description, overwrite }) {
     return { token, expires, path: t.area === 'docs' ? DOCS + t.name : t.sub };
 }
 
+// A link for one wardrobe item's photo: the file arrives at /hub/upload like a paper file does. Bound to the item and the key.
+function issuePhoto(key, { item_id, remove_background }) {
+    purge();
+    if (pending.size >= PENDING_MAX) throw bad('busy', 'Too many unused upload links. Wait a few minutes.', 429);
+    const token = crypto.randomBytes(32).toString('base64url');
+    const expires = Date.now() + TTL_MS;
+    pending.set(hash(token), { kind: 'wardrobe_photo', item_id, remove_background: remove_background !== false, expires, key: { id: key.id, name: key.name } });
+    return { token, expires };
+}
+
 // Takes the link (it cannot be used again), or null.
 function consume(token) {
     purge();
@@ -98,4 +108,4 @@ async function store(cfg, base, grant, buf, author) {
     });
 }
 
-module.exports = { issue, consume, currentKey, store, target, FILE_MAX, TTL_MS };
+module.exports = { issue, issuePhoto, consume, currentKey, store, target, FILE_MAX, TTL_MS };

@@ -8,6 +8,9 @@ const links = require('../../services/uploadLinks');
 const registry = require('../../services/mcp/registry');
 const papers = require('../../services/papers');
 const papersGit = require('../../services/papersGit');
+const wardrobePhotos = require('../../services/wardrobePhotos');
+const wardrobeBg = require('../../services/wardrobeBg');
+const { HubError } = require('../../services/errors');
 
 const router = express.Router();
 router.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false }));
@@ -21,15 +24,26 @@ router.put('/', (req, res) => {
     if (!grant) return fail(res, 401, 'bad_link', 'This upload link is unknown, used or expired. Ask for a new one (paper_files upload_url).');
     const conn = db.get();
     const key = links.currentKey(conn, grant.key);
-    const def = registry.TOOLS.find((t) => t.domain === 'papers' && t.actions.upload_url);
-    if (!key || !registry.visibleActions(conn, def, key).includes('upload_url')) return fail(res, 403, 'not_allowed', 'The key that asked for this link may no longer upload.');
+    const photo = grant.kind === 'wardrobe_photo';
+    const def = photo ? registry.TOOLS.find((t) => t.domain === 'wardrobe' && t.actions.set_photo) : registry.TOOLS.find((t) => t.domain === 'papers' && t.actions.upload_url);
+    if (!key || !def || !registry.visibleActions(conn, def, key).includes(photo ? 'set_photo' : 'upload_url')) return fail(res, 403, 'not_allowed', 'The key that asked for this link may no longer upload.');
     raw(req, res, async (err) => {
         const log = (ok, error) => {
-            try { audit.recordKey(db.get(), key, 'mcp_call', { key: key.name, tool: 'paper_files', action: 'upload', ok, ...(error ? { error } : {}) }, req.ip); } catch (e) { console.error('upload audit failed:', e.message); }
+            try { audit.recordKey(db.get(), key, 'mcp_call', { key: key.name, tool: photo ? 'wardrobe' : 'paper_files', action: photo ? 'set_photo' : 'upload', ok, ...(error ? { error } : {}) }, req.ip); } catch (e) { console.error('upload audit failed:', e.message); }
         };
         try {
             if (err) { log(false, 'too_large'); return fail(res, err.status || 400, 'too_large', 'A file may be at most 25 MB.'); }
             if (!Buffer.isBuffer(req.body)) { log(false, 'bad_request'); return fail(res, 400, 'bad_request', 'Send the file itself as the body: curl -T <file>.'); }
+            if (photo) {
+                let image = req.body;
+                let removed = false;
+                if (grant.remove_background) {
+                    try { image = await wardrobeBg.removeBackground(req.body); removed = true; } catch (e) { if (!(e instanceof HubError) || e.status === 400) throw e; }
+                }
+                const out = await wardrobePhotos.store(db.get(), grant.item_id, image, key.name);
+                log(true);
+                return res.status(201).json({ item_id: grant.item_id, photo: out.name, background_removed: removed, note: 'Check it with the wardrobe view action. To redo it without background removal, ask for a new link with remove_background: false.' });
+            }
             const cfg = papersGit.config(db.get());
             const slug = papers.need(db.get(), grant.slug).slug;
             const out = await links.store(cfg, papersGit.paperDir(cfg, slug), grant, req.body, key.name);
