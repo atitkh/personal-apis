@@ -76,3 +76,5 @@ body { background: var(--app-bg); }
 .wardrobe-pick:hover { color: var(--mantine-color-brand-6); }
 .wardrobe-swatch { border-radius: var(--mantine-radius-md); padding: 4px 0; }
 .wardrobe-swatch:hover { background: var(--mantine-color-default-hover); }
+.wardrobe-row { display: block; width: 100%; padding: 6px 8px; margin: 0 -8px; border-radius: var(--mantine-radius-md); }
+.wardrobe-row:hover { background: var(--mantine-color-default-hover); }

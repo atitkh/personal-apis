@@ -189,7 +189,7 @@ function Health({ d, onFilter }: { d: Insights; onFilter: (f: StatsFilter) => vo
   );
 }
 
-export function StatsTab({ onFilter, onOpenItem }: { onFilter: (f: StatsFilter) => void; onOpenItem: (id: number) => void }) {
+export function StatsTab({ onFilter, onOpenItem, onOpenOutfit }: { onFilter: (f: StatsFilter) => void; onOpenItem: (id: number) => void; onOpenOutfit: (id: number) => void }) {
   const q = useQuery({ queryKey: ['wardrobe', 'insights'], queryFn: () => api<Insights>('/wardrobe/insights') });
   if (q.isPending) return <Group justify="center" p="xl"><Loader size="sm" /></Group>;
   if (q.isError) return <Alert color="red">{errorText(q.error)}</Alert>;
@@ -269,15 +269,17 @@ export function StatsTab({ onFilter, onOpenItem }: { onFilter: (f: StatsFilter) 
 
       {d.most_worn_outfits.length > 0 && (
         <SectionCard title="Most worn outfits">
-          <Stack gap={8}>
+          <Stack gap={4}>
             {d.most_worn_outfits.map((o, n) => (
-              <Group key={o.id} justify="space-between" wrap="nowrap">
-                <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
-                  <Badge variant="light" circle>{n + 1}</Badge>
-                  <Text size="sm" fw={500} truncate>{o.name || `Outfit ${o.id}`}</Text>
+              <UnstyledButton key={o.id} onClick={() => onOpenOutfit(o.id)} className="wardrobe-row">
+                <Group justify="space-between" wrap="nowrap">
+                  <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
+                    <Badge variant="light" circle>{n + 1}</Badge>
+                    <Text size="sm" fw={500} truncate>{o.name || `Outfit ${o.id}`}</Text>
+                  </Group>
+                  <Text size="sm" c="dimmed">{o.worn_count}×{o.last_worn_on ? ` · ${o.last_worn_on}` : ''}</Text>
                 </Group>
-                <Text size="sm" c="dimmed">{o.worn_count}×{o.last_worn_on ? ` · ${o.last_worn_on}` : ''}</Text>
-              </Group>
+              </UnstyledButton>
             ))}
           </Stack>
         </SectionCard>

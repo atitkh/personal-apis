@@ -84,7 +84,7 @@ export function Wardrobe() {
         </Tabs.List>
 
         <Tabs.Panel value="stats" pt="md">
-          <StatsTab onFilter={showItems} onOpenItem={(itemId) => navigate(`/wardrobe/${itemId}`)} />
+          <StatsTab onFilter={showItems} onOpenItem={(itemId) => navigate(`/wardrobe/${itemId}`)} onOpenOutfit={(outfitId) => navigate(`/wardrobe/outfit/${outfitId}`)} />
         </Tabs.Panel>
 
         <Tabs.Panel value="items" pt="md">
