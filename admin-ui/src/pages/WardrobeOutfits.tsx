@@ -136,6 +136,7 @@ function OutfitBody({ outfit, onOpenItem, onOpenOutfit, photos, onDeleted }: { o
   const choices = (allItems.data?.items ?? [])
     .filter((i) => i.status === 'active' && !memberIds.includes(i.id))
     .map((i) => ({ value: String(i.id), label: i.name }));
+  const info = new Map((allItems.data?.items ?? []).map((i) => [String(i.id), i] as const));
 
   return (
     <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xl" verticalSpacing="lg">
@@ -185,11 +186,31 @@ function OutfitBody({ outfit, onOpenItem, onOpenOutfit, photos, onDeleted }: { o
 
       <Select
         label="Add an item"
-        placeholder="Search by name"
+        placeholder="Search by name, category or colour"
         searchable
         clearable
         nothingFoundMessage="No such item"
         data={choices}
+        maxDropdownHeight={360}
+        filter={({ options, search }) => {
+          const q = search.trim().toLowerCase();
+          return (options as { value: string; label: string }[]).filter((o) => {
+            const it = info.get(o.value);
+            return !q || o.label.toLowerCase().includes(q) || (it?.category ?? '').toLowerCase().includes(q) || (it?.colours ?? []).some((c) => c.toLowerCase().includes(q));
+          });
+        }}
+        renderOption={({ option }) => {
+          const it = info.get(option.value);
+          return (
+            <Group gap="sm" wrap="nowrap" style={{ width: '100%' }}>
+              <Box w={44} style={{ flex: 'none' }}><Photo name={it?.photo ?? null} alt={option.label} h={44} /></Box>
+              <Box style={{ minWidth: 0 }}>
+                <Text size="sm" fw={500} lineClamp={1}>{option.label}</Text>
+                <Text size="xs" c="dimmed" lineClamp={1}>{[it?.category, (it?.colours ?? []).slice(0, 2).join(', ')].filter(Boolean).join(' · ') || 'No category'}</Text>
+              </Box>
+            </Group>
+          );
+        }}
         value={pick}
         onChange={(v) => {
           setPick(null);
