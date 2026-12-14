@@ -82,3 +82,4 @@ body { background: var(--app-bg); }
 .deadline-card:hover { border-color: var(--mantine-color-brand-5); box-shadow: var(--mantine-shadow-md); }
 .place-card:hover { border-color: var(--mantine-color-brand-5); box-shadow: var(--mantine-shadow-md); }
 .trip-card:hover { border-color: var(--mantine-color-brand-5); box-shadow: var(--mantine-shadow-md); }
+.flight-pass:hover { border-color: var(--mantine-color-brand-5); box-shadow: var(--mantine-shadow-md); }

@@ -1,7 +1,7 @@
-import { Alert, Badge, Button, Card, Drawer, Group, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Table, Text, TextInput } from '@mantine/core';
-import { IconClockHour4, IconPlane, IconPlaneDeparture, IconPlus, IconRoute, IconSearch, IconWorld } from '@tabler/icons-react';
+import { Alert, Badge, Box, Button, Card, Group, Progress, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Table, Text, TextInput } from '@mantine/core';
+import { IconClockHour4, IconPlane, IconPlaneDeparture, IconPlus, IconRoute, IconSearch, IconTable, IconTicket, IconWorld } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, ReactNode, Suspense, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Linked } from '../components/notes';
 import { api, ApiError } from '../api';
@@ -9,7 +9,7 @@ import { AirportInput } from '../components/fields';
 import { Field, RecordForm, valuesOf } from '../components/fields';
 import { Ask, ConfirmModal, DeleteModal, Doomed,  Revision, useAct, HistoryCompare } from '../components/records';
 import type { MapView } from './FlightMap';
-import { guard } from '../components/dirty';
+import { DetailModal } from '../components/DetailModal';
 import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui';
 
 export interface Flight {
@@ -115,6 +115,82 @@ function DupNotice({ id, onOpen }: { id: number; onOpen: (id: number) => void })
   return <Alert color="yellow" title="Already in your flights">This flight matches one you already have. <Button variant="subtle" size="compact-sm" onClick={() => onOpen(id)}>Open it</Button></Alert>;
 }
 
+// ---------- boarding-pass cards ----------
+const STATUS_COLOR: Record<string, string> = { scheduled: 'blue', completed: 'gray', cancelled: 'red' };
+const hhmm = (v?: string | null) => (v ? String(v).replace('T', ' ').slice(11, 16) : '');
+const dayLabel = (d: string) => { try { return new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); } catch { return d; } };
+const today = () => new Date().toLocaleDateString('en-CA');
+const distanceText = (f: Flight, unit: string) => (f.distance_km != null ? `${num(unit === 'mi' ? f.distance_km / 1.609344 : f.distance_km)} ${unit}` : '');
+
+// One flight drawn like a boarding pass: big airport codes with a plane between them, times, and a perforated stub with the date.
+// `actions` replaces the click-to-open when the card holds buttons (found flights).
+function Pass({ f, unit, onOpen, actions, note }: { f: Flight; unit: string; onOpen?: () => void; actions?: ReactNode; note?: string }) {
+  const color = STATUS_COLOR[f.status] ?? 'gray';
+  const delay = typeof (f as { delay_min?: unknown }).delay_min === 'number' ? ((f as { delay_min?: number }).delay_min as number) : null;
+  const dep = hhmm(f.dep_local);
+  const arr = hhmm(f.arr_local);
+  return (
+    <Card padding={0} className="flight-pass" tabIndex={onOpen ? 0 : undefined} style={{ cursor: onOpen ? 'pointer' : undefined, opacity: f.status === 'cancelled' ? 0.7 : 1, overflow: 'hidden' }}
+      onClick={onOpen} onKeyDown={(e) => { if (onOpen && e.key === 'Enter') onOpen(); }}>
+      <Group wrap="nowrap" gap={0} align="stretch">
+        <Box p="md" style={{ flex: 1, minWidth: 0, borderLeft: `4px solid var(--mantine-color-${color}-6)` }}>
+          <Group justify="space-between" wrap="wrap" gap={4}>
+            <Text size="xs" fw={600} c="dimmed" tt="uppercase" lineClamp={1} style={{ flex: '1 1 110px', minWidth: 0 }}>{f.airline_name || f.airline_iata || 'Flight'}{flightName(f) !== 'Flight' ? ` · ${flightName(f)}` : ''}</Text>
+            <Group gap={6} wrap="nowrap" style={{ flex: 'none' }}>
+              {delay !== null && delay !== 0 && <Badge size="xs" color={delay >= 15 ? 'red' : delay > 0 ? 'yellow' : 'green'} variant="light">{delay > 0 ? `+${delay} min` : `${-delay} min early`}</Badge>}
+              <Badge size="xs" variant="light" color={color}>{f.status}</Badge>
+            </Group>
+          </Group>
+          <Group justify="space-between" wrap="nowrap" align="center" mt={6} gap="xs">
+            <Box>
+              <Text fz={30} fw={800} lh={1} ff="monospace">{f.origin_iata}</Text>
+              {dep && <Text size="xs" c="dimmed">{dep}</Text>}
+            </Box>
+            <Box style={{ flex: 1, minWidth: 40, display: 'flex', alignItems: 'center', gap: 4, color: 'var(--mantine-color-dimmed)' }}>
+              <Box style={{ flex: 1, borderTop: '2px dotted var(--mantine-color-default-border)' }} />
+              <IconPlane size={20} style={{ transform: 'rotate(90deg)' }} />
+              <Box style={{ flex: 1, borderTop: '2px dotted var(--mantine-color-default-border)' }} />
+            </Box>
+            <Box ta="right">
+              <Text fz={30} fw={800} lh={1} ff="monospace">{f.dest_iata}</Text>
+              {arr && <Text size="xs" c="dimmed">{arr}</Text>}
+            </Box>
+          </Group>
+          {(distanceText(f, unit) || f.aircraft_type || note) && (
+            <Text size="xs" c="dimmed" mt={6} lineClamp={1}>{[distanceText(f, unit), f.aircraft_type, note].filter(Boolean).join(' · ')}</Text>
+          )}
+          {actions && <Group gap="xs" mt="sm">{actions}</Group>}
+        </Box>
+        <Box p="md" w={{ base: 78, xs: 96 }} style={{ flex: 'none', borderLeft: '2px dashed var(--mantine-color-default-border)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
+          <Text size="xs" c="dimmed">{f.dep_local_date.slice(0, 4)}</Text>
+          <Text fw={700} lh={1.15} size="sm">{dayLabel(f.dep_local_date)}</Text>
+        </Box>
+      </Group>
+    </Card>
+  );
+}
+
+// Upcoming first (soonest on top), then the past by year, newest first.
+function FlightCards({ rows, unit, onOpen }: { rows: Flight[]; unit: string; onOpen: (f: Flight) => void }) {
+  const now = today();
+  const up = rows.filter((f) => f.status === 'scheduled' && f.dep_local_date >= now).sort((a, b) => a.dep_local_date.localeCompare(b.dep_local_date));
+  const past = rows.filter((f) => !up.includes(f)).sort((a, b) => b.dep_local_date.localeCompare(a.dep_local_date));
+  const years = [...new Set(past.map((f) => f.dep_local_date.slice(0, 4)))];
+  const groups: [string, Flight[]][] = [...(up.length ? [['Coming up', up] as [string, Flight[]]] : []), ...years.map((y) => [y, past.filter((f) => f.dep_local_date.startsWith(y))] as [string, Flight[]])];
+  return (
+    <Stack gap="lg">
+      {groups.map(([title, list]) => (
+        <Stack key={title} gap="xs">
+          <Group gap={8}><Text fw={600}>{title}</Text><Badge variant="light" color="gray" circle={list.length < 10}>{list.length}</Badge></Group>
+          <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
+            {list.map((f) => <Pass key={f.id} f={f} unit={unit} onOpen={() => onOpen(f)} />)}
+          </SimpleGrid>
+        </Stack>
+      ))}
+    </Stack>
+  );
+}
+
 export function FlightTable({ rows, unit, onOpen }: { rows: Flight[]; unit: string; onOpen: (f: Flight) => void }) {
   return (
     <Table.ScrollContainer minWidth={640}>
@@ -150,19 +226,29 @@ function Passport({ year, unit, onYear, airport, mapView, onMapView }: { year: s
     <Stack>
       <Select w={160} aria-label="Year" value={year || 'all'} allowDeselect={false} onChange={(v) => onYear(v && v !== 'all' ? v : '')}
         data={[{ value: 'all', label: 'All time' }, ...(all.data?.per_year ?? []).map((p) => ({ value: p.year, label: p.year })).reverse()]} />
-      {s.map && s.map.routes.length > 0 && <SectionCard title="Route map"><Suspense fallback={<Skeleton h={300} />}><FlightMap data={s.map} airport={airport} view={mapView} onView={onMapView} /></Suspense></SectionCard>}
       <SimpleGrid cols={{ base: 2, md: 4 }}>
         <StatCard label="Flights" value={num(s.flights)} detail={s.upcoming ? `${s.upcoming} coming up` : undefined} icon={IconPlane} />
         <StatCard label={unit === 'mi' ? 'Miles' : 'Kilometres'} value={num(unit === 'mi' ? s.distance_km / 1.609344 : s.distance_km)} detail={`${(s.distance_km / 40075).toFixed(2)} times around the Earth`} icon={IconRoute} />
         <StatCard label="Hours in the air" value={num(s.hours)} icon={IconClockHour4} />
         <StatCard label="Countries" value={num(s.countries)} detail={`${s.airports} airports, ${s.airlines} airlines`} icon={IconWorld} />
       </SimpleGrid>
+      {s.map && s.map.routes.length > 0 && <SectionCard title="Route map"><Suspense fallback={<Skeleton h={300} />}><FlightMap data={s.map} airport={airport} view={mapView} onView={onMapView} /></Suspense></SectionCard>}
       {d && d.measured > 0 && <Alert title="Punctuality">{Math.round((d.on_time_rate ?? 0) * ((d.on_time_rate ?? 0) <= 1 ? 100 : 1))}% on time, average delay {d.avg_delay_min} min, {d.late_count} late ({d.measured} of {d.of} measured).</Alert>}
       <SimpleGrid cols={{ base: 1, md: 2 }}>
         {([...tops, ['Per year', s.per_year.map((p) => ({ type: p.year, flights: p.flights })), (t: Top) => String(t.type)]] as typeof tops).map(([title, list, name]) => (
           <SectionCard key={title} title={title}>
-            {list.slice(0, title === 'Per year' ? 50 : 5).map((t) => <Group key={name(t)} justify="space-between"><Text size="sm">{name(t)}</Text><Text size="sm" c="dimmed">{t.flights ?? t.visits}</Text></Group>)}
-            {!list.length && <Text size="sm" c="dimmed">Nothing yet.</Text>}
+            <Stack gap={10}>
+              {list.slice(0, title === 'Per year' ? 50 : 5).map((t) => {
+                const top = Math.max(1, ...list.map((x) => x.flights ?? x.visits ?? 0));
+                return (
+                  <Box key={name(t)}>
+                    <Group justify="space-between" gap="xs" wrap="nowrap" mb={4}><Text size="sm" fw={500} truncate>{name(t)}</Text><Text size="sm" c="dimmed" fw={500}>{t.flights ?? t.visits}</Text></Group>
+                    <Progress value={((t.flights ?? t.visits ?? 0) / top) * 100} size="sm" />
+                  </Box>
+                );
+              })}
+              {!list.length && <Text size="sm" c="dimmed">Nothing yet.</Text>}
+            </Stack>
           </SectionCard>
         ))}
       </SimpleGrid>
@@ -188,20 +274,18 @@ function Found({ show, onShow, setAsk, onEdit }: { show: string; onShow: (s: str
           }, 'Found flights added') })}>Accept all shown ({waiting.length})</Button></Group> : null;
       })()}
       {!q.data.candidates.length && <EmptyState icon={IconPlaneDeparture}>No found flights here.</EmptyState>}
-      {q.data.candidates.map((c) => (
-        <Card key={c.id} withBorder>
-          <Group justify="space-between">
-            <div><Text fw={600}>{flightName(c)} {c.origin_iata} → {c.dest_iata}</Text><Text size="sm" c="dimmed">{c.dep_local_date} · {c.status}</Text></div>
-            {c.status !== 'accepted' && (
-              <Group gap="xs">
+      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
+        {q.data.candidates.map((c) => (
+          <Pass key={c.id} f={c} unit="mi" note={c.status !== 'pending' && c.status !== 'new' ? c.status : undefined}
+            actions={c.status !== 'accepted' ? (
+              <>
                 <Button size="xs" onClick={() => act(() => api(`/flights/candidates/${c.id}/accept`, post({})), `Flight ${c.label} added`)}>Accept</Button>
                 <Button size="xs" variant="light" onClick={() => onEdit(c)}>Edit and accept</Button>
                 {c.status !== 'dismissed' && <Button size="xs" variant="default" onClick={() => setAsk({ title: `Dismiss ${c.label}?`, body: 'It leaves the queue; if found again it is not filed twice.', confirm: 'Dismiss', run: () => act(() => api(`/flights/candidates/${c.id}/dismiss`, post()), 'Found flight dismissed') })}>Dismiss</Button>}
-              </Group>
-            )}
-          </Group>
-        </Card>
-      ))}
+              </>
+            ) : undefined} />
+        ))}
+      </SimpleGrid>
     </Stack>
   );
 }
@@ -224,6 +308,7 @@ export function Flights() {
   const [ask, setAsk] = useState<Ask | null>(null);
   const [doomed, setDoomed] = useState<Doomed | null>(null);
   const act = useAct('flights');
+  const [view, setView] = useState<'cards' | 'table'>('cards');
   const [dup, setDup] = useState(0);
   const [cand, setCand] = useState<Candidate | null>(null);
   const settings = useQuery({ queryKey: ['flights', 'settings'], queryFn: () => api<{ home_airport?: string | { iata?: string } | null }>('/flights/settings') });
@@ -269,13 +354,15 @@ export function Flights() {
             {choices('airport', 'Airport', all.flatMap((x) => [x.origin_iata, x.dest_iata]))}
             {choices('airline', 'Airline', all.map((x) => x.airline_iata))}
             {choices('status', 'Status', all.map((x) => x.status))}
+            <SegmentedControl size="xs" value={view} onChange={(v) => setView(v as 'cards' | 'table')} data={[{ value: 'cards', label: <Group gap={6} wrap="nowrap"><IconTicket size={14} />Cards</Group> }, { value: 'table', label: <Group gap={6} wrap="nowrap"><IconTable size={14} />Table</Group> }]} />
           </Group>
           {list.error ? <Alert color="red">{(list.error as Error).message}</Alert> : !list.data ? <Skeleton h={200} />
-            : shown.length ? <FlightTable rows={shown} unit={unit} onOpen={(x) => set({ id: String(x.id), new: '' })} /> : <EmptyState icon={IconPlane}>No flights match.</EmptyState>}
+            : shown.length ? (view === 'cards' ? <FlightCards rows={shown} unit={unit} onOpen={(x) => set({ id: String(x.id), new: '' })} /> : <FlightTable rows={shown} unit={unit} onOpen={(x) => set({ id: String(x.id), new: '' })} />) : <EmptyState icon={IconPlane}>No flights match.</EmptyState>}
           {list.data && list.data.total > all.length && <Text size="xs" c="dimmed">Showing {all.length} of {list.data.total}.</Text>}
         </Card>
       )}
-      <Drawer opened={adding || !!openId || !!cand} onClose={() => guard(close)} position="right" size="lg" title={cand ? `Check before adding: ${cand.label}` : adding ? 'Add flight' : f ? `${flightName(f)} ${f.origin_iata} → ${f.dest_iata}` : 'Flight'}>
+      {(adding || !!openId || !!cand) && (
+        <DetailModal onClose={close} title={cand ? `Check before adding: ${cand.label}` : adding ? 'Add flight' : f ? `${flightName(f)} ${f.origin_iata} → ${f.dest_iata}` : 'Flight'} size={cand || adding ? 'min(640px, 94vw)' : 'min(1040px, 94vw)'}>
         {cand ? (
           <Stack>
             {dup > 0 && <DupNotice id={dup} onOpen={openDup} />}
@@ -289,16 +376,23 @@ export function Flights() {
             <RecordForm key="new" fields={fields} initial={{ status: 'auto' }} submit="Add flight" onSave={(c) => act(() => guarded(async () => { await api('/flights', { method: 'POST', body: body(c) }); close(); }), 'Flight added')} />
           </Stack>
         ) : item.error ? <Alert color="red">{(item.error as Error).message}</Alert> : !f ? <Skeleton h={300} /> : (
-          <Stack>
-            <LiveBlock f={f} setAsk={setAsk} act={act} />
+          <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xl" verticalSpacing="lg">
+            <Stack gap="md">
+              <Pass f={f} unit={unit} />
+              <LiveBlock f={f} setAsk={setAsk} act={act} />
+            </Stack>
+            <Stack gap="md">
             <RecordForm key={`${f.id}-${f.rev}`} fields={fields} initial={{ ...formValues(f), trip_id: String(f.trip_id ?? '') }} submit="Save"
               onSave={(c) => act(() => api(`/flights/${f.id}`, { method: 'PATCH', body: body(c) }), 'Flight saved')} />
             <Linked domain="flights" id={f.id} />
             <HistoryCompare path={`/flights/${f.id}`} current={f} history={f.history ?? []} onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'The flight goes back to how it was then, as a new revision.', confirm: 'Restore', run: () => act(() => api(`/flights/${f.id}/restore`, post({ rev })), 'Restored') })} />
             <Button color="red" variant="subtle" onClick={() => setDoomed({ path: `/flights/${f.id}`, title: `Delete ${flightName(f)}?`, goes: ['This flight and its history'], after: close })}>Delete permanently</Button>
-          </Stack>
+            </Stack>
+          </SimpleGrid>
         )}
-      </Drawer>
+
+        </DetailModal>
+      )}
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
       <DeleteModal doomed={doomed} queryKey="flights" onClose={() => setDoomed(null)} />
     </Stack>
