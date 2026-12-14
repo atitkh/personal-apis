@@ -7,6 +7,8 @@ import { api } from '../api';
 import { useDirtyGuard } from '../components/dirty';
 
 const TYPES = ['note', 'decision', 'shipped', 'blocker'];
+// The log shows the newest few; the rest load on request.
+const PAGE = 5;
 const COLORS: Record<string, string> = { note: 'gray', decision: 'blue', shipped: 'teal', blocker: 'red' };
 const ICONS: Record<string, Icon> = { note: IconNote, decision: IconCompass, shipped: IconRocket, blocker: IconAlertTriangle };
 const ago = (iso: string) => {
@@ -42,7 +44,7 @@ export function ProjectLog({ slug, domain = 'projects' }: { slug: string; domain
   const log = useInfiniteQuery({
     queryKey: [domain, 'log', slug, filter],
     initialPageParam: null as number | null,
-    queryFn: ({ pageParam }) => api<LogPage>(`${base}?limit=20${filter ? `&type=${filter}` : ''}${pageParam ? `&before=${pageParam}` : ''}`),
+    queryFn: ({ pageParam }) => api<LogPage>(`${base}?limit=${PAGE}${filter ? `&type=${filter}` : ''}${pageParam ? `&before=${pageParam}` : ''}`),
     getNextPageParam: (last) => last.next_before,
   });
 
@@ -101,7 +103,7 @@ export function ProjectLog({ slug, domain = 'projects' }: { slug: string; domain
             })}
           </Timeline>
         )}
-        {log.hasNextPage && <Button variant="subtle" loading={log.isFetchingNextPage} onClick={() => log.fetchNextPage()}>Older entries</Button>}
+        {log.hasNextPage && <Button variant="subtle" loading={log.isFetchingNextPage} onClick={() => log.fetchNextPage()}>Load older entries</Button>}
       </Stack>
     </Card>
   );
