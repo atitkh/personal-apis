@@ -383,7 +383,7 @@ function deleteItem(db, id) {
         if (wears > 0 || row.worn_count > 0) throw bad('has_history', 'This item has been worn, so it stays (retired) to keep the wear history.', 409);
         const inOutfits = db.prepare('SELECT count(*) n FROM wardrobe_outfit_items WHERE item_id = ?').get(row.id).n;
         if (inOutfits > 0) throw bad('in_outfits', `This item is in ${inOutfits} outfit${inOutfits === 1 ? '' : 's'}. Take it out of them first.`, 409);
-        const pending = db.prepare("SELECT count(*) n FROM wardrobe_proposals WHERE item_id = ? AND status = 'pending'").get(row.id).n;
+        const pending = db.prepare("SELECT count(*) n FROM wardrobe_proposals WHERE item_id = ? AND status = 'pending' AND kind <> 'delete_item'").get(row.id).n;
         if (pending > 0) throw bad('has_proposals', 'There is a suggestion waiting for this item. Decide it first.', 409);
         db.prepare('DELETE FROM wardrobe_items WHERE id = ?').run(row.id);
         return { id: row.id, photo: row.photo || null };
@@ -556,12 +556,16 @@ function wearLog(db, itemId, limit = 30) {
 // Changes an outfit's name and/or its items. An absent key keeps its value; a bad item id changes nothing.
 function editOutfit(db, id, input) {
     const given = input || {};
-    if (given.name === undefined && given.items === undefined) throw bad('bad_request', 'Send at least one of: name, items.');
+    if (given.name === undefined && given.items === undefined && given.notes === undefined) throw bad('bad_request', 'Send at least one of: name, notes, items.');
     return db.transaction(() => {
         const row = needOutfit(db, id);
         if (given.name !== undefined) {
             const name = text(bad, given.name, 'name', 120, { collapse: true, field: true });
             db.prepare('UPDATE wardrobe_outfits SET name = ?, updated_at = ? WHERE id = ?').run(name, stamp(), row.id);
+        }
+        if (given.notes !== undefined) {
+            const notes = text(bad, given.notes, 'notes', 2000, { field: true });
+            db.prepare('UPDATE wardrobe_outfits SET notes = ?, updated_at = ? WHERE id = ?').run(notes, stamp(), row.id);
         }
         if (given.items !== undefined) setMembership(db, row.id, given.items);
         db.prepare('UPDATE wardrobe_outfits SET updated_at = ? WHERE id = ?').run(stamp(), row.id);

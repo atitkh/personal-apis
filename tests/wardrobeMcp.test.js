@@ -175,7 +175,7 @@ describe('add, edit, wear', () => {
 describe('proposals over MCP', () => {
     test('a key with agent-propose can suggest in read mode, cannot write, and sees only the propose and proposals actions it may use', async () => {
         make('suggester', 'wardrobe:read, wardrobe:agent-propose');
-        expect(await actionsOf('suggester')).toEqual(['collage', 'get', 'list', 'outfit', 'outfits', 'proposals', 'propose_change', 'propose_outfit', 'stats', 'view']);
+        expect(await actionsOf('suggester')).toEqual(['collage', 'get', 'list', 'outfit', 'outfits', 'proposals', 'propose_change', 'propose_delete', 'propose_item', 'propose_outfit', 'propose_outfit_change', 'propose_status', 'propose_wear', 'stats', 'view']);
         const first = jsonOf(await call('suggester', { action: 'propose_outfit', name: 'Idea', items: [photoItem], reason: 'looks good' }));
         expect(first).toMatchObject({ kind: 'new_outfit', status: 'pending', proposed_by: 'suggester' });
         expect(wardrobe.listOutfits(db.get(), { q: 'Idea' })).toHaveLength(0);
@@ -264,5 +264,25 @@ describe('stats', () => {
         expect(r.wears_by_month).toHaveLength(12);
         expect(r.gaps.of).toBe(r.totals.active);
         expect(await actionsOf('reader')).toContain('stats');
+    });
+});
+
+describe('suggestions of every kind over MCP', () => {
+    test('a suggest-only agent can file each kind, and none of them change the wardrobe', async () => {
+        const counts = () => ({ items: db.get().prepare('SELECT COUNT(*) n FROM wardrobe_items').get().n, outfits: db.get().prepare('SELECT COUNT(*) n FROM wardrobe_outfits').get().n });
+        const before = counts();
+        const tee = wardrobe.createItem(db.get(), { name: 'Suggested tee', category: 'top' }, 'seed').id;
+        const outfitId = wardrobe.createOutfit(db.get(), { name: 'Base look', items: [tee] }, 'seed').id;
+        const kinds = [];
+        const file = async (args) => { const p = jsonOf(await call('suggester', args)); kinds.push(p.kind); return p; };
+        await file({ action: 'propose_item', fields: { name: 'Scarf', colours: ['red'] }, reason: 'cold week' });
+        await file({ action: 'propose_outfit_change', outfit_id: outfitId, outfit_changes: { name: 'Better look' }, reason: 'clearer' });
+        await file({ action: 'propose_status', item_id: tee, to: 'retire', reason: 'worn out' });
+        await file({ action: 'propose_delete', outfit_id: outfitId, reason: 'unused' });
+        await file({ action: 'propose_wear', item_id: tee, worn_on: '2026-12-01', reason: 'seen in a photo' });
+        expect(kinds).toEqual(['new_item', 'outfit_change', 'item_status', 'delete_outfit', 'log_wear']);
+        expect(counts()).toEqual({ items: before.items + 1, outfits: before.outfits + 1 }); // only the two seeded rows
+        expect(errOf(await call('suggester', { action: 'propose_delete' })).error).toBe('bad_request');
+        expect(wardrobe.getOutfit(db.get(), outfitId).name).toBe('Base look');
     });
 });

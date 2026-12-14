@@ -83,12 +83,12 @@ module.exports = (api) => {
     const approvedChanged = adminChanged((r) => ({ id: r.proposal ? r.proposal.id : r.id, status: r.proposal ? r.proposal.status : r.status }));
     api.get('/wardrobe/proposals', handler((req, res, conn) => {
         const out = proposals.list(conn, { status: req.query.status, kind: req.query.kind, proposed_by: req.query.proposed_by, limit: req.query.limit, offset: req.query.offset });
-        res.json({ ...out, proposals: out.proposals.map((p) => ({ ...p, stale: p.kind === 'item_change' && p.status === 'pending' ? proposals.staleReason(conn, p) : null })) });
+        res.json({ ...out, proposals: out.proposals.map((p) => ({ ...p, stale: p.status === 'pending' ? proposals.staleReason(conn, { ...p, payload: JSON.stringify(p.payload) }) : null })) });
     }));
     api.get('/wardrobe/proposals/pending-count', handler((req, res, conn) => { res.json({ pending: proposals.pendingCount(conn) }); }));
     api.get('/wardrobe/proposals/:id', handler((req, res, conn) => {
         const p = proposals.get(conn, idOf(req));
-        res.json({ ...p, stale: p.kind === 'item_change' && p.status === 'pending' ? proposals.staleReason(conn, p) : null });
+        res.json({ ...p, stale: p.status === 'pending' ? proposals.staleReason(conn, { ...p, payload: JSON.stringify(p.payload) }) : null });
     }));
     // A proposed outfit drawn on the automatic stack, so it can be judged before it exists.
     api.get('/wardrobe/proposals/:id/collage.webp', asyncHandler(async (req, res, conn) => {
