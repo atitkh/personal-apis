@@ -255,6 +255,20 @@ describe('admin wardrobe: proposals', () => {
         await request(app).get(`/admin/api/wardrobe/proposals/${o.id}/collage.webp`).expect(401);
     });
 
+    test('an outfit change that swaps items has a preview, one that only renames does not', async () => {
+        const a = (await make({ name: 'Preview shirt' })).id;
+        const b = (await make({ name: 'Preview coat' })).id;
+        for (const id of [a, b]) await agent.put(`/admin/api/wardrobe/items/${id}/photo`).set(H).set('Content-Type', 'image/png').send(await png()).expect(200);
+        const outfit = (await agent.post('/admin/api/wardrobe/outfits').set(H).send({ name: 'Preview look', items: [a] }).expect(201)).body.id;
+        const swap = proposals.proposeOutfitChange(db.get(), { outfit_id: outfit, changes: { items: [a, b] } }, AGENT);
+        const rename = proposals.proposeOutfitChange(db.get(), { outfit_id: outfit, changes: { name: 'Another name' } }, AGENT);
+        const img = await agent.get(`/admin/api/wardrobe/proposals/${swap.id}/collage.webp?width=300`).buffer(true).parse((r, cb) => { const d = []; r.on('data', (x) => d.push(x)); r.on('end', () => cb(null, Buffer.concat(d))); }).expect(200);
+        expect(img.headers['content-type']).toBe('image/webp');
+        await agent.get(`/admin/api/wardrobe/proposals/${rename.id}/collage.webp`).expect(404);
+        const list = (await agent.get('/admin/api/wardrobe/proposals?status=pending').expect(200)).body.proposals;
+        expect(list.find((x) => x.id === swap.id)).toMatchObject({ kind: 'outfit_change', outfit_id: outfit, stale: null });
+    });
+
     test('the owner lists, approves with an edit and rejects; each decision is audited and cannot repeat', async () => {
         const a = (await make({ name: 'Proposal shirt' })).id;
         const first = proposals.proposeChange(db.get(), { item_id: a, changes: { brand: 'Acme', size: 'M' }, reason: 'label' }, AGENT);

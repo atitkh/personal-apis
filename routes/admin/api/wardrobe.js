@@ -93,8 +93,9 @@ module.exports = (api) => {
     // A proposed outfit drawn on the automatic stack, so it can be judged before it exists.
     api.get('/wardrobe/proposals/:id/collage.webp', asyncHandler(async (req, res, conn) => {
         const p = proposals.get(conn, idOf(req));
-        if (p.kind !== 'new_outfit') return res.status(404).json({ error: 'not_found', message: 'Only an outfit proposal has a collage.' });
-        const made = await wardrobeCollage.renderItems(conn, p.payload.items, { width: req.query.width });
+        const ids = p.kind === 'new_outfit' ? p.payload.items : p.kind === 'outfit_change' && Array.isArray(p.payload.changes && p.payload.changes.items) ? p.payload.changes.items : null;
+        if (!ids) return res.status(404).json({ error: 'not_found', message: 'Only an outfit proposal, or an outfit change that swaps items, has a collage.' });
+        const made = await wardrobeCollage.renderItems(conn, ids, { width: req.query.width });
         const etag = `"${made.key}"`;
         res.set({ ETag: etag, 'Cache-Control': 'private, no-cache', 'Content-Type': 'image/webp' });
         if (req.headers['if-none-match'] === etag) return res.status(304).end();

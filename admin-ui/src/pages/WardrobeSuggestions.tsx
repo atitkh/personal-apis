@@ -1,4 +1,5 @@
-import { Alert, Badge, Box, Button, Card, Checkbox, Group, Modal, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Alert, Badge, Box, Button, Card, Checkbox, Group, Modal, Stack, Text, Textarea, TextInput, ThemeIcon } from '@mantine/core';
+import { IconRobot, IconShirt } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
@@ -50,7 +51,7 @@ export const usePendingCount = () => useQuery({
   refetchInterval: 60_000,
 });
 
-export function SuggestionsTab({ onOpenItem }: { onOpenItem: (id: number) => void }) {
+export function SuggestionsTab({ onOpenItem, onOpenOutfit }: { onOpenItem: (id: number) => void; onOpenOutfit: (id: number) => void }) {
   const [history, setHistory] = useState(false);
   const list = useQuery({
     queryKey: ['wardrobe', 'proposals', history ? 'all' : 'pending'],
@@ -68,12 +69,12 @@ export function SuggestionsTab({ onOpenItem }: { onOpenItem: (id: number) => voi
       </Group>
       {list.isError && <Alert color="red">{errorText(list.error)}</Alert>}
       {!list.isPending && rows.length === 0 && <Text c="dimmed">{history ? 'No suggestions yet.' : 'Nothing is waiting for you.'}</Text>}
-      {rows.map((p) => <ProposalCard key={`${p.id}:${p.status}`} p={p} byId={byId} onOpenItem={onOpenItem} />)}
+      {rows.map((p) => <ProposalCard key={`${p.id}:${p.status}`} p={p} byId={byId} onOpenItem={onOpenItem} onOpenOutfit={onOpenOutfit} />)}
     </Stack>
   );
 }
 
-function ProposalCard({ p, byId, onOpenItem }: { p: Proposal; byId: Map<number, WardrobeItem>; onOpenItem: (id: number) => void }) {
+function ProposalCard({ p, byId, onOpenItem, onOpenOutfit }: { p: Proposal; byId: Map<number, WardrobeItem>; onOpenItem: (id: number) => void; onOpenOutfit: (id: number) => void }) {
   const qc = useQueryClient();
   const pending = p.status === 'pending';
   const [editing, setEditing] = useState(false);
@@ -117,29 +118,66 @@ function ProposalCard({ p, byId, onOpenItem }: { p: Proposal; byId: Map<number, 
   const beforeItems = (p.payload.before?.items as number[] | undefined) ?? [];
   const afterItems = (p.payload.changes?.items as number[] | undefined) ?? [];
 
+  const accent = KIND_COLOR[p.kind] ?? 'gray';
+  const COLLAGE = { width: '100%', borderRadius: 8, background: '#ffffff', border: '1px solid var(--mantine-color-default-border)', display: 'block' } as const;
+  const swapsItems = p.kind === 'outfit_change' && Array.isArray(p.payload.changes?.items);
+  const media = (() => {
+    if (p.kind === 'new_outfit') {
+      return p.payload.items && p.payload.items.some((id) => byId.get(id)?.photo)
+        ? <img src={`/admin/api/wardrobe/proposals/${p.id}/collage.webp?width=420`} alt="The outfit drawn from its items" loading="lazy" style={COLLAGE} />
+        : null;
+    }
+    if (p.outfit_id) {
+      return (
+        <Group gap="xs" wrap="nowrap" align="flex-start">
+          <Box style={{ flex: 1, minWidth: 0 }}>
+            {swapsItems && <Text size="xs" c="dimmed" mb={2}>Now</Text>}
+            <img src={`/admin/api/wardrobe/outfits/${p.outfit_id}/collage.webp?width=360`} alt="The outfit as it is now" loading="lazy" style={COLLAGE} />
+          </Box>
+          {swapsItems && (
+            <Box style={{ flex: 1, minWidth: 0 }}>
+              <Text size="xs" c="dimmed" mb={2}>With this change</Text>
+              <img src={`/admin/api/wardrobe/proposals/${p.id}/collage.webp?width=360`} alt="The outfit with the proposed items" loading="lazy" style={COLLAGE} />
+            </Box>
+          )}
+        </Group>
+      );
+    }
+    if (p.item_id) return <Photo name={target?.photo ?? null} alt={itemName} h={220} />;
+    if (p.kind === 'new_item') {
+      return (
+        <Box h={160} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, background: `var(--mantine-color-${accent}-light)` }}>
+          <ThemeIcon size={64} radius="xl" variant="white" color={accent}><IconShirt size={34} stroke={1.5} /></ThemeIcon>
+        </Box>
+      );
+    }
+    return null;
+  })();
+
   return (
-    <Card withBorder padding="md">
-      <Stack gap="sm">
+    <Card padding="md" style={{ borderLeft: `4px solid var(--mantine-color-${accent}-6)` }}>
+      <Group align="flex-start" wrap="wrap" gap="lg">
+      {media && <Box style={{ flex: 'none' }} w={{ base: '100%', xs: swapsItems ? 380 : 200 }}>{media}</Box>}
+      <Stack gap="sm" style={{ flex: 1, minWidth: 260 }}>
         <Group justify="space-between" wrap="nowrap" align="flex-start">
           <div style={{ minWidth: 0 }}>
             <Group gap={8} wrap="wrap">
               <Badge size="sm" variant="light" color={KIND_COLOR[p.kind] ?? 'gray'}>{KIND_LABEL[p.kind] ?? p.kind}</Badge>
               <Text fw={600}>{title}</Text>
             </Group>
-            <Text size="xs" c="dimmed">from {p.proposed_by} · {when(p.created_at)}</Text>
+            <Group gap={6} mt={4}>
+              <Badge size="sm" variant="outline" color="gray" tt="none" leftSection={<IconRobot size={12} />}>{p.proposed_by}</Badge>
+              <Text size="xs" c="dimmed">{when(p.created_at)}</Text>
+            </Group>
           </div>
           {!pending && <Badge color={p.status === 'approved' ? 'green' : 'gray'} variant="light">{p.status}</Badge>}
         </Group>
 
-        {p.reason && <Text size="sm">{p.reason}</Text>}
+        {p.reason && <Box pl="sm" py={2} style={{ borderLeft: '3px solid var(--mantine-color-default-border)' }}><Text size="sm" fs="italic">{p.reason}</Text></Box>}
 
         {p.kind === 'new_outfit' && (
           <Stack gap="xs">
             {editing && <TextInput label="Name" value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={120} />}
-            {p.payload.items && p.payload.items.some((id) => byId.get(id)?.photo) && (
-              <img src={`/admin/api/wardrobe/proposals/${p.id}/collage.webp?width=420`} alt="The outfit drawn from its items" loading="lazy"
-                style={{ width: '100%', maxWidth: 300, aspectRatio: '0.625', objectFit: 'cover', borderRadius: 8, background: '#ffffff', border: '1px solid var(--mantine-color-default-border)' }} />
-            )}
             <Group gap="sm" align="flex-start">
               {(p.payload.items ?? []).map((id) => {
                 const it = byId.get(id);
@@ -165,7 +203,6 @@ function ProposalCard({ p, byId, onOpenItem }: { p: Proposal; byId: Map<number, 
                 <Text size="sm">→ {show(value)}</Text>
               </Group>
             ))}
-            {p.item_id && <Button size="compact-xs" variant="subtle" w="fit-content" onClick={() => onOpenItem(p.item_id as number)}>Open the item</Button>}
           </Stack>
         )}
 
@@ -226,11 +263,14 @@ function ProposalCard({ p, byId, onOpenItem }: { p: Proposal; byId: Map<number, 
             <Button size="xs" loading={approve.isPending} disabled={nothingKept} onClick={() => approve.mutate(Boolean(p.stale))}>
               {p.stale ? 'Approve anyway' : editing ? 'Approve with my changes' : p.kind === 'delete_item' || p.kind === 'delete_outfit' ? 'Approve and delete' : 'Approve'}
             </Button>
+            {p.item_id && <Button size="xs" variant="subtle" onClick={() => onOpenItem(p.item_id as number)}>Open item</Button>}
+            {p.outfit_id && <Button size="xs" variant="subtle" onClick={() => onOpenOutfit(p.outfit_id as number)}>Open outfit</Button>}
             {(p.kind === 'new_outfit' || PARTS.includes(p.kind)) && <Button size="xs" variant="default" onClick={() => setEditing(!editing)}>{editing ? 'Cancel edit' : 'Edit first'}</Button>}
             <Button size="xs" variant="subtle" color="red" onClick={() => setRejecting(true)}>Reject</Button>
           </Group>
         )}
       </Stack>
+      </Group>
 
       <Modal opened={rejecting} onClose={() => setRejecting(false)} title="Reject this suggestion" centered>
         <Stack>

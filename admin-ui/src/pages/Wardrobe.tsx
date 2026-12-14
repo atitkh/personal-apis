@@ -117,7 +117,7 @@ export function Wardrobe() {
         </Tabs.Panel>
 
         <Tabs.Panel value="suggestions" pt="md">
-          <SuggestionsTab onOpenItem={(itemId) => navigate(`/wardrobe/${itemId}`)} />
+          <SuggestionsTab onOpenItem={(itemId) => navigate(`/wardrobe/${itemId}`)} onOpenOutfit={(outfitId) => navigate(`/wardrobe/outfit/${outfitId}`)} />
         </Tabs.Panel>
 
         <Tabs.Panel value="outfits" pt="md">
