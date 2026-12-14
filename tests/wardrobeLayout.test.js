@@ -102,5 +102,14 @@ describe('needs details and outfit totals', () => {
         expect(wardrobe.listOutfits(conn, { limit: 2 })).toHaveLength(2);
         expect(wardrobe.listOutfits(conn, { limit: 2, offset: 2 })).toHaveLength(1);
     });
+
+    test('an outfit search also matches the names of its items', () => {
+        const hoodie = wardrobe.createItem(conn, { name: 'Grey hoodie' }, ME).id;
+        const o = wardrobe.createOutfit(conn, { name: 'Lazy day', items: [hoodie] }, ME);
+        wardrobe.createOutfit(conn, { name: 'Formal' }, ME);
+        expect(wardrobe.listOutfits(conn, { q: 'hoodie' }).map((x) => x.id)).toEqual([o.id]);
+        expect(wardrobe.countOutfits(conn, { q: 'hoodie' })).toBe(1);
+        expect(wardrobe.countOutfits(conn, { q: 'nothing like this' })).toBe(0);
+    });
 });
 

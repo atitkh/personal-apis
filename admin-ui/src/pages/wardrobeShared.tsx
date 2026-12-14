@@ -43,10 +43,10 @@ export function Photo({ name, alt, h }: { name: string | null; alt: string; h: n
 
 export const useFacets = () => useQuery({ queryKey: ['wardrobe', 'facets'], queryFn: () => api<Facets>('/wardrobe/facets') });
 export const OUTFIT_PAGE = 24;
-export const useOutfits = () => useInfiniteQuery({
-  queryKey: ['wardrobe', 'outfits'],
+export const useOutfits = (q = '') => useInfiniteQuery({
+  queryKey: ['wardrobe', 'outfits', q],
   initialPageParam: 0,
-  queryFn: ({ pageParam }) => api<{ outfits: Outfit[]; total: number }>(`/wardrobe/outfits?limit=${OUTFIT_PAGE}&offset=${pageParam}`),
+  queryFn: ({ pageParam }) => api<{ outfits: Outfit[]; total: number }>(`/wardrobe/outfits?limit=${OUTFIT_PAGE}&offset=${pageParam}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
   getNextPageParam: (last, pages) => {
     const seen = pages.reduce((n, p) => n + p.outfits.length, 0);
     return seen < last.total ? seen : undefined;

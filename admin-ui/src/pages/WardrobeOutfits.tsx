@@ -1,6 +1,7 @@
 import { Alert, Box, Button, Card, Group, Loader, Modal, Select, SimpleGrid, Stack, Text, TextInput, UnstyledButton, ActionIcon } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconPlus, IconX } from '@tabler/icons-react';
+import { useDebouncedValue } from '@mantine/hooks';
+import { IconPlus, IconSearch, IconX } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useMemo, useState } from 'react';
 import { api } from '../api';
@@ -11,7 +12,9 @@ import { DetailModal, errorText, Outfit, outfitName, Photo, useAllItems, useOutf
 // The outfits tab: a grid of outfits, and a drawer to rename one, change its members and log a wear.
 // Member names and the outfit name are plain text.
 export function OutfitsTab({ onOpenItem, onOpenOutfit, routeId, onRouteClose }: { onOpenItem: (id: number) => void; onOpenOutfit?: (id: number) => void; routeId?: number; onRouteClose?: () => void }) {
-  const outfits = useOutfits();
+  const [search, setSearch] = useState('');
+  const [term] = useDebouncedValue(search.trim(), 250);
+  const outfits = useOutfits(term);
   const allItems = useAllItems();
   const [localId, setOpenId] = useState<number | null>(null);
   const openId = routeId ?? localId;
@@ -23,7 +26,11 @@ export function OutfitsTab({ onOpenItem, onOpenOutfit, routeId, onRouteClose }: 
   return (
     <Stack gap="md">
       <Group justify="space-between">
-        <Text size="sm" c="dimmed">{outfits.isPending ? 'Loading…' : `${total} ${total === 1 ? 'outfit' : 'outfits'}`}</Text>
+        <Group gap="sm">
+          <TextInput placeholder="Search outfits or their items" aria-label="Search outfits" leftSection={<IconSearch size={16} />} value={search} w={280}
+            onChange={(e) => setSearch(e.currentTarget.value)} />
+          <Text size="sm" c="dimmed">{outfits.isPending ? 'Loading…' : `${total} ${total === 1 ? 'outfit' : 'outfits'}${term ? ' found' : ''}`}</Text>
+        </Group>
         <Button size="sm" variant="default" leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>New outfit</Button>
       </Group>
 
@@ -41,7 +48,7 @@ export function OutfitsTab({ onOpenItem, onOpenOutfit, routeId, onRouteClose }: 
           </UnstyledButton>
         ))}
       </SimpleGrid>
-      {!outfits.isPending && !outfits.isError && list.length === 0 && <Text c="dimmed">No outfits yet.</Text>}
+      {!outfits.isPending && !outfits.isError && list.length === 0 && <Text c="dimmed">{term ? 'No outfit matches.' : 'No outfits yet.'}</Text>}
       {outfits.hasNextPage && (
         <Group justify="center">
           <Button variant="default" loading={outfits.isFetchingNextPage} onClick={() => outfits.fetchNextPage()}>Load more</Button>
