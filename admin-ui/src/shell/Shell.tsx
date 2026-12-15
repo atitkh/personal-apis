@@ -6,6 +6,7 @@ import { useDisclosure, useLocalStorage } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { spotlight } from '@mantine/spotlight';
 import {
+  IconPlus,
   IconHexagonLetterH, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconLogout, IconMoon, IconSearch,
   IconSettings, IconSun,
 } from '@tabler/icons-react';
@@ -15,6 +16,8 @@ import { CountBadge, DotBadge, useBadges } from './badges';
 import { api } from '../api';
 import { NAV, NAV_GROUPS } from './nav';
 import { Search } from './Search';
+import { QuickAdd } from './QuickAdd';
+import { openQuickAdd } from './quickAddEvent';
 import { Shortcuts } from './shortcuts';
 import { DomainNotice } from './DomainNotice';
 import { TabBar } from './TabBar';
@@ -96,6 +99,9 @@ export function Shell({ children }: { children: ReactNode }) {
               </Group>
             </UnstyledButton>
             <ActionIcon hiddenFrom="sm" variant="default" size="lg" aria-label="Search" onClick={spotlight.open}><IconSearch size={18} /></ActionIcon>
+            <Tooltip label="Quick add (Q)">
+              <ActionIcon size="lg" aria-label="Quick add" onClick={openQuickAdd}><IconPlus size={18} /></ActionIcon>
+            </Tooltip>
             <ActionIcon variant="default" size="lg" aria-label="Toggle color scheme" onClick={() => setColorScheme(scheme === 'dark' ? 'light' : 'dark')}>
               {scheme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
             </ActionIcon>
@@ -153,6 +159,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </AppShell.Main>
       <TabBar onMore={toggle} />
       <Search />
+      <QuickAdd />
       <Shortcuts toggleMenu={() => (window.matchMedia('(min-width: 48em)').matches ? setMini(!mini) : toggle())} />
     </AppShell>
   );

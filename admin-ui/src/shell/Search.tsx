@@ -1,3 +1,4 @@
+import { openQuickAdd } from './quickAddEvent';
 import { Spotlight, SpotlightActionData, SpotlightActionGroupData } from '@mantine/spotlight';
 import { useQuery } from '@tanstack/react-query';
 import { IconBook2, IconFlag, IconKey, IconLogout, IconMapPin, IconHanger, IconPlane, IconSettings, IconSun, IconUsers, IconWorldSearch, IconCalendarDue, IconDeviceDesktop, IconFolder, IconPlus, IconSearch } from '@tabler/icons-react';
@@ -52,6 +53,7 @@ export function Search() {
     ] },
     { group: 'Actions', actions: [
       { id: 'act-theme', label: scheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme', keywords: ['theme', 'dark', 'light', 'colour'], leftSection: <IconSun size={18} />, onClick: () => setColorScheme(scheme === 'dark' ? 'light' : 'dark') },
+      { id: 'act-quick-add', label: 'Quick add', description: 'Note, deadline, agent task or preference', keywords: ['new', 'create', 'note', 'deadline', 'task', 'preference'], leftSection: <IconPlus size={18} />, onClick: openQuickAdd },
       { id: 'act-signout', label: 'Sign out', leftSection: <IconLogout size={18} />, onClick: signOut },
       { id: 'act-paper', label: 'New paper', leftSection: <IconPlus size={18} />, onClick: () => navigate('/papers?new=1') },
       { id: 'act-shortcuts', label: 'Keyboard shortcuts', keywords: ['help', '?'], leftSection: <IconSettings size={18} />, onClick: () => navigate('/settings/shortcuts') },

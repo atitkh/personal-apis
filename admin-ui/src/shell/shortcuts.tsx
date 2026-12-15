@@ -2,6 +2,7 @@ import { Box, Group, Kbd, Modal, Stack, Text } from '@mantine/core';
 import { spotlight } from '@mantine/spotlight';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { openQuickAdd } from './quickAddEvent';
 
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 const MOD = mac ? '⌘' : 'Ctrl';
@@ -20,6 +21,7 @@ export const SHORTCUTS: [string[], '+' | 'then' | '/', string][] = [
   [[MOD, 'K'], '+', 'Search, jump to any page or record, and run actions'],
   ...GO.map(([k, , title]) => [['G', k.toUpperCase()], 'then', `Go to ${title}`] as [string[], 'then', string]),
   [['/'], '+', 'Open the search palette'],
+  [['Q'], '+', 'Quick add a note, deadline, task or preference'],
   [['?'], '+', 'Show the keyboard shortcuts'],
   [['['], '+', 'Show or hide the side menu'],
   [['Esc'], '+', 'Close a drawer, dialog or the palette'],
@@ -69,7 +71,8 @@ export function Shortcuts({ toggleMenu }: { toggleMenu: () => void }) {
         e.preventDefault();
         const field = document.querySelector<HTMLInputElement>('main input[type="search"], main input[placeholder^="Search"]');
         if (field) { field.focus(); field.select(); } else spotlight.open();
-      } else if (key === '?') { e.preventDefault(); setHelp(true); }
+      } else if (key === 'q') { e.preventDefault(); openQuickAdd(); }
+      else if (key === '?') { e.preventDefault(); setHelp(true); }
       else if (key === '[') { e.preventDefault(); toggle.current(); }
     };
     document.addEventListener('keydown', on);
