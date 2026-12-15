@@ -1,4 +1,4 @@
-import { Alert, Anchor, Box, Button, Card, Group, SegmentedControl, Skeleton, Stack, Text, Textarea, TextInput, UnstyledButton } from '@mantine/core';
+import { Alert, Anchor, Badge, Box, Button, Card, Group, SegmentedControl, SimpleGrid, Skeleton, Stack, Text, TextInput, Textarea, Title } from '@mantine/core';
 import { DetailModal } from '../components/DetailModal';
 import { IconChevronLeft, IconChevronRight, IconNotebook, IconSearch } from '@tabler/icons-react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -12,7 +12,20 @@ import { createThing, Creating, CreateThingModal, useWikiMenus } from '../compon
 import { addDays, addWeeks, Coverage, today, weekStart } from '../components/coverage';
 import { EmptyState, PageHeader, SectionCard } from '../components/ui';
 
-interface Digest { kind: string; period: string; rev: number; chars?: number; snippet?: string; body?: string; revisions?: number; history?: Revision[]; wikilinks?: Wikilinks }
+interface Digest { kind: string; period: string; rev: number; chars?: number; snippet?: string; preview?: string; links?: number; body?: string; revisions?: number; history?: Revision[]; wikilinks?: Wikilinks }
+
+const inUtc = (d: string, opts: Intl.DateTimeFormatOptions) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', ...opts });
+const periodName = (kind: string, period: string) => (kind === 'daily' ? inUtc(period, { weekday: 'long', month: 'short', day: 'numeric' }) : `Week ${Number(period.slice(6))}, from ${inUtc(weekStart(period), { month: 'short', day: 'numeric' })}`);
+// Weekly digests sit under the month their week starts in; anything else is one unlabelled group.
+const groups = (rows: Digest[], byMonth: boolean): [string, Digest[]][] => {
+  if (!byMonth) return [['', rows]];
+  const out = new Map<string, Digest[]>();
+  for (const r of rows) {
+    const m = inUtc(weekStart(r.period), { month: 'long', year: 'numeric' });
+    out.set(m, [...(out.get(m) ?? []), r]);
+  }
+  return [...out];
+};
 
 function Editor({ body, onSave, onCancel }: { body: string; onSave: (body: string, note: string) => Promise<boolean>; onCancel: () => void }) {
   const [text, setText] = useState(body);
@@ -108,17 +121,30 @@ export function Digests() {
       </Card>
       {list.error && <Alert color="red">{(list.error as Error).message}</Alert>}
       {kind === 'daily' && !q && list.data && <Coverage month={month} first={list.data.bounds?.first ?? null} have={new Set(rows.map((r) => r.period))} onMonth={(m) => set({ month: m })} onPick={(period) => set({ period })} />}
-      {list.isPending ? <Skeleton h={200} /> : !rows.length ? <Card><EmptyState icon={IconNotebook}>No digests here.</EmptyState></Card> : (
-        <Stack gap="xs">
-          {rows.map((r) => (
-            <UnstyledButton key={r.period} onClick={() => set({ period: r.period })}>
-              <Card padding="sm">
-                <Text size="sm" fw={500}>{r.period}</Text>
-                <Text size="xs" c="dimmed">{r.snippet ?? (r.chars ? `${Math.max(1, Math.round(r.chars / 6)).toLocaleString()} words` : '')}</Text>
-              </Card>
-            </UnstyledButton>
-          ))}
-        </Stack>
+      {list.isPending ? <Skeleton h={200} /> : !rows.length ? (
+        <Card><EmptyState icon={IconNotebook}>{q ? 'No digest matches.' : kind === 'daily' ? 'No daily digest in this month. Pick another month above.' : 'No weekly digests yet.'}</EmptyState></Card>
+      ) : (
+        groups(rows, !q && kind === 'weekly').map(([title, items]) => (
+          <div key={title || 'all'}>
+            {title && <Group gap="xs" mb="xs"><Title order={5}>{title}</Title><Badge size="sm" variant="light">{items.length}</Badge></Group>}
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="sm">
+              {items.map((r) => (
+                <Card key={r.period} padding="sm" radius="md" className="project-card" component="button" type="button" ta="left" style={{ cursor: 'pointer', '--accent': `var(--mantine-color-${kind === 'daily' ? 'brand' : 'grape'}-6)` }}
+                  onClick={() => set({ period: r.period })}>
+                  <Stack gap={6} h="100%">
+                    <Text fw={600}>{periodName(kind, r.period)}</Text>
+                    {(r.snippet ?? r.preview) && <Text size="sm" c="dimmed" lineClamp={3}>{r.snippet ?? r.preview}</Text>}
+                    <Group gap={6} mt="auto">
+                      <Text size="xs" c="dimmed">{r.period}</Text>
+                      {!!r.chars && <Text size="xs" c="dimmed">· {Math.max(1, Math.round(r.chars / 6)).toLocaleString()} words</Text>}
+                      {!!r.links && <Badge size="xs" variant="light" color="gray">{r.links} {r.links === 1 ? 'link' : 'links'}</Badge>}
+                    </Group>
+                  </Stack>
+                </Card>
+              ))}
+            </SimpleGrid>
+          </div>
+        ))
       )}
       {!!open && (
         <DetailModal title={`${kind === 'daily' ? 'Daily' : 'Weekly'} digest ${open}`} onClose={close} size="min(1000px, 94vw)" closeOnEscape={!historyOpen && !create}>

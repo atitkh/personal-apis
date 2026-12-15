@@ -181,7 +181,7 @@ function revisions(db, kind, period) {
 }
 
 // Newest first. Without a body, so lists stay small.
-function list(db, { kind, from, to, limit = 50, offset = 0 } = {}) {
+function list(db, { kind, from, to, limit = 50, offset = 0, preview = false } = {}) {
     const where = [];
     const args = [];
     if (kind) { check(kind, kind === 'daily' ? '2000-01-01' : '2000-W01'); where.push('d.kind = ?'); args.push(kind); }
@@ -189,10 +189,20 @@ function list(db, { kind, from, to, limit = 50, offset = 0 } = {}) {
     if (to) { where.push('d.period <= ?'); args.push(String(to)); }
     const n = clampLimit(limit, 50, 500);
     const o = clampOffset(offset);
-    const sql = `SELECT d.kind, d.period, d.current_rev AS rev, r.source, r.actor, r.model, r.meta, r.at AS revisedAt, length(r.body) AS chars
+    const sql = `SELECT d.kind, d.period, d.current_rev AS rev, r.source, r.actor, r.model, r.meta, r.at AS revisedAt, length(r.body) AS chars${preview ? ', substr(r.body, 1, 800) AS head' : ''}
                  FROM digests d JOIN digest_revisions r ON r.digest_id = d.id AND r.rev = d.current_rev
                  ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY d.period DESC, d.kind LIMIT ? OFFSET ?`;
-    return db.prepare(sql).all(...args, n, o).map((r) => ({ ...r, meta: r.meta ? JSON.parse(r.meta) : null }));
+    const rows = db.prepare(sql).all(...args, n, o).map((r) => ({ ...r, meta: r.meta ? JSON.parse(r.meta) : null }));
+    if (!preview) return rows;
+    const linked = db.prepare("SELECT COUNT(*) AS n FROM links WHERE (from_domain = 'digests' AND from_id = ?) OR (to_domain = 'digests' AND to_id = ?)");
+    return rows.map(({ head, ...r }) => ({ ...r, preview: previewOf(head), links: linked.get(`${r.kind}/${r.period}`, `${r.kind}/${r.period}`).n }));
+}
+
+// The first lines of a digest as plain text: headings and markdown marks left out.
+function previewOf(body) {
+    return String(body || '').split('\n').filter((l) => !/^\s*#/.test(l)).join(' ')
+        .replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, '$2').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`>]/g, '')
+        .replace(/(^|\s)[-+] /g, '$1').replace(/\s+/g, ' ').trim().slice(0, 220);
 }
 
 // The newest `count` digests of a kind with their text, for agents and the weekly review.

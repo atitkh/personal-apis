@@ -12,7 +12,7 @@ module.exports = (api, ctx) => {
     api.get('/digests', digestHandler((req, res, conn) => {
         const { kind, q, limit, offset, from, to } = req.query;
         if (q) return res.json({ results: digests.search(conn, q, { kind, limit }) });
-        const out = { digests: digests.list(conn, { kind, limit, offset, from, to }) };
+        const out = { digests: digests.list(conn, { kind, limit, offset, from, to, preview: true }) };
         if (kind) out.bounds = digests.bounds(conn, kind);
         res.json(out);
     }));

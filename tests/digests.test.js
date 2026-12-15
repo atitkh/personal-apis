@@ -201,3 +201,14 @@ describe('missing-digest watch', () => {
         expect(digestWatch(conn, noon).missing).toBe(false);
     });
 });
+
+test('list with preview gives plain first lines and a link count; without it neither is sent', () => {
+    digests.put(conn, 'daily', '2026-12-01', { body: '# Heading\n\n- Walked with [[Mira Koh|Mira]] to **the lab**.', actor: 'digest-job' });
+    const [row] = digests.list(conn, { kind: 'daily', from: '2026-12-01', to: '2026-12-01', preview: true });
+    expect(row.preview).toBe('Walked with Mira to the lab.');
+    expect(row.links).toBe(0);
+    expect(row.head).toBeUndefined();
+    const [plain] = digests.list(conn, { kind: 'daily', from: '2026-12-01', to: '2026-12-01' });
+    expect(plain.preview).toBeUndefined();
+    expect(plain.links).toBeUndefined();
+});
