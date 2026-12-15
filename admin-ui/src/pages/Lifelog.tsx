@@ -1,8 +1,9 @@
-import { Alert, Autocomplete, Badge, Button, Card, Checkbox, Group, Menu, Modal, Skeleton, Stack, Text, TextInput, NativeSelect } from '@mantine/core';
+import { Alert, Autocomplete, Badge, Button, Card, Checkbox, Collapse, Group, SimpleGrid, Menu, Modal, Skeleton, Stack, Text, TextInput, NativeSelect } from '@mantine/core';
 import { DetailModal } from '../components/DetailModal';
-import { IconListDetails, IconMoodEmpty, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
+import { IconCalendarEvent, IconDatabase, IconListDetails, IconMoodEmpty, IconPlus, IconSearch, IconSitemap, IconTrash } from '@tabler/icons-react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useState } from 'react';
+import { calendarRange, LifelogCalendar } from './LifelogCalendar';
 import { useSearchParams } from 'react-router-dom';
 import { Linked } from '../components/notes';
 import { api } from '../api';
@@ -153,6 +154,10 @@ export function Lifelog() {
   const matches = useLines({ q, order: 'desc', ...(source ? { source } : {}), ...kindParam }, !!q);
   const sources = useQuery({ queryKey: ['lifelog', 'sources'], queryFn: () => api<{ sources: Source[] }>('/lifelog/sources') });
   const stats = useQuery({ queryKey: ['lifelog', 'stats'], queryFn: () => api<Stats>('/lifelog/stats') });
+  const today = new Date().toLocaleDateString('sv-SE');
+  const range = calendarRange(today);
+  const cal = useQuery({ queryKey: ['lifelog', 'calendar', range.from, range.to], queryFn: () => api<{ days: { date: string; episodes: number; observations: number }[] }>(`/lifelog/calendar?from=${range.from}&to=${range.to}`) });
+  const [showSources, setShowSources] = useState(false);
   const count = day.data?.observations.count ?? 0;
   const hourly = useQuery({ queryKey: ['lifelog', 'hourly', date], queryFn: () => dayLines(date), enabled: !!count && !q });
   const item = useQuery({ queryKey: ['lifelog', 'item', openId], queryFn: () => api<Episode>(`/lifelog/episodes/${openId}`), enabled: !!openId });
@@ -241,6 +246,22 @@ export function Lifelog() {
           <Menu.Item color="red" leftSection={<IconTrash size={14} />} disabled={!day.data} onClick={() => setForgetting(true)}>Forget a time range…</Menu.Item>
           <Menu.Item color="red" leftSection={<IconTrash size={14} />} onClick={deleteCancelled}>Delete all cancelled…</Menu.Item>
         </Menu.Dropdown></Menu><Button variant="default" onClick={() => set({ new: 'note', id: '' })}>Add note</Button><Button leftSection={<IconPlus size={16} />} onClick={() => set({ new: '1', id: '' })}>New episode</Button></Group>} />
+      {stats.data && (
+        <Card padding="sm">
+          <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm">
+            <StatCard label="Raw lines" value={stats.data.observations.toLocaleString()} detail={`${(stats.data.approx_bytes / 1048576).toFixed(1)} MB`} icon={IconDatabase} color="gray" />
+            <StatCard label="Episodes" value={stats.data.episodes.toLocaleString()} detail={`${stats.data.links.toLocaleString()} links to lines`} icon={IconListDetails} />
+            <StatCard label="Sources" value={stats.data.sources} detail={sources.data?.sources.filter((x) => x.label).map((x) => x.label).slice(0, 3).join(', ')} icon={IconSitemap} color="teal" onClick={() => setShowSources((v) => !v)} active={showSources} />
+            <StatCard label="Since" value={stats.data.oldest ? new Date(stats.data.oldest).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '-'} detail={stats.data.newest ? `latest ${when(stats.data.newest)}` : undefined} icon={IconCalendarEvent} color="grape" />
+          </SimpleGrid>
+          <Collapse in={showSources}>
+            <Stack gap="xs" mt="sm">
+              {!!sources.data?.sources.length && <Suspense fallback={<Skeleton h={200} />}><SourceChart sources={sources.data.sources} /></Suspense>}
+              {sources.data?.sources.map((x) => <Text key={x.label} size="xs" c="dimmed">{x.label || 'unknown'}: {x.count} lines, last seen {when(x.last_seen)}</Text>)}
+            </Stack>
+          </Collapse>
+        </Card>
+      )}
       <Card padding="sm">
         <Group gap="sm">
           <Button variant="default" onClick={() => set({ date: shift(date, -1) })}>Previous</Button>
@@ -249,6 +270,11 @@ export function Lifelog() {
           <TextInput placeholder="Search all days" aria-label="Search episodes and raw lines" leftSection={<IconSearch size={16} />} value={q} maxLength={80} onChange={(e) => set({ q: e.currentTarget.value })} style={{ flex: 1, minWidth: 200 }} />
         </Group>
       </Card>
+      {!q && (
+        <Card padding="sm" style={{ minWidth: 0 }}>
+          {cal.data ? <LifelogCalendar range={range} days={cal.data.days} selected={date} today={today} onPick={(d) => set({ date: d })} /> : cal.error ? <Text size="sm" c="red">{(cal.error as Error).message}</Text> : <Skeleton h={140} />}
+        </Card>
+      )}
       {failed && <Alert color="red">{(failed as Error).message}</Alert>}
       {q ? (
         <>
@@ -260,8 +286,8 @@ export function Lifelog() {
       ) : day.isPending ? <Skeleton h={200} /> : day.data && (
         <>
           <Group grow>
-            <StatCard label="Episodes" value={day.data.episodes.length} icon={IconListDetails} />
-            <StatCard label="Raw lines" value={day.data.observations.count} detail={by(day.data.observations.by_source, (x) => x.source)} icon={IconListDetails} color="gray" onClick={() => set({ raw: raw ? '' : '1' })} active={raw} />
+            <StatCard label="Episodes this day" value={day.data.episodes.length} icon={IconListDetails} />
+            <StatCard label="Raw lines this day" value={day.data.observations.count} detail={by(day.data.observations.by_source, (x) => x.source)} icon={IconListDetails} color="gray" onClick={() => set({ raw: raw ? '' : '1' })} active={raw} />
           </Group>
           <SectionCard title="24 hours">
             <Stack gap="sm">
@@ -280,15 +306,6 @@ export function Lifelog() {
         </>
       )}
 
-      {!q && stats.data && (
-        <SectionCard title="Lifelog stats" description="All days">
-          <Stack gap="sm">
-            <Text size="sm">{stats.data.observations} raw lines, {stats.data.episodes} episodes, {stats.data.links} links, {stats.data.sources} sources, about {(stats.data.approx_bytes / 1048576).toFixed(1)} MB.{stats.data.oldest && stats.data.newest ? ` From ${toLocal(stats.data.oldest, tz).slice(0, 10)} to ${toLocal(stats.data.newest, tz).slice(0, 10)}.` : ''}</Text>
-            {!!sources.data?.sources.length && <Suspense fallback={<Skeleton h={200} />}><SourceChart sources={sources.data.sources} /></Suspense>}
-            {sources.data?.sources.map((x) => <Text key={x.label} size="xs" c="dimmed">{x.label || 'unknown'}: {x.count} lines, last seen {when(x.last_seen)}</Text>)}
-          </Stack>
-        </SectionCard>
-      )}
 
       {!!adding && (
         <DetailModal title={adding === 'note' ? 'Add note' : 'New episode'} onClose={() => set({ new: '' })} size="min(760px, 94vw)">
