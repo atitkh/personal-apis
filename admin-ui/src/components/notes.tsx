@@ -100,9 +100,31 @@ export const searchRecords = async (q: string): Promise<SearchRow[]> => {
   return r.groups.flatMap((g) => g.results.map((x) => ({ ...x, domain: g.domain })));
 };
 
-interface LinkRow { link_id: number; rel?: string; note?: string; other: { domain: string; id: string | number; title: string; date?: string } }
+interface LinkRow { link_id: number; direction?: 'in' | 'out'; rel?: string; note?: string; other: { domain: string; id: string | number; title: string; date?: string } }
 
-export function Linked({ domain, id }: { domain: string; id: number | string }) {
+// A backlink: something else whose text mentions this record.
+const isBacklink = (l: LinkRow) => l.direction === 'in' && l.rel === 'mentions';
+
+export function Backlinks({ domain, id }: { domain: string; id: number | string }) {
+  const links = useQuery({ queryKey: ['links', domain, id], queryFn: () => api<{ links: LinkRow[] }>(`/links?domain=${domain}&id=${encodeURIComponent(String(id))}`) });
+  const rows = (links.data?.links ?? []).filter(isBacklink);
+  return (
+    <SectionCard title="Backlinks" h="auto">
+      <Stack gap="xs">
+        {links.error && <Text size="sm" c="red">{(links.error as Error).message}</Text>}
+        {links.data && !rows.length && <Text size="sm" c="dimmed">No page mentions this one yet.</Text>}
+        {rows.map((l) => (
+          <Group key={l.link_id} gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+            <Badge variant="light" style={{ flex: 'none' }}>{DOMAIN_WORD[l.other.domain] ?? l.other.domain}</Badge>
+            <Anchor size="sm" href={recordHref(l.other.domain, l.other.id)}>{l.other.title}</Anchor>
+          </Group>
+        ))}
+      </Stack>
+    </SectionCard>
+  );
+}
+
+export function Linked({ domain, id, noBacklinks }: { domain: string; id: number | string; noBacklinks?: boolean }) {
   const act = useAct('links');
   const links = useQuery({ queryKey: ['links', domain, id], queryFn: () => api<{ links: LinkRow[]; hidden?: number }>(`/links?domain=${domain}&id=${encodeURIComponent(String(id))}`) });
   const [adding, setAdding] = useState(false);
@@ -118,7 +140,7 @@ export function Linked({ domain, id }: { domain: string; id: number | string }) 
     const ok = await act(() => api('/links', { method: 'POST', body: JSON.stringify({ from: { domain, id: String(id) }, to: { domain: d, id: rest.join('|') }, rel: rel.trim() || undefined, note: note.trim() || undefined }) }), 'Linked');
     if (ok) { setAdding(false); setQ(''); setPick(''); setRel(''); setNote(''); }
   };
-  const rows = links.data?.links ?? [];
+  const rows = (links.data?.links ?? []).filter((l) => !(noBacklinks && isBacklink(l)));
   const hidden = links.data?.hidden;
   return (
     <SectionCard title="Linked records" h="auto" action={

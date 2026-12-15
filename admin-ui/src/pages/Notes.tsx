@@ -1,4 +1,4 @@
-import { Anchor, Badge, Button, Card, Chip, Group, Skeleton, Stack, Text, TextInput } from '@mantine/core';
+import { Anchor, Badge, Button, Card, Chip, Group, SegmentedControl, SimpleGrid, Skeleton, Stack, Table, Text, TextInput, Title } from '@mantine/core';
 import { IconNotes, IconPin, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useEffect, useState } from 'react';
@@ -33,6 +33,7 @@ export function Notes() {
   const q = params.get('q') ?? '';
   const pinned = params.get('pinned') === '1';
   const trash = params.get('removed') === '1';
+  const view = params.get('view') === 'table' ? 'table' : 'cards';
   const [text, setText] = useState(q);
   useEffect(() => setText(q), [q]);
   const [doomed, setDoomed] = useState<Doomed | null>(null);
@@ -67,6 +68,15 @@ export function Notes() {
   const rows = list.data?.notes ?? [];
   const tags = f ? [...(tag && !f.tags.some((t) => t.tag === tag) ? [{ tag, count: 0 }] : []), ...f.tags].slice(0, 24) : [];
   const error = list.error ?? facets.error;
+  // Pinned first under its own heading; with nothing pinned (or in the trash) there is one unlabelled grid.
+  const pins = trash ? [] : rows.filter((n) => n.pinned);
+  const sections: [string, Row[]][] = pins.length ? [['Pinned', pins], ['Recent', rows.filter((n) => !n.pinned)]].filter(([, x]) => x.length) as [string, Row[]][] : [['', rows]];
+  const trashActions = (n: Row) => (
+    <Group gap={4} wrap="nowrap">
+      <Button size="compact-xs" variant="light" onClick={() => act(() => api(`/notes/${n.id}/untrash`, { method: 'POST' }), 'Note put back')}>Put back</Button>
+      <Button size="compact-xs" variant="subtle" color="red" onClick={async () => { const d = await purgeNote(n.id); if (d) setDoomed({ ...d, after: () => {} }); }}>Delete permanently</Button>
+    </Group>
+  );
 
   return (
     <Stack>
@@ -97,30 +107,53 @@ export function Notes() {
       {list.isLoading ? <Skeleton h={200} /> : !rows.length ? (
         <Card><EmptyState icon={IconNotes}>{trash ? 'The trash is empty.' : kind || tag || q || pinned ? 'No note matches. Try other words, or clear the filters.' : 'No notes yet.'}</EmptyState></Card>
       ) : (
-        <Stack gap="xs">
-          <Text size="xs" c="dimmed">{trash ? `${list.data?.total} note(s) in the trash` : `${rows.length} of ${f?.total ?? rows.length} notes`}</Text>
-          {rows.map((n) => (
-            <Card key={n.id} padding="sm">
-              <Group justify="space-between" wrap="nowrap" align="flex-start">
-                <Stack gap={4} style={{ minWidth: 0 }}>
-                  <Group gap={6}>
-                    {n.pinned && <IconPin size={14} aria-label="Pinned" />}
-                    <Anchor component={Link} to={`/notes/${n.id}`} fw={600}>{n.title}</Anchor>
-                    <Badge variant="light">{n.kind}</Badge>
-                    {n.tags.map((t) => <Badge key={t} component="button" variant="outline" color="gray" style={{ cursor: 'pointer' }} onClick={() => put('tag', t)}>#{t}</Badge>)}
-                  </Group>
-                  {n.preview && <Text size="sm" c="dimmed" lineClamp={2}>{n.preview}</Text>}
-                  <Text size="xs" c="dimmed">{n.updated_by === 'admin' ? 'by you' : `by agent ${n.updated_by}`} · {when(n.updated_at)}</Text>
-                </Stack>
-                {trash && (
-                  <Group gap={4} wrap="nowrap">
-                    <Button size="compact-xs" variant="light" onClick={() => act(() => api(`/notes/${n.id}/untrash`, { method: 'POST' }), 'Note put back')}>Put back</Button>
-                    <Button size="compact-xs" variant="subtle" color="red" onClick={async () => { const d = await purgeNote(n.id); if (d) setDoomed({ ...d, after: () => {} }); }}>Delete permanently</Button>
-                  </Group>
-                )}
-              </Group>
+        <Stack gap="md">
+          <Group justify="space-between">
+            <Text size="xs" c="dimmed">{trash ? `${list.data?.total} note(s) in the trash` : `${rows.length} of ${f?.total ?? rows.length} notes`}</Text>
+            <SegmentedControl aria-label="View" size="xs" value={view} onChange={(v) => put('view', v === 'table' ? v : '')} data={[{ value: 'cards', label: 'Cards' }, { value: 'table', label: 'Table' }]} />
+          </Group>
+          {view === 'table' ? (
+            <Card padding={0}>
+              <Table.ScrollContainer minWidth={640}>
+                <Table verticalSpacing="sm" horizontalSpacing="md" highlightOnHover>
+                  <Table.Thead><Table.Tr>{['Title', 'Kind', 'Tags', 'Updated', ...(trash ? [''] : [])].map((h) => <Table.Th key={h}>{h}</Table.Th>)}</Table.Tr></Table.Thead>
+                  <Table.Tbody>
+                    {rows.map((n) => (
+                      <Table.Tr key={n.id} style={{ cursor: 'pointer' }} onClick={() => navigate(`/notes/${n.id}`)}>
+                        <Table.Td><Group gap={6} wrap="nowrap">{n.pinned && <IconPin size={14} aria-label="Pinned" />}<Anchor component={Link} to={`/notes/${n.id}`} size="sm" fw={600} c="inherit" onClick={(e) => e.stopPropagation()}>{n.title}</Anchor></Group></Table.Td>
+                        <Table.Td><Badge variant="light">{n.kind}</Badge></Table.Td>
+                        <Table.Td><Text size="xs" c="dimmed">{n.tags.map((t) => `#${t}`).join(' ')}</Text></Table.Td>
+                        <Table.Td><Text size="xs" c="dimmed">{when(n.updated_at)}</Text></Table.Td>
+                        {trash && <Table.Td onClick={(e) => e.stopPropagation()}>{trashActions(n)}</Table.Td>}
+                      </Table.Tr>
+                    ))}
+                  </Table.Tbody>
+                </Table>
+              </Table.ScrollContainer>
             </Card>
-          ))}
+          ) : (
+            sections.map(([title, items]) => (
+              <div key={title || 'all'}>
+                {title && <Group gap="xs" mb="xs">{title === 'Pinned' && <IconPin size={16} />}<Title order={5}>{title}</Title><Badge size="sm" variant="light">{items.length}</Badge></Group>}
+                <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="sm">
+                  {items.map((n) => (
+                    <Card key={n.id} padding="sm" radius="md" className="project-card" style={{ cursor: 'pointer', '--accent': `var(--mantine-color-${n.pinned ? 'yellow' : 'brand'}-6)` }} onClick={() => navigate(`/notes/${n.id}`)}>
+                      <Stack gap={6} h="100%">
+                        <Group justify="space-between" wrap="nowrap" align="flex-start">
+                          <Anchor component={Link} to={`/notes/${n.id}`} fw={600} c="inherit" lineClamp={2} onClick={(e) => e.stopPropagation()}>{n.title}</Anchor>
+                          <Badge variant="light" size="sm" style={{ flex: 'none' }}>{n.kind}</Badge>
+                        </Group>
+                        {n.preview && <Text size="sm" c="dimmed" lineClamp={3} style={{ overflowWrap: 'anywhere' }}>{n.preview}</Text>}
+                        {!!n.tags.length && <Group gap={4} onClick={(e) => e.stopPropagation()}>{n.tags.map((t) => <Badge key={t} component="button" size="xs" variant="outline" color="gray" style={{ cursor: 'pointer' }} onClick={() => put('tag', t)}>#{t}</Badge>)}</Group>}
+                        <Text size="xs" c="dimmed" mt="auto">{n.updated_by === 'admin' ? 'by you' : `by agent ${n.updated_by}`} · {when(n.updated_at)}</Text>
+                        {trash && <div onClick={(e) => e.stopPropagation()}>{trashActions(n)}</div>}
+                      </Stack>
+                    </Card>
+                  ))}
+                </SimpleGrid>
+              </div>
+            ))
+          )}
         </Stack>
       )}
       {!trash && !!missing.data?.missing?.length && (

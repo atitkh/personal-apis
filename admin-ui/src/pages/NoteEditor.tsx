@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyboardEvent as ReactKey, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
-import { fillKnown, keyOf, Known, Linked, Markdown, Wikilinks, wikiTargets } from '../components/notes';
+import { Backlinks, fillKnown, keyOf, Known, Linked, Markdown, Wikilinks, wikiTargets } from '../components/notes';
 import { SideBySide } from './ConflictPanel';
 import { Ask, ConfirmModal, DeleteModal, Doomed, History, Revision, toast, when } from '../components/records';
 import { createThing, CreateThingModal, useWikiMenus } from '../components/noteEditing';
@@ -278,7 +278,12 @@ function Editor({ note, reload }: { note: Note | null; reload: () => void }) {
         </Card>
       </SimpleGrid>
       {note && <Text size="xs" c="dimmed">Last changed by {note.updated_by === 'admin' ? 'you' : `agent ${note.updated_by}`} {when(note.updated_at)}</Text>}
-      {noteId && <Linked domain="notes" id={noteId} />}
+      {noteId && (
+        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm" style={{ alignItems: 'start' }}>
+          <Backlinks domain="notes" id={noteId} />
+          <Linked domain="notes" id={noteId} noBacklinks />
+        </SimpleGrid>
+      )}
 
       {revsOpen && (
         <DetailModal title={"Revisions"} onClose={() => setRevsOpen(false)} size="min(760px, 94vw)">
