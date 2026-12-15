@@ -1,6 +1,6 @@
-import { Alert, Badge, Button, Card, Group, Select, SimpleGrid, Skeleton, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
+import { Alert, Badge, Button, Card, Group, Select, SimpleGrid, Skeleton, Stack, Switch, Text, Textarea, TextInput, ThemeIcon } from '@mantine/core';
 import { DetailModal } from '../components/DetailModal';
-import { IconAdjustments, IconCategory, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
+import { IconAdjustments, IconBriefcase, IconCategory, IconDevices, IconDots, IconHeartbeat, IconHome, IconMessageCircle, IconPlane, IconPlus, IconSearch, IconToolsKitchen2, IconTrash } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -8,7 +8,7 @@ import { Linked } from '../components/notes';
 import { api, ApiError } from '../api';
 import { Ask, ConfirmModal, DeleteModal, Doomed,  Revision, toast, useAct, HistoryCompare } from '../components/records';
 import { guard, useDirtyGuard } from '../components/dirty';
-import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui';
+import { EmptyState, PageHeader, StatCard } from '../components/ui';
 
 interface Pref { id: number; area: string; key: string; value: string; notes?: string | null; rev?: number; removed?: boolean; history?: Revision[] }
 type Values = { area: string; key: string; value: string; notes: string };
@@ -16,6 +16,10 @@ type Values = { area: string; key: string; value: string; notes: string };
 const AREAS: [string, string][] = [['travel', 'Travel'], ['communication', 'Communication'], ['work', 'Work'], ['food', 'Food'], ['health', 'Health'],
   ['devices', 'Devices'], ['home', 'Home'], ['other', 'Other']];
 const AREA = Object.fromEntries(AREAS);
+const AREA_LOOK: Record<string, [typeof IconDots, string]> = {
+  travel: [IconPlane, 'blue'], communication: [IconMessageCircle, 'teal'], work: [IconBriefcase, 'indigo'], food: [IconToolsKitchen2, 'orange'],
+  health: [IconHeartbeat, 'red'], devices: [IconDevices, 'grape'], home: [IconHome, 'lime'], other: [IconDots, 'gray'],
+};
 const EXAMPLES: (Values & { label: string })[] = [
   { label: 'Seat preference: aisle', area: 'travel', key: 'seat preference', value: 'aisle', notes: '' },
   { label: 'No calls before 10 am', area: 'communication', key: 'call hours', value: 'No calls before 10 am', notes: '' },
@@ -135,27 +139,39 @@ export function Preferences() {
           {!all.length && !removedMode && <Group justify="center">{EXAMPLES.map((x) => <Button key={x.key} size="xs" variant="light" onClick={() => add(x)}>{x.label}</Button>)}</Group>}
         </Card>
       ) : (
-        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
-          {areas.map(([k, label]) => (
-            <SectionCard key={k} title={label} description={`${shown.filter((p) => p.area === k).length}`}>
-              <Stack gap="sm">
-                {shown.filter((p) => p.area === k).map((p) => (
-                  <Group key={p.id} justify="space-between" wrap="nowrap" align="flex-start">
-                    <div style={{ minWidth: 0 }}>
-                      <Text size="xs" c="dimmed">{words(p.key)}</Text>
-                      <Text size="sm" fw={500}>{p.value}</Text>
-                      {p.notes && <Text size="xs" c="dimmed">{p.notes}</Text>}
-                    </div>
-                    <Group gap={4} wrap="nowrap">
-                      {removedMode && <Button size="compact-xs" variant="light" onClick={() => bringBack(p)}>Restore</Button>}
-                      <Button size="compact-xs" variant="subtle" onClick={() => set({ id: String(p.id), new: '' })}>{removedMode ? 'Open' : 'Edit'}</Button>
-                      {removedMode && <Button size="compact-xs" variant="subtle" color="red" onClick={() => destroy(p)}>Delete</Button>}
-                    </Group>
+        <SimpleGrid cols={{ base: 1, md: 2, xl: 3 }} spacing="md">
+          {areas.map(([k, label]) => {
+            const [Icon, color] = AREA_LOOK[k] ?? AREA_LOOK.other;
+            const rows = shown.filter((p) => p.area === k);
+            return (
+              <Card key={k} padding="md" radius="md" className="project-card" style={{ '--accent': `var(--mantine-color-${color}-6)` }}>
+                <Group justify="space-between" mb="sm" wrap="nowrap">
+                  <Group gap="sm" wrap="nowrap">
+                    <ThemeIcon variant="light" color={color} size="lg" radius="md"><Icon size={18} /></ThemeIcon>
+                    <div><Text fw={600} lh={1.2}>{label}</Text><Text size="xs" c="dimmed">{rows.length} {rows.length === 1 ? 'preference' : 'preferences'}</Text></div>
                   </Group>
-                ))}
-              </Stack>
-            </SectionCard>
-          ))}
+                  {!removedMode && <Button size="compact-xs" variant="subtle" leftSection={<IconPlus size={12} />} onClick={() => add({ ...BLANK, area: k })}>Add</Button>}
+                </Group>
+                <Stack gap={0}>
+                  {rows.map((p, i) => (
+                    <Group key={p.id} justify="space-between" wrap="nowrap" align="flex-start" py={8} onClick={() => set({ id: String(p.id), new: '' })}
+                      style={{ cursor: 'pointer', borderTop: i ? '1px solid var(--mantine-color-default-border)' : undefined }}>
+                      <div style={{ minWidth: 0 }}>
+                        <Text size="xs" c="dimmed" tt="capitalize">{words(p.key)}</Text>
+                        <Text size="sm" fw={500}>{p.value}</Text>
+                        {p.notes && <Text size="xs" c="dimmed" lineClamp={2}>{p.notes}</Text>}
+                      </div>
+                      <Group gap={4} wrap="nowrap" onClick={(e) => e.stopPropagation()}>
+                        {removedMode && <Button size="compact-xs" variant="light" onClick={() => bringBack(p)}>Restore</Button>}
+                        <Button size="compact-xs" variant="subtle" onClick={() => set({ id: String(p.id), new: '' })}>{removedMode ? 'Open' : 'Edit'}</Button>
+                        {removedMode && <Button size="compact-xs" variant="subtle" color="red" onClick={() => destroy(p)}>Delete</Button>}
+                      </Group>
+                    </Group>
+                  ))}
+                </Stack>
+              </Card>
+            );
+          })}
         </SimpleGrid>
       )}
 
