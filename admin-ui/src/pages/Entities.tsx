@@ -1,6 +1,6 @@
-import { Alert, Anchor, Badge, Button, Card, Group, Modal, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Card, Group, Modal, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Table, Text, TextInput, ThemeIcon, Title } from '@mantine/core';
 import { DetailModal } from '../components/DetailModal';
-import { IconPlus, IconSearch, IconUsers } from '@tabler/icons-react';
+import { IconBuilding, IconDots, IconFileText, IconFolder, IconHash, IconPlus, IconSearch, IconServer, IconUser, IconUsers } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -13,6 +13,11 @@ import { EmptyState, PageHeader } from '../components/ui';
 
 const KINDS: [string, string][] = [['person', 'Person'], ['project', 'Project'], ['organization', 'Organization'], ['topic', 'Topic'], ['service', 'Service'], ['other', 'Other']];
 const KIND = Object.fromEntries(KINDS);
+const KIND_LOOK: Record<string, [typeof IconDots, string, string]> = {
+  person: [IconUser, 'blue', 'People'], project: [IconFolder, 'teal', 'Projects'], organization: [IconBuilding, 'grape', 'Organizations'], topic: [IconHash, 'orange', 'Topics'],
+  service: [IconServer, 'cyan', 'Services'], paper: [IconFileText, 'indigo', 'Papers'], other: [IconDots, 'gray', 'Other'],
+};
+const KIND_ORDER = ['person', 'project', 'organization', 'topic', 'service', 'paper', 'other'];
 const FIELDS: Field[] = [
   { name: 'kind', label: 'Kind', type: 'select', options: KINDS },
   { name: 'name', label: 'Name', required: true },
@@ -74,6 +79,7 @@ export function Entities() {
   const tab = params.get('tab') === 'suggested' ? 'suggested' : 'entities';
   const show = params.get('show') ?? 'pending';
   const adding = !!params.get('new');
+  const view = params.get('view') === 'table' ? 'table' : 'cards';
   const [ask, setAsk] = useState<Ask | null>(null);
   const [doomed, setDoomed] = useState<Doomed | null>(null);
   const [accepting, setAccepting] = useState<Suggestion | null>(null);
@@ -138,6 +144,7 @@ export function Entities() {
           <Select aria-label="Filter by kind" placeholder="All kinds" clearable value={kind || null} data={KINDS.map(([value, label]) => ({ value, label }))} onChange={(v) => set({ kind: v ?? '' })} />
           <TextInput aria-label="Search" placeholder="Search names and notes" leftSection={<IconSearch size={16} />} value={q} onChange={(e) => set({ q: e.currentTarget.value })} />
           <Text size="sm" c="dimmed">{shown.length} of {all.length}</Text>
+          <SegmentedControl aria-label="View" value={view} onChange={(v) => set({ view: v === 'table' ? v : '' })} data={[{ value: 'cards', label: 'Cards' }, { value: 'table', label: 'Table' }]} />
         </>}
       </Group>
 
@@ -146,16 +153,52 @@ export function Entities() {
           {list.error && <Alert color="red">{(list.error as Error).message}</Alert>}
           {list.isLoading && <Skeleton h={200} />}
           {list.data && !shown.length && <EmptyState icon={IconUsers} action={all.length ? undefined : <Button size="xs" onClick={() => set({ new: '1' })}>New entity</Button>}>{all.length ? 'No entity matches.' : 'No entities yet.'}</EmptyState>}
-          <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
-            {shown.map((e) => (
-              <Card key={e.id} withBorder component="button" type="button" ta="left" style={{ cursor: 'pointer' }} onClick={() => navigate({ pathname: `/entities/${e.id}`, search: params.toString() })}>
-                <Group justify="space-between" wrap="nowrap"><Text fw={600} truncate>{e.name}</Text><Badge variant="light">{KIND[e.kind] ?? e.kind}</Badge></Group>
-                {!!e.aliases.length && <Text size="xs" c="dimmed">Also: {e.aliases.join(', ')}</Text>}
-                {e.notes && <Text size="sm" c="dimmed" lineClamp={2}>{e.notes}</Text>}
-                <Text size="xs" c="dimmed" mt={4}>{e.link_count ?? 0} link(s)</Text>
-              </Card>
-            ))}
-          </SimpleGrid>
+          {!!counts?.pending && (
+            <Alert color="yellow" variant="light" title={`${counts.pending} ${counts.pending === 1 ? 'name is' : 'names are'} waiting for review`}>
+              <Button size="compact-sm" variant="light" color="yellow" onClick={() => set({ tab: 'suggested', show: '' })}>Review suggestions</Button>
+            </Alert>
+          )}
+          {view === 'table' ? (
+            <Card padding={0}>
+              <Table.ScrollContainer minWidth={640}>
+                <Table verticalSpacing="sm" horizontalSpacing="md" highlightOnHover>
+                  <Table.Thead><Table.Tr>{['Name', 'Kind', 'Other names', 'Links', 'Updated'].map((h) => <Table.Th key={h}>{h}</Table.Th>)}</Table.Tr></Table.Thead>
+                  <Table.Tbody>
+                    {shown.map((e) => (
+                      <Table.Tr key={e.id} style={{ cursor: 'pointer' }} onClick={() => navigate({ pathname: `/entities/${e.id}`, search: params.toString() })}>
+                        <Table.Td><Text size="sm" fw={600}>{e.name}</Text></Table.Td>
+                        <Table.Td><Badge variant="light" color={(KIND_LOOK[e.kind] ?? KIND_LOOK.other)[1]}>{KIND[e.kind] ?? e.kind}</Badge></Table.Td>
+                        <Table.Td><Text size="xs" c="dimmed">{e.aliases.join(', ') || '-'}</Text></Table.Td>
+                        <Table.Td>{e.link_count ?? 0}</Table.Td>
+                        <Table.Td><Text size="xs" c="dimmed">{when(e.updated_at)}</Text></Table.Td>
+                      </Table.Tr>
+                    ))}
+                  </Table.Tbody>
+                </Table>
+              </Table.ScrollContainer>
+            </Card>
+          ) : (
+            [...new Set([...KIND_ORDER, ...shown.map((e) => e.kind)])].map((k) => {
+              const rows = shown.filter((e) => e.kind === k);
+              if (!rows.length) return null;
+              const [Icon, color, plural] = KIND_LOOK[k] ?? [IconDots, 'gray', KIND[k] ?? k];
+              return (
+                <div key={k}>
+                  <Group gap="xs" mb="xs"><ThemeIcon variant="light" color={color} radius="md"><Icon size={16} /></ThemeIcon><Title order={5}>{plural}</Title><Badge size="sm" variant="light" color={color}>{rows.length}</Badge></Group>
+                  <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="sm">
+                    {rows.map((e) => (
+                      <Card key={e.id} padding="sm" radius="md" className="project-card" component="button" type="button" ta="left" style={{ cursor: 'pointer', '--accent': `var(--mantine-color-${color}-6)` }}
+                        onClick={() => navigate({ pathname: `/entities/${e.id}`, search: params.toString() })}>
+                        <Group justify="space-between" wrap="nowrap" align="flex-start"><Text fw={600} truncate>{e.name}</Text><Badge variant="light" size="sm" color={color} title="Links to this entity">{e.link_count ?? 0} {(e.link_count ?? 0) === 1 ? 'link' : 'links'}</Badge></Group>
+                        {!!e.aliases.length && <Group gap={4} mt={4}>{e.aliases.slice(0, 4).map((a) => <Badge key={a} size="xs" variant="outline" color="gray" tt="none">{a}</Badge>)}{e.aliases.length > 4 && <Text size="xs" c="dimmed">+{e.aliases.length - 4}</Text>}</Group>}
+                        {e.notes && <Text size="sm" c="dimmed" lineClamp={2} mt={4}>{e.notes}</Text>}
+                      </Card>
+                    ))}
+                  </SimpleGrid>
+                </div>
+              );
+            })
+          )}
         </Stack>
       ) : (
         <Stack>
