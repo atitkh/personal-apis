@@ -1,11 +1,9 @@
 import { BarChart } from '@mantine/charts';
 import { Box, Button, ColorSwatch, Group, Text } from '@mantine/core';
+import { kindColorOf, NO_KIND as NONE } from './lifelogColors';
 
 interface Block { id: number; kind: string; title: string; start_at: string; end_at: string | null; status: string }
 
-// One color per kind, shared by blocks and bars. Kinds are ranked by name; past the palette they repeat.
-const PALETTE = ['blue', 'teal', 'orange', 'grape', 'red', 'lime', 'cyan', 'pink', 'yellow', 'indigo'];
-const NONE = 'unknown';
 
 // Positions are fractions of the hub-zone day, read from the wall clock (a DST day is off by an hour at most).
 const clock = (iso: string, tz: string) => new Date(iso).toLocaleString('sv-SE', { timeZone: tz });
@@ -28,7 +26,7 @@ export function DayStrip({ date, tz, episodes, lines, total, onOpen }: { date: s
     return { ...it, lane };
   });
   const kinds = [...new Set([...episodes.map((e) => e.kind), ...lines.map((l) => l.kind ?? NONE)])].sort();
-  const color = (kind: string) => (kind === NONE ? 'gray' : PALETTE[kinds.filter((k) => k !== NONE).indexOf(kind) % PALETTE.length]);
+  const color = (kind: string) => kindColorOf(kinds, kind);
   // Series keys are indexes: a kind could otherwise collide with the "hour" key.
   const bins = Array.from({ length: 24 }, (_, i) => ({ hour: String(i).padStart(2, '0') }) as Record<string, string | number>);
   for (const l of lines) {

@@ -4,6 +4,7 @@ import { IconCalendarEvent, IconDatabase, IconListDetails, IconMoodEmpty, IconPl
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useState } from 'react';
 import { calendarRange, LifelogCalendar } from './LifelogCalendar';
+import { LifelogTimeline } from './LifelogTimeline';
 import { useSearchParams } from 'react-router-dom';
 import { Linked } from '../components/notes';
 import { api } from '../api';
@@ -300,7 +301,7 @@ export function Lifelog() {
             </Stack>
           </SectionCard>
           <SectionCard title="Episodes">
-            <Stack gap="sm">{day.data.episodes.map((e) => row(e))}{!day.data.episodes.length && <EmptyState icon={IconMoodEmpty} action={<Button size="xs" onClick={() => set({ new: 'note', id: '' })}>Add note</Button>}>Nothing recorded for this day.</EmptyState>}</Stack>
+            <Stack gap="sm"><LifelogTimeline episodes={day.data.episodes} lineKinds={(hourly.data ?? []).map((l) => l.kind ?? '')} tz={tz} onOpen={(id) => set({ id: String(id), new: '' })} />{!day.data.episodes.length && <EmptyState icon={IconMoodEmpty} action={<Button size="xs" onClick={() => set({ new: 'note', id: '' })}>Add note</Button>}>Nothing recorded for this day.</EmptyState>}</Stack>
           </SectionCard>
           {raw && <SectionCard title="Raw lines"><Stack gap="sm">{picker}{lineList(lines, false, 'No raw lines match.')}</Stack></SectionCard>}
         </>
