@@ -1,4 +1,5 @@
-import { Alert, Anchor, Badge, Button, Card, Drawer, Group, Modal, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Card, Group, Modal, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Text, TextInput } from '@mantine/core';
+import { DetailModal } from '../components/DetailModal';
 import { IconPlus, IconSearch, IconUsers } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -203,18 +204,22 @@ export function Entities() {
 
       <Unmatched />
 
-      <Drawer opened={adding} onClose={() => guard(() => set({ new: '' }))} position="right" size="md" title="New entity" closeOnClickOutside={false}>
+      {adding && (
+        <DetailModal title={"New entity"} onClose={() => set({ new: '' })} size="min(560px, 94vw)">
         {adding && <RecordForm fields={FIELDS} initial={{ kind: kind || 'person', name: '', aliases: '', notes: '' }} submit="Add entity"
           onSave={(c) => act(async () => { await send('POST', '/entities', bodyOf({ kind: kind || 'person', ...c })); set({ new: '' }); }, 'Entity added')} />}
-      </Drawer>
-      <Drawer opened={!!accepting} onClose={() => guard(() => setAccepting(null))} position="right" size="md" title="Add as an entity">
+        </DetailModal>
+      )}
+      {!!accepting && (
+        <DetailModal title={"Add as an entity"} onClose={() => setAccepting(null)} size="min(560px, 94vw)">
         {accepting && <RecordForm key={accepting.id} fields={FIELDS} initial={{ kind: accepting.kind && KIND[accepting.kind] ? accepting.kind : 'person', name: accepting.name, aliases: '', notes: '' }} submit="Add entity"
           onSave={(c) => act(async () => {
             const body = { kind: accepting.kind && KIND[accepting.kind] ? accepting.kind : 'person', name: accepting.name, notes: null, ...c, aliases: c.aliases ?? '' };
             await send('POST', `/entities/suggestions/${accepting.id}/accept`, body);
             setAccepting(null);
           }, 'Entity added')} />}
-      </Drawer>
+        </DetailModal>
+      )}
       <Modal opened={!!aliasing} onClose={() => setAliasing(null)} title={`Add “${aliasing?.name}” as another name of`}>
         <Stack>
           <Select aria-label="Entity" searchable value={into || null} onChange={(v) => setInto(v ?? '')} data={all.map((e) => ({ value: String(e.id), label: `${e.name} (${e.kind})` }))} />
@@ -228,7 +233,8 @@ export function Entities() {
           <Button disabled={!into} onClick={preview}>Preview</Button>
         </Stack>
       </Modal>
-      <Drawer opened={!!openId} onClose={() => guard(close)} position="right" size="lg" title={d?.name ?? 'Entity'} closeOnClickOutside={false}>
+      {!!openId && (
+        <DetailModal title={d?.name ?? 'Entity'} onClose={close} size="min(760px, 94vw)">
         {item.error && <Alert color="red">{(item.error as Error).message}</Alert>}
         {item.isLoading && <Skeleton h={200} />}
         {d && (
@@ -247,7 +253,8 @@ export function Entities() {
             </Group>
           </Stack>
         )}
-      </Drawer>
+        </DetailModal>
+      )}
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
       <DeleteModal doomed={doomed} queryKey="entities" onClose={() => setDoomed(null)} />
     </>

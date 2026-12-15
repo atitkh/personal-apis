@@ -1,4 +1,5 @@
-import { Alert, Anchor, Box, Button, Card, Drawer, Group, SegmentedControl, Skeleton, Stack, Text, Textarea, TextInput, UnstyledButton } from '@mantine/core';
+import { Alert, Anchor, Box, Button, Card, Group, SegmentedControl, Skeleton, Stack, Text, Textarea, TextInput, UnstyledButton } from '@mantine/core';
+import { DetailModal } from '../components/DetailModal';
 import { IconChevronLeft, IconChevronRight, IconNotebook, IconSearch } from '@tabler/icons-react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -119,7 +120,8 @@ export function Digests() {
           ))}
         </Stack>
       )}
-      <Drawer opened={!!open} onClose={() => guard(close)} position="right" size="xl" title={`${kind === 'daily' ? 'Daily' : 'Weekly'} digest ${open}`} closeOnClickOutside={false} closeOnEscape={!historyOpen && !create}>
+      {!!open && (
+        <DetailModal title={`${kind === 'daily' ? 'Daily' : 'Weekly'} digest ${open}`} onClose={close} size="min(1000px, 94vw)" closeOnEscape={!historyOpen && !create}>
         {open && (
           <Group justify="space-between" mb="sm">
             <Button size="compact-sm" variant="subtle" leftSection={<IconChevronLeft size={14} />} onClick={() => go(step(-1))}>Previous {kind === 'daily' ? 'day' : 'week'}</Button>
@@ -144,11 +146,14 @@ export function Digests() {
             <Linked domain="digests" id={`${kind}/${open}`} />
           </Stack>
         )}
-      </Drawer>
-      <Drawer opened={historyOpen && !!d} onClose={() => setHistoryOpen(false)} position="right" size="lg" title={`History of ${open}`}>
+        </DetailModal>
+      )}
+      {historyOpen && !!d && (
+        <DetailModal title={`History of ${open}`} onClose={() => setHistoryOpen(false)} size="min(760px, 94vw)">
         {d && <HistoryCompare path={base} current={d} only={['body']} history={d.history ?? []}
           onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'It becomes a new revision.', confirm: 'Restore', run: () => act(() => send('POST', `${base}/restore`, { rev }), 'Restored') })} />}
-      </Drawer>
+        </DetailModal>
+      )}
       <CreateThingModal create={create} onChange={setCreate} onCreate={async (c) => { await createThing(c.target, c.kind); await item.refetch(); }} />
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
       <DeleteModal doomed={doomed} queryKey="digests" onClose={() => setDoomed(null)} />

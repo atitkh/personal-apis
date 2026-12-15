@@ -1,4 +1,5 @@
-import { Alert, Badge, Button, Card, Drawer, Group, Select, SimpleGrid, Skeleton, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
+import { Alert, Badge, Button, Card, Group, Select, SimpleGrid, Skeleton, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
+import { DetailModal } from '../components/DetailModal';
 import { IconAdjustments, IconCategory, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
@@ -158,7 +159,8 @@ export function Preferences() {
         </SimpleGrid>
       )}
 
-      <Drawer opened={adding} onClose={() => guard(() => set({ new: '' }))} position="right" size="md" title="Add preference" closeOnClickOutside={false}>
+      {adding && (
+        <DetailModal title={"Add preference"} onClose={() => set({ new: '' })} size="min(560px, 94vw)">
         {adding && <PrefForm initial={prefill} create onSave={async (body) => {
           await post('/preferences', body);
           toast('Preference saved');
@@ -166,9 +168,11 @@ export function Preferences() {
           set({ new: '' });
           await act(async () => {});
         }} />}
-      </Drawer>
+        </DetailModal>
+      )}
 
-      <Drawer opened={!!openId} onClose={() => guard(() => set({ id: '' }))} position="right" size="md" title={d ? words(d.key) : 'Preference'} closeOnClickOutside={false}>
+      {!!openId && (
+        <DetailModal title={d ? words(d.key) : 'Preference'} onClose={() => set({ id: '' })} size="min(560px, 94vw)">
         {item.error ? <Alert color="red">{(item.error as Error).message}</Alert> : !d ? <Skeleton h={200} /> : (
           <Stack gap="lg">
             {d.removed ? (
@@ -195,7 +199,8 @@ export function Preferences() {
             </Group>
           </Stack>
         )}
-      </Drawer>
+        </DetailModal>
+      )}
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
       <DeleteModal doomed={doomed} queryKey="preferences" onClose={() => setDoomed(null)} />
     </Stack>

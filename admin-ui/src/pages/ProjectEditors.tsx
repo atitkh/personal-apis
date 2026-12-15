@@ -1,5 +1,6 @@
 import { EntityPicker } from '../components/pickers';
-import { ActionIcon, Alert, Button, Card, Drawer, Group, List, Modal, NumberInput, Select, SimpleGrid, Stack, Switch, Text, TextInput, Textarea, Title, TypographyStylesProvider as Typography, TagsInput } from '@mantine/core';
+import { DetailModal } from '../components/DetailModal';
+import { ActionIcon, Alert, Button, Card, Group, List, Modal, NumberInput, Select, SimpleGrid, Stack, Switch, Text, TextInput, Textarea, Title, TypographyStylesProvider as Typography, TagsInput } from '@mantine/core';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -247,7 +248,8 @@ export function ProjectAdmin({ slug, current, history, onGone }: { slug: string;
         <Button variant="default" onClick={() => setDrawer(true)}>History</Button>
         <Button variant="light" color="red" onClick={del}>Delete…</Button>
       </Group>
-      <Drawer opened={drawer} onClose={() => setDrawer(false)} position="right" size="lg" title="Project history">
+      {drawer && (
+        <DetailModal title={"Project history"} onClose={() => setDrawer(false)} size="min(760px, 94vw)">
         <Tabs defaultValue="activity" keepMounted={false}>
           <Tabs.List mb="sm">
             <Tabs.Tab value="activity">Activity</Tabs.Tab>
@@ -256,7 +258,8 @@ export function ProjectAdmin({ slug, current, history, onGone }: { slug: string;
           <Tabs.Panel value="activity"><ProjectActivity slug={slug} /></Tabs.Panel>
           <Tabs.Panel value="versions"><HistoryCompare path={base} current={current} history={history} onRestore={restore} /></Tabs.Panel>
         </Tabs>
-      </Drawer>
+        </DetailModal>
+      )}
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
       <DeleteModal doomed={doomed} queryKey="projects" onClose={() => setDoomed(null)} />
     </>

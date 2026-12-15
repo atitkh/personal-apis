@@ -1,4 +1,5 @@
-import { Button, Drawer, Group, Stack, Tabs, TextInput, TagsInput } from '@mantine/core';
+import { Button, Group, Stack, Tabs, TextInput, TagsInput } from '@mantine/core';
+import { DetailModal } from '../components/DetailModal';
 import { useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { api } from '../api';
@@ -90,7 +91,8 @@ export function PaperAdmin({ slug, current, history, onGone }: { slug: string; c
         <Button variant="default" onClick={() => setDrawer(true)}>History</Button>
         <Button variant="light" color="red" onClick={del}>Delete…</Button>
       </Group>
-      <Drawer opened={drawer} onClose={() => setDrawer(false)} position="right" size="lg" title="Paper activity">
+      {drawer && (
+        <DetailModal title={"Paper activity"} onClose={() => setDrawer(false)} size="min(760px, 94vw)">
         <Tabs defaultValue="activity" keepMounted={false}>
           <Tabs.List mb="sm">
             <Tabs.Tab value="activity">Activity</Tabs.Tab>
@@ -99,7 +101,8 @@ export function PaperAdmin({ slug, current, history, onGone }: { slug: string; c
           <Tabs.Panel value="activity"><PaperActivity slug={slug} /></Tabs.Panel>
           <Tabs.Panel value="versions"><HistoryCompare path={base} current={current} history={history} onRestore={restore} /></Tabs.Panel>
         </Tabs>
-      </Drawer>
+        </DetailModal>
+      )}
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
       <DeleteModal doomed={doomed} queryKey="papers" onClose={() => setDoomed(null)} />
     </>

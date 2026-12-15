@@ -1,4 +1,5 @@
-import { Alert, Badge, Button, Checkbox, Code, CopyButton, Drawer, Group, Modal, Skeleton, Stack, Table, Text, TextInput } from '@mantine/core';
+import { Alert, Badge, Button, Checkbox, Code, CopyButton, Group, Modal, Skeleton, Stack, Table, Text, TextInput } from '@mantine/core';
+import { DetailModal } from '../components/DetailModal';
 import { IconKey, IconPlus } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
@@ -165,7 +166,8 @@ export function Keys() {
           </Table.ScrollContainer>
         )}
       </SectionCard>
-      <Drawer opened={!!open} onClose={close} position="right" size="lg" title={open?.name}>
+      {!!open && (
+        <DetailModal title={open?.name} onClose={close} size="min(760px, 94vw)">
         {open && (
           <Stack key={open.id}>
             <Text size="sm">Created {when(open.created_at)} · starts with <Code>{open.key_prefix}…</Code> · last used {open.last_used_at ? when(open.last_used_at) : 'never'}</Text>
@@ -185,7 +187,8 @@ export function Keys() {
             {!open.revoked_at && <Button color="red" variant="light" onClick={() => revoke(open)}>Revoke key</Button>}
           </Stack>
         )}
-      </Drawer>
+        </DetailModal>
+      )}
       {params.get('new') && <CreateKey onClose={close} />}
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
     </Stack>

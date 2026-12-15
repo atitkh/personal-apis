@@ -1,4 +1,5 @@
-import { Alert, Autocomplete, Badge, Button, Card, Checkbox, Drawer, Group, Menu, Modal, Skeleton, Stack, Text, TextInput, NativeSelect } from '@mantine/core';
+import { Alert, Autocomplete, Badge, Button, Card, Checkbox, Group, Menu, Modal, Skeleton, Stack, Text, TextInput, NativeSelect } from '@mantine/core';
+import { DetailModal } from '../components/DetailModal';
 import { IconListDetails, IconMoodEmpty, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useState } from 'react';
@@ -289,14 +290,17 @@ export function Lifelog() {
         </SectionCard>
       )}
 
-      <Drawer opened={!!adding} onClose={() => guard(() => set({ new: '' }))} position="right" size="lg" title={adding === 'note' ? 'Add note' : 'New episode'} closeOnClickOutside={false}>
+      {!!adding && (
+        <DetailModal title={adding === 'note' ? 'Add note' : 'New episode'} onClose={() => set({ new: '' })} size="min(760px, 94vw)">
         {adding && day.data && <RecordForm key={adding} fields={adding === 'note' ? NOTE : EPISODE} initial={first} submit="Add"
           onSave={async (changed) => {
             const body = typed({ ...first, ...changed }, tz);
             if (await act(() => send('POST', adding === 'note' ? '/lifelog/observations' : '/lifelog/episodes', body), 'Added')) set({ new: '' });
           }} />}
-      </Drawer>
-      <Drawer opened={!!openId} onClose={() => guard(() => set({ id: '' }))} position="right" size="lg" title={d?.title ?? 'Episode'} closeOnClickOutside={false}>
+        </DetailModal>
+      )}
+      {!!openId && (
+        <DetailModal title={d?.title ?? 'Episode'} onClose={() => set({ id: '' })} size="min(760px, 94vw)">
         {item.error && <Alert color="red">{(item.error as Error).message}</Alert>}
         {openId && !d && !item.error && <Skeleton h={200} />}
         {d && (
@@ -315,7 +319,8 @@ export function Lifelog() {
             <HistoryCompare path={`/lifelog/episodes/${d.id}`} current={d} history={d.history ?? []} onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'It becomes a new revision.', confirm: 'Restore', run: () => act(() => send('POST', `/lifelog/episodes/${d.id}/restore`, { rev }), 'Restored') })} />
           </Stack>
         )}
-      </Drawer>
+        </DetailModal>
+      )}
       {forgetting && <ForgetModal date={date} tz={tz} sources={sources.data?.sources ?? []} onClose={() => setForgetting(false)} onPick={forget} />}
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
       <DeleteModal doomed={doomed} queryKey="lifelog" onClose={() => setDoomed(null)} />

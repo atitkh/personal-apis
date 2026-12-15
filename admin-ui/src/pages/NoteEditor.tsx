@@ -1,5 +1,6 @@
 import { useSuggest } from '../components/pickers';
-import { Alert, Autocomplete, Box, Button, Card, Drawer, Group, Modal, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, TagsInput, Text, TextInput, Textarea, UnstyledButton, Switch } from '@mantine/core';
+import { DetailModal } from '../components/DetailModal';
+import { Alert, Autocomplete, Box, Button, Card, Group, Modal, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, TagsInput, Text, TextInput, Textarea, UnstyledButton, Switch } from '@mantine/core';
 import { IconArrowLeft, IconHistory, IconPin, IconTrash } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyboardEvent as ReactKey, useEffect, useRef, useState } from 'react';
@@ -279,7 +280,8 @@ function Editor({ note, reload }: { note: Note | null; reload: () => void }) {
       {note && <Text size="xs" c="dimmed">Last changed by {note.updated_by === 'admin' ? 'you' : `agent ${note.updated_by}`} {when(note.updated_at)}</Text>}
       {noteId && <Linked domain="notes" id={noteId} />}
 
-      <Drawer opened={revsOpen} onClose={() => setRevsOpen(false)} position="right" size="lg" title="Revisions">
+      {revsOpen && (
+        <DetailModal title={"Revisions"} onClose={() => setRevsOpen(false)} size="min(760px, 94vw)">
         <Stack>
           {history.error && <Text c="red">{(history.error as Error).message}</Text>}
           {old.data && (
@@ -294,7 +296,8 @@ function Editor({ note, reload }: { note: Note | null; reload: () => void }) {
           {history.data && <History history={history.data.revisions} onRestore={restore} onCompare={setViewRev} />}
           <Text size="xs" c="dimmed">Compare shows the lines that differ from the note now.</Text>
         </Stack>
-      </Drawer>
+        </DetailModal>
+      )}
       <CreateThingModal create={create} onChange={setCreate} onCreate={async (c) => { await makeThing(c.target, c.kind); await save(false, true); }} />
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
       <DeleteModal doomed={doomed} queryKey="notes" onClose={() => setDoomed(null)} />
