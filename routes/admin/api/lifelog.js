@@ -2,7 +2,7 @@
 // sources, stats) and the two ways anything is ever deleted: "forget a time range" and deleting one episode (each
 // with a preview, confirm: true and an optional pre-delete backup). Works while the domain is switched off. Audited as `admin` with ids, kinds, revisions, field
 // names, ranges and counts (lifelog.auditDetail / forgetAuditDetail), never text, titles or detail.
-// Fixed words (day, observations, episodes, sources, stats, forget-preview) come before /:id.
+// Fixed words (day, calendar, observations, episodes, sources, stats, forget-preview) come before /:id.
 const lifelog = require('../../../services/lifelog');
 const { adminHandler } = require('../../lib/handle');
 const { adminChanged } = require('../../lib/changed');
@@ -39,6 +39,10 @@ module.exports = (api) => {
     api.get('/lifelog/forget-preview', handler((req, res, conn) => {
         const { from, to, source } = req.query;
         res.json(lifelog.forgetPreview(conn, { from, to, source }));
+    }));
+
+    api.get('/lifelog/calendar', handler((req, res, conn) => {
+        res.json(lifelog.calendar(conn, { from: req.query.from, to: req.query.to }));
     }));
 
     api.get('/lifelog/sources', handler((req, res, conn) => {

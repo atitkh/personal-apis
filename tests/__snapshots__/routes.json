@@ -265,6 +265,7 @@
     "POST /admin/api/lifelog/observations",
     "DELETE /admin/api/lifelog/observations",
     "GET /admin/api/lifelog/forget-preview",
+    "GET /admin/api/lifelog/calendar",
     "GET /admin/api/lifelog/sources",
     "GET /admin/api/lifelog/stats",
     "GET /admin/api/lifelog/episodes",

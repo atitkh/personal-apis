@@ -526,6 +526,18 @@ function stats(db) {
     };
 }
 
+// Per local day: active episodes and raw lines, for a calendar. from and to are dates (at most 400 days apart).
+function calendar(db, { from, to } = {}) {
+    const a = cleanDate(from, 'from'), b = cleanDate(to, 'to');
+    if (a > b) throw bad('bad_range', 'from must not be after to.');
+    if ((Date.parse(b) - Date.parse(a)) / 86400000 > 400) throw bad('bad_range', 'Ask for at most 400 days.');
+    const days = new Map();
+    const row = (d) => { if (!days.has(d)) days.set(d, { date: d, episodes: 0, observations: 0 }); return days.get(d); };
+    for (const r of db.prepare("SELECT local_date AS d, COUNT(*) AS n FROM lifelog_episodes WHERE status = 'active' AND local_date BETWEEN ? AND ? GROUP BY local_date").all(a, b)) row(r.d).episodes = r.n;
+    for (const r of db.prepare('SELECT local_date AS d, COUNT(*) AS n FROM lifelog_observations WHERE local_date BETWEEN ? AND ? GROUP BY local_date').all(a, b)) row(r.d).observations = r.n;
+    return { from: a, to: b, days: [...days.values()].sort((x, y) => (x.date < y.date ? -1 : 1)) };
+}
+
 /* ---------- forget a time range (admin only: never /hub or MCP) ---------- */
 
 function forgetPlan(db, input) {
@@ -660,7 +672,7 @@ module.exports = {
     LifelogError, MAX_BATCH, LIST_MAX, FIELDS, STATUSES,
     push, addObservation, listObservations,
     listEpisodes, getEpisode, history, createEpisode, updateEpisode, restoreEpisode, link, unlink,
-    day, sources, stats, forgetPreview, forget, removeEpisodePreview, removeEpisode, removeCancelledPreview, removeCancelled,
+    day, calendar, sources, stats, forgetPreview, forget, removeEpisodePreview, removeEpisode, removeCancelledPreview, removeCancelled,
     auditDetail, pushAuditDetail, forgetAuditDetail, removedAuditDetail, removedCancelledAuditDetail,
     bounds, startOfDay,
 };

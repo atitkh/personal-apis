@@ -49,6 +49,11 @@ describe('admin lifelog', () => {
         expect((await agent.get('/admin/api/lifelog/sources').expect(200)).body.sources.map((s) => s.label).sort()).toEqual(['cam-test', 'dashboard']);
         expect((await agent.get('/admin/api/lifelog/stats').expect(200)).body).toMatchObject({ observations: 3, episodes: 1 });
         expect((await agent.get('/admin/api/lifelog/day/2026-11-01').expect(200)).body.observations.count).toBe(2);
+        const cal = (await agent.get('/admin/api/lifelog/calendar?from=2026-10-30&to=2026-11-03').expect(200)).body;
+        expect(cal.days.find((d) => d.date === '2026-11-01')).toEqual({ date: '2026-11-01', episodes: 1, observations: 2 });
+        await agent.get('/admin/api/lifelog/calendar?from=2026-11-03&to=2026-10-30').expect(400);
+        await agent.get('/admin/api/lifelog/calendar?from=2024-01-01&to=2026-11-03').expect(400);
+        await agent.get('/admin/api/lifelog/calendar?from=nope&to=2026-11-03').expect(400);
         expect((await agent.get('/admin/api/lifelog/observations?q=manual').expect(200)).body.total).toBe(1);
         expect((await agent.get('/admin/api/lifelog/episodes').expect(200)).body.total).toBe(1);
     });
