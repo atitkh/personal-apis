@@ -111,5 +111,13 @@ describe('needs details and outfit totals', () => {
         expect(wardrobe.countOutfits(conn, { q: 'hoodie' })).toBe(1);
         expect(wardrobe.countOutfits(conn, { q: 'nothing like this' })).toBe(0);
     });
-});
 
+    test('an outfit search reads item properties and needs every word', () => {
+        const coat = wardrobe.createItem(conn, { name: 'Coat', brand: 'Zara', colours: ['black'], size: 'M', category: 'outerwear' }, ME).id;
+        const o = wardrobe.createOutfit(conn, { name: 'Evening', items: [coat] }, ME);
+        const hits = (q) => wardrobe.listOutfits(conn, { q }).map((x) => x.id);
+        for (const q of ['zara', 'black', 'outerwear', 'm', 'black evening']) expect(hits(q)).toEqual([o.id]);
+        expect(hits('black nothing')).toEqual([]);
+        expect(wardrobe.countOutfits(conn, { q: 'zara black' })).toBe(1);
+    });
+});

@@ -415,14 +415,26 @@ function getOutfit(db, id) {
 }
 
 // How many outfits match q, ignoring the paging.
-// An outfit matches a search by its name, its notes or the name of any item in it.
-const OUTFIT_MATCH = `(instr(lower(name), @q) > 0 OR instr(lower(coalesce(notes, '')), @q) > 0
-        OR EXISTS (SELECT 1 FROM wardrobe_outfit_items oi JOIN wardrobe_items wi ON wi.id = oi.item_id WHERE oi.outfit_id = wardrobe_outfits.id AND instr(lower(wi.name), @q) > 0))`;
+// An outfit search: every word must be found in the outfit's name or notes, or in a text property of one of its
+// items. A size matches only as the whole word, or "m" would match nearly everything.
+const ITEM_TEXT = ['name', 'category', 'colours', 'occasions', 'fabrics', 'tags', 'brand', 'notes'];
+function outfitMatch(q) {
+    const args = {};
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+    const sql = words.map((word, i) => {
+        args[`q${i}`] = word;
+        const inItem = [...ITEM_TEXT.map((c) => `instr(lower(coalesce(wi.${c}, '')), @q${i}) > 0`), `lower(coalesce(wi.size, '')) = @q${i}`].join(' OR ');
+        return `(instr(lower(name), @q${i}) > 0 OR instr(lower(coalesce(notes, '')), @q${i}) > 0
+            OR EXISTS (SELECT 1 FROM wardrobe_outfit_items oi JOIN wardrobe_items wi ON wi.id = oi.item_id WHERE oi.outfit_id = wardrobe_outfits.id AND (${inItem})))`;
+    }).join(' AND ');
+    return { sql, args };
+}
 
 function countOutfits(db, opts = {}) {
     const q = text(bad, opts.q, 'q', 200, { collapse: true, field: true });
     if (!q) return db.prepare('SELECT COUNT(*) AS n FROM wardrobe_outfits').get().n;
-    return db.prepare(`SELECT COUNT(*) AS n FROM wardrobe_outfits WHERE ${OUTFIT_MATCH}`).get({ q: q.toLowerCase() }).n;
+    const match = outfitMatch(q);
+    return db.prepare(`SELECT COUNT(*) AS n FROM wardrobe_outfits WHERE ${match.sql}`).get(match.args).n;
 }
 
 function listOutfits(db, opts = {}) {
@@ -430,8 +442,9 @@ function listOutfits(db, opts = {}) {
     const q = text(bad, opts.q, 'q', 200, { collapse: true, field: true });
     let where = '';
     if (q) {
-        where = `WHERE ${OUTFIT_MATCH}`;
-        args.q = q.toLowerCase();
+        const match = outfitMatch(q);
+        where = `WHERE ${match.sql}`;
+        Object.assign(args, match.args);
     }
     args.limit = limitOrDefault(opts.limit, 50, LIST_MAX);
     args.offset = clampOffset(opts.offset);
