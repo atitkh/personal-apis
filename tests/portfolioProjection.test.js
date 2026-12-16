@@ -288,6 +288,14 @@ describe('leaks: an unpublished project shows nowhere public', () => {
         expect(r.content[0].text).toContain('canary-next-shale');
     });
 
+    test('a page written for an imported project gets "more"; an explicit value is kept', () => {
+        const row = (page_md, extras) => ({ public_id: 15, published: 1, title: 'T', summary: 's', page_md, tech: '[]', categories: '[]', date_text: '2020', image: null, video: null,
+            links: '[]', doi: null, extras: JSON.stringify({ _legacy: { key_order: ['id', 'title'] }, ...extras }) });
+        expect(projection.entryOf(row('# Page', {})).more).toBe(true);
+        expect(projection.entryOf(row('# Page', { more: false })).more).toBe(false);
+        expect(projection.entryOf(row('', {}))).not.toHaveProperty('more');
+    });
+
     test('extras cannot replace a public key or smuggle the _legacy block out', () => {
         const row = { public_id: 99, published: 1, title: 'T', summary: 's', page_md: null, tech: '[]', categories: '[]', date_text: '2020', image: null, video: null,
             links: '[]', doi: null, extras: JSON.stringify({ id: 1, title: 'other', _legacy: { key_order: ['id', 'title'] }, _x: 1, lensID: 'L' }) };

@@ -56,12 +56,9 @@ function entryOf(row) {
         date: legacy.date_number && /^-?\d+$/.test(text) ? Number(text) : text,
     };
     if (row.doi != null && row.doi !== '') values.doi = row.doi;
-    // `more` tells the site there is a detail page: an imported project keeps what it had (some had a page and no `more`),
-    // a new one gets true; neither points at a missing page.
-    if (hasPage(row)) {
-        if ('more' in all) values.more = all.more;
-        else if (!Array.isArray(legacy.key_order)) values.more = true;
-    }
+    // `more` tells the site there is a detail page. An imported project keeps the value it had; every other project
+    // with a page gets true, including an imported one whose page was written later. No page, no `more`.
+    if (hasPage(row)) values.more = 'more' in all ? all.more : true;
     Object.assign(values, extras);
     const order = Array.isArray(legacy.key_order) ? legacy.key_order.map(String) : DEFAULT_ORDER;
     const out = {};
