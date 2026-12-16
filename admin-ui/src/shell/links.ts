@@ -4,6 +4,7 @@ export function recordPath(domain: string, id: string | number, extra: { date?: 
   switch (domain) {
     case 'digests': { const [kind, period] = s.split('/'); return `/digests?kind=${kind}&period=${period}`; }
     case 'deadlines': case 'preferences': case 'places': case 'flights': case 'trips': return `/${domain}?id=${s}`;
+    case 'vehicles': return `/vehicles/${s}`;
     case 'wardrobe': return `/wardrobe/${s}`;
     case 'agent_tasks': return `/agent-tasks?id=${s}`;
     case 'lifelog': return `/lifelog?id=${s}${extra.date ? `&date=${extra.date}` : ''}`;

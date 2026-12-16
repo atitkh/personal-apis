@@ -35,6 +35,8 @@ const DESCRIBE = {
     machines: (db, id) => { const r = /^\d+$/.test(String(id)) && db.prepare(`SELECT m.id, m.name, m.kind FROM machines m WHERE m.id = ? AND m.kind IN ('device', 'network')`).get(Number(id)); return r && { id: String(r.id), title: r.name, kind: r.kind }; },
     // Title and status only, never the brief or the log.
     agent_tasks: (db, id) => { const r = /^\d+$/.test(String(id)) && db.prepare('SELECT title, status, updated_at FROM agent_tasks WHERE id = ?').get(Number(id)); return r && { title: r.title, kind: r.status, date: r.updated_at.slice(0, 10) }; },
+    // Name, make and model only, never the plate or VIN.
+    vehicles: (db, id) => { const r = /^\d+$/.test(String(id)) && db.prepare('SELECT name, make, model FROM vehicles WHERE id = ?').get(Number(id)); return r && { title: r.name, kind: [r.make, r.model].filter(Boolean).join(' ') || undefined }; },
     // An item is linked by its id. Name and category only, never the notes.
     wardrobe: (db, id) => { const r = /^\d+$/.test(String(id)) && db.prepare('SELECT name, category FROM wardrobe_items WHERE id = ?').get(Number(id)); return r && { title: r.name, kind: r.category }; },
     // Titles only, never the body. A note in the trash does not exist for links.
