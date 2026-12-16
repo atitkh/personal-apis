@@ -120,4 +120,13 @@ describe('needs details and outfit totals', () => {
         expect(hits('black nothing')).toEqual([]);
         expect(wardrobe.countOutfits(conn, { q: 'zara black' })).toBe(1);
     });
+
+    test('an item search reads the same properties and needs every word', () => {
+        const coat = wardrobe.createItem(conn, { name: 'Coat', brand: 'Zara', colours: ['black'], size: 'M', category: 'outerwear' }, ME).id;
+        wardrobe.createItem(conn, { name: 'Tee', colours: ['black'] }, ME);
+        const hits = (q) => wardrobe.listItems(conn, { q }).map((i) => i.id);
+        for (const q of ['zara', 'outerwear', 'm', 'black coat']) expect(hits(q)).toEqual([coat]);
+        expect(hits('black')).toHaveLength(2);
+        expect(wardrobe.countItems(conn, { q: 'zara black' })).toBe(1);
+    });
 });

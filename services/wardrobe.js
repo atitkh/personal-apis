@@ -239,8 +239,10 @@ function itemWhere(db, opts = {}) {
     }
     const q = text(bad, opts.q, 'q', 200, { collapse: true, field: true });
     if (q) {
-        where.push("(instr(lower(name), @q) > 0 OR instr(lower(tags), @q) > 0 OR instr(lower(coalesce(notes, '')), @q) > 0)");
-        args.q = q.toLowerCase();
+        searchWords(q).forEach((word, i) => {
+            where.push(`(${itemWordSql('wardrobe_items', `q${i}`)})`);
+            args[`q${i}`] = word;
+        });
     }
     return { where: where.length ? `WHERE ${where.join(' AND ')}` : '', args };
 }
@@ -415,17 +417,20 @@ function getOutfit(db, id) {
 }
 
 // How many outfits match q, ignoring the paging.
-// An outfit search: every word must be found in the outfit's name or notes, or in a text property of one of its
-// items. A size matches only as the whole word, or "m" would match nearly everything.
+// Text search: the query is split into words and each word has to be found. A size matches only as the whole word,
+// or "m" would match nearly everything.
 const ITEM_TEXT = ['name', 'category', 'colours', 'occasions', 'fabrics', 'tags', 'brand', 'notes'];
+const searchWords = (q) => q.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+// One word against the text of one item; `t` is the table or alias, `p` the bound parameter.
+const itemWordSql = (t, p) => [...ITEM_TEXT.map((c) => `instr(lower(coalesce(${t}.${c}, '')), @${p}) > 0`), `lower(coalesce(${t}.size, '')) = @${p}`].join(' OR ');
+
+// An outfit matches a word in its name or notes, or in the text of one of its items.
 function outfitMatch(q) {
     const args = {};
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
-    const sql = words.map((word, i) => {
+    const sql = searchWords(q).map((word, i) => {
         args[`q${i}`] = word;
-        const inItem = [...ITEM_TEXT.map((c) => `instr(lower(coalesce(wi.${c}, '')), @q${i}) > 0`), `lower(coalesce(wi.size, '')) = @q${i}`].join(' OR ');
         return `(instr(lower(name), @q${i}) > 0 OR instr(lower(coalesce(notes, '')), @q${i}) > 0
-            OR EXISTS (SELECT 1 FROM wardrobe_outfit_items oi JOIN wardrobe_items wi ON wi.id = oi.item_id WHERE oi.outfit_id = wardrobe_outfits.id AND (${inItem})))`;
+            OR EXISTS (SELECT 1 FROM wardrobe_outfit_items oi JOIN wardrobe_items wi ON wi.id = oi.item_id WHERE oi.outfit_id = wardrobe_outfits.id AND (${itemWordSql('wi', `q${i}`)})))`;
     }).join(' AND ');
     return { sql, args };
 }

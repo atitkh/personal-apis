@@ -93,7 +93,7 @@ export function Wardrobe() {
         <Tabs.Panel value="items" pt="md">
           <Stack gap="md">
             <Group align="flex-end" wrap="wrap">
-              <TextInput label="Search" placeholder="Name, tags, notes" leftSection={<IconSearch size={16} />} value={search} onChange={(e) => setSearch(e.currentTarget.value)} w={240} />
+              <TextInput label="Search" placeholder="Name, colour, brand, tags…" leftSection={<IconSearch size={16} />} value={search} onChange={(e) => setSearch(e.currentTarget.value)} w={240} />
               <Select label="Category" placeholder="All" clearable searchable data={options(facets.data?.categories)} value={category} onChange={setCategory} w={180} />
               <Select label="Colour" placeholder="All" clearable searchable data={options(facets.data?.colours)} value={colour} onChange={setColour} w={160} />
               <Select label="Occasion" placeholder="All" clearable searchable data={options(facets.data?.occasions)} value={occasion} onChange={setOccasion} w={160} />
