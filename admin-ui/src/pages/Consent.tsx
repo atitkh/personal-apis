@@ -47,7 +47,20 @@ function Ask({ p }: { p: Pending }) {
       setBusy(false);
     }
   };
-  const boxes = (list: Choice[]) => <Stack gap="xs">{list.map((c) => <Checkbox key={c.scope} value={c.scope} label={<>{c.label} <Code>{c.scope}</Code></>} />)}</Stack>;
+  // Ticks or clears one group (read or write) and leaves the other as it is.
+  const setGroup = (list: Choice[], on: boolean) => setPicked((now) => {
+    const group = list.map((c) => c.scope);
+    return [...now.filter((x) => !group.includes(x)), ...(on ? group : [])];
+  });
+  const boxes = (list: Choice[]) => (
+    <Stack gap="xs">
+      <Group gap="xs">
+        <Button size="compact-xs" variant="subtle" onClick={() => setGroup(list, true)}>Select all</Button>
+        <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setGroup(list, false)}>Select none</Button>
+      </Group>
+      {list.map((c) => <Checkbox key={c.scope} value={c.scope} label={<>{c.label} <Code>{c.scope}</Code></>} />)}
+    </Stack>
+  );
   return (
     <Stack>
       <Title order={1} size="h3">Connect {p.client.name}?</Title>
