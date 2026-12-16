@@ -156,6 +156,16 @@ export const CATALOGUE = [
         ],
     },
     {
+        domain: 'vehicles',
+        title: 'Vehicles',
+        note: 'The cars Atit keeps, with mileage, fill-ups and service records. The VIN is never sent to agents.',
+        scopes: [
+            { scope: 'vehicles:read', label: 'Read', text: 'List and read vehicles (including the license plate and shop specs), fill-ups, service records, mileage and figures through the agent tool. The domain must also be switched on under Agents, Access.' },
+            { scope: 'vehicles:agent-propose', label: 'Agent suggestions', text: 'Suggest through the agent tool: a new vehicle, a change to one, or fixing or deleting a log entry. You approve each one in the dashboard. Works while the domain is on Read only.' },
+            { scope: 'vehicles:agent-write', label: 'Agent write', text: 'Write through the agent tool (the domain must also be switched to Read and write on the Overview board). Lets an agent add fill-ups, service records and odometer readings directly.' },
+        ],
+    },
+    {
         domain: 'wardrobe',
         title: 'Wardrobe',
         note: 'The clothes Atit owns, his outfits and the days he wears them. Photos go only to keys with Read.',

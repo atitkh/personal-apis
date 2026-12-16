@@ -21,6 +21,7 @@ function instructionsFor(visible) { // visible: Map(tool name -> [actions])
     if (can('wardrobe', 'propose_outfit') || can('wardrobe', 'propose_change')) {
         out.push('Wardrobe: suggest outfits and item fixes with propose_outfit / propose_change, with a short reason; Atit approves them on the Wardrobe page. Check proposals first so you do not repeat a waiting one. A suggestion changes nothing by itself.');
     }
+    if (can('vehicles', 'log_fuel')) out.push('Vehicles: log fill-ups, service and mileage with the vehicles tool as Atit tells you; fixes and deletes are propose_ actions.');
     out.push('If a call is refused for approval or permission, do not retry it: tell Atit.');
     out.push('Never store passwords, keys or ID numbers here; they belong in the vault.');
     return out.join('\n');

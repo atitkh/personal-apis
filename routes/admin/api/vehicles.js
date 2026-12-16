@@ -1,4 +1,5 @@
 const vehicles = require('../../../services/vehicles');
+const proposals = require('../../../services/vehicleProposals');
 const { HubError } = require('../../../services/errors');
 const audit = require('../../../services/audit');
 const { NAMES } = require('../../../services/mcpAudit');
@@ -23,6 +24,19 @@ module.exports = (api) => {
     api.get('/vehicles/meta', handler((req, res) => {
         res.json({ categories: vehicles.CATEGORIES, specs: vehicles.SPECS });
     }));
+
+    // ---- proposals: what agents suggest; only the owner decides. Declared before /vehicles/:id. ----
+    api.get('/vehicles/proposals', handler((req, res, conn) => {
+        res.json({ proposals: proposals.list(conn, { status: req.query.status, limit: req.query.limit }), pending: proposals.pendingCount(conn) });
+    }));
+
+    for (const [verb, action] of [['approve', 'vehicle_proposal_approved'], ['reject', 'vehicle_proposal_rejected']]) {
+        api.post(`/vehicles/proposals/:id/${verb}`, handler((req, res, conn) => {
+            const out = proposals[verb](conn, req.params.id, ADMIN, { note: body(req).note });
+            audit.record(conn, ADMIN, action, { id: out.id, kind: out.kind, ...(out.vehicle_id ? { vehicle_id: out.vehicle_id } : {}) }, req.ip);
+            res.json(out);
+        }));
+    }
 
     api.post('/vehicles', handler((req, res, conn) => {
         changed(req)(req, res, conn, NAMES.vehicles.add, vehicles.createVehicle(conn, body(req), ADMIN), 201);
