@@ -315,6 +315,16 @@
     "PATCH /admin/api/wardrobe/outfits/:id",
     "GET /admin/api/wardrobe/insights",
     "GET /admin/api/wardrobe/facets",
+    "GET /admin/api/vehicles",
+    "GET /admin/api/vehicles/meta",
+    "POST /admin/api/vehicles",
+    "GET /admin/api/vehicles/:id",
+    "PATCH /admin/api/vehicles/:id",
+    "GET /admin/api/vehicles/:id/history",
+    "GET /admin/api/vehicles/:id/:kind",
+    "POST /admin/api/vehicles/:id/:kind",
+    "PATCH /admin/api/vehicles/log/:kind/:entry",
+    "DELETE /admin/api/vehicles/log/:kind/:entry",
     "USE /admin/api/ fn"
   ],
   "hub": [

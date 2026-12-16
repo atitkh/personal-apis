@@ -358,7 +358,17 @@ function summary(db, vehicleId, opts = {}) {
     };
 }
 
+// For the dashboard's domain cards.
+function stats(db) {
+    const n = db.prepare("SELECT COUNT(*) AS n FROM vehicles WHERE status = 'active'").get().n;
+    const last = db.prepare(`SELECT MAX(at) AS at FROM (SELECT MAX(updated_at) AS at FROM vehicles
+        UNION ALL SELECT MAX(updated_at) FROM vehicle_odometer UNION ALL SELECT MAX(updated_at) FROM vehicle_fuel
+        UNION ALL SELECT MAX(updated_at) FROM vehicle_service)`).get().at;
+    return { records: n, label: n === 1 ? 'vehicle' : 'vehicles', lastChange: last };
+}
+
 module.exports = {
+    stats,
     VehicleError, CATEGORIES, SPECS, STATUSES,
     createVehicle, updateVehicle, getVehicle, listVehicles, history,
     addEntry, updateEntry, deleteEntry, listEntries,

@@ -152,6 +152,14 @@ const REGISTRY = {
         briefing: (db, o) => require('./briefingHooks').agentTasks(db, o),
     },
     // The clothes, outfits and wears (services/wardrobe.js; photos in services/wardrobePhotos.js). Agent tool: services/mcp/domains/wardrobe.js.
+    // The owner's cars with mileage, fill-ups and service records (services/vehicles.js). Renewal dates live in deadlines.
+    vehicles: {
+        title: 'Vehicles',
+        sensitivity: 'private',
+        storage: 'db',
+        defaultEnabled: true,
+        stats: (db) => require('./vehicles').stats(db),
+    },
     wardrobe: {
         title: 'Wardrobe',
         sensitivity: 'private',
