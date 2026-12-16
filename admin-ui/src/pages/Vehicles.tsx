@@ -8,11 +8,12 @@ import { DetailModal } from '../components/DetailModal';
 import { Linked } from '../components/notes';
 import { Ask, ConfirmModal, toast, useAct, when } from '../components/records';
 import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui';
+import { Charts, Month, Segment, ServiceTimeline } from './VehicleCharts';
 import { Field, LOG_FIELDS, Values, VForm } from './VehicleForms';
 
 type Kind = 'fuel' | 'service' | 'odometer';
 interface Due { service_id: number; category: string; next_due_miles: number | null; next_due_date: string | null; miles_left: number | null; days_left: number | null }
-interface Summary { mpg: number | null; cost_per_mile: number | null; miles_tracked: number; spend: { fuel: number; service: number; total: number }; upcoming: Due[] }
+interface Summary { mpg: number | null; cost_per_mile: number | null; miles_tracked: number; spend: { fuel: number; service: number; total: number }; upcoming: Due[]; mpg_segments: Segment[]; by_month: Month[] }
 interface Vehicle { id: number; name: string; make?: string | null; model?: string | null; year?: number | null; trim?: string | null; plate?: string | null; color?: string | null; purchase_date?: string | null; purchase_price?: number | null; notes?: string | null; specs: Record<string, string>; status: string; odometer: number | null; has_vin?: boolean; vin?: string | null; summary?: Summary; mpg?: number | null; spend?: number; upcoming?: Due[] }
 interface Entry { id: number; date: string; miles: number | null; gallons?: number; total?: number | null; unit_price?: number | null; full_tank?: boolean; missed_previous?: boolean; station?: string | null; category?: string; shop?: string | null; cost?: number | null; parts?: string | null; next_due_miles?: number | null; next_due_date?: string | null; notes?: string | null; actor: string; warnings?: string[] }
 interface Meta { categories: string[]; specs: string[] }
@@ -190,6 +191,7 @@ function Detail({ id, meta, many }: { id: number; meta: Meta; many: boolean }) {
           <Group gap="xs">{s.upcoming.map((d) => <Badge key={d.service_id} size="lg" variant="light" color={dueColor(d)} tt="none">{words(d.category)}: {dueText(d)}</Badge>)}</Group>
         </SectionCard>
       )}
+      <Charts segments={s.mpg_segments} months={s.by_month} />
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="sm" style={{ alignItems: 'start' }}>
         <Log vehicleId={v.id} onEdit={(kind, entry) => setLog({ kind, entry })} onDelete={(kind, e) => setAsk({
           title: 'Delete this entry?', body: `The ${kind === 'odometer' ? 'mileage reading' : kind === 'fuel' ? 'fill-up' : 'service record'} of ${e.date} leaves the log and the figures.`, confirm: 'Delete', danger: true,
@@ -204,6 +206,7 @@ function Detail({ id, meta, many }: { id: number; meta: Meta; many: boolean }) {
               </Stack>
             )}
           </SectionCard>
+          <ServiceTimeline vehicleId={v.id} upcoming={s.upcoming} dueText={dueText} />
           <Linked domain="vehicles" id={v.id} />
         </Stack>
       </SimpleGrid>
