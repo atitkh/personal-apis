@@ -177,6 +177,8 @@ const SOURCES = {
     agent_tasks: (db) => db.prepare("SELECT id, title, brief, status, updated_at FROM agent_tasks WHERE status <> 'cancelled'").all()
         .map((r) => ({ id: r.id, title: r.title, text: `${r.title}. ${r.brief || ''}`, snippet: r.brief ? r.brief.slice(0, 160) : r.status, kind: r.status, date: r.updated_at.slice(0, 10) })),
     // Name, category, colours, occasions, tags and notes. The snippet is the start of the notes, else the category.
+    vehicles: (db) => db.prepare('SELECT id, name, make, model, year, notes, updated_at FROM vehicles').all()
+        .map((r) => { const car = [r.year, r.make, r.model].filter(Boolean).join(' '); return { id: r.id, title: r.name, text: [r.name, car, r.notes].filter(Boolean).join('. '), snippet: r.notes ? clip(r.notes, 160) : car, date: r.updated_at.slice(0, 10) }; }),
     wardrobe: (db) => db.prepare('SELECT id, name, category, colours, occasions, tags, notes, updated_at FROM wardrobe_items').all()
         .map((r) => {
             const words = (v) => JSON.parse(v || '[]').join(', ');

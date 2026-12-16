@@ -30,7 +30,7 @@ interface GraphData { nodes: GNode[]; edges: GEdge[]; center?: string; truncated
 interface Rec { domain: string; id: string; title: string; degree?: number; date?: string | null }
 
 const HUES = ['blue', 'teal', 'grape', 'orange', 'cyan', 'pink', 'lime', 'indigo', 'red', 'yellow', 'violet', 'green', 'gray'];
-const DOMAINS = ['entities', 'notes', 'projects', 'papers', 'machines', 'trips', 'flights', 'places', 'deadlines', 'preferences', 'digests', 'lifelog', 'portfolio', 'wardrobe'];
+const DOMAINS = ['entities', 'notes', 'projects', 'papers', 'machines', 'trips', 'flights', 'places', 'deadlines', 'preferences', 'digests', 'lifelog', 'portfolio', 'wardrobe', 'vehicles'];
 const hue = (d: string) => HUES[Math.max(0, DOMAINS.indexOf(d)) % HUES.length];
 const word = (d: string) => DOMAIN_WORD[d] ?? d;
 

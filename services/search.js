@@ -151,6 +151,17 @@ const ADAPTERS = {
     },
 
     // Name, category, tags, colours and notes. The snippet is the part of the notes around the match, else the category.
+    // Never the VIN.
+    vehicles(db, terms, limit) {
+        const w = where(['name', 'make', 'model', 'plate', 'notes'], terms);
+        return db.prepare(`SELECT id, name, make, model, year, notes, updated_at FROM vehicles WHERE ${w.sql}
+            ORDER BY updated_at DESC LIMIT ?`).all(...w.args, limit).map((r) => ({
+            id: String(r.id),
+            title: clip(r.name, TITLE_CHARS),
+            snippet: snippetOf(r.notes || '', terms) || clip([r.year, r.make, r.model].filter(Boolean).join(' '), 60),
+            date: r.updated_at.slice(0, 10),
+        }));
+    },
     wardrobe(db, terms, limit) {
         const w = where(['name', 'category', 'tags', 'colours', 'notes'], terms);
         return db.prepare(`SELECT id, name, category, notes, updated_at FROM wardrobe_items WHERE ${w.sql}

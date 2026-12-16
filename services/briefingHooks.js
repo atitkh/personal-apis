@@ -291,4 +291,26 @@ function wardrobe(db) {
     return { attention, upcoming: [] };
 }
 
-module.exports = { wardrobe, flights, places, digests, deadlines, trips, entities, machines, projects, papers, agentTasks };
+// Vehicles: suggestions waiting for the owner, and service that is due within 500 miles or 30 days (attention once
+// overdue). Only the car's name and the kind of work are said.
+function vehicles(db, { now } = {}) {
+    const service = require('./vehicles');
+    const attention = [];
+    const upcoming = [];
+    const n = require('./vehicleProposals').pendingCount(db);
+    if (n) attention.push({ id: 'vehicles:proposals', severity: 'attention', count: n, text: `${plural(n, 'vehicle suggestion')} waiting for your approval` });
+    for (const v of service.listVehicles(db)) {
+        for (const d of service.upcoming(db, v.id, { now })) {
+            const miles = d.miles_left != null && d.miles_left <= 500;
+            const days = d.days_left != null && d.days_left <= 30;
+            if (!miles && !days) continue;
+            const overdue = (d.miles_left != null && d.miles_left < 0) || (d.days_left != null && d.days_left < 0);
+            const when = [miles ? (d.miles_left < 0 ? `${-d.miles_left} miles overdue` : `in ${d.miles_left} miles`) : null,
+                days ? (d.days_left < 0 ? `${-d.days_left} days overdue` : `in ${d.days_left} days`) : null].filter(Boolean).join(', ');
+            (overdue ? attention : upcoming).push({ id: `vehicles:${d.service_id}`, severity: overdue ? 'attention' : 'info', text: `${v.name}: ${d.category} due ${when}` });
+        }
+    }
+    return { attention, upcoming };
+}
+
+module.exports = { vehicles, wardrobe, flights, places, digests, deadlines, trips, entities, machines, projects, papers, agentTasks };

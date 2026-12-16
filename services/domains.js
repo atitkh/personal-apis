@@ -159,6 +159,7 @@ const REGISTRY = {
         storage: 'db',
         defaultEnabled: true,
         stats: (db) => require('./vehicles').stats(db),
+        briefing: (db, o) => require('./briefingHooks').vehicles(db, o),
     },
     wardrobe: {
         title: 'Wardrobe',

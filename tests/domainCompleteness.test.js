@@ -34,9 +34,6 @@ const SURFACES = {
 
 // Domain -> surfaces it is allowed to lack, and why. Keep this short.
 const EXEMPT = {
-    // Temporary: the vehicles domain is built in stages (hub note 19). The rest arrives with tasks
-    // #50 and #52; the second test below fails until each line is removed.
-    vehicles: { reason: 'being built in stages', lacks: ['search (services/search.js ADAPTERS)', 'semantic search (services/embeddings.js SOURCES)', 'graph colours and filters (pages/Graph.tsx DOMAINS)', 'graph "not linked yet" list (services/graph.js LISTERS)'] },
     links: { reason: 'it is the link store itself, not a set of records', lacks: ['links (services/links.js DESCRIBE)', 'search (services/search.js ADAPTERS)', 'semantic search (services/embeddings.js SOURCES)', 'switched-off notice (shell/DomainNotice.tsx)'] },
     portfolio: { reason: 'portfolio entries are a file, not database rows', lacks: ['graph "not linked yet" list (services/graph.js LISTERS)'] },
     agent_tasks: { reason: 'dashboard surfaces for agent tasks are not built yet (task list page only); their record link works', lacks: ['graph colours and filters (pages/Graph.tsx DOMAINS)', 'graph "not linked yet" list (services/graph.js LISTERS)', 'Agents > Access board (components/channels.tsx)', 'switched-off notice (shell/DomainNotice.tsx)'] },

@@ -5,6 +5,8 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Vehicles: a new domain for the cars you keep, with mileage, fill-ups, service records, MPG, cost per mile and what is due next. A dashboard page with charts and a maintenance timeline, an agent tool that logs directly and files other changes as suggestions, search, links, graph and briefing reminders.
+
 ## 1.6.0 - 2026-12-14
 
 ### Changed

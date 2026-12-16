@@ -13,7 +13,7 @@ export const GO: [string, string, string][] = [
   ['f', '/flights', 'Flights'], ['t', '/trips', 'Trips'], ['j', '/projects', 'Projects'], ['m', '/machines', 'Machines'],
   ['b', '/papers', 'Papers'], ['l', '/lifelog', 'Lifelog'], ['r', '/deadlines', 'Deadlines'], ['e', '/preferences', 'Preferences'],
   ['n', '/entities', 'Entities'], ['w', '/notes', 'Notes'], ['v', '/graph', 'Graph'], ['k', '/keys', 'API keys'],
-  ['a', '/agents', 'Agent access'], ['s', '/settings', 'Settings'], ['h', '/wardrobe', 'Wardrobe'],
+  ['a', '/agents', 'Agent access'], ['s', '/settings', 'Settings'], ['h', '/wardrobe', 'Wardrobe'], ['u', '/vehicles', 'Vehicles'],
 ];
 
 // [keys, how they combine, what it does]

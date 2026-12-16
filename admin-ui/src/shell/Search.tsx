@@ -1,7 +1,7 @@
 import { openQuickAdd } from './quickAddEvent';
 import { Spotlight, SpotlightActionData, SpotlightActionGroupData } from '@mantine/spotlight';
 import { useQuery } from '@tanstack/react-query';
-import { IconBook2, IconFlag, IconKey, IconLogout, IconMapPin, IconHanger, IconPlane, IconSettings, IconSun, IconUsers, IconWorldSearch, IconCalendarDue, IconDeviceDesktop, IconFolder, IconPlus, IconSearch } from '@tabler/icons-react';
+import { IconCar, IconBook2, IconFlag, IconKey, IconLogout, IconMapPin, IconHanger, IconPlane, IconSettings, IconSun, IconUsers, IconWorldSearch, IconCalendarDue, IconDeviceDesktop, IconFolder, IconPlus, IconSearch } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useMantineColorScheme, useComputedColorScheme } from '@mantine/core';
 import { useNavigate } from 'react-router-dom';
@@ -27,6 +27,7 @@ export function Search() {
   const machines = useMachines(used);
   const flights = useQuery({ queryKey: ['flights', 'list'], queryFn: () => api<{ flights: { id: number; origin_iata: string; dest_iata: string; flight_number?: string | null; airline_iata?: string | null; dep_local_date: string }[]; total: number }>('/flights?limit=500'), enabled: used });
   const wardrobe = useQuery({ queryKey: ['palette', 'wardrobe'], queryFn: () => api<{ items: { id: number; name: string; category: string | null }[] }>('/wardrobe/items?limit=200'), enabled: used });
+  const cars = useQuery({ queryKey: ['palette', 'vehicles'], queryFn: () => api<{ vehicles: { id: number; name: string; make: string | null; model: string | null }[] }>('/vehicles'), enabled: used });
   const places = useQuery({ queryKey: ['palette', 'places'], queryFn: () => api<{ places: { id: number; label: string; kind: string }[] }>('/places?limit=200'), enabled: used });
   const entities = useQuery({ queryKey: ['entities', 'list'], queryFn: () => api<{ entities: { id: number; kind: string; name: string; aliases: string[] }[] }>('/entities?limit=200'), enabled: used });
   const prefs = useQuery({ queryKey: ['preferences', 'live'], queryFn: () => api<{ preferences: { id: number; area: string; key: string; value: string }[] }>('/preferences?limit=200'), enabled: used });
@@ -59,6 +60,7 @@ export function Search() {
       { id: 'act-shortcuts', label: 'Keyboard shortcuts', keywords: ['help', '?'], leftSection: <IconSettings size={18} />, onClick: () => navigate('/settings/shortcuts') },
     ] },
     { group: 'Flights', actions: (flights.data?.flights ?? []).map((f) => ({ id: `flight-${f.id}`, label: `${f.origin_iata} → ${f.dest_iata}`, description: `${f.dep_local_date} ${f.airline_iata ?? ''}${f.flight_number ?? ''}`, leftSection: <IconPlane size={18} />, onClick: () => navigate(`/flights?id=${f.id}`) })) },
+    { group: 'Vehicles', actions: (cars.data?.vehicles ?? []).map((v) => ({ id: `vehicle-${v.id}`, label: v.name, description: [v.make, v.model].filter(Boolean).join(' '), leftSection: <IconCar size={18} />, onClick: () => navigate(`/vehicles/${v.id}`) })) },
     { group: 'Wardrobe', actions: (wardrobe.data?.items ?? []).map((i) => ({ id: `wardrobe-${i.id}`, label: i.name, description: i.category ?? '', leftSection: <IconHanger size={18} />, onClick: () => navigate(`/wardrobe/${i.id}`) })) },
     { group: 'Places', actions: (places.data?.places ?? []).map((p) => ({ id: `place-${p.id}`, label: p.label, description: p.kind, leftSection: <IconMapPin size={18} />, onClick: () => navigate(`/places?id=${p.id}`) })) },
     { group: 'Entities', actions: (entities.data?.entities ?? []).map((e) => ({ id: `entity-${e.id}`, label: e.name, description: e.kind, keywords: e.aliases, leftSection: <IconUsers size={18} />, onClick: () => navigate(`/entities/${e.id}`) })) },
