@@ -26,7 +26,7 @@ const NAMES = {
 
 // Identifier fields only. Anything else a write sends (text, body, brief, value) is left out on purpose.
 const FIELDS = ['id', 'slug', 'title', 'entry_id', 'status', 'path', 'commit', 'area', 'key'];
-const SKIP = new Set(['paper_files.upload_url', 'wardrobe.set_photo']);
+const SKIP = new Set(['paper_files.upload_url', 'wardrobe.set_photo', 'vehicles.set_photo']);
 
 function afterWrite({ db, key, def, action, args = {}, data, ip }) {
     if (!def || !def.actions || !def.actions[action] || !(def.actions[action].write || def.actions[action].audit)) return;

@@ -9,6 +9,7 @@ const registry = require('../../services/mcp/registry');
 const papers = require('../../services/papers');
 const papersGit = require('../../services/papersGit');
 const wardrobePhotos = require('../../services/wardrobePhotos');
+const vehiclePhotos = require('../../services/vehiclePhotos');
 const wardrobeBg = require('../../services/wardrobeBg');
 const { HubError } = require('../../services/errors');
 
@@ -24,12 +25,14 @@ router.put('/', (req, res) => {
     if (!grant) return fail(res, 401, 'bad_link', 'This upload link is unknown, used or expired. Ask for a new one (paper_files upload_url).');
     const conn = db.get();
     const key = links.currentKey(conn, grant.key);
-    const photo = grant.kind === 'wardrobe_photo';
-    const def = photo ? registry.TOOLS.find((t) => t.domain === 'wardrobe' && t.actions.set_photo) : registry.TOOLS.find((t) => t.domain === 'papers' && t.actions.upload_url);
+    const car = grant.kind === 'vehicle_photo';
+    const photo = car || grant.kind === 'wardrobe_photo';
+    const tool = car ? 'vehicles' : photo ? 'wardrobe' : 'paper_files';
+    const def = photo ? registry.TOOLS.find((t) => t.domain === tool && t.actions.set_photo) : registry.TOOLS.find((t) => t.domain === 'papers' && t.actions.upload_url);
     if (!key || !def || !registry.visibleActions(conn, def, key).includes(photo ? 'set_photo' : 'upload_url')) return fail(res, 403, 'not_allowed', 'The key that asked for this link may no longer upload.');
     raw(req, res, async (err) => {
         const log = (ok, error) => {
-            try { audit.recordKey(db.get(), key, 'mcp_call', { key: key.name, tool: photo ? 'wardrobe' : 'paper_files', action: photo ? 'set_photo' : 'upload', ok, ...(error ? { error } : {}) }, req.ip); } catch (e) { console.error('upload audit failed:', e.message); }
+            try { audit.recordKey(db.get(), key, 'mcp_call', { key: key.name, tool, action: photo ? 'set_photo' : 'upload', ok, ...(error ? { error } : {}) }, req.ip); } catch (e) { console.error('upload audit failed:', e.message); }
         };
         try {
             if (err) { log(false, 'too_large'); return fail(res, err.status || 400, 'too_large', 'A file may be at most 25 MB.'); }
@@ -40,8 +43,9 @@ router.put('/', (req, res) => {
                 if (grant.remove_background) {
                     try { image = await wardrobeBg.removeBackground(req.body); removed = true; } catch (e) { if (!(e instanceof HubError) || e.status === 400) throw e; }
                 }
-                const out = await wardrobePhotos.store(db.get(), grant.item_id, image, key.name);
+                const out = await (car ? vehiclePhotos : wardrobePhotos).store(db.get(), grant.item_id, image, key.name);
                 log(true);
+                if (car) return res.status(201).json({ vehicle_id: grant.item_id, photo: out.name, background_removed: removed, note: 'Check it with the vehicles view action. To redo it without background removal, ask for a new link with remove_background: false.' });
                 return res.status(201).json({ item_id: grant.item_id, photo: out.name, background_removed: removed, note: 'Check it with the wardrobe view action. To redo it without background removal, ask for a new link with remove_background: false.' });
             }
             const cfg = papersGit.config(db.get());

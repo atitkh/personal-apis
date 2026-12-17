@@ -59,3 +59,12 @@ test('approving applies the change once; a changed target makes it stale', () =>
     expect(() => proposals.approve(conn, p.id, 'admin')).toThrow(/changed/);
     expect(proposals.reject(conn, p.id, 'admin', { note: 'no' }).status).toBe('rejected');
 });
+
+test('agents get a one-time link for a photo and can tell whether there is one', async () => {
+    domains.setMcpMode(db.get(), 'vehicles', 'write');
+    const out = json(await call({ action: 'set_photo', id: car }));
+    expect(out.curl).toContain('/hub/upload');
+    expect((await call({ action: 'set_photo', id: car }, 'reader')).isError).toBe(true);
+    expect((await call({ action: 'view', id: car })).content[0].text).toContain('no photo');
+    expect(json(await call({ action: 'get', id: car })).has_photo).toBe(false);
+});
