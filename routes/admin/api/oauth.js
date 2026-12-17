@@ -31,6 +31,15 @@ module.exports = (api, ctx) => {
     // ---- connected apps ----
     api.get('/oauth/apps', (req, res) => res.json(oauth.apps(db.get())));
 
+    // What can be ticked for a connected app (the consent page's own list).
+    api.get('/oauth/choices', (req, res) => {
+        try { res.json(oauth.choices(db.get())); } catch (err) { fail(res, err, 'load the choices'); }
+    });
+
+    api.patch('/oauth/apps/:id', (req, res) => {
+        try { res.json(oauth.updateGrant(db.get(), Number(req.params.id), (req.body || {}).scopes, req.ip)); } catch (err) { fail(res, err, 'change the app'); }
+    });
+
     api.delete('/oauth/apps/:id', (req, res) => {
         if (!oauth.revokeGrant(db.get(), Number(req.params.id), req.ip)) return res.status(404).json({ error: 'No connected app with that id.' });
         res.json({ ok: true });

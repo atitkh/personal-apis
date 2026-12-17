@@ -46,6 +46,8 @@
     "POST /admin/api/oauth/pending/:id/approve",
     "POST /admin/api/oauth/pending/:id/deny",
     "GET /admin/api/oauth/apps",
+    "GET /admin/api/oauth/choices",
+    "PATCH /admin/api/oauth/apps/:id",
     "DELETE /admin/api/oauth/apps/:id",
     "GET /admin/api/digests",
     "GET /admin/api/digests/:kind/:period",

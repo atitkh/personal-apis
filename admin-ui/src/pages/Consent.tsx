@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
+import { ScopeGroup } from '../components/ScopeGroup';
 
 interface Choice { scope: string; label: string; checked: boolean }
 interface Pending { id: string; client: { name: string }; redirect: { host: string; uri: string }; choices: { read: Choice[]; write: Choice[] } }
@@ -47,20 +48,6 @@ function Ask({ p }: { p: Pending }) {
       setBusy(false);
     }
   };
-  // Ticks or clears one group (read or write) and leaves the other as it is.
-  const setGroup = (list: Choice[], on: boolean) => setPicked((now) => {
-    const group = list.map((c) => c.scope);
-    return [...now.filter((x) => !group.includes(x)), ...(on ? group : [])];
-  });
-  const boxes = (list: Choice[]) => (
-    <Stack gap="xs">
-      <Group gap="xs">
-        <Button size="compact-xs" variant="subtle" onClick={() => setGroup(list, true)}>Select all</Button>
-        <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setGroup(list, false)}>Select none</Button>
-      </Group>
-      {list.map((c) => <Checkbox key={c.scope} value={c.scope} label={<>{c.label} <Code>{c.scope}</Code></>} />)}
-    </Stack>
-  );
   return (
     <Stack>
       <Title order={1} size="h3">Connect {p.client.name}?</Title>
@@ -68,12 +55,12 @@ function Ask({ p }: { p: Pending }) {
       <Text size="sm">Return address: <Code style={{ wordBreak: 'break-all' }}>{p.redirect.uri}</Code></Text>
       <Checkbox.Group value={picked} onChange={setPicked}>
         <Stack>
-          <Fieldset legend="It may read">{boxes(choices.read)}</Fieldset>
+          <Fieldset legend="It may read"><ScopeGroup list={choices.read} setPicked={setPicked} /></Fieldset>
           {choices.write.length > 0 && (
             <details>
               <summary>Allow changes (not ticked by default)</summary>
               <Text size="sm" c="dimmed" my="xs">Changes also need the domain's agent access set to Read and write on the overview.</Text>
-              {boxes(choices.write)}
+              <ScopeGroup list={choices.write} setPicked={setPicked} />
             </details>
           )}
         </Stack>

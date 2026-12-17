@@ -401,6 +401,28 @@ describe('oauth: tokens', () => {
 });
 
 describe('oauth: connected apps', () => {
+    test('editing access applies at once, removed scopes still refresh, and nothing outside the page can be added', async () => {
+        const { tokens, client } = await connect({ scopes: ['digests:read', 'flights:read'], name: 'Edited app' });
+        const app1 = () => admin.get('/admin/api/oauth/apps').expect(200).then((r) => r.body.grants.find((g) => g.clientId === client.client_id));
+        const { id } = await app1();
+        await request(app).patch(`/admin/api/oauth/apps/${id}`).set(H).send({ scopes: ['digests:read'] }).expect(401);
+        await admin.patch(`/admin/api/oauth/apps/${id}`).set(H).send({ scopes: ['*'] }).expect(400);
+        await admin.patch(`/admin/api/oauth/apps/${id}`).set(H).send({ scopes: [] }).expect(400);
+        const before = await toolNames(tokens.access_token);
+        expect(before).toContain('flights');
+        const out = (await admin.patch(`/admin/api/oauth/apps/${id}`).set(H).send({ scopes: ['digests:read'] }).expect(200)).body;
+        expect(out).toMatchObject({ removed: ['flights:read'], added: [] });
+        expect(await toolNames(tokens.access_token)).not.toContain('flights');
+        // The client still asks for what it had: it gets the smaller set, but cannot name one it never had.
+        const next = (await token({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: client.client_id, scope: 'digests:read flights:read' }).expect(200)).body;
+        expect(next.scope).toBe('digests:read');
+        expect((await token({ grant_type: 'refresh_token', refresh_token: next.refresh_token, client_id: client.client_id, scope: 'digests:read places:read' }).expect(400)).body.error).toBe('invalid_scope');
+        await admin.patch('/admin/api/oauth/apps/999999').set(H).send({ scopes: ['digests:read'] }).expect(404);
+        const log = db.get().prepare("SELECT * FROM audit_log WHERE action = 'oauth_grant_updated'").all();
+        expect(log).toHaveLength(1);
+        expect(JSON.stringify(log)).toContain('flights:read');
+    });
+
     test('lists live grants and revokes one with all its tokens', async () => {
         const { tokens } = await connect({ scopes: ['digests:read', 'overview:read'], name: 'Listed app' });
         await rpc(tokens.access_token, 'tools/list').expect(200);

@@ -1,15 +1,58 @@
-import { Alert, Button, Code, CopyButton, Group, Skeleton, Stack, Table, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Checkbox, Code, CopyButton, Fieldset, Group, Skeleton, Stack, Table, Text, TextInput } from '@mantine/core';
 import { IconPlugConnected } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../api';
+import { DetailModal } from '../components/DetailModal';
+import { useDirtyGuard } from '../components/dirty';
 import { Ask, ConfirmModal, useAct, when } from '../components/records';
+import { Choice, ScopeGroup } from '../components/ScopeGroup';
 import { EmptyState, PageHeader, SectionCard } from '../components/ui';
 
 interface Grant { id: number; name: string; redirectHosts: string[]; scopes: string[]; createdAt: string; lastUsedAt?: string | null }
 interface OAuth { enabled: boolean; resource?: string | null; clients: number; maxClients: number; grants: Grant[] }
 
+function EditAccess({ g, onClose }: { g: Grant; onClose: () => void }) {
+  const q = useQuery({ queryKey: ['apps', 'choices'], queryFn: () => api<{ read: Choice[]; write: Choice[] }>('/oauth/choices') });
+  const [picked, setPicked] = useState<string[]>(g.scopes);
+  const changed = picked.length !== g.scopes.length || picked.some((s) => !g.scopes.includes(s));
+  useDirtyGuard(changed);
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const act = useAct('apps');
+  const read = q.data?.read.filter((c) => c.scope !== '*') ?? [];
+  const write = q.data?.write.filter((c) => c.scope !== '*') ?? [];
+  const offered = new Set([...read, ...write].map((c) => c.scope));
+  // Held scopes whose domain is switched off are not offered; show them so they can still be removed.
+  const other = q.data ? g.scopes.filter((s) => !offered.has(s)).map((s) => ({ scope: s, label: 'Switched off now', checked: true })) : [];
+  const save = async () => { if (await act(() => api(`/oauth/apps/${g.id}`, { method: 'PATCH', body: JSON.stringify({ scopes: picked }) }), 'Access changed')) onClose(); };
+  const submit = () => {
+    const writes = write.filter((c) => picked.includes(c.scope) && !g.scopes.includes(c.scope));
+    if (!writes.length) return void save();
+    setAsk({ title: `Let ${g.name} make changes?`, body: `This adds: ${writes.map((c) => c.label).join(', ')}.`, confirm: 'Allow', run: save });
+  };
+  return (
+    <DetailModal title={`Access for ${g.name}`} onClose={onClose} size="min(640px, 94vw)">
+      {q.error && <Alert color="red">{(q.error as Error).message}</Alert>}
+      {!q.data ? <Skeleton h={240} /> : (
+        <Stack>
+          <Text size="sm" c="dimmed">Changes apply on the app's next call. For new tools to appear, you may need to refresh the connector in the app.</Text>
+          <Checkbox.Group value={picked} onChange={setPicked}>
+            <Stack>
+              <Fieldset legend="It may read"><ScopeGroup list={read} setPicked={setPicked} /></Fieldset>
+              <Fieldset legend="It may change"><Text size="xs" c="dimmed" mb="xs">Changes also need the domain set to Read and write under Agents, Access.</Text><ScopeGroup list={write} setPicked={setPicked} /></Fieldset>
+              {!!other.length && <Fieldset legend="Also has"><ScopeGroup list={other} setPicked={setPicked} /></Fieldset>}
+            </Stack>
+          </Checkbox.Group>
+          <Group justify="flex-end"><Button disabled={!changed || !picked.length} onClick={submit}>Save access</Button></Group>
+        </Stack>
+      )}
+      <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
+    </DetailModal>
+  );
+}
+
 export function Apps() {
+  const [editing, setEditing] = useState<Grant | null>(null);
   const q = useQuery({ queryKey: ['apps'], queryFn: () => api<OAuth>('/oauth/apps') });
   const [ask, setAsk] = useState<Ask | null>(null);
   const act = useAct('apps');
@@ -33,7 +76,7 @@ export function Apps() {
                   <Table.Td><Group gap={4}>{g.scopes.map((s) => <Code key={s}>{s}</Code>)}</Group></Table.Td>
                   <Table.Td>{when(g.createdAt)}</Table.Td>
                   <Table.Td>{g.lastUsedAt ? when(g.lastUsedAt) : 'Never'}</Table.Td>
-                  <Table.Td><Button color="red" variant="light" size="compact-sm" aria-label={`Revoke ${g.name}`} onClick={() => revoke(g)}>Revoke</Button></Table.Td>
+                  <Table.Td><Group gap={4} wrap="nowrap"><Button variant="light" size="compact-sm" aria-label={`Edit access for ${g.name}`} onClick={() => setEditing(g)}>Edit access</Button><Button color="red" variant="light" size="compact-sm" aria-label={`Revoke ${g.name}`} onClick={() => revoke(g)}>Revoke</Button></Group></Table.Td>
                 </Table.Tr>
               ))}</Table.Tbody>
             </Table>
@@ -48,6 +91,7 @@ export function Apps() {
           </Group>
         </SectionCard>
       )}
+      {editing && <EditAccess g={editing} onClose={() => setEditing(null)} />}
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
     </Stack>
   );

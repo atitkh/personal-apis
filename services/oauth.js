@@ -239,8 +239,9 @@ function createProvider(getDb) {
                     reused = grant;
                     return null;
                 }
-                const granted = apiKeys.storedScopes(grant.scopes);
-                if (Array.isArray(scopes) && scopes.some((s) => !granted.includes(apiKeys.normaliseScope(s)))) {
+                // What the owner removed may still be named (the new token leaves it out); anything never granted may not.
+                const known = [...apiKeys.storedScopes(grant.scopes), ...JSON.parse(grant.removed_scopes || '[]')];
+                if (Array.isArray(scopes) && scopes.some((s) => !known.includes(apiKeys.normaliseScope(s)))) {
                     throw new InvalidScopeError('A refresh cannot add scopes');
                 }
                 conn.prepare('UPDATE oauth_tokens SET used_at = ? WHERE token_hash = ?').run(new Date().toISOString(), row.token_hash);
@@ -394,6 +395,33 @@ function apps(conn) {
     return { enabled: isEnabled(), resource: isEnabled() ? resourceUrl() : null, grants, clients, maxClients: MAX_CLIENTS };
 }
 
+// The owner changes what a connected app may use. It takes effect on the app's next call: scopes are read from the grant
+// each time. Only what the consent page offers can be added; what the grant already holds may stay, even while its
+// domain is switched off. Returns { id, scopes, added, removed }.
+function updateGrant(conn, id, scopes, ip) {
+    const out = conn.transaction(() => {
+        const grant = Number.isInteger(id) ? liveGrant(conn, id) : null;
+        if (!grant) throw new ConsentError(404, 'No connected app with that id.');
+        const before = apiKeys.storedScopes(grant.scopes);
+        const offered = choices(conn);
+        const allowed = new Set([...offered.read, ...offered.write].map((c) => c.scope).concat(before));
+        const picked = [...new Set((Array.isArray(scopes) ? scopes : []).map((s) => apiKeys.normaliseScope(String(s))))];
+        const outside = picked.filter((s) => s === '*' || !allowed.has(s));
+        if (outside.length) throw new ConsentError(400, `These scopes cannot be granted here: ${outside.join(', ')}`);
+        if (picked.length === 0) throw new ConsentError(400, 'Tick at least one thing the app may use, or revoke the app.');
+        const added = picked.filter((s) => !before.includes(s));
+        const removed = before.filter((s) => !picked.includes(s));
+        const gone = [...new Set([...JSON.parse(grant.removed_scopes || '[]'), ...removed])].filter((s) => !picked.includes(s));
+        conn.prepare('UPDATE oauth_grants SET scopes = ?, removed_scopes = ? WHERE id = ?').run(JSON.stringify(picked), JSON.stringify(gone), grant.id);
+        return { id: grant.id, clientId: grant.client_id, scopes: picked, added, removed };
+    })();
+    if (out.added.length || out.removed.length) {
+        const client = clientRow(conn, out.clientId);
+        audit.record(conn, 'admin', 'oauth_grant_updated', { grant_id: out.id, client_id: out.clientId, name: client ? client.name : null, added: out.added, removed: out.removed }, ip);
+    }
+    return { id: out.id, scopes: out.scopes, added: out.added, removed: out.removed };
+}
+
 function revokeGrant(conn, id, ip) {
     const grant = Number.isInteger(id) ? liveGrant(conn, id) : null;
     if (!grant) return false;
@@ -405,5 +433,5 @@ function revokeGrant(conn, id, ip) {
 
 module.exports = {
     isEnabled, publicUrl, resourceUrl, resourceMetadataUrl, consentUrl, consentUiChoice, redirectUriAllowed, createProvider, keyForAccessToken, choices,
-    pending, approve, deny, apps, revokeGrant, purge, ConsentError, ACCESS_PREFIX, REFRESH_PREFIX, MAX_CLIENTS,
+    pending, approve, deny, apps, updateGrant, revokeGrant, purge, ConsentError, ACCESS_PREFIX, REFRESH_PREFIX, MAX_CLIENTS,
 };

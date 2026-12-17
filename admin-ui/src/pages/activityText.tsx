@@ -104,6 +104,8 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'key_revoked': return [who, ' revoked key ', keyRef(d)];
     case 'oauth_client_registered': return ['App ', strong(d.name || 'unnamed'), ' registered for OAuth'];
     case 'oauth_grant': return [who, ' connected app ', strong(d.name || 'unnamed'), d.scopes ? ` (${d.scopes.map(readableScope).join(', ')})` : ''];
+    case 'oauth_grant_updated': return [who, ' changed what ', strong(d.name || 'an app'), ' may use',
+      d.added?.length ? `, added ${d.added.map(readableScope).join(', ')}` : '', d.removed?.length ? `, removed ${d.removed.map(readableScope).join(', ')}` : ''];
     case 'oauth_revoke': return d.reason === 'refresh_reuse' ? ['A connected app was revoked: an old refresh token was used again']
         : d.reason === 'client' ? ['A connected app signed itself out'] : [who, ' revoked app ', strong(d.name || 'unnamed')];
     case 'domain_enabled': return [who, ' turned on ', domainName(d.name)];
