@@ -1,4 +1,7 @@
+const express = require('express');
 const vehicles = require('../../../services/vehicles');
+const vehiclePhotos = require('../../../services/vehiclePhotos');
+const wardrobeBg = require('../../../services/wardrobeBg');
 const proposals = require('../../../services/vehicleProposals');
 const { HubError } = require('../../../services/errors');
 const audit = require('../../../services/audit');
@@ -7,11 +10,13 @@ const { adminHandler } = require('../../lib/handle');
 const { adminChanged } = require('../../lib/changed');
 
 const ADMIN = 'admin';
+const PHOTO_BYTES = '15mb';
 
 module.exports = (api) => {
     // ---- vehicles: the dashboard's API, behind the admin session guard in admin.js. Writes are audited as `admin` with
     // ids, kinds and field names only: never names, plates, VINs, places, amounts or notes. ----
     const handler = adminHandler(HubError, 'admin vehicles error:', { extra: true });
+    const asyncHandler = adminHandler(HubError, 'admin vehicles error:', { extra: true, async: true });
     const body = (req) => req.body || {};
     const fields = (req) => Object.keys(body(req)).filter((k) => k !== 'note').slice(0, 30);
     const changed = (req) => adminChanged((r) => ({ id: r.id, ...(r.vehicle_id ? { vehicle_id: r.vehicle_id } : {}), ...(req.params.kind ? { kind: req.params.kind } : {}), fields: fields(req) }));
@@ -54,6 +59,29 @@ module.exports = (api) => {
 
     api.get('/vehicles/:id/history', handler((req, res, conn) => {
         res.json({ history: vehicles.history(conn, req.params.id) });
+    }));
+
+    // ---- the photo. Declared before /vehicles/:id/:kind. ----
+    api.get('/vehicles/:id/photo', handler((req, res, conn) => {
+        const file = vehiclePhotos.pathFor(conn, vehicles.getVehicle(conn, req.params.id).photo);
+        if (!file) return res.status(404).json({ error: 'There is no such photo.' });
+        res.set({ 'Content-Type': 'image/webp', 'Cache-Control': 'private, max-age=86400' });
+        res.sendFile(file);
+    }));
+
+    api.put('/vehicles/:id/photo', express.raw({ type: () => true, limit: PHOTO_BYTES }), asyncHandler(async (req, res, conn) => {
+        let image = req.body;
+        let removed = false;
+        if (req.query.remove_background === '1') {
+            // When the background service is down the original is kept.
+            try { image = await wardrobeBg.removeBackground(req.body); removed = true; } catch (err) { if (!(err instanceof HubError) || err.status === 400) throw err; }
+        }
+        await vehiclePhotos.store(conn, req.params.id, image, ADMIN);
+        res.json({ photo: vehicles.getVehicle(conn, req.params.id).photo, background_removed: removed });
+    }));
+
+    api.delete('/vehicles/:id/photo', handler((req, res, conn) => {
+        res.json(vehiclePhotos.removePhoto(conn, req.params.id, ADMIN));
     }));
 
     // ---- logs: kind is odometer, fuel or service ----

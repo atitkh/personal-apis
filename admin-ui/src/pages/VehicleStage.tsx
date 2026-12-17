@@ -1,6 +1,9 @@
-import { ActionIcon, Badge, Box, Card, ColorSwatch, CopyButton, Group, RingProgress, SimpleGrid, Stack, Text, Title, Tooltip, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Badge, Box, Button, Checkbox, FileButton, Card, ColorSwatch, CopyButton, Group, RingProgress, SimpleGrid, Stack, Text, Title, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconCheck, IconCoin, IconCopy, IconDropletHalf2, IconEye, IconGauge, IconTool } from '@tabler/icons-react';
-import { ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ReactNode, useState } from 'react';
+import { api } from '../api';
+import { toast } from '../components/records';
 
 export interface Due { service_id: number; category: string; from_miles?: number | null; from_date?: string | null; next_due_miles: number | null; next_due_date: string | null; miles_left: number | null; days_left: number | null }
 
@@ -123,6 +126,43 @@ export function ShopSpecs({ specs, notes, vin, hasVin, onReveal }: { specs: Reco
         <Group justify="space-between" wrap="nowrap"><Text size="sm" c="dimmed">VIN</Text><Group gap={4} wrap="nowrap"><Text size="sm" ff="monospace">•••••••••</Text><ActionIcon variant="subtle" color="gray" aria-label="Show VIN" onClick={onReveal}><IconEye size={14} /></ActionIcon></Group></Group>
       ))}
       {notes && <Text size="sm">{notes}</Text>}
+    </Stack>
+  );
+}
+
+export const photoUrl = (id: number, photo: string) => `/admin/api/vehicles/${id}/photo?v=${photo}`;
+
+// The car's picture, or the drawing, with the buttons to add, replace or remove it.
+export function CarPicture({ id, name, photo }: { id: number; name: string; photo?: string | null }) {
+  const client = useQueryClient();
+  const [cut, setCut] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const run = async (work: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await work();
+      await client.invalidateQueries({ queryKey: ['vehicles'] });
+    } catch (e) {
+      toast((e as Error).message, 'red');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const upload = (file: File | null) => {
+    if (!file) return;
+    void run(async () => {
+      const out = await api<{ background_removed: boolean }>(`/vehicles/${id}/photo${cut ? '?remove_background=1' : ''}`, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
+      toast(cut && !out.background_removed ? 'Saved with its background: the background service did not answer' : 'Photo saved', cut && !out.background_removed ? 'yellow' : 'green');
+    });
+  };
+  return (
+    <Stack align="center" gap="xs" w="100%">
+      {photo ? <img src={photoUrl(id, photo)} alt={name} style={{ maxWidth: '100%', maxHeight: 280, objectFit: 'contain' }} /> : <Silhouette />}
+      <Group gap="sm" justify="center">
+        <FileButton onChange={upload} accept="image/png,image/jpeg,image/webp">{(props) => <Button {...props} size="compact-sm" variant="subtle" color="gray" loading={busy}>{photo ? 'Change photo' : 'Add photo'}</Button>}</FileButton>
+        <Checkbox size="xs" label="Remove background" checked={cut} onChange={(e) => setCut(e.currentTarget.checked)} />
+        {photo && <Button size="compact-sm" variant="subtle" color="red" disabled={busy} onClick={() => run(() => api(`/vehicles/${id}/photo`, { method: 'DELETE' }))}>Remove photo</Button>}
+      </Group>
     </Stack>
   );
 }

@@ -10,6 +10,7 @@
 // keep-N pruning only ever touches the first two forms.
 const fs = require('fs');
 const wardrobePhotos = require('./wardrobePhotos');
+const vehiclePhotos = require('./vehiclePhotos');
 const os = require('os');
 const path = require('path');
 const db = require('../db');
@@ -129,6 +130,11 @@ async function runOnce(conn = db.get(), { keep, force = false, now = new Date(),
         wardrobePhotos.mirrorTo(conn, target);
     } catch (err) {
         recordFailure(conn, `wardrobe photos: ${err.message}`, 'wardrobe_photos');
+    }
+    try {
+        vehiclePhotos.mirrorTo(conn, target);
+    } catch (err) {
+        recordFailure(conn, `vehicle photos: ${err.message}`, 'vehicle_photos');
     }
     prune(target, keep == null ? cfg.keep : keep);
     return dest;

@@ -31,3 +31,10 @@ test('create a car, log to it, read it back, fix and remove an entry; the VIN an
     expect(log).toContain('vehicle_log_deleted');
     for (const secret of ['SECRETVIN99', 'Test car', 'ZZ 1']) expect(log).not.toContain(secret);
 });
+
+test('photo needs a session and a real picture', async () => {
+    const car = (await agent.post('/admin/api/vehicles').set(H).send({ name: 'Photo car' }).expect(201)).body;
+    await request(app).get(`/admin/api/vehicles/${car.id}/photo`).expect(401);
+    await request(app).put(`/admin/api/vehicles/${car.id}/photo`).set(H).set('Content-Type', 'image/png').send(Buffer.from('x')).expect(401);
+    await agent.get(`/admin/api/vehicles/${car.id}/photo`).expect(404);
+});

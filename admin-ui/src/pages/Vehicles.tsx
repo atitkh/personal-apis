@@ -9,12 +9,12 @@ import { Linked } from '../components/notes';
 import { Ask, ConfirmModal, toast, useAct, when } from '../components/records';
 import { EmptyState, PageHeader, SectionCard } from '../components/ui';
 import { Charts, Month, Segment, ServiceTimeline } from './VehicleCharts';
-import { Due, dueColor, Gauges, ShopSpecs, Stage } from './VehicleStage';
+import { CarPicture, Due, dueColor, Gauges, photoUrl, ShopSpecs, Stage } from './VehicleStage';
 import { Field, LOG_FIELDS, Values, VForm } from './VehicleForms';
 
 type Kind = 'fuel' | 'service' | 'odometer';
 interface Summary { mpg: number | null; cost_per_mile: number | null; miles_tracked: number; spend: { fuel: number; service: number; total: number }; upcoming: Due[]; mpg_segments: Segment[]; by_month: Month[]; last_reading?: { date: string; actor: string } | null }
-interface Vehicle { id: number; name: string; make?: string | null; model?: string | null; year?: number | null; trim?: string | null; plate?: string | null; color?: string | null; purchase_date?: string | null; purchase_price?: number | null; notes?: string | null; specs: Record<string, string>; status: string; odometer: number | null; has_vin?: boolean; vin?: string | null; summary?: Summary; mpg?: number | null; spend?: number; upcoming?: Due[] }
+interface Vehicle { id: number; name: string; make?: string | null; model?: string | null; year?: number | null; trim?: string | null; plate?: string | null; color?: string | null; purchase_date?: string | null; purchase_price?: number | null; notes?: string | null; specs: Record<string, string>; status: string; photo?: string | null; odometer: number | null; has_vin?: boolean; vin?: string | null; summary?: Summary; mpg?: number | null; spend?: number; upcoming?: Due[] }
 interface Entry { id: number; date: string; miles: number | null; gallons?: number; total?: number | null; unit_price?: number | null; full_tank?: boolean; missed_previous?: boolean; station?: string | null; category?: string; shop?: string | null; cost?: number | null; parts?: string | null; next_due_miles?: number | null; next_due_date?: string | null; notes?: string | null; actor: string; warnings?: string[] }
 interface Meta { categories: string[]; specs: string[] }
 interface Proposal { id: number; kind: string; vehicle_id: number | null; log_kind: string | null; payload: Record<string, any>; reason: string | null; proposed_by: string; created_at: string; stale?: string | null }
@@ -195,7 +195,7 @@ function Detail({ id, meta, many, onAdd }: { id: number; meta: Meta; many: boole
         {many ? <Anchor component={Link} to="/vehicles" size="sm"><Group gap={4}><IconChevronLeft size={14} />All vehicles</Group></Anchor> : <Text size="sm" c="dimmed">Vehicles</Text>}
         <Button variant="subtle" size="compact-sm" leftSection={<IconPlus size={14} />} onClick={onAdd}>Add vehicle</Button>
       </Group>
-      <Stage name={v.name} subtitle={title(v)} color={v.color} plate={v.plate} retired={v.status === 'retired'} actions={<>
+      <Stage name={v.name} subtitle={title(v)} color={v.color} plate={v.plate} retired={v.status === 'retired'} picture={<CarPicture id={v.id} name={v.name} photo={v.photo} />} actions={<>
         <Button leftSection={<IconGasStation size={16} />} onClick={() => setLog({ kind: 'fuel' })}>Fill-up</Button>
         <Button variant="light" leftSection={<IconTool size={16} />} onClick={() => setLog({ kind: 'service' })}>Service</Button>
         <Button variant="light" leftSection={<IconGauge size={16} />} onClick={() => setLog({ kind: 'odometer' })}>Mileage</Button>
@@ -261,6 +261,7 @@ export function Vehicles() {
           {rows.map((v) => (
             <Card key={v.id} padding="md" radius="md" className="project-card" style={{ cursor: 'pointer', '--accent': `var(--mantine-color-${v.status === 'retired' ? 'gray' : 'brand'}-6)` }} onClick={() => navigate(`/vehicles/${v.id}`)}>
               <Stack gap="xs">
+                {v.photo && <img src={photoUrl(v.id, v.photo)} alt="" style={{ width: '100%', height: 130, objectFit: 'contain' }} />}
                 <Group gap="sm" wrap="nowrap">
                   <ThemeIcon variant="light" size="lg" radius="md"><IconCar size={18} /></ThemeIcon>
                   <div style={{ minWidth: 0 }}><Title order={5}><Anchor component={Link} to={`/vehicles/${v.id}`} c="inherit" onClick={(e) => e.stopPropagation()}>{v.name}</Anchor></Title><Text size="xs" c="dimmed">{title(v) || 'No details yet'}</Text></div>

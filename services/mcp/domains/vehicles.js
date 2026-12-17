@@ -19,7 +19,7 @@ function guard(fn) {
     }
 }
 const pickFields = (args, keys) => Object.fromEntries(keys.filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
-const noVin = ({ has_vin, ...v }) => v; // eslint-disable-line no-unused-vars
+const noVin = ({ has_vin, photo, ...v }) => v; // eslint-disable-line no-unused-vars
 
 // The same fill-up, service or reading sent twice (a retry, or two agents) is refused.
 function refuseRepeat(db, kind, vehicleId, fields) {
