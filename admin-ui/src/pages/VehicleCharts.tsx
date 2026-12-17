@@ -1,5 +1,6 @@
 import { BarChart, LineChart } from '@mantine/charts';
-import { SimpleGrid, Text, Timeline } from '@mantine/core';
+import { Badge, Group, SimpleGrid, Text, ThemeIcon, Timeline } from '@mantine/core';
+import { IconBattery, IconCar, IconDroplet, IconEngine, IconShieldCheck, IconSteeringWheel, IconTool, IconWash, IconCircleDot } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import { SectionCard } from '../components/ui';
@@ -7,10 +8,12 @@ import { SectionCard } from '../components/ui';
 export interface Segment { date: string; mpg: number; distance: number; gallons: number }
 export interface Month { month: string; fuel: number; service: number }
 interface Due { service_id: number; category: string; next_due_miles: number | null; next_due_date: string | null }
-interface Job { id: number; date: string; miles: number | null; category: string; shop: string | null; cost: number | null }
+interface Job { id: number; date: string; miles: number | null; category: string; shop: string | null; cost: number | null; parts?: string | null }
 
 const words = (s: string) => s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const monthName = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', year: '2-digit' });
+const ICONS: Record<string, [typeof IconTool, string]> = { oil: [IconDroplet, 'yellow'], tires: [IconCircleDot, 'gray'], brakes: [IconCar, 'red'], alignment: [IconSteeringWheel, 'indigo'], battery: [IconBattery, 'lime'], fluids: [IconDroplet, 'cyan'], filters: [IconEngine, 'grape'], inspection: [IconShieldCheck, 'teal'], registration: [IconShieldCheck, 'blue'], repair: [IconTool, 'orange'], wash: [IconWash, 'cyan'] };
+const bullet = (category: string) => { const [Icon, color] = ICONS[category] ?? [IconTool, 'gray']; return <ThemeIcon size={22} radius="xl" variant="light" color={color}><Icon size={13} /></ThemeIcon>; };
 const Quiet = ({ children }: { children: string }) => <Text size="sm" c="dimmed">{children}</Text>;
 
 // MPG between full fills, and what was spent each month.
@@ -39,15 +42,20 @@ export function ServiceTimeline({ vehicleId, upcoming, dueText }: { vehicleId: n
   return (
     <SectionCard title="Maintenance timeline" h="auto">
       {!done.length && !upcoming.length ? <Quiet>No service logged yet.</Quiet> : (
-        <Timeline active={done.length - 1} reverseActive bulletSize={14} lineWidth={2}>
+        <Timeline active={done.length - 1} reverseActive bulletSize={24} lineWidth={2}>
           {upcoming.map((d) => (
-            <Timeline.Item key={`next-${d.service_id}`} title={`${words(d.category)} due`} lineVariant="dashed">
+            <Timeline.Item key={`next-${d.service_id}`} bullet={bullet(d.category)} title={`${words(d.category)} due`} lineVariant="dashed">
               <Text size="xs" c="dimmed">{dueText(d)}</Text>
             </Timeline.Item>
           ))}
           {done.map((j) => (
-            <Timeline.Item key={j.id} title={words(j.category)}>
-              <Text size="xs" c="dimmed">{[j.date, j.miles != null ? `${j.miles.toLocaleString()} mi` : null, j.shop, j.cost != null ? `$${j.cost.toLocaleString()}` : null].filter(Boolean).join(' · ')}</Text>
+            <Timeline.Item key={j.id} bullet={bullet(j.category)} title={words(j.category)}>
+              <Text size="xs" c="dimmed">{[j.date, j.miles != null ? `${j.miles.toLocaleString()} mi` : null].filter(Boolean).join(' · ')}</Text>
+              <Group gap={4} mt={2}>
+                {j.cost != null && <Badge size="sm" variant="light">${j.cost.toLocaleString()}</Badge>}
+                {j.shop && <Badge size="sm" variant="outline" color="gray" tt="none">{j.shop}</Badge>}
+                {j.parts && <Badge size="sm" variant="outline" color="gray" tt="none">{j.parts}</Badge>}
+              </Group>
             </Timeline.Item>
           ))}
         </Timeline>

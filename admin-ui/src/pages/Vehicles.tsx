@@ -1,5 +1,5 @@
-import { Alert, Anchor, Badge, Button, Card, Group, SegmentedControl, SimpleGrid, Skeleton, Stack, Text, ThemeIcon, Title } from '@mantine/core';
-import { IconCar, IconChevronLeft, IconCoin, IconDropletHalf2, IconGasStation, IconGauge, IconPlus, IconTool } from '@tabler/icons-react';
+import { Alert, Anchor, Badge, Button, Card, Grid, Group, SegmentedControl, SimpleGrid, Skeleton, Stack, Text, ThemeIcon, Title } from '@mantine/core';
+import { IconCar, IconChevronLeft, IconGasStation, IconGauge, IconPlus, IconTool } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -7,13 +7,13 @@ import { api } from '../api';
 import { DetailModal } from '../components/DetailModal';
 import { Linked } from '../components/notes';
 import { Ask, ConfirmModal, toast, useAct, when } from '../components/records';
-import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui';
+import { EmptyState, PageHeader, SectionCard } from '../components/ui';
 import { Charts, Month, Segment, ServiceTimeline } from './VehicleCharts';
+import { Due, dueColor, Gauges, ShopSpecs, Stage } from './VehicleStage';
 import { Field, LOG_FIELDS, Values, VForm } from './VehicleForms';
 
 type Kind = 'fuel' | 'service' | 'odometer';
-interface Due { service_id: number; category: string; next_due_miles: number | null; next_due_date: string | null; miles_left: number | null; days_left: number | null }
-interface Summary { mpg: number | null; cost_per_mile: number | null; miles_tracked: number; spend: { fuel: number; service: number; total: number }; upcoming: Due[]; mpg_segments: Segment[]; by_month: Month[] }
+interface Summary { mpg: number | null; cost_per_mile: number | null; miles_tracked: number; spend: { fuel: number; service: number; total: number }; upcoming: Due[]; mpg_segments: Segment[]; by_month: Month[]; last_reading?: { date: string; actor: string } | null }
 interface Vehicle { id: number; name: string; make?: string | null; model?: string | null; year?: number | null; trim?: string | null; plate?: string | null; color?: string | null; purchase_date?: string | null; purchase_price?: number | null; notes?: string | null; specs: Record<string, string>; status: string; odometer: number | null; has_vin?: boolean; vin?: string | null; summary?: Summary; mpg?: number | null; spend?: number; upcoming?: Due[] }
 interface Entry { id: number; date: string; miles: number | null; gallons?: number; total?: number | null; unit_price?: number | null; full_tank?: boolean; missed_previous?: boolean; station?: string | null; category?: string; shop?: string | null; cost?: number | null; parts?: string | null; next_due_miles?: number | null; next_due_date?: string | null; notes?: string | null; actor: string; warnings?: string[] }
 interface Meta { categories: string[]; specs: string[] }
@@ -31,7 +31,6 @@ export const dueText = (d: Due) => [
   d.miles_left != null ? (d.miles_left < 0 ? `${(-d.miles_left).toLocaleString()} mi overdue` : `in ${d.miles_left.toLocaleString()} mi`) : null,
   d.days_left != null ? (d.days_left < 0 ? `${-d.days_left} days overdue` : `in ${d.days_left} days`) : null,
 ].filter(Boolean).join(' or ') || [d.next_due_miles && miles(d.next_due_miles), d.next_due_date].filter(Boolean).join(' · ');
-const dueColor = (d: Due) => ((d.miles_left ?? 1) < 0 || (d.days_left ?? 1) < 0 ? 'red' : (d.miles_left ?? 1e9) <= 500 || (d.days_left ?? 1e9) <= 30 ? 'orange' : 'gray');
 
 const PROFILE = (specs: string[], edit: boolean): Field[] => [
   { k: 'name', label: 'Name' }, { k: 'year', label: 'Year', type: 'number' }, { k: 'make', label: 'Make' }, { k: 'model', label: 'Model' }, { k: 'trim', label: 'Trim' }, { k: 'color', label: 'Colour' },
@@ -87,7 +86,7 @@ function LogWindow({ vehicleId, kind, entry, meta, onClose }: { vehicleId: numbe
 }
 
 const line = (kind: Kind, e: Entry) => (kind === 'fuel'
-  ? { main: `${e.gallons} gal${e.total != null ? ` · ${money(e.total)}` : ''}`, sub: [miles(e.miles), e.station, e.full_tank ? null : 'partial', e.missed_previous ? 'after a missed fill' : null] }
+  ? { main: `${e.gallons} gal${e.total != null ? ` · ${money(e.total)}` : ''}`, sub: [miles(e.miles), e.station], tags: [e.full_tank ? 'full tank' : 'partial', e.missed_previous ? 'missed one before' : null] }
   : kind === 'service'
     ? { main: `${words(e.category!).replace(/^./, (c) => c.toUpperCase())}${e.cost != null ? ` · ${money(e.cost)}` : ''}`, sub: [miles(e.miles), e.shop, e.parts] }
     : { main: miles(e.miles), sub: [] });
@@ -107,7 +106,7 @@ function Log({ vehicleId, onEdit, onDelete }: { vehicleId: number; onEdit: (kind
           return (
             <Group key={e.id} justify="space-between" wrap="nowrap" align="flex-start" py={8} style={{ borderTop: i ? '1px solid var(--mantine-color-default-border)' : undefined }}>
               <div style={{ minWidth: 0 }}>
-                <Text size="sm" fw={500}>{l.main}</Text>
+                <Group gap={6}><Text size="sm" fw={500}>{l.main}</Text>{((l as { tags?: (string | null)[] }).tags ?? []).filter(Boolean).map((t) => <Badge key={t!} size="xs" variant="light" color={t === 'full tank' ? 'teal' : 'orange'}>{t}</Badge>)}</Group>
                 <Text size="xs" c="dimmed">{[e.date, ...l.sub, e.actor === 'admin' ? null : `by ${e.actor}`].filter((x) => x && x !== '-').join(' · ')}</Text>
                 {e.notes && <Text size="xs" c="dimmed" lineClamp={2}>{e.notes}</Text>}
               </div>
@@ -158,58 +157,73 @@ function Suggestions() {
   );
 }
 
-function Detail({ id, meta, many }: { id: number; meta: Meta; many: boolean }) {
+function Renewals({ id }: { id: number }) {
+  const links = useQuery({ queryKey: ['links', 'vehicles', id], queryFn: () => api<{ links: { link_id: number; other: { domain: string; id: string; title: string; date?: string } }[] }>(`/links?domain=vehicles&id=${id}`) });
+  const rows = (links.data?.links ?? []).filter((l) => l.other.domain === 'deadlines' && l.other.date).sort((a, b) => (a.other.date! < b.other.date! ? -1 : 1));
+  if (!rows.length) return null;
+  return (
+    <SimpleGrid cols={{ base: 1, xs: rows.length > 1 ? 2 : 1 }} spacing="xs">
+      {rows.map((l) => {
+        const left = Math.round((Date.parse(l.other.date!) - Date.parse(today())) / 86400000);
+        return (
+          <Card key={l.link_id} component={Link} to={`/deadlines?id=${l.other.id}`} padding="sm" radius="md">
+            <Text size="xs" c="dimmed">{l.other.title}</Text>
+            <Text fw={700} size="xl" c={left < 0 ? 'red' : left <= 30 ? 'orange' : undefined} style={{ fontVariantNumeric: 'tabular-nums' }}>{left < 0 ? `${-left} days overdue` : `${left} days`}</Text>
+            <Text size="xs" c="dimmed">due {l.other.date}</Text>
+          </Card>
+        );
+      })}
+    </SimpleGrid>
+  );
+}
+
+function Detail({ id, meta, many, onAdd }: { id: number; meta: Meta; many: boolean; onAdd: () => void }) {
   const act = useAct('vehicles');
   const one = useQuery({ queryKey: ['vehicles', 'item', id], queryFn: () => api<Vehicle>(`/vehicles/${id}`) });
   const [log, setLog] = useState<{ kind: Kind; entry?: Entry } | null>(null);
   const [editing, setEditing] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
+  const [reveal, setReveal] = useState(false);
+  const full = useQuery({ queryKey: ['vehicles', 'full', id], enabled: reveal, gcTime: 0, queryFn: () => api<Vehicle>(`/vehicles/${id}?reference=1`) });
   if (one.error) return <Alert color="red">{(one.error as Error).message}</Alert>;
   const v = one.data;
   if (!v || !v.summary) return <Skeleton h={300} />;
   const s = v.summary;
-  const specs = Object.entries(v.specs);
   return (
     <Stack gap="md">
-      {many && <Anchor component={Link} to="/vehicles" size="sm"><Group gap={4}><IconChevronLeft size={14} />All vehicles</Group></Anchor>}
-      <PageHeader title={v.name} description={[title(v), v.color, v.plate, v.status === 'retired' ? 'retired' : null].filter(Boolean).join(' · ')}
-        actions={<Group gap="xs">
-          <Button leftSection={<IconGasStation size={16} />} onClick={() => setLog({ kind: 'fuel' })}>Fill-up</Button>
-          <Button variant="light" leftSection={<IconTool size={16} />} onClick={() => setLog({ kind: 'service' })}>Service</Button>
-          <Button variant="light" leftSection={<IconGauge size={16} />} onClick={() => setLog({ kind: 'odometer' })}>Mileage</Button>
-          <Button variant="default" onClick={() => setEditing(true)}>Edit</Button>
-        </Group>} />
+      <Group justify="space-between">
+        {many ? <Anchor component={Link} to="/vehicles" size="sm"><Group gap={4}><IconChevronLeft size={14} />All vehicles</Group></Anchor> : <Text size="sm" c="dimmed">Vehicles</Text>}
+        <Button variant="subtle" size="compact-sm" leftSection={<IconPlus size={14} />} onClick={onAdd}>Add vehicle</Button>
+      </Group>
+      <Stage name={v.name} subtitle={title(v)} color={v.color} plate={v.plate} retired={v.status === 'retired'} actions={<>
+        <Button leftSection={<IconGasStation size={16} />} onClick={() => setLog({ kind: 'fuel' })}>Fill-up</Button>
+        <Button variant="light" leftSection={<IconTool size={16} />} onClick={() => setLog({ kind: 'service' })}>Service</Button>
+        <Button variant="light" leftSection={<IconGauge size={16} />} onClick={() => setLog({ kind: 'odometer' })}>Mileage</Button>
+        <Button variant="default" onClick={() => setEditing(true)}>Edit</Button>
+      </>} />
       <Suggestions />
-      <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm">
-        <StatCard label="Odometer" value={v.odometer?.toLocaleString() ?? '-'} detail="miles" icon={IconGauge} />
-        <StatCard label="MPG" value={s.mpg ?? '-'} detail={s.mpg == null ? 'needs two full fills' : 'full to full'} icon={IconDropletHalf2} color="teal" />
-        <StatCard label="Cost per mile" value={s.cost_per_mile == null ? '-' : `$${s.cost_per_mile.toFixed(2)}`} detail={s.miles_tracked ? `over ${s.miles_tracked.toLocaleString()} mi` : undefined} icon={IconCoin} color="grape" />
-        <StatCard label="Spent" value={whole(s.spend.total)} detail={`fuel ${whole(s.spend.fuel)}`} icon={IconCoin} color="orange" />
-      </SimpleGrid>
-      {!!s.upcoming.length && (
-        <SectionCard title="Due next" h="auto">
-          <Group gap="xs">{s.upcoming.map((d) => <Badge key={d.service_id} size="lg" variant="light" color={dueColor(d)} tt="none">{words(d.category)}: {dueText(d)}</Badge>)}</Group>
-        </SectionCard>
-      )}
-      <Charts segments={s.mpg_segments} months={s.by_month} />
-      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="sm" style={{ alignItems: 'start' }}>
-        <Log vehicleId={v.id} onEdit={(kind, entry) => setLog({ kind, entry })} onDelete={(kind, e) => setAsk({
-          title: 'Delete this entry?', body: `The ${kind === 'odometer' ? 'mileage reading' : kind === 'fuel' ? 'fill-up' : 'service record'} of ${e.date} leaves the log and the figures.`, confirm: 'Delete', danger: true,
-          run: () => act(() => send('DELETE', `/vehicles/log/${kind}/${e.id}`), 'Deleted'),
-        })} />
-        <Stack gap="sm">
-          <SectionCard title="Shop reference" h="auto">
-            {!specs.length && !v.notes ? <Text size="sm" c="dimmed">Add oil, tire and filter details with Edit.</Text> : (
-              <Stack gap={6}>
-                {specs.map(([k, x]) => <Group key={k} justify="space-between" wrap="nowrap"><Text size="sm" c="dimmed" tt="capitalize">{words(k)}</Text><Text size="sm" fw={500}>{x}</Text></Group>)}
-                {v.notes && <Text size="sm">{v.notes}</Text>}
-              </Stack>
-            )}
-          </SectionCard>
-          <ServiceTimeline vehicleId={v.id} upcoming={s.upcoming} dueText={dueText} />
-          <Linked domain="vehicles" id={v.id} />
-        </Stack>
-      </SimpleGrid>
+      <Gauges odometer={v.odometer} s={s} dueText={dueText} />
+      <Grid gutter="sm" align="flex-start">
+        <Grid.Col span={{ base: 12, lg: 8 }}>
+          <Stack gap="sm">
+            <Charts segments={s.mpg_segments} months={s.by_month} />
+            <Log vehicleId={v.id} onEdit={(kind, entry) => setLog({ kind, entry })} onDelete={(kind, e) => setAsk({
+              title: 'Delete this entry?', body: `The ${kind === 'odometer' ? 'mileage reading' : kind === 'fuel' ? 'fill-up' : 'service record'} of ${e.date} leaves the log and the figures.`, confirm: 'Delete', danger: true,
+              run: () => act(() => send('DELETE', `/vehicles/log/${kind}/${e.id}`), 'Deleted'),
+            })} />
+            <ServiceTimeline vehicleId={v.id} upcoming={s.upcoming} dueText={dueText} />
+          </Stack>
+        </Grid.Col>
+        <Grid.Col span={{ base: 12, lg: 4 }}>
+          <Stack gap="sm">
+            <Renewals id={v.id} />
+            <SectionCard title="Shop reference" h="auto">
+              <ShopSpecs specs={v.specs} notes={v.notes} hasVin={v.has_vin} vin={reveal ? full.data?.vin : null} onReveal={() => setReveal(true)} />
+            </SectionCard>
+            <Linked domain="vehicles" id={v.id} />
+          </Stack>
+        </Grid.Col>
+      </Grid>
       {log && <LogWindow vehicleId={v.id} kind={log.kind} entry={log.entry} meta={meta} onClose={() => setLog(null)} />}
       {editing && <VehicleWindow vehicle={v} meta={meta} onClose={() => setEditing(false)} />}
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
@@ -231,8 +245,7 @@ export function Vehicles() {
   if (picked) {
     return (
       <Stack gap="md">
-        <Detail key={picked} id={picked} meta={meta.data} many={rows.length > 1} />
-        <Group justify="flex-end"><Button variant="subtle" size="compact-sm" leftSection={<IconPlus size={14} />} onClick={() => setAdding(true)}>Add another vehicle</Button></Group>
+        <Detail key={picked} id={picked} meta={meta.data} many={rows.length > 1} onAdd={() => setAdding(true)} />
         {modal}
       </Stack>
     );

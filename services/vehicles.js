@@ -322,7 +322,7 @@ function upcoming(db, vehicleId, { now } = {}) {
     return [...latest.values()].filter((r) => r.next_due_miles != null || r.next_due_date).map((r) => {
         const miles_left = r.next_due_miles != null && odometer != null ? r.next_due_miles - odometer : null;
         const days_left = r.next_due_date ? Math.round((Date.parse(r.next_due_date) - Date.parse(today)) / 86400000) : null;
-        return { service_id: r.id, category: r.category, next_due_miles: r.next_due_miles, next_due_date: r.next_due_date, miles_left, days_left };
+        return { service_id: r.id, category: r.category, from_miles: r.miles, from_date: r.date, next_due_miles: r.next_due_miles, next_due_date: r.next_due_date, miles_left, days_left };
     });
 }
 
@@ -344,7 +344,11 @@ function summary(db, vehicleId, opts = {}) {
     const readings = Object.values(TABLES).map((t) => `SELECT miles FROM ${t} WHERE vehicle_id = @id AND deleted_at IS NULL`).join(' UNION ALL ');
     const range = db.prepare(`SELECT MIN(miles) AS lo, MAX(miles) AS hi FROM (${readings})`).get({ id: vehicle.id });
     const driven = range.hi != null ? range.hi - range.lo : 0;
+    // The newest mileage reading by date: when it was taken and who logged it.
+    const last = db.prepare(`${Object.entries(TABLES).map(([kind, t]) => `SELECT '${kind}' AS kind, date, miles, actor, created_at FROM ${t} WHERE vehicle_id = @id AND deleted_at IS NULL AND miles IS NOT NULL`).join(' UNION ALL ')}
+        ORDER BY date DESC, created_at DESC LIMIT 1`).get({ id: vehicle.id });
     return {
+        last_reading: last ? { kind: last.kind, date: last.date, actor: last.actor } : null,
         odometer: range.hi,
         miles_tracked: driven,
         mpg: segments.length ? round(sum(segments, 'distance') / sum(segments, 'gallons'), 1) : null,
