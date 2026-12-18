@@ -337,6 +337,7 @@
     "POST /admin/api/connectors",
     "POST /admin/api/connectors/tools/:toolId/approve",
     "POST /admin/api/connectors/tools/:toolId/disable",
+    "POST /admin/api/connectors/:id/approve-new",
     "GET /admin/api/connectors/:id",
     "PATCH /admin/api/connectors/:id",
     "POST /admin/api/connectors/:id/mode",

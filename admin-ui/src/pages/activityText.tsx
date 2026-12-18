@@ -256,6 +256,7 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'connector_mode_set': return [who, ` set connector #${d.id} to ${d.mode === 'off' ? 'off' : d.mode === 'write' ? 'read and write' : 'read only'}`];
     case 'connector_discovered': return [who, ` checked connector #${d.id} for tools: ${d.added} new, ${d.changed} changed, ${d.gone} gone`];
     case 'connector_tool_approved': return [who, ` approved connector tool #${d.tool_id} as ${d.access}${d.enabled === false ? ' (left off)' : ''}`];
+    case 'connector_tools_approved': return [who, ` approved ${d.count} tools of connector #${d.id} (${d.read} read, ${d.write} write)`];
     case 'connector_tool_disabled': return [who, ` switched off connector tool #${d.tool_id}`];
     case 'connector_removed': return [who, ' removed the connector ', strong(d.name || 'a connector')];
     case 'mcp_call': {

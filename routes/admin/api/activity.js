@@ -29,7 +29,7 @@ const ACTIVITY_TYPES = {
         'paper_file_uploaded', 'paper_file_written', 'paper_file_edited', 'paper_file_moved', 'paper_file_deleted', 'paper_file_restored',
         'papers_overleaf_auto_publish', 'papers_overleaf_auto_pull'],
     agent_tasks: ['agent_task_created', 'agent_task_claimed', 'agent_task_noted', 'agent_task_blocked', 'agent_task_done', 'agent_task_released', 'agent_task_edited'],
-    connectors: ['connector_added', 'connector_updated', 'connector_mode_set', 'connector_discovered', 'connector_tool_approved', 'connector_tool_disabled', 'connector_removed'],
+    connectors: ['connector_added', 'connector_updated', 'connector_mode_set', 'connector_discovered', 'connector_tool_approved', 'connector_tools_approved', 'connector_tool_disabled', 'connector_removed'],
     vehicles: ['vehicle_added', 'vehicle_updated', 'vehicle_odometer_logged', 'vehicle_fuel_logged', 'vehicle_service_logged', 'vehicle_log_updated', 'vehicle_log_deleted', 'vehicle_proposal_filed', 'vehicle_proposal_approved', 'vehicle_proposal_rejected', 'vehicle_photo_stored', 'vehicle_photo_removed'],
     wardrobe: ['wardrobe_item_added', 'wardrobe_item_updated', 'wardrobe_item_retired', 'wardrobe_item_restored', 'wardrobe_outfit_added',
         'wardrobe_outfit_updated', 'wardrobe_worn', 'wardrobe_proposal_filed', 'wardrobe_proposal_approved', 'wardrobe_proposal_rejected', 'wardrobe_photo_stored', 'wardrobe_photo_removed'],

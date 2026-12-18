@@ -115,6 +115,9 @@ function ConnectorWindow({ id, onClose }: { id: number; onClose: () => void }) {
   const q = useQuery({ queryKey: ['connectors', 'one', id], queryFn: () => api<{ tool_list: CTool[] } & Connector>(`/connectors/${id}`) });
   const refresh = () => q.refetch();
   const c = q.data;
+  const fresh = (c?.tool_list || []).filter((t) => !t.approved && !t.gone && !t.changed);
+  const freshRead = fresh.filter((t) => t.suggested_access === 'read');
+  const approveNew = (which: 'all' | 'read') => act(() => api(`/connectors/${id}/approve-new`, { method: 'POST', body: JSON.stringify({ which }) }), 'Approved.').then(refresh);
   const run = async (path: string, done: (r: any) => string) => {
     try { const r = await api(`/connectors/${id}/${path}`, { method: 'POST' }); toast(done(r), (r as { ok?: boolean }).ok === false ? 'red' : 'teal'); } catch (e) { toast((e as Error).message, 'red'); }
     await act(async () => {}); refresh();
@@ -135,6 +138,14 @@ function ConnectorWindow({ id, onClose }: { id: number; onClose: () => void }) {
             <Button variant="default" onClick={() => run('test', (r) => (r.ok ? `Reachable, ${r.tools} tools.` : r.error))}>Test connection</Button>
             <Button variant="subtle" color="red" ml="auto" onClick={() => setAsk({ title: 'Remove connector', body: `Remove ${c.name}, its tool approvals and its stored credential? Agents lose these tools at once.`, confirm: 'Remove', danger: true, run: () => api(`/connectors/${id}`, { method: 'DELETE' }).then(() => { onClose(); return act(async () => {}, 'Removed.'); }) })}>Remove</Button>
           </Group>
+          {fresh.length > 0 && (
+            <Alert variant="light" color="blue" title={`${fresh.length} new tool${fresh.length === 1 ? '' : 's'} not approved`}>
+              <Group gap="xs">
+                <Button size="xs" onClick={() => setAsk({ title: 'Approve all new tools', body: `Approve ${fresh.length} tools: ${freshRead.length} as read and ${fresh.length - freshRead.length} as write, using what the server says about each. Write tools only work while the connector is in Read and write mode and a key holds its write scope. Changed tools are not included.`, confirm: 'Approve all', run: () => approveNew('all') })}>Approve all</Button>
+                {freshRead.length > 0 && freshRead.length < fresh.length && <Button size="xs" variant="light" onClick={() => approveNew('read')}>Approve only the {freshRead.length} read tools</Button>}
+              </Group>
+            </Alert>
+          )}
           <Stack gap="xs">
             {c.tool_list.length === 0 && <Text c="dimmed" size="sm">No tools yet. Press Discover tools.</Text>}
             {c.tool_list.map((t) => <ToolRow key={`${t.id}-${t.access}-${t.enabled}-${t.changed}`} t={t} onDone={refresh} />)}

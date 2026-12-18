@@ -50,3 +50,23 @@ test('add, discover, approve, switch, change and remove through the dashboard AP
     expect(everything).not.toContain(fake.url);
     expect(everything).not.toContain('Changed text');
 });
+
+test('approve all: new tools only, each with the suggested access; changed ones are left for review', async () => {
+    upstream.resetBreaker();
+    fake.state.description = 'Repeat some text back.';
+    const c = (await agent.post('/admin/api/connectors').set(H).send({ name: 'bulk', url: fake.url, secret: fake.token }).expect(201)).body;
+    await agent.post(`/admin/api/connectors/${c.id}/discover`).set(H).expect(200);
+    await agent.post(`/admin/api/connectors/${c.id}/approve-new`).set(H).send({ which: 'nope' }).expect(400);
+    const out = (await agent.post(`/admin/api/connectors/${c.id}/approve-new`).set(H).send({ which: 'all' }).expect(200)).body;
+    expect(out.approved.length).toBeGreaterThan(1);
+    expect(out.read + out.write).toBe(out.approved.length);
+    const tools = (await agent.get(`/admin/api/connectors/${c.id}`).expect(200)).body.tool_list;
+    expect(tools.every((t) => t.approved && t.access === t.suggested_access)).toBe(true);
+    expect((await agent.post(`/admin/api/connectors/${c.id}/approve-new`).set(H).send({}).expect(200)).body.approved).toEqual([]);
+    fake.state.description = 'Changed again.';
+    await agent.post(`/admin/api/connectors/${c.id}/discover`).set(H).expect(200);
+    const again = (await agent.post(`/admin/api/connectors/${c.id}/approve-new`).set(H).send({ which: 'all' }).expect(200)).body;
+    expect(again.approved).toEqual([]);
+    expect(again.skipped_changed).toBeGreaterThan(0);
+    await agent.delete(`/admin/api/connectors/${c.id}`).set(H).expect(200);
+});

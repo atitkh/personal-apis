@@ -268,6 +268,27 @@ function approveTool(db, toolId, { access, enabled = true } = {}) {
     return toolShape(needTool(db, t.id));
 }
 
+// Approve every tool that is new (never approved) in one go, each with the access the server suggests (read when it marked the tool
+// read-only, otherwise write). which: 'all' or 'read' (only the tools the server marked read-only). Changed tools are never included:
+// they need a look at the before and after. Returns { approved: [names], read, write, skipped_changed }.
+function approveNew(db, id, which = 'all') {
+    const r = row(db, id);
+    if (!['all', 'read'].includes(which)) throw bad('bad_which', 'which must be all or read.', 400);
+    const out = { approved: [], read: 0, write: 0, skipped_changed: 0 };
+    db.transaction(() => {
+        for (const t of db.prepare('SELECT * FROM connector_tools WHERE connector_id = ? AND gone_at IS NULL ORDER BY name').all(r.id)) {
+            if (t.changed) { out.skipped_changed++; continue; }
+            if (t.approved_hash != null) continue;
+            const access = toolShape(t).suggested_access;
+            if (which === 'read' && access !== 'read') continue;
+            approveTool(db, t.id, { access });
+            out.approved.push(t.name);
+            out[access]++;
+        }
+    })();
+    return out;
+}
+
 function disableTool(db, toolId) {
     const t = needTool(db, toolId);
     db.prepare('UPDATE connector_tools SET enabled = 0 WHERE id = ?').run(t.id);
@@ -276,5 +297,5 @@ function disableTool(db, toolId) {
 
 module.exports = {
     ConnectorError, MODES, AUTH, NAME_RE, EXPOSED,
-    add, edit, setMode, remove, list, get, tools, exposedTools, discover, test, noteCall, credentialFor, approveTool, disableTool, hashOf, rowName,
+    add, edit, setMode, remove, list, get, tools, exposedTools, discover, test, noteCall, credentialFor, approveTool, approveNew, disableTool, hashOf, rowName,
 };

@@ -33,6 +33,12 @@ module.exports = (api) => {
         res.json(out);
     }));
 
+    api.post('/connectors/:id/approve-new', handler((req, res, conn) => {
+        const out = connectors.approveNew(conn, req.params.id, body(req).which);
+        note(req, conn, 'connector_tools_approved', { id: Number(req.params.id), count: out.approved.length, read: out.read, write: out.write });
+        res.json(out);
+    }));
+
     api.get('/connectors/:id', handler((req, res, conn) => { res.json({ ...connectors.get(conn, req.params.id), tool_list: connectors.tools(conn, req.params.id) }); }));
 
     api.patch('/connectors/:id', handler((req, res, conn) => {
