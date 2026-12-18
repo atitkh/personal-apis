@@ -46,7 +46,8 @@ const SENSITIVE_DOMAINS = ['lifelog', 'papers'];
 function hasScope(granted, required) {
     const want = normaliseScope(required);
     const domain = want.split(':')[0];
-    const starCounts = !SENSITIVE_DOMAINS.includes(domain);
+    // A connector (mcp-<name>) reaches the owner's own outside systems, so `*` never covers it.
+    const starCounts = !SENSITIVE_DOMAINS.includes(domain) && !domain.startsWith('mcp-');
     return granted.map(normaliseScope).some((g) => (g === '*' && starCounts) || g === want || g === `${domain}:*`);
 }
 

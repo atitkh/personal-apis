@@ -6,6 +6,7 @@ const rateLimit = require('express-rate-limit');
 const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
 const db = require('../../db');
 const audit = require('../../services/audit');
+const relay = require('../../services/mcp/relay');
 const registry = require('../../services/mcp/registry');
 const { requireMcpKey } = require('../../middleware/apiKey');
 
@@ -19,6 +20,8 @@ router.use((req, res, next) => {
 router.use(requireMcpKey());
 
 // Names and actions go into the audit log, so only short plain words are kept.
+// Tool names of connectors can hold capitals, hyphens and dots.
+const toolWord = (v) => (typeof v === 'string' && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(v) ? v : null);
 const word = (v) => (typeof v === 'string' && /^[a-z][a-z0-9_]{0,39}$/.test(v) ? v : null);
 
 // Which record a call looked at: numeric ids and slugs only (never search words, text or paths), so the Activity page can say
@@ -34,16 +37,23 @@ function refOf(args) {
 }
 
 // The tools/call messages in a request body (one message, or a batch).
-function toolCalls(body) {
+function toolCalls(body, relayPrefixes = []) {
     const messages = Array.isArray(body) ? body : [body];
     return messages
         .filter((m) => m && m.method === 'tools/call' && m.id != null)
-        .map((m) => ({ id: String(m.id), tool: word(m.params && m.params.name), action: word(m.params && m.params.arguments && m.params.arguments.action), ref: refOf(m.params && m.params.arguments) }));
+                .map((m) => {
+            const name = m.params && m.params.name;
+            const relayed = typeof name === 'string' && relayPrefixes.some((p) => name.startsWith(p));
+            // A relayed call is logged by tool name and outcome only: no action word, no record ids.
+            return { id: String(m.id), tool: toolWord(name), action: relayed ? null : word(m.params && m.params.arguments && m.params.arguments.action), ref: relayed ? null : refOf(m.params && m.params.arguments) };
+        });
 }
 
 router.post('/', async (req, res) => {
     const key = req.apiKey;
-    const calls = toolCalls(req.body);
+    let relayPrefixes = [];
+    try { relayPrefixes = relay.prefixes(db.get()); } catch (err) { /* the log still works without it */ }
+    const calls = toolCalls(req.body, relayPrefixes);
     const outcomes = new Map();
     let server;
     let transport;

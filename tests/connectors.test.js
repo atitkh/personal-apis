@@ -46,13 +46,13 @@ test('edit keeps or replaces the credential; remove deletes it', () => {
 
 test('discover lists tools switched off and unapproved; test connection reports ok or the error without the credential', async () => {
     const c = make();
-    expect(await connectors.test(conn, c.id)).toEqual({ ok: true, tools: 4 });
+    expect(await connectors.test(conn, c.id)).toEqual({ ok: true, tools: 5 });
     const out = await connectors.discover(conn, c.id);
-    expect(out.added.sort()).toEqual(['boom', 'chart', 'echo', 'wipe']);
+    expect(out.added.sort()).toEqual(['big', 'boom', 'chart', 'echo', 'wipe']);
     expect(connectors.tools(conn, c.id).every((t) => !t.enabled && !t.approved && !t.exposed)).toBe(true);
     expect(byName(c.id, 'echo').suggested_access).toBe('read');
     expect(byName(c.id, 'wipe').suggested_access).toBe('write');
-    expect(connectors.get(conn, c.id)).toMatchObject({ last_status: 'ok', tools: 4, exposed: 0 });
+    expect(connectors.get(conn, c.id)).toMatchObject({ last_status: 'ok', tools: 5, exposed: 0 });
     const wrong = connectors.edit(conn, c.id, { secret: 'wrong-token' }, 'tester');
     const res = await connectors.test(conn, wrong.id);
     expect(res.ok).toBe(false);
@@ -100,7 +100,7 @@ test('a down upstream gives an error, and three failures pause the connector for
     expect(await codeAsync(() => connectors.discover(conn, c.id))).toBe('connector_unavailable');
     fake.state.down = false;
     upstream.resetBreaker(c.id);
-    expect((await connectors.discover(conn, c.id)).added).toHaveLength(4);
+    expect((await connectors.discover(conn, c.id)).added).toHaveLength(5);
 });
 
 test('calling a tool passes the result through, image and error included', async () => {

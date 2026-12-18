@@ -27,6 +27,7 @@ const apiKeys = require('../apiKeys');
 const { version } = require('../../package.json');
 const { DATA_NOTE, MAX_RESULT_CHARS, ToolError, truncMarker } = require('./util');
 const mcpAudit = require('../mcpAudit');
+const relay = require('./relay');
 
 const OVERVIEW_MAX_CHARS = 6000;
 
@@ -222,6 +223,13 @@ function buildServer(conn, key, report = () => {}, ip = null) {
                 return result;
             }
         });
+    }
+    // Tools of the connectors (MCP relay). A failure here never takes the hub's own tools down with it.
+    try {
+        const taken = new Set(['hub_overview', 'hub_briefing', 'hub_search', ...visible.keys()]);
+        relay.register(server, { conn, key, report, fail: toError, taken });
+    } catch (err) {
+        console.error('mcp relay failed:', err.message);
     }
     return server;
 }
