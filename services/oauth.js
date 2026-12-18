@@ -310,6 +310,15 @@ function choices(conn) {
         for (const scope of reads) if (!offered.has(scope)) { offered.add(scope); read.push({ scope, label: `${title}: ${scope.split(':')[1]}`, domain: def.domain, checked: !sensitive }); }
         for (const scope of writes) if (!reads.has(scope) && !offered.has(scope)) { offered.add(scope); write.push({ scope, label: `${title}: ${scope.split(':')[1]}`, domain: def.domain, checked: false }); }
     }
+    // Connectors (the MCP relay): one read and one write scope each, offered while the connector is on. Never ticked by default:
+    // they reach other people's servers, and "*" does not cover them.
+    const connectors = require('./connectors');
+    for (const c of connectors.list(conn)) {
+        if (c.mode === 'off') continue;
+        const name = c.title || c.name;
+        read.push({ scope: `${c.scope}:read`, label: `${name} (connector): read tools`, domain: c.scope, checked: false });
+        if (c.mode === 'write') write.push({ scope: `${c.scope}:agent-write`, label: `${name} (connector): tools that change things`, domain: c.scope, checked: false });
+    }
     return { read, write };
 }
 

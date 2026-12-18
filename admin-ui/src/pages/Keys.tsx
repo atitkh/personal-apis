@@ -20,8 +20,17 @@ export const Chips = ({ scopes }: { scopes: string[] }) => (
 /** Scope checkboxes; `only` limits them to one domain. Unknown scopes are kept and editable as text. */
 interface Use { id: Key['id']; calls30d?: number; lastCallAt?: string | null; visibleTools: { tool: string; actions: string[] }[] }
 
+interface Conn { name: string; title: string | null; scope: string; mode: string }
+/** Connector scopes (mcp-<name>:read and :agent-write) come from the connectors list, not the fixed catalogue. */
+const useConnectorScopes = () => {
+  const q = useQuery({ queryKey: ['connectors'], queryFn: () => api<{ connectors: Conn[] }>('/connectors'), staleTime: 30000 });
+  return q.data?.connectors || [];
+};
+
 export function ScopePicker({ value, onChange, only }: { value: string[]; onChange: (v: string[]) => void; only?: string }) {
-  const [other, setOther] = useState(() => value.filter((s) => s !== '*' && !KNOWN.has(s)).join(', '));
+  const conns = useConnectorScopes();
+  const connScopes = new Set(conns.flatMap((c) => [`${c.scope}:read`, `${c.scope}:agent-write`]));
+  const [other, setOther] = useState(() => value.filter((s) => s !== '*' && !KNOWN.has(s) && !s.startsWith('mcp-')).join(', '));
   const star = value.includes('*');
   // "*" does not reach the sensitive domains.
   const covered = (s: string) => star && !/^(lifelog|papers):/.test(s);
@@ -37,12 +46,26 @@ export function ScopePicker({ value, onChange, only }: { value: string[]; onChan
           {box({ scope: `${d.domain}:*`, label: `Everything in ${d.title}`, text: 'Includes actions added later.', write: true })}
         </Stack>
       ))}
+      {!only && conns.length > 0 && (
+        <Stack gap={6}>
+          <Text fw={600} size="sm">Connectors</Text>
+          <Text size="xs" c="dimmed">Tools of other MCP servers the hub relays. "All access" does not include them.</Text>
+          {conns.map((c) => (
+            <Stack key={c.name} gap={4}>
+              <Checkbox checked={value.includes(`${c.scope}:read`)} onChange={(e) => toggle(`${c.scope}:read`, e.currentTarget.checked)} label={`${c.title || c.name}: read tools`} />
+              <Checkbox checked={value.includes(`${c.scope}:agent-write`)} onChange={(e) => toggle(`${c.scope}:agent-write`, e.currentTarget.checked)}
+                label={<>{c.title || c.name}: tools that change things <Badge size="xs" color="orange" variant="light">changes data</Badge></>}
+                description={c.mode === 'write' ? undefined : 'The connector is not in Read and write mode yet.'} />
+            </Stack>
+          ))}
+        </Stack>
+      )}
       {!only && <>
         <Checkbox checked={star} onChange={(e) => toggle('*', e.currentTarget.checked)} label="All access" description={explain('*').text} />
         <TextInput label="Other scopes (optional)" description="Comma separated, as domain:action or domain:*." value={other} onChange={(e) => {
           const text = e.currentTarget.value;
           setOther(text);
-          onChange([...value.filter((s) => s === '*' || KNOWN.has(s)), ...text.split(',').map((s) => s.trim()).filter(Boolean)]);
+          onChange([...value.filter((s) => s === '*' || KNOWN.has(s) || connScopes.has(s) || s.startsWith('mcp-')), ...text.split(',').map((s) => s.trim()).filter(Boolean)]);
         }} />
       </>}
     </Stack>

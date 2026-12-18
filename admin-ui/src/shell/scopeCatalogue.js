@@ -211,6 +211,15 @@ export function explain(scope) {
     const known = byScope.get(scope) || byScope.get(OLD_NAMES(scope));
     if (known) return known;
     const [domain, action] = scope.split(':');
+    if (domain && domain.startsWith('mcp-')) {
+        // A connector (MCP relay): the tools of another server, relayed by the hub. "*" never covers it.
+        const name = domain.slice(4);
+        const write = action === 'agent-write' || action === '*';
+        const text = action === 'read' ? `Use the approved read tools of the connector "${name}" (another MCP server the hub relays). The connector must also be switched on.`
+            : write ? `Use the approved tools of the connector "${name}" that can change things on that server. It needs Read as well, and the connector must be in Read and write mode. The hub cannot undo what that server does.`
+                : `The ${action} action on the connector "${name}".`;
+        return { scope, domain, title: `Connector ${name}`, label: action === '*' ? 'Everything' : cap((action || '').replace(/-/g, ' ')), text, write };
+    }
     const d = byDomain.get(domain);
     const title = d ? d.title : cap(domain || scope);
     if (action === '*') {

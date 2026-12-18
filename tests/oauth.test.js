@@ -4,6 +4,7 @@
 const KEY = 'o'.repeat(40);
 process.env.ADMIN_KEY = KEY;
 process.env.HUB_PUBLIC_URL = 'http://localhost';
+process.env.HUB_SECRET_KEY = process.env.HUB_SECRET_KEY || 'k'.repeat(40);
 
 const crypto = require('crypto');
 const request = require('supertest');
@@ -421,6 +422,44 @@ describe('oauth: connected apps', () => {
         const log = db.get().prepare("SELECT * FROM audit_log WHERE action = 'oauth_grant_updated'").all();
         expect(log).toHaveLength(1);
         expect(JSON.stringify(log)).toContain('flights:read');
+    });
+
+    test('a connected app reaches a connector only with its own scope: offered while on, never ticked, applied by Edit access', async () => {
+        const connectors = require('../services/connectors');
+        const upstream = require('../services/connectorClient');
+        const { start } = require('./fixtures/fakeMcpServer');
+        const fake = await start();
+        try {
+            upstream.resetBreaker();
+            const conn = db.get();
+            const cid = connectors.add(conn, { name: 'fake', url: fake.url, secret: fake.token }, 'test').id;
+            await connectors.discover(conn, cid);
+            const echo = connectors.tools(conn, cid).find((t) => t.name === 'echo');
+            connectors.approveTool(conn, echo.id, { access: 'read' });
+            const offered = async () => (await admin.get('/admin/api/oauth/choices').expect(200)).body;
+            expect([...(await offered()).read, ...(await offered()).write].map((c) => c.scope)).not.toContain('mcp-fake:read');
+            connectors.setMode(conn, cid, 'read', 'test');
+            const o = await offered();
+            expect(o.read.find((c) => c.scope === 'mcp-fake:read')).toMatchObject({ checked: false });
+            expect(o.write.map((c) => c.scope)).not.toContain('mcp-fake:agent-write');
+            connectors.setMode(conn, cid, 'write', 'test');
+            expect((await offered()).write.map((c) => c.scope)).toContain('mcp-fake:agent-write');
+            // Not ticked by default, and the app only gets the tool when it was given the scope.
+            const plain = await connect({ name: 'No connector app' });
+            expect(plain.tokens.scope).not.toContain('mcp-fake');
+            expect(await toolNames(plain.tokens.access_token)).not.toContain('fake_echo');
+            const { tokens, client } = await connect({ scopes: ['digests:read', 'mcp-fake:read'], name: 'Connector app' });
+            expect(await toolNames(tokens.access_token)).toContain('fake_echo');
+            const { id } = (await admin.get('/admin/api/oauth/apps').expect(200)).body.grants.find((g) => g.clientId === client.client_id);
+            await admin.patch(`/admin/api/oauth/apps/${id}`).set(H).send({ scopes: ['digests:read'] }).expect(200);
+            expect(await toolNames(tokens.access_token)).not.toContain('fake_echo');
+            await admin.patch(`/admin/api/oauth/apps/${id}`).set(H).send({ scopes: ['digests:read', 'mcp-fake:read'] }).expect(200);
+            expect(await toolNames(tokens.access_token)).toContain('fake_echo');
+            // Switching the connector off hides it at once, and it is no longer offered.
+            connectors.setMode(conn, cid, 'off', 'test');
+            expect(await toolNames(tokens.access_token)).not.toContain('fake_echo');
+            expect((await offered()).read.map((c) => c.scope)).not.toContain('mcp-fake:read');
+        } finally { await fake.close(); }
     });
 
     test('lists live grants and revokes one with all its tokens', async () => {
