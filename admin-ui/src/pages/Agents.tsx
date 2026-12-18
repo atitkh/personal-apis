@@ -14,6 +14,7 @@ interface Tool { tool: string; title?: string; domain: string; readScope: string
 interface AgentKey extends Key { revoked?: boolean; visibleTools: { tool: string; actions: string[] }[]; general?: string[]; calls30d?: number; lastCallAt?: string | null }
 interface Agents { endpoint: string; keys: AgentKey[]; tools: Tool[]; recent: { at: string; key?: string; tool?: string; action?: string; ok: boolean }[] }
 interface Domain { name: string; enabled: boolean; mcpMode: string }
+interface Conn { id: number; name: string; title: string | null; scope: string; mode: 'off' | 'read' | 'write'; exposed: number }
 
 const VERB: Record<string, string> = { push: 'Push', read: 'Read', suggest: 'Suggest', observe: 'Observe', 'agent-write': 'Agent write', 'api-write': 'API write', publish: 'Publish' };
 const hasScope = (granted: string[], required: string) => {
@@ -42,6 +43,15 @@ function access(key: AgentKey, tool: Tool, domain?: Domain) {
   return verbs;
 }
 
+// A connector (relayed MCP server): a key reaches it through its own mcp-<name> scopes; "*" never counts.
+function connAccess(k: AgentKey, c: Conn) {
+  const has = (a: string) => k.scopes.includes(`${c.scope}:${a}`) || k.scopes.includes(`${c.scope}:*`);
+  if (c.mode === 'off') return { color: 'gray', tip: 'The connector is off.', yes: false };
+  if (!has('read')) return { color: 'gray', tip: `No access: the key has no ${c.scope}:read`, yes: false };
+  if (has('agent-write') && c.mode === 'write') return { color: 'orange', tip: 'Read tools and tools that change things', yes: true };
+  return { color: 'teal', tip: has('agent-write') ? 'Read tools (the connector is in read only mode)' : 'Read tools', yes: true };
+}
+
 const general = (k: AgentKey) => {
   const names = [['hub_overview', 'Overview'], ['hub_briefing', 'Briefing'], ['hub_search', 'Search']].filter(([t]) => k.general?.includes(t)).map(([, n]) => n);
   return names.length === 3 ? 'All three' : names.join(' + ') || 'None';
@@ -50,6 +60,8 @@ const general = (k: AgentKey) => {
 export function Agents() {
   const url = (path: string) => `${window.location.origin}${path}`;
   const q = useQuery({ queryKey: ['keys', 'agents'], queryFn: () => api<Agents>('/agents') });
+  const cq = useQuery({ queryKey: ['connectors'], queryFn: () => api<{ connectors: Conn[] }>('/connectors') });
+  const conns = cq.data?.connectors ?? [];
   const d = useQuery({ queryKey: ['domains'], queryFn: () => api<{ domains: Domain[] }>('/domains') });
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') === 'keys' ? 'keys' : 'access';
@@ -111,6 +123,20 @@ export function Agents() {
                         );
                       })}
                     </Group>
+                    {conns.length > 0 && (
+                      <Group gap={6} mt="xs">
+                        {conns.map((c) => {
+                          const a = connAccess(k, c);
+                          return (
+                            <Tooltip key={c.id} label={`${c.title || c.name} (connector): ${a.tip}`} withArrow multiline maw={260}>
+                              <Anchor component={Link} to={`/keys?id=${k.id}`} underline="never" aria-label={`${k.name}, connector ${c.name}: change access`}>
+                                <Badge size="lg" radius="md" tt="none" fw={500} variant={a.yes ? 'light' : 'default'} color={a.color} c={a.yes ? undefined : 'dimmed'} style={{ cursor: 'pointer' }}>{c.title || c.name}</Badge>
+                              </Anchor>
+                            </Tooltip>
+                          );
+                        })}
+                      </Group>
+                    )}
                     <Text size="xs" c="dimmed" mt="sm">General tools: {general(k)}</Text>
                   </Card>
                 ))}
