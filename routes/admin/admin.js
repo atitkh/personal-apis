@@ -178,6 +178,7 @@ function createAdminRouter({ loginMax = 5, loginWindowMs = 15 * 60 * 1000 } = {}
     require('./api/agentTasks')(api, ctx);
     require('./api/wardrobe')(api, ctx);
     require('./api/vehicles')(api, ctx);
+    require('./api/connectors')(api, ctx);
 
     api.use((req, res) => res.status(404).json({ error: 'Not found' }));
     return router;

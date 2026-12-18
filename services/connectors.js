@@ -105,7 +105,7 @@ const get = (db, id) => shape(db, row(db, id));
 function toolShape(t) {
     const annotations = t.annotations ? JSON.parse(t.annotations) : null;
     return {
-        id: t.id, name: t.name, description: t.description, input_schema: JSON.parse(t.input_schema), annotations, access: t.access,
+        id: t.id, name: t.name, description: t.description, input_schema: JSON.parse(t.input_schema), annotations, access: t.access, approved_def: t.approved_def ? JSON.parse(t.approved_def) : null,
         suggested_access: annotations && annotations.readOnlyHint === true ? 'read' : 'write',
         enabled: !!t.enabled, approved: t.approved_hash != null, changed: !!t.changed, gone: !!t.gone_at,
         exposed: !!(t.enabled && t.approved_hash && t.approved_hash === t.def_hash && !t.gone_at),
@@ -263,7 +263,8 @@ const needTool = (db, toolId) => {
 function approveTool(db, toolId, { access, enabled = true } = {}) {
     const t = needTool(db, toolId);
     if (t.gone_at) throw bad('gone', 'The upstream no longer lists this tool.', 409);
-    db.prepare('UPDATE connector_tools SET approved_hash = def_hash, access = ?, enabled = ?, changed = 0 WHERE id = ?').run(oneOf(bad, access, 'access', ['read', 'write']), enabled === false ? 0 : 1, t.id);
+    db.prepare('UPDATE connector_tools SET approved_hash = def_hash, approved_def = ?, access = ?, enabled = ?, changed = 0 WHERE id = ?')
+        .run(JSON.stringify({ description: t.description, input_schema: JSON.parse(t.input_schema) }), oneOf(bad, access, 'access', ['read', 'write']), enabled === false ? 0 : 1, t.id);
     return toolShape(needTool(db, t.id));
 }
 

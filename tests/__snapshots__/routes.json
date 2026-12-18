@@ -333,6 +333,16 @@
     "POST /admin/api/vehicles/:id/:kind",
     "PATCH /admin/api/vehicles/log/:kind/:entry",
     "DELETE /admin/api/vehicles/log/:kind/:entry",
+    "GET /admin/api/connectors",
+    "POST /admin/api/connectors",
+    "POST /admin/api/connectors/tools/:toolId/approve",
+    "POST /admin/api/connectors/tools/:toolId/disable",
+    "GET /admin/api/connectors/:id",
+    "PATCH /admin/api/connectors/:id",
+    "POST /admin/api/connectors/:id/mode",
+    "POST /admin/api/connectors/:id/test",
+    "POST /admin/api/connectors/:id/discover",
+    "DELETE /admin/api/connectors/:id",
     "USE /admin/api/ fn"
   ],
   "hub": [
