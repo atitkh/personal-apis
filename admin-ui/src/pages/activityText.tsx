@@ -251,6 +251,13 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'place_rule_removed': return [who, ` removed ${ruleWord(d)} from `, placeRef(d)];
     case 'place_suggestion_accepted': return d.created ? [who, ' named a spot from the queue: ', placeRef(d)] : [who, ' added a spot from the queue to ', placeRef(d)];
     case 'place_suggestion_dismissed': return [who, ' dismissed a spot in the places queue'];
+    case 'connector_added': return [who, ' added the connector ', strong(d.name || 'a connector')];
+    case 'connector_updated': return [who, ` changed a connector (${Array.isArray(d.fields) ? d.fields.join(', ') : 'settings'})`];
+    case 'connector_mode_set': return [who, ` set connector #${d.id} to ${d.mode === 'off' ? 'off' : d.mode === 'write' ? 'read and write' : 'read only'}`];
+    case 'connector_discovered': return [who, ` checked connector #${d.id} for tools: ${d.added} new, ${d.changed} changed, ${d.gone} gone`];
+    case 'connector_tool_approved': return [who, ` approved connector tool #${d.tool_id} as ${d.access}${d.enabled === false ? ' (left off)' : ''}`];
+    case 'connector_tool_disabled': return [who, ` switched off connector tool #${d.tool_id}`];
+    case 'connector_removed': return [who, ' removed the connector ', strong(d.name || 'a connector')];
     case 'mcp_call': {
       const ref = d.ref as Record<string, string | number> | undefined;
       const on = ref ? ` on ${Object.entries(ref).map(([k, v]) => (k === 'slug' || k === 'paper' ? String(v) : `#${v}`)).join(' ')}` : '';
