@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ReactNode, useState } from 'react';
 import { api } from '../api';
 import { toast } from '../components/records';
+import { freshness, MileageUpdate } from './VehicleMileage';
 
 export interface Due { service_id: number; category: string; from_miles?: number | null; from_date?: string | null; next_due_miles: number | null; next_due_date: string | null; miles_left: number | null; days_left: number | null }
 
@@ -64,7 +65,7 @@ export function Stage({ name, subtitle, color, plate, retired, picture, actions 
   );
 }
 
-function Gauge({ label, value, unit, note, icon, side }: { label: string; value: ReactNode; unit?: string; note?: ReactNode; icon: ReactNode; side?: ReactNode }) {
+function Gauge({ label, value, unit, note, icon, side, action }: { label: string; value: ReactNode; unit?: string; note?: ReactNode; icon: ReactNode; side?: ReactNode; action?: ReactNode }) {
   return (
     <Card radius="md" padding="md">
       <Group justify="space-between" wrap="nowrap" align="flex-start" gap="xs">
@@ -72,6 +73,7 @@ function Gauge({ label, value, unit, note, icon, side }: { label: string; value:
           <Group gap={6} wrap="nowrap" c="dimmed">{icon}<Text size="xs" tt="uppercase" fw={600}>{label}</Text></Group>
           <Text fw={700} mt={6} style={{ fontSize: 'clamp(1.25rem, 4.5vw, 1.9rem)', fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>{value}{unit && <Text span size="sm" c="dimmed" fw={500}> {unit}</Text>}</Text>
           {note && <Text size="xs" c="dimmed" mt={4}>{note}</Text>}
+          {action && <div style={{ marginTop: 4, marginLeft: -6 }}>{action}</div>}
         </div>
         {side}
       </Group>
@@ -83,7 +85,8 @@ interface Figures { mpg: number | null; mpg_segments: { mpg: number }[]; cost_pe
 
 const whole = (n: number) => `$${Math.round(n).toLocaleString()}`;
 
-export function Gauges({ odometer, s, dueText }: { odometer: number | null; s: Figures; dueText: (d: Due) => string }) {
+export function Gauges({ vehicleId, odometer, s, dueText }: { vehicleId: number; odometer: number | null; s: Figures; dueText: (d: Due) => string }) {
+  const fresh = freshness(s.last_reading);
   // The last stretch against the average of the ones before it.
   const prior = s.mpg_segments.slice(-6, -1);
   const last = s.mpg_segments[s.mpg_segments.length - 1];
@@ -92,7 +95,8 @@ export function Gauges({ odometer, s, dueText }: { odometer: number | null; s: F
   return (
     <SimpleGrid cols={{ base: 2, md: 4 }} spacing="sm">
       <Gauge label="Odometer" icon={<IconGauge size={14} />} value={odometer?.toLocaleString() ?? '-'} unit={odometer != null ? 'mi' : undefined}
-        note={s.last_reading ? `${s.last_reading.date}, by ${s.last_reading.actor === 'admin' ? 'you' : s.last_reading.actor}` : 'No reading yet'} />
+        note={<span style={fresh.stale ? { color: 'var(--mantine-color-orange-6)' } : undefined}>{fresh.text}{s.last_reading ? `, by ${s.last_reading.actor === 'admin' ? 'you' : s.last_reading.actor}` : ''}</span>}
+        action={<MileageUpdate vehicleId={vehicleId} odometer={odometer} stale={fresh.stale} />} />
       <Gauge label="Economy" icon={<IconDropletHalf2 size={14} />} value={s.mpg ?? '-'} unit={s.mpg != null ? 'mpg' : undefined}
         note={s.mpg == null ? 'Needs two full fill-ups' : delta == null ? 'Full fill to full fill' : <Badge size="sm" variant="light" color={delta >= 0 ? 'teal' : 'orange'} tt="none">{delta >= 0 ? '+' : ''}{delta} last fill</Badge>} />
       <Gauge label="Cost per mile" icon={<IconCoin size={14} />} value={s.cost_per_mile == null ? '-' : `$${s.cost_per_mile.toFixed(2)}`}

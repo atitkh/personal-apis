@@ -9,6 +9,7 @@ import { Linked } from '../components/notes';
 import { Ask, ConfirmModal, toast, useAct, when } from '../components/records';
 import { EmptyState, PageHeader, SectionCard } from '../components/ui';
 import { Charts, Month, Segment, ServiceTimeline } from './VehicleCharts';
+import { ServiceHistory } from './VehicleService';
 import { CarPicture, Due, dueColor, Gauges, photoUrl, ShopSpecs, Stage } from './VehicleStage';
 import { Field, LOG_FIELDS, Values, VForm } from './VehicleForms';
 
@@ -100,6 +101,8 @@ function Log({ vehicleId, onEdit, onDelete }: { vehicleId: number; onEdit: (kind
     <SectionCard title="Log" h="auto" action={<SegmentedControl size="xs" value={kind} onChange={(v) => { setKind(v as Kind); setAll(false); }} data={[{ value: 'fuel', label: 'Fuel' }, { value: 'service', label: 'Service' }, { value: 'odometer', label: 'Mileage' }]} />}>
       <Stack gap={0}>
         {list.error && <Text size="sm" c="red">{(list.error as Error).message}</Text>}
+        {kind === 'service' && list.data && <ServiceHistory rows={rows as any} onEdit={(j) => onEdit('service', j as unknown as Entry)} onDelete={(j) => onDelete('service', j as unknown as Entry)} />}
+        {kind !== 'service' && <>
         {list.data && !rows.length && <Text size="sm" c="dimmed">Nothing logged yet.</Text>}
         {(all ? rows : rows.slice(0, 5)).map((e, i) => {
           const l = line(kind, e);
@@ -118,6 +121,7 @@ function Log({ vehicleId, onEdit, onDelete }: { vehicleId: number; onEdit: (kind
           );
         })}
         {rows.length > 5 && <Button mt="xs" size="compact-sm" variant="subtle" onClick={() => setAll((x) => !x)}>{all ? 'Show less' : `Show all ${rows.length}`}</Button>}
+        </>}
       </Stack>
     </SectionCard>
   );
@@ -202,7 +206,7 @@ function Detail({ id, meta, many, onAdd }: { id: number; meta: Meta; many: boole
         <Button variant="default" onClick={() => setEditing(true)}>Edit</Button>
       </>} />
       <Suggestions />
-      <Gauges odometer={v.odometer} s={s} dueText={dueText} />
+      <Gauges vehicleId={v.id} odometer={v.odometer} s={s} dueText={dueText} />
       <Grid gutter="sm" align="flex-start">
         <Grid.Col span={{ base: 12, lg: 8 }}>
           <Stack gap="sm">
