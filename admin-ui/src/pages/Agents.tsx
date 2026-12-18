@@ -66,6 +66,7 @@ export function Agents() {
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') === 'keys' ? 'keys' : 'access';
   const [cell, setCell] = useState<{ id: number; tool: string } | null>(null);
+  const [connCell, setConnCell] = useState<{ id: number; conn: number } | null>(null);
   const error = (q.error || d.error) as Error | null;
   const a = q.data;
   const active = a?.keys.filter((k) => !k.revoked) ?? [];
@@ -129,9 +130,9 @@ export function Agents() {
                           const a = connAccess(k, c);
                           return (
                             <Tooltip key={c.id} label={`${c.title || c.name} (connector): ${a.tip}`} withArrow multiline maw={260}>
-                              <Anchor component={Link} to={`/keys?id=${k.id}`} underline="never" aria-label={`${k.name}, connector ${c.name}: change access`}>
+                              <UnstyledButton aria-label={`${k.name}, connector ${c.name}: change access`} onClick={() => setConnCell({ id: k.id, conn: c.id })}>
                                 <Badge size="lg" radius="md" tt="none" fw={500} variant={a.yes ? 'light' : 'default'} color={a.color} c={a.yes ? undefined : 'dimmed'} style={{ cursor: 'pointer' }}>{c.title || c.name}</Badge>
-                              </Anchor>
+                              </UnstyledButton>
                             </Tooltip>
                           );
                         })}
@@ -162,6 +163,15 @@ export function Agents() {
       </>}
         </Stack></Tabs.Panel>
       </Tabs>
+      {(() => {
+        const ck = active.find((k) => k.id === connCell?.id);
+        const cc = conns.find((c) => c.id === connCell?.conn);
+        return ck && cc ? (
+          <DetailModal onClose={() => setConnCell(null)} title={`${ck.name}: ${cc.title || cc.name} (connector)`} size="min(640px, 94vw)">
+            <KeyEditor key={`${ck.id}:conn:${cc.id}`} k={ck} only={cc.scope} onSaved={() => setConnCell(null)} />
+          </DetailModal>
+        ) : null;
+      })()}
       {!!key && !!tool && (
         <DetailModal onClose={() => setCell(null)} title={`${key.name}: ${tool.title || tool.domain}`} size="min(640px, 94vw)">
         {key && tool && <KeyEditor key={`${key.id}:${tool.tool}`} k={key} only={tool.domain} onSaved={() => setCell(null)} />}

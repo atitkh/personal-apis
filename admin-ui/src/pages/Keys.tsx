@@ -46,11 +46,11 @@ export function ScopePicker({ value, onChange, only }: { value: string[]; onChan
           {box({ scope: `${d.domain}:*`, label: `Everything in ${d.title}`, text: 'Includes actions added later.', write: true })}
         </Stack>
       ))}
-      {!only && conns.length > 0 && (
+      {conns.filter((c) => !only || c.scope === only).length > 0 && (
         <Stack gap={6}>
-          <Text fw={600} size="sm">Connectors</Text>
-          <Text size="xs" c="dimmed">Tools of other MCP servers the hub relays. "All access" does not include them.</Text>
-          {conns.map((c) => (
+          {!only && <><Text fw={600} size="sm">Connectors</Text>
+          <Text size="xs" c="dimmed">Tools of other MCP servers the hub relays. "All access" does not include them.</Text></>}
+          {conns.filter((c) => !only || c.scope === only).map((c) => (
             <Stack key={c.name} gap={4}>
               <Checkbox checked={value.includes(`${c.scope}:read`)} onChange={(e) => toggle(`${c.scope}:read`, e.currentTarget.checked)} label={`${c.title || c.name}: read tools`} />
               <Checkbox checked={value.includes(`${c.scope}:agent-write`)} onChange={(e) => toggle(`${c.scope}:agent-write`, e.currentTarget.checked)}
