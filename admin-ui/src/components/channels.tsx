@@ -73,6 +73,49 @@ export function AccessSummary() {
 }
 
 // The power switch and agent access of every domain: a cable from its data to the agents.
+interface Conn { id: number; name: string; title: string | null; mode: 'off' | 'read' | 'write'; tools: number; exposed: number }
+const CONN_WRITE = 'Agents and apps holding this connector\'s write scope will be able to call its approved write tools. These change things on another server, and the hub cannot undo them or keep earlier versions.';
+
+// Connectors (the MCP relay) on the same board: their mode is the access setting, there is no separate power switch.
+function ConnectorRows() {
+  const qc = useQueryClient();
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const q = useQuery({ queryKey: ['connectors'], queryFn: () => api<{ connectors: Conn[] }>('/connectors') });
+  const set = useMutation({
+    mutationFn: ({ id, mode }: { id: number; mode: string }) => api(`/connectors/${id}/mode`, { method: 'POST', body: JSON.stringify({ mode }) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['connectors'] }),
+    onError: (e: Error) => notifications.show({ color: 'red', title: 'Could not change the connector', message: e.message }),
+  });
+  const list = q.data?.connectors || [];
+  if (!list.length) return null;
+  const change = (c: Conn, mode: string) => {
+    const run = () => set.mutate({ id: c.id, mode });
+    if (mode === 'write' && c.mode !== 'write') setAsk({ title: `Let agents change things through ${c.title || c.name}?`, body: CONN_WRITE, confirm: 'Allow changes', run });
+    else run();
+  };
+  return (
+    <Stack gap={6} role="group" aria-label="Connectors">
+      <Text size="xs" fw={700} tt="uppercase" c="dimmed">Connectors</Text>
+      {list.map((c) => (
+        <div key={c.id} className="channel" data-reach={c.mode} data-hue="neutral">
+          <div className="ch-name">
+            <Text size="sm" fw={600}><span className="ch-swatch" aria-hidden="true" />{c.title || c.name}</Text>
+            <Text size="xs" c="dimmed">{c.exposed} of {c.tools} tools offered</Text>
+          </div>
+          <div className="ch-route">
+            <div className="ch-cable" aria-hidden="true"><i className="ch-plug" /><i className="ch-wire" /><i className="ch-plug ch-dst" /><span>Agents</span></div>
+            <Text size="xs" c="dimmed">{{ off: 'Agents cannot reach it', read: 'Agents can use its read tools', write: 'Agents can use its read and write tools' }[c.mode]}</Text>
+          </div>
+          <div className="ch-mode">
+            <SegmentedControl size="xs" fullWidth color={c.mode === 'off' ? undefined : c.mode === 'write' ? 'orange' : 'teal'} value={c.mode} data={MODES} disabled={set.isPending} onChange={(m) => change(c, m)} aria-label={`${c.title || c.name} connector access`} />
+          </div>
+        </div>
+      ))}
+      <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
+    </Stack>
+  );
+}
+
 export function ChannelBoard() {
   const qc = useQueryClient();
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -124,6 +167,7 @@ export function ChannelBoard() {
             ))}
           </Stack>
         ))}
+        <ConnectorRows />
       </Stack>
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
     </SectionCard>
