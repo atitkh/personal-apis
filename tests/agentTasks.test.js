@@ -267,3 +267,44 @@ describe('handoff: what an agent leaves when it stops', () => {
         expect(g.log.filter((e) => /^Handoff/.test(e.text || '')).length).toBe(2);
     });
 });
+
+describe('edit', () => {
+    const NOTE = { note: 'scope changed' };
+    test('proposed stays proposed; open goes back to proposed for an agent but not for the admin', () => {
+        const p = proposed();
+        expect(tasks.edit(conn, p, { title: 'Tidy the logs, fully' }, OTHER)).toMatchObject({ status: 'proposed', edited: ['title'], reverted_to_proposed: false });
+        const o = opened();
+        const out = tasks.edit(conn, o, { brief: 'New scope', ...NOTE }, BUILDER);
+        expect(out).toMatchObject({ status: 'proposed', reverted_to_proposed: true });
+        expect(out.log[out.log.length - 1]).toMatchObject({ actor: 'builder', status: 'proposed' });
+        expect(out.log[out.log.length - 1].text).toMatch(/Edited: brief \(scope changed\)\. Back to proposed/);
+        tasks.approve(conn, o, ADMIN);
+        expect(tasks.edit(conn, o, { title: 'Index everything' }, ADMIN)).toMatchObject({ status: 'open', reverted_to_proposed: false });
+        expect(tasks.list(conn, { status: 'proposed' }).map((t) => t.id)).toContain(p);
+    });
+
+    test('only the claimer edits a claimed task and it keeps its status; terminal states refuse', () => {
+        const id = opened();
+        tasks.claim(conn, id, BUILDER);
+        expect(code(() => tasks.edit(conn, id, { title: 'Hijack' }, OTHER))).toBe('not_claimer');
+        expect(tasks.edit(conn, id, { brief: 'Narrower' }, BUILDER)).toMatchObject({ status: 'claimed', reverted_to_proposed: false });
+        tasks.block(conn, id, 'waiting on a key', BUILDER);
+        expect(tasks.edit(conn, id, { brief: 'Still narrower' }, BUILDER).status).toBe('blocked');
+        tasks.release(conn, id, 'giving it back', BUILDER);
+        tasks.claim(conn, id, BUILDER);
+        tasks.done(conn, id, { text: 'finished' }, BUILDER);
+        expect(code(() => tasks.edit(conn, id, { title: 'Late' }, BUILDER))).toBe('bad_state');
+        const c = opened();
+        tasks.cancel(conn, c, 'no longer needed', ADMIN);
+        expect(code(() => tasks.edit(conn, c, { title: 'Late' }, BUILDER))).toBe('bad_state');
+    });
+
+    test('needs a field, refuses a blank title and a no-op, and clears with null', () => {
+        const id = proposed({ brief: 'Something' });
+        expect(code(() => tasks.edit(conn, id, {}, BUILDER))).toBe('nothing_to_edit');
+        expect(code(() => tasks.edit(conn, id, { title: '  ' }, BUILDER))).toBe('note_required');
+        expect(code(() => tasks.edit(conn, id, { title: 'Tidy the logs' }, BUILDER))).toBe('nothing_changed');
+        expect(code(() => tasks.edit(conn, id, { project_id: 9999 }, BUILDER))).toBe('bad_project_id');
+        expect(tasks.edit(conn, id, { brief: null }, BUILDER).brief).toBeNull();
+    });
+});

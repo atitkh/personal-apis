@@ -171,6 +171,43 @@ function approve(db, id, caller, { now } = {}) {
     return get(db, id, { now });
 }
 
+// Revise a task's title, brief, project or machine instead of filing a duplicate. A field left out stays as it is; null clears
+// brief, project or machine. By status:
+//   proposed          anyone may edit; it stays proposed.
+//   open              anyone may edit, and an agent's edit puts it back to proposed so the owner approves the new scope
+//                     (the admin's edit keeps it open).
+//   claimed, blocked  only the claimer (or the admin); the status stays.
+//   done, cancelled   refused.
+// The log records who, which fields, why, and whether it went back to proposed. Returns the task plus `reverted_to_proposed`.
+function edit(db, id, input = {}, caller, { now } = {}) {
+    const c = needCaller(caller);
+    const has = (k) => input[k] !== undefined;
+    if (!['title', 'brief', 'project_id', 'machine_id'].some(has)) throw bad('nothing_to_edit', 'Send at least one of title, brief, project or machine.');
+    const why = cleanText(input.note, { name: 'note', max: 500 });
+    return db.transaction(() => {
+        const row = load(db, id);
+        if (row.status === 'done' || row.status === 'cancelled') throw conflict('bad_state', `A task that is ${row.status} cannot be edited.`);
+        if (row.status === 'claimed' || row.status === 'blocked') needClaimer(row, c);
+        const next = {
+            title: has('title') ? cleanText(input.title, { name: 'title', max: TITLE_MAX, required: true }) : row.title,
+            brief: has('brief') ? cleanText(input.brief, { name: 'brief', max: BRIEF_MAX }) : row.brief,
+            project_id: has('project_id') ? refExists(db, 'projects', input.project_id ?? null, 'project_id') : row.project_id,
+            machine_id: has('machine_id') ? refExists(db, 'machines', input.machine_id ?? null, 'machine_id') : row.machine_id,
+        };
+        const fields = ['title', 'brief', 'project_id', 'machine_id'].filter((k) => next[k] !== row[k]);
+        if (!fields.length) throw bad('nothing_changed', 'Nothing differs from what is stored.');
+        const revert = row.status === 'open' && !c.admin;
+        const to = revert ? 'proposed' : row.status;
+        const at = stamp(now);
+        const r = db.prepare('UPDATE agent_tasks SET title = ?, brief = ?, project_id = ?, machine_id = ?, status = ?, updated_at = ? WHERE id = ? AND status = ?')
+            .run(next.title, next.brief, next.project_id, next.machine_id, to, at, id, row.status);
+        if (r.changes !== 1) throw conflict('bad_state', 'The task changed while it was being edited; read it again.');
+        const names = fields.map((k) => k.replace(/_id$/, ''));
+        addLog(db, id, at, c.name, to, `Edited: ${names.join(', ')}${why ? ` (${why})` : ''}${revert ? '. Back to proposed: it needs approval again.' : ''}`);
+        return { ...get(db, id, { now }), edited: names, reverted_to_proposed: revert };
+    })();
+}
+
 // Claim an open task (or resume a blocked one as its claimer). One conditional UPDATE does the claim.
 function claim(db, id, caller, { now } = {}) {
     const c = needCaller(caller);
@@ -290,5 +327,5 @@ function stats(db) {
 
 module.exports = {
     AgentTaskError, stats, STATUSES, STALE_MS,
-    create, get, list, approve, claim, addNote, handoff, block, done, release, cancel, parseHandoff,
+    create, get, list, approve, edit, claim, addNote, handoff, block, done, release, cancel, parseHandoff,
 };

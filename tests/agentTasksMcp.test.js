@@ -47,7 +47,7 @@ describe('scopes and modes', () => {
     test('write actions appear only with agent-write scope and write mode', async () => {
         expect(await actionsOf('worker', 'agent_tasks')).toEqual(['get', 'list']);
         domains.setMcpMode(db.get(), 'agent_tasks', 'write', 'test');
-        expect(await actionsOf('worker', 'agent_tasks')).toEqual(['add', 'block', 'claim', 'done', 'get', 'handoff', 'list', 'note', 'release']);
+        expect(await actionsOf('worker', 'agent_tasks')).toEqual(['add', 'block', 'claim', 'done', 'edit', 'get', 'handoff', 'list', 'note', 'release']);
         expect(await actionsOf('reader', 'agent_tasks')).toEqual(['get', 'list']);
     });
 
@@ -160,5 +160,23 @@ describe('claim context and releasing handoff', () => {
         const second = (await call(b, { action: 'claim', id: t.id })).content[0].text;
         expect(second).toContain('half');
         expect(second).not.toContain('NEXT-MARK');
+    });
+});
+
+describe('edit', () => {
+    test('an agent edits a proposed or open task; open goes back to proposed; the audit has field names only', async () => {
+        domains.setMcpMode(db.get(), 'agent_tasks', 'write', 'test');
+        const mine = jsonOf(await tool('worker', { action: 'add', title: 'Draft the report', brief: 'First thoughts.' }));
+        const a = jsonOf(await tool('other', { action: 'edit', id: mine.id, brief: 'Sharper scope.', text: 'tightened' }));
+        expect(a).toMatchObject({ status: 'proposed', edited: ['brief'], reverted_to_proposed: false });
+        agentTasks.approve(db.get(), mine.id, ADMIN);
+        const b = jsonOf(await tool('worker', { action: 'edit', id: mine.id, title: 'Draft the full report', project: projectSlug }));
+        expect(b).toMatchObject({ status: 'proposed', reverted_to_proposed: true, edited: ['title', 'project'] });
+        expect(b.log[b.log.length - 1].text).toContain('Back to proposed');
+        expect(errOf(await tool('worker', { action: 'edit', id: mine.id, title: 'Draft the full report' })).error).toBeTruthy();
+        const log = JSON.stringify(db.get().prepare("SELECT * FROM audit_log WHERE action = 'agent_task_edited'").all());
+        expect(log).toContain('reverted_to_proposed');
+        expect(log).not.toContain('Draft the full report');
+        expect((await tool('reader', { action: 'edit', id: mine.id, title: 'x' })).isError).toBe(true);
     });
 });

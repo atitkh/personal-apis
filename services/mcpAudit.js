@@ -11,7 +11,7 @@ const NAMES = {
     preferences: { set: 'preference_set', unset: 'preference_unset' },
     wardrobe: { add: 'wardrobe_item_added', edit: 'wardrobe_item_updated', retire: 'wardrobe_item_retired', restore: 'wardrobe_item_restored', add_outfit: 'wardrobe_outfit_added', set_outfit_items: 'wardrobe_outfit_updated', arrange: 'wardrobe_outfit_updated', propose_outfit: 'wardrobe_proposal_filed', propose_change: 'wardrobe_proposal_filed', propose_item: 'wardrobe_proposal_filed', propose_outfit_change: 'wardrobe_proposal_filed', propose_status: 'wardrobe_proposal_filed', propose_delete: 'wardrobe_proposal_filed', propose_wear: 'wardrobe_proposal_filed', wear: 'wardrobe_worn' },
     vehicles: { add: 'vehicle_added', edit: 'vehicle_updated', log_odometer: 'vehicle_odometer_logged', log_fuel: 'vehicle_fuel_logged', log_service: 'vehicle_service_logged', propose_vehicle: 'vehicle_proposal_filed', propose_vehicle_change: 'vehicle_proposal_filed', propose_log_change: 'vehicle_proposal_filed', propose_log_delete: 'vehicle_proposal_filed' },
-    agent_tasks: { add: 'agent_task_created', claim: 'agent_task_claimed', note: 'agent_task_noted', handoff: 'agent_task_noted', block: 'agent_task_blocked', done: 'agent_task_done', release: 'agent_task_released' },
+    agent_tasks: { add: 'agent_task_created', edit: 'agent_task_edited', claim: 'agent_task_claimed', note: 'agent_task_noted', handoff: 'agent_task_noted', block: 'agent_task_blocked', done: 'agent_task_done', release: 'agent_task_released' },
     deadlines: { add: 'deadline_created', edit: 'deadline_updated', done: 'deadline_done', end: 'deadline_ended' },
     notes: { add: 'note_created', append: 'note_updated', edit: 'note_updated' },
     entities: { add: 'entity_created', edit: 'entity_updated', suggest: 'entity_suggested' },
@@ -44,7 +44,10 @@ function afterWrite({ db, key, def, action, args = {}, data, ip }) {
         if (args.to_domain && args.to_id != null) detail.to = `${args.to_domain}:${args.to_id}`;
         if (args.rel) detail.rel = args.rel;
     }
-    if (tool === 'agent_tasks') delete detail.title; // task text is not an identifier
+    if (tool === 'agent_tasks') { // task text is not an identifier; which fields an edit touched is
+        delete detail.title;
+        if (action === 'edit' && data && Array.isArray(data.edited)) { detail.fields = data.edited; detail.reverted_to_proposed = Boolean(data.reverted_to_proposed); }
+    }
     if (tool === 'vehicles') { // which car and which entry, never a plate, place or amount
         delete detail.title;
         for (const f of ['vehicle_id', 'kind']) { const v = data && data[f] != null ? data[f] : args[f]; if (v != null) detail[f] = v; }

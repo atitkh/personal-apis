@@ -127,6 +127,7 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'agent_task_noted': return [who, ' added a note to agent task ', taskRef(d)];
     case 'agent_task_blocked': return [who, ' blocked agent task ', taskRef(d)];
     case 'agent_task_done': return [who, ' finished agent task ', taskRef(d)];
+    case 'agent_task_edited': return [who, ' edited agent task ', taskRef(d), d.fields?.length ? ` (${d.fields.join(', ')})` : '', d.reverted_to_proposed ? ', back to proposed' : ''];
     case 'agent_task_released': return [who, ' released agent task ', taskRef(d)];
     case 'wardrobe_item_added': return [who, ' added ', wardrobeItemRef(d), ' to the wardrobe'];
     case 'wardrobe_item_updated': return [who, ' edited ', wardrobeItemRef(d), ' in the wardrobe'];
