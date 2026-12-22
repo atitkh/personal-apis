@@ -318,7 +318,7 @@ function ProjectView({ slug }: { slug: string }) {
 type AgentTaskRow = { id: number; title: string; status: string };
 const ACTIVE_TASK_STATUSES = ['proposed', 'open', 'claimed', 'blocked'];
 
-// Agent tasks on this project that are not done or cancelled. Titles are shown as plain text.
+// Agent tasks on this project that are not done or cancelled. Titles are text (React escapes them) and open the task window.
 function ProjectAgentTasks({ projectId }: { projectId?: number }) {
   const tasks = useQuery({
     queryKey: ['agent-tasks', 'project', projectId],
@@ -332,7 +332,7 @@ function ProjectAgentTasks({ projectId }: { projectId?: number }) {
       {!tasks.isError && !tasks.isLoading && active.length === 0 && <Text size="sm" c="dimmed">None</Text>}
       <Stack gap="xs">
         {active.map((t) => (
-          <Text key={t.id} size="sm">{t.title} <Text span size="xs" c="dimmed">· {t.status}</Text></Text>
+          <Text key={t.id} size="sm"><Anchor component={Link} to={`/agent-tasks?id=${t.id}`} c="inherit" underline="hover">{t.title}</Anchor> <Text span size="xs" c="dimmed">· {t.status}</Text></Text>
         ))}
       </Stack>
       <Anchor component={Link} to="/agent-tasks" size="sm">All agent tasks</Anchor>

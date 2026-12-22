@@ -1,8 +1,8 @@
-import { Alert, Badge, Box, Button, Card, Checkbox, Group, Loader, Modal, ScrollArea, SegmentedControl, Select, SimpleGrid, Stack, Table, Text, TextInput, Textarea, ThemeIcon, Timeline, Title, UnstyledButton } from '@mantine/core';
+import { Alert, Anchor, Badge, Box, Button, Card, Checkbox, Group, Loader, Modal, ScrollArea, SegmentedControl, Select, SimpleGrid, Stack, Table, Text, TextInput, Textarea, ThemeIcon, Timeline, Title, UnstyledButton } from '@mantine/core';
 import { IconAlertTriangle, IconCheck, IconFolder, IconLayoutKanban, IconList, IconPlus, IconRobot } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { DetailModal } from '../components/DetailModal';
 import { PageHeader } from '../components/ui';
@@ -17,7 +17,7 @@ interface AgentTask {
   stale: boolean; result_branch?: string | null; result_commit?: string | null; log?: LogEntry[];
 }
 interface Project { id: number; slug: string; title?: string | null }
-interface Machine { id: number; name: string }
+interface Machine { id: number; name: string; slug?: string }
 
 const STATUSES: [string, string][] = [['proposed', 'Proposed'], ['open', 'Open'], ['claimed', 'Claimed'], ['blocked', 'Blocked'], ['done', 'Done'], ['cancelled', 'Cancelled']];
 const COLOR: Record<string, string> = { proposed: 'violet', open: 'blue', claimed: 'teal', blocked: 'orange', done: 'green', cancelled: 'gray' };
@@ -87,6 +87,20 @@ export function AgentTasks() {
     return p ? (p.title || p.slug) : `#${id}`;
   };
   const machineName = (id: number | null) => (id == null ? '' : machines.data?.machines.find((m) => m.id === id)?.name ?? `#${id}`);
+  // Linked when the record is found; plain text while the lists load or the record is gone.
+  const projectCell = (id: number | null) => {
+    if (id == null) return '—';
+    const p = projects.data?.projects.find((x) => x.id === id);
+    return p ? <Anchor component={Link} to={`/projects/${encodeURIComponent(p.slug)}`} size="sm" fw={500}>{p.title || p.slug}</Anchor> : projectName(id);
+  };
+  const machineCell = (id: number | null) => {
+    if (id == null) return '—';
+    const all = machines.data?.machines ?? [];
+    const m = all.find((x) => x.id === id);
+    if (!m) return machineName(id);
+    const key = m.slug && all.filter((x) => x.slug === m.slug).length === 1 ? m.slug : String(m.id);
+    return <Anchor component={Link} to={`/machines/${encodeURIComponent(key)}`} size="sm" fw={500}>{m.name}</Anchor>;
+  };
   const projectOptions = (projects.data?.projects ?? []).map((p) => ({ value: String(p.id), label: p.title || p.slug }));
   const machineOptions = (machines.data?.machines ?? []).map((m) => ({ value: String(m.id), label: m.name }));
 
@@ -254,7 +268,7 @@ export function AgentTasks() {
                 {current.brief && <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{current.brief}</Text>}
 
                 <SimpleGrid cols={2} spacing="xs" verticalSpacing="xs">
-                  {([['Project', projectName(current.project_id) || '—'], ['Machine', machineName(current.machine_id) || '—'], ['Assignee', current.assignee || 'anyone'], ['Claimed by', current.claimed_by || '—'], ['Created', `${current.created_by} · ${when(current.created_at)}`]] as const).map(([k, v]) => (
+                  {([['Project', projectCell(current.project_id)], ['Machine', machineCell(current.machine_id)], ['Assignee', current.assignee || 'anyone'], ['Claimed by', current.claimed_by || '—'], ['Created', `${current.created_by} · ${when(current.created_at)}`]] as const).map(([k, v]) => (
                     <Card key={k} padding="xs" radius="md" withBorder shadow="none">
                       <Text size="xs" c="dimmed">{k}</Text>
                       <Text size="sm" fw={500} lineClamp={2}>{v}</Text>
