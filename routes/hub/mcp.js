@@ -37,23 +37,32 @@ function refOf(args) {
 }
 
 // The tools/call messages in a request body (one message, or a batch).
-function toolCalls(body, relayPrefixes = []) {
+// relayPairs: [{prefix, name}] from relay.connectorPairs, longest prefix first.
+function toolCalls(body, relayPairs = []) {
     const messages = Array.isArray(body) ? body : [body];
     return messages
         .filter((m) => m && m.method === 'tools/call' && m.id != null)
-                .map((m) => {
+        .map((m) => {
             const name = m.params && m.params.name;
-            const relayed = typeof name === 'string' && relayPrefixes.some((p) => name.startsWith(p));
-            // A relayed call is logged by tool name and outcome only: no action word, no record ids.
-            return { id: String(m.id), tool: toolWord(name), action: relayed ? null : word(m.params && m.params.arguments && m.params.arguments.action), ref: relayed ? null : refOf(m.params && m.params.arguments) };
+            const pair = typeof name === 'string' ? relayPairs.find((p) => name.startsWith(p.prefix)) : null;
+            const relayed = !!pair;
+            // A relayed call is logged by tool name, connector name and outcome only: no action word, no record ids.
+            return {
+                id: String(m.id),
+                tool: toolWord(name),
+                action: relayed ? null : word(m.params && m.params.arguments && m.params.arguments.action),
+                ref: relayed ? null : refOf(m.params && m.params.arguments),
+                connector: relayed && connectorName(pair.name) ? pair.name : null,
+            };
         });
 }
+const connectorName = (v) => typeof v === 'string' && /^[a-z][a-z0-9-]{1,29}$/.test(v);
 
 router.post('/', async (req, res) => {
     const key = req.apiKey;
-    let relayPrefixes = [];
-    try { relayPrefixes = relay.prefixes(db.get()); } catch (err) { /* the log still works without it */ }
-    const calls = toolCalls(req.body, relayPrefixes);
+    let relayPairs = [];
+    try { relayPairs = relay.connectorPairs(db.get()); } catch (err) { /* the log still works without it */ }
+    const calls = toolCalls(req.body, relayPairs);
     const outcomes = new Map();
     let server;
     let transport;
@@ -67,6 +76,7 @@ router.post('/', async (req, res) => {
             const o = outcomes.get(c.id) || { ok: false, error: 'rejected' };
             const detail = { key: key.name, tool: c.tool, action: c.action, ok: o.ok === true };
             if (c.ref) detail.ref = c.ref;
+            if (c.connector) detail.connector = c.connector;
             if (!detail.ok) detail.error = o.error;
             try { audit.recordKey(db.get(), key, 'mcp_call', detail, req.ip); } catch (err) { console.error('mcp audit failed:', err.message); }
         }

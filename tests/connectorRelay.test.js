@@ -107,9 +107,14 @@ test('a very long text is cut, and the activity log names the tool and outcome o
     await call('reader', 'fake_echo', { text: 'secret words', id: 42 });
     const rows = db.get().prepare("SELECT detail FROM audit_log WHERE action = 'mcp_call'").all().map((x) => JSON.parse(x.detail)).filter((d) => d.tool && d.tool.startsWith('fake_'));
     expect(rows.length).toBeGreaterThan(3);
-    expect(rows.find((d) => d.tool === 'fake_echo' && d.ok)).toMatchObject({ key: 'reader', tool: 'fake_echo', ok: true });
-    for (const d of rows) { expect(d.action ?? null).toBeNull(); expect(d.ref).toBeUndefined(); }
+    expect(rows.find((d) => d.tool === 'fake_echo' && d.ok)).toMatchObject({ key: 'reader', tool: 'fake_echo', ok: true, connector: 'fake' });
+    for (const d of rows) { expect(d.action ?? null).toBeNull(); expect(d.ref).toBeUndefined(); expect(d.connector).toBe('fake'); }
     expect(JSON.stringify(rows)).not.toContain('secret words');
+    // A hub tool's row names no connector.
+    await call('reader', 'hub_overview');
+    const hub = db.get().prepare("SELECT detail FROM audit_log WHERE action = 'mcp_call'").all().map((x) => JSON.parse(x.detail)).filter((d) => d.tool === 'hub_overview');
+    expect(hub.length).toBeGreaterThan(0);
+    for (const d of hub) expect(d.connector).toBeUndefined();
 });
 
 test('the input schema keeps keys it does not list', () => {

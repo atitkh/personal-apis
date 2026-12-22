@@ -100,5 +100,9 @@ function register(server, { conn, key, report, fail, taken }) {
 
 // Tool names that belong to connectors, so the activity log does not note which record an argument pointed at.
 const prefixes = (conn) => connectors.list(conn).map((c) => `${c.prefix}_`);
+// The same with each connector's plain name, longest prefix first, so the activity log can say which connector a call went through.
+const connectorPairs = (conn) => connectors.list(conn)
+    .map((c) => ({ prefix: `${c.prefix}_`, name: c.name }))
+    .sort((a, b) => b.prefix.length - a.prefix.length);
 
-module.exports = { register, visible, mayUse, schemaFor, wrap, prefixes, TEXT_MAX };
+module.exports = { register, visible, mayUse, schemaFor, wrap, prefixes, connectorPairs, TEXT_MAX };

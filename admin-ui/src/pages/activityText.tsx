@@ -262,7 +262,7 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'mcp_call': {
       const ref = d.ref as Record<string, string | number> | undefined;
       const on = ref ? ` on ${Object.entries(ref).map(([k, v]) => (k === 'slug' || k === 'paper' ? String(v) : `#${v}`)).join(' ')}` : '';
-      return [strong(d.key || e.actor), ' called ', <Code>{`${d.tool || 'unknown'}${d.action ? `.${d.action}` : ''}`}</Code>, on, d.ok ? '' : ', which failed'];
+      return [strong(d.key || e.actor), ' called ', <Code>{`${d.tool || 'unknown'}${d.action ? `.${d.action}` : ''}`}</Code>, d.connector ? ` via connector ${d.connector}` : '', on, d.ok ? '' : ', which failed'];
     }
     default: return [who, ` ${e.action.replace(/_/g, ' ')}`];
     }
