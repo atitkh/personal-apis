@@ -78,7 +78,9 @@ function ToolRow({ t, onDone }: { t: CTool; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const [label, color] = stateOf(t);
   const args = Object.keys(t.input_schema.properties || {});
-  const approve = (enabled = true) => act(() => api(`/connectors/tools/${t.id}/approve`, { method: 'POST', body: JSON.stringify({ access, enabled }) }), 'Approved.').then(onDone);
+  const approve = (enabled = true, as: 'read' | 'write' = access) => act(() => api(`/connectors/tools/${t.id}/approve`, { method: 'POST', body: JSON.stringify({ access: as, enabled }) }), 'Approved.').then(onDone);
+  // An approved, unchanged tool saves the new access at once; a new or changed one waits for its Approve button.
+  const pickAccess = (x: 'read' | 'write') => { setAccess(x); if (t.approved && !t.changed) approve(t.enabled, x); };
   const before = t.approved_def;
   return (
     <Card withBorder radius="md" p="sm">
@@ -90,7 +92,7 @@ function ToolRow({ t, onDone }: { t: CTool; onDone: () => void }) {
         </Stack>
         {!t.gone && (
           <Group gap="xs" wrap="nowrap">
-            <SegmentedControl size="xs" value={access} onChange={(x) => setAccess(x as 'read' | 'write')} data={[{ value: 'read', label: 'Read' }, { value: 'write', label: 'Write' }]} />
+            <SegmentedControl size="xs" value={access} onChange={(x) => pickAccess(x as 'read' | 'write')} data={[{ value: 'read', label: 'Read' }, { value: 'write', label: 'Write' }]} />
             {t.approved && !t.changed
               ? <Switch checked={t.enabled} onChange={(e) => (e.currentTarget.checked ? approve(true) : act(() => api(`/connectors/tools/${t.id}/disable`, { method: 'POST' }), 'Switched off.').then(onDone))} aria-label={`Offer ${t.name}`} />
               : <Button size="xs" onClick={() => approve(true)}>{t.changed ? 'Approve change' : 'Approve'}</Button>}
