@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Checkbox, Code, CopyButton, Group, Modal, Skeleton, Stack, Table, Text, TextInput } from '@mantine/core';
+import { Alert, Badge, Button, Checkbox, Code, CopyButton, Group, Modal, Skeleton, Stack, Text, TextInput, Card, SimpleGrid, Switch } from '@mantine/core';
 import { DetailModal } from '../components/DetailModal';
 import { IconKey, IconPlus } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
@@ -6,7 +6,8 @@ import { FormEvent, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { Ask, ConfirmModal, toast, useAct, when } from '../components/records';
-import { EmptyState, PageHeader, SectionCard } from '../components/ui';
+import { ScopeSummary } from '../components/ScopeSummary';
+import { EmptyState, PageHeader } from '../components/ui';
 import { CATALOGUE, explain, ScopeDef } from '../shell/scopeCatalogue';
 
 export interface Key { id: number; name: string; scopes: string[]; key_prefix: string; created_at: string; last_used_at?: string | null; revoked_at?: string | null }
@@ -164,31 +165,38 @@ export function Keys() {
   const useOf = (id: Key['id']) => agents.data?.keys.find((u) => u.id === id);
   const openUse = open && !open.revoked_at ? useOf(open.id) : undefined;
   const close = () => setParams({});
+  const [revokedToo, setRevokedToo] = useState(false);
+  const live = q.data?.keys.filter((k) => !k.revoked_at) ?? [];
+  const shown = revokedToo ? q.data?.keys ?? [] : live;
   const revoke = (k: Key) => setAsk({ title: `Revoke ${k.name}?`, body: 'Anything using this key loses access at once. This cannot be undone. To give access again, create a new key.', confirm: 'Revoke key', danger: true,
     run: async () => { if (await act(() => api(`/keys/${k.id}`, { method: 'DELETE' }), `Key ${k.name} revoked`)) close(); } });
   return (
     <Stack>
       <PageHeader title="API keys" description="One key per service, limited to what you pick." actions={<Button leftSection={<IconPlus size={16} />} onClick={() => setParams({ new: '1' })}>Create key</Button>} />
       {q.error && <Alert color="red">{(q.error as Error).message}</Alert>}
-      <SectionCard title="Keys">
-        {!q.data ? <Skeleton h={160} /> : !q.data.keys.length ? <EmptyState icon={IconKey}>No keys yet.</EmptyState> : (
-          <Table.ScrollContainer minWidth={640}>
-            <Table highlightOnHover>
-              <Table.Thead><Table.Tr>{['Name', 'Access', 'Starts with', 'Last used', 'Agent calls, 30 days', 'Status'].map((h) => <Table.Th key={h}>{h}</Table.Th>)}</Table.Tr></Table.Thead>
-              <Table.Tbody>{q.data.keys.map((k) => (
-                <Table.Tr key={k.id}>
-                  <Table.Td><Button variant="subtle" size="compact-sm" onClick={() => setParams({ id: String(k.id) })}>{k.name}</Button></Table.Td>
-                  <Table.Td><Chips scopes={k.scopes} /></Table.Td>
-                  <Table.Td><Code>{k.key_prefix}…</Code></Table.Td>
-                  <Table.Td>{k.last_used_at ? when(k.last_used_at) : 'Never'}</Table.Td>
-                  <Table.Td>{agents.data ? (useOf(k.id)?.calls30d ?? 0) : '—'}</Table.Td>
-                  <Table.Td><Badge color={k.revoked_at ? 'red' : 'teal'} variant="light">{k.revoked_at ? 'Revoked' : 'Active'}</Badge></Table.Td>
-                </Table.Tr>
-              ))}</Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
-        )}
-      </SectionCard>
+      {!q.data ? <Skeleton h={160} /> : !q.data.keys.length ? <EmptyState icon={IconKey}>No keys yet.</EmptyState> : (
+        <Stack gap="sm">
+          <Group justify="space-between">
+            <Text size="sm" c="dimmed">{live.length} active</Text>
+            {live.length < q.data.keys.length && <Switch label={`Show revoked (${q.data.keys.length - live.length})`} checked={revokedToo} onChange={(e) => setRevokedToo(e.currentTarget.checked)} />}
+          </Group>
+          {!shown.length && <EmptyState icon={IconKey}>No active keys.</EmptyState>}
+          <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="sm">
+            {shown.map((k) => (
+              <Card key={k.id} padding="md">
+                <Stack gap="xs">
+                  <Group justify="space-between" wrap="nowrap">
+                    <Button variant="subtle" size="compact-md" px={0} onClick={() => setParams({ id: String(k.id) })}>{k.name}</Button>
+                    <Badge color={k.revoked_at ? 'red' : 'teal'} variant="light">{k.revoked_at ? 'Revoked' : 'Active'}</Badge>
+                  </Group>
+                  <Text size="xs" c="dimmed"><Code>{k.key_prefix}…</Code> · last used {k.last_used_at ? when(k.last_used_at) : 'never'} · {agents.data ? (useOf(k.id)?.calls30d ?? 0) : '—'} agent calls in 30 days</Text>
+                  <ScopeSummary scopes={k.scopes} />
+                </Stack>
+              </Card>
+            ))}
+          </SimpleGrid>
+        </Stack>
+      )}
       {!!open && (
         <DetailModal title={open?.name} onClose={close} size="min(760px, 94vw)">
         {open && (

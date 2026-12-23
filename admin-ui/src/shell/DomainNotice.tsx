@@ -14,7 +14,8 @@ interface Domain { name: string; title: string; enabled: boolean; mcpMode: strin
 const DOMAIN_OF = ['digests', 'places', 'flights', 'trips', 'projects', 'machines', 'papers', 'lifelog', 'deadlines', 'preferences', 'entities', 'notes', 'portfolio', 'vehicles', 'wardrobe'];
 
 // Above a domain's page: a notice when the domain is switched off (Turn on, agent access), else a quiet Switch off.
-export function DomainNotice() {
+// Rendered twice: above the page (the switched-off notice only) and, with `footer`, below it (the quiet Switch off).
+export function DomainNotice({ footer = false }: { footer?: boolean }) {
   const first = useLocation().pathname.split('/').filter(Boolean)[0]?.toLowerCase() ?? '';
   const name = DOMAIN_OF.includes(first) ? first : '';
   const qc = useQueryClient();
@@ -26,7 +27,7 @@ export function DomainNotice() {
   const fail = (e: Error) => notifications.show({ color: 'red', title: 'Could not change the domain', message: e.message });
   const enable = useMutation({ mutationFn: (enabled: boolean) => api(`/domains/${name}`, { method: 'PUT', body: JSON.stringify({ enabled }) }), onSuccess: done, onError: fail });
   const mode = useMutation({ mutationFn: (m: string) => api(`/domains/${name}/mcp`, { method: 'PUT', body: JSON.stringify({ mode: m }) }), onSuccess: done, onError: fail });
-  if (!d) return null;
+  if (!d || (footer ? !d.enabled : d.enabled)) return null;
   if (!d.enabled) {
     return (
       <>
@@ -45,8 +46,8 @@ export function DomainNotice() {
     );
   }
   return (
-    <Group justify="flex-end" mb={4}>
-      <Button size="compact-xs" variant="subtle" color="gray" leftSection={<IconPower size={14} />} loading={enable.isPending} onClick={() => setAsk(true)}>Switch off</Button>
+    <Group justify="flex-end" mt="xl">
+      <Button size="compact-xs" variant="subtle" color="gray" leftSection={<IconPower size={14} />} loading={enable.isPending} onClick={() => setAsk(true)}>Switch off {d.title}</Button>
       <Modal opened={ask} onClose={() => setAsk(false)} title={`Switch off ${d.title}?`}>
         <Text size="sm" mb="md">{d.confirmOff || 'Agents and search stop using it; records stay.'}</Text>
         <Group justify="flex-end"><Button variant="default" onClick={() => setAsk(false)}>Cancel</Button><Button color="red" onClick={() => { setAsk(false); enable.mutate(false); }}>Switch off</Button></Group>

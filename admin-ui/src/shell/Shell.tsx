@@ -30,7 +30,7 @@ function Crumbs() {
   return (
     <Breadcrumbs visibleFrom="xs" separatorMargin="xs" style={{ minWidth: 0, flexWrap: 'nowrap' }}>
       <Text size="sm" c="dimmed">Admin</Text>
-      {tail && page ? <Anchor component={Link} to={page.to} size="sm" c="dimmed">{page.label}</Anchor> : <Text size="sm" fw={600}>{page?.label ?? 'Admin'}</Text>}
+      {tail && page ? <Anchor component={Link} to={page.to} size="sm" c="dimmed">{page.label}</Anchor> : <Text size="sm" fw={600}>{page?.label ?? (first ? first[0].toUpperCase() + first.slice(1) : 'Overview')}</Text>}
       {tail ? <Text size="sm" fw={600} truncate maw={260}>{tail}</Text> : null}
     </Breadcrumbs>
   );
@@ -155,6 +155,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <Box maw={1500} mx="auto">
           <DomainNotice />
           <Suspense fallback={<Stack aria-busy="true" aria-label="Loading"><Skeleton h={48} w={260} /><Skeleton h={96} /><Skeleton h={320} /></Stack>}>{children}</Suspense>
+          <DomainNotice footer />
         </Box>
       </AppShell.Main>
       <TabBar onMore={toggle} />

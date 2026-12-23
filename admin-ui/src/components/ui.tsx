@@ -27,21 +27,21 @@ export function StatCard({ label, value, detail, icon: IconType, color = 'brand'
   const body = (
     <Group justify="space-between" align="flex-start" wrap="nowrap">
       <Box style={{ minWidth: 0 }}>
-        <Text size="sm" c="dimmed" fw={500}>{label}</Text>
-        <Text fz={28} fw={700} lh={1.3}>{value}</Text>
-        {detail && <Text size="xs" c="dimmed">{detail}</Text>}
+        <Text size="sm" c="dimmed" fw={500} className="stat-label">{label}</Text>
+        <Text fz={28} fw={700} lh={1.3} className="stat-value">{value}</Text>
+        {detail && <Text size="xs" c="dimmed" className="stat-detail">{detail}</Text>}
       </Box>
-      <ThemeIcon variant="light" color={color} size={44} radius="md"><IconType size={24} stroke={1.7} /></ThemeIcon>
+      <ThemeIcon variant="light" color={color} size={44} radius="md" className="stat-icon"><IconType size={24} stroke={1.7} /></ThemeIcon>
     </Group>
   );
   if (onClick) {
     return (
-      <Card component="button" type="button" onClick={onClick} aria-pressed={!!active} padding="md" ta="left" className="stat-button">
+      <Card component="button" type="button" onClick={onClick} aria-pressed={!!active} padding="md" ta="left" className="stat-button stat-card">
         {body}
       </Card>
     );
   }
-  return to ? <Card component={Link} to={to}>{body}</Card> : <Card>{body}</Card>;
+  return to ? <Card component={Link} to={to} className="stat-card">{body}</Card> : <Card className="stat-card">{body}</Card>;
 }
 
 export function SectionCard({ title, description, action, children, h = '100%' }: { title: string; description?: ReactNode; action?: ReactNode; children: ReactNode; h?: string }) {

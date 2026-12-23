@@ -1,4 +1,4 @@
-import { Alert, Button, Checkbox, Code, CopyButton, Fieldset, Group, Skeleton, Stack, Table, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Checkbox, CopyButton, Fieldset, Group, Skeleton, Stack, Text, TextInput, Card } from '@mantine/core';
 import { IconPlugConnected } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -6,6 +6,7 @@ import { api } from '../api';
 import { DetailModal } from '../components/DetailModal';
 import { useDirtyGuard } from '../components/dirty';
 import { Ask, ConfirmModal, useAct, when } from '../components/records';
+import { ScopeSummary } from '../components/ScopeSummary';
 import { Choice, ScopeGroup } from '../components/ScopeGroup';
 import { EmptyState, PageHeader, SectionCard } from '../components/ui';
 
@@ -67,20 +68,23 @@ export function Apps() {
         {!a ? <Skeleton h={120} /> : !a.grants.length ? (
           <EmptyState icon={IconPlugConnected}>{a.enabled ? 'No app is connected. Add the connector URL below as a custom connector in an MCP client, then approve it.' : 'OAuth is off. Set HUB_PUBLIC_URL (and ADMIN_KEY) to let MCP clients sign in. API keys work either way.'}</EmptyState>
         ) : (
-          <Table.ScrollContainer minWidth={640}>
-            <Table>
-              <Table.Thead><Table.Tr>{['App', 'Scopes', 'Approved', 'Last used', ''].map((h) => <Table.Th key={h}>{h}</Table.Th>)}</Table.Tr></Table.Thead>
-              <Table.Tbody>{a.grants.map((g) => (
-                <Table.Tr key={g.id}>
-                  <Table.Td>{g.name}{g.redirectHosts.length > 0 && <Text size="xs" c="dimmed">returns to {g.redirectHosts.join(', ')}</Text>}</Table.Td>
-                  <Table.Td><Group gap={4}>{g.scopes.map((s) => <Code key={s}>{s}</Code>)}</Group></Table.Td>
-                  <Table.Td>{when(g.createdAt)}</Table.Td>
-                  <Table.Td>{g.lastUsedAt ? when(g.lastUsedAt) : 'Never'}</Table.Td>
-                  <Table.Td><Group gap={4} wrap="nowrap"><Button variant="light" size="compact-sm" aria-label={`Edit access for ${g.name}`} onClick={() => setEditing(g)}>Edit access</Button><Button color="red" variant="light" size="compact-sm" aria-label={`Revoke ${g.name}`} onClick={() => revoke(g)}>Revoke</Button></Group></Table.Td>
-                </Table.Tr>
-              ))}</Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
+          <Stack gap="sm">
+            {a.grants.map((g) => (
+              <Card key={g.id} withBorder padding="md" shadow="none">
+                <Stack gap="xs">
+                  <Group justify="space-between" align="flex-start">
+                    <div style={{ minWidth: 0 }}>
+                      <Text fw={600}>{g.name}</Text>
+                      {g.redirectHosts.length > 0 && <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>returns to {g.redirectHosts.join(', ')}</Text>}
+                      <Text size="xs" c="dimmed">approved {when(g.createdAt)} · last used {g.lastUsedAt ? when(g.lastUsedAt) : 'never'}</Text>
+                    </div>
+                    <Group gap="xs"><Button variant="light" size="compact-sm" aria-label={`Edit access for ${g.name}`} onClick={() => setEditing(g)}>Edit access</Button><Button color="red" variant="light" size="compact-sm" aria-label={`Revoke ${g.name}`} onClick={() => revoke(g)}>Revoke</Button></Group>
+                  </Group>
+                  <ScopeSummary scopes={g.scopes} />
+                </Stack>
+              </Card>
+            ))}
+          </Stack>
         )}
       </SectionCard>
       {a?.resource && (

@@ -3,7 +3,7 @@ import {
   IconArchive, IconBulb, IconChevronDown, IconChevronRight, IconFolders, IconGitBranch, IconLock, IconMapPin, IconPlayerPause, IconPlayerPlay, IconRocket, IconSearch,
 } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useState, ComponentProps } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui';
@@ -182,6 +182,18 @@ const CardGrid = ({ items }: { items: Project[] }) => (
   </SimpleGrid>
 );
 
+// A long column shows its first few cards; the rest are one click away.
+const COLUMN_SHOWN = 6;
+function BoardColumn({ items }: { items: ComponentProps<typeof ProjectCard>['p'][] }) {
+  const [all, setAll] = useState(false);
+  return (
+    <>
+      {(all ? items : items.slice(0, COLUMN_SHOWN)).map((p) => <ProjectCard key={p.slug} p={p} />)}
+      {items.length > COLUMN_SHOWN && <Button variant="subtle" color="gray" onClick={() => setAll(!all)} aria-expanded={all}>{all ? 'Show fewer' : `Show all ${items.length}`}</Button>}
+    </>
+  );
+}
+
 export function Projects() {
   const [params, setParams] = useSearchParams();
   const get = (k: string) => params.get(k) ?? '';
@@ -303,7 +315,7 @@ export function Projects() {
               <Box key={k}>
                 <Group gap="xs" mb="xs"><Title order={5}>{label}</Title><Badge size="sm" color={color} variant="light">{items.length}</Badge></Group>
                 <Stack gap="xs">
-                  {items.length ? items.map((p) => <ProjectCard key={p.slug} p={p} />) : (
+                  {items.length ? <BoardColumn items={items} /> : (
                     <Card padding="sm" radius="md" shadow="none"><Text size="sm" c="dimmed" ta="center">Nothing here</Text></Card>
                   )}
                 </Stack>

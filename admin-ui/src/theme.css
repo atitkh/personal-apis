@@ -83,3 +83,13 @@ body { background: var(--app-bg); }
 .place-card:hover { border-color: var(--mantine-color-brand-5); box-shadow: var(--mantine-shadow-md); }
 .trip-card:hover { border-color: var(--mantine-color-brand-5); box-shadow: var(--mantine-shadow-md); }
 .flight-pass:hover { border-color: var(--mantine-color-brand-5); box-shadow: var(--mantine-shadow-md); }
+
+/* Phones: stat cards become small tiles, several to a row, so the page's content starts on the first screen. */
+@media (max-width: 36em) {
+  .mantine-SimpleGrid-root:has(> .stat-card) { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+  .stat-card.mantine-Card-root { padding: 8px 10px; }
+  .stat-card .stat-icon { display: none; }
+  .stat-card .stat-label { font-size: var(--mantine-font-size-xs); }
+  .stat-card .stat-value { font-size: 20px; }
+  .stat-card .stat-detail { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+}
