@@ -88,6 +88,26 @@ describe('writing: every change is one commit by the caller', () => {
         expect(await fail(pg.editFile(cfg, demo(), 'paper/main.tex', { expected_sha256: r0.sha256, replacements: [{ old: 'Hi', new: 'Yo' }] }, 'a'))).toBe('file_changed');
     });
 
+    test('a stale index.lock (no git running, old file) is cleared and the edit goes through; a fresh lock is left alone', async () => {
+        const lock = path.join(hub.repo, '.git', 'index.lock');
+        const r0 = pg.readFile(cfg, demo(), 'paper/main.tex');
+        fs.writeFileSync(lock, '');
+        const old = new Date('1995-09-11T00:00:00Z');
+        fs.utimesSync(lock, old, old);
+        const e = await pg.editFile(cfg, demo(), 'paper/main.tex', { expected_sha256: r0.sha256, replacements: [{ old: 'Hello world', new: 'Hi world' }] }, 'Claude Code (key)');
+        expect(e).toMatchObject({ status: 'edited' });
+        expect(fs.existsSync(lock)).toBe(false);
+        expect(hub.git('status', '--porcelain')).toBe('');
+        // A lock created a moment ago may belong to a live command elsewhere: it is not touched, and the error says why.
+        fs.writeFileSync(lock, '');
+        const r1 = pg.readFile(cfg, demo(), 'paper/main.tex');
+        const err = await pg.editFile(cfg, demo(), 'paper/main.tex', { expected_sha256: r1.sha256, replacements: [{ old: 'Hi world', new: 'Yo world' }] }, 'a').catch((x) => x);
+        expect(err.code).toBe('git_failed');
+        expect(err.message).toMatch(/index\.lock/);
+        expect(fs.existsSync(lock)).toBe(true);
+        fs.unlinkSync(lock);
+    });
+
     test('edit: each replacement must match exactly once; nothing is written on a failure', async () => {
         const { sha256 } = pg.readFile(cfg, demo(), 'paper/main.tex');
         const before = fs.readFileSync(path.join(hub.repo, 'papers/demo/paper/main.tex'), 'utf8');

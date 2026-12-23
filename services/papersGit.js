@@ -112,17 +112,43 @@ function gitEnv(cfg, extra = {}) {
     return env;
 }
 
+// Hub git commands running right now per repo, so a leftover lock can be told apart from one a live command holds.
+const running = new Map();
+const STALE_LOCK_MS = 30 * 1000;
+
+// A git command killed half way (a container restart, a crash) leaves .git/index.lock behind, and every later write then fails.
+// Removes it only when no git command of ours is running on this repo and the file is older than STALE_LOCK_MS. True when removed.
+function clearStaleLock(cfg) {
+    const lock = path.join(cfg.repo, '.git', 'index.lock');
+    try {
+        if ((running.get(cfg.repo) || 0) > 0) return false;
+        const age = Date.now() - fs.statSync(lock).mtimeMs;
+        if (age < STALE_LOCK_MS) return false;
+        fs.unlinkSync(lock);
+        console.warn('papers git: removed a stale index.lock');
+        return true;
+    } catch (e) { return false; }
+}
+
 // Runs git. Answers { code, stdout, stderr } (both redacted); never rejects for a non-zero exit.
-function git(cfg, args, { cwd, timeoutMs = GIT_TIMEOUT_MS, env, input, maxOut = 8 * 1024 * 1024 } = {}) {
+// A write that fails on a stale index.lock clears it and runs once more.
+async function git(cfg, args, opts) {
+    const r = await gitOnce(cfg, args, opts);
+    if (r.code !== 0 && /index\.lock/.test(r.stderr) && /exists/i.test(r.stderr) && clearStaleLock(cfg)) return gitOnce(cfg, args, opts);
+    return r;
+}
+
+function gitOnce(cfg, args, { cwd, timeoutMs = GIT_TIMEOUT_MS, env, input, maxOut = 8 * 1024 * 1024 } = {}) {
+    running.set(cfg.repo, (running.get(cfg.repo) || 0) + 1);
     return new Promise((resolve) => {
         let out = '';
         let err = '';
         let done = false;
         let child;
-        const finish = (r) => { if (!done) { done = true; clearTimeout(timer); resolve({ code: r.code, stdout: redact(out, cfg), stderr: redact(err, cfg) }); } };
+        const finish = (r) => { if (!done) { done = true; running.set(cfg.repo, Math.max(0, (running.get(cfg.repo) || 1) - 1)); clearTimeout(timer); resolve({ code: r.code, stdout: redact(out, cfg), stderr: redact(err, cfg) }); } };
         try {
             child = spawn('git', args, { cwd: cwd || cfg.repo, env: gitEnv(cfg, env), stdio: ['pipe', 'pipe', 'pipe'] });
-        } catch (e) { resolve({ code: 127, stdout: '', stderr: 'git could not be started' }); return; }
+        } catch (e) { done = true; running.set(cfg.repo, Math.max(0, (running.get(cfg.repo) || 1) - 1)); resolve({ code: 127, stdout: '', stderr: 'git could not be started' }); return; }
         const timer = setTimeout(() => { err += '\ntimeout'; try { child.kill('SIGKILL'); } catch (e) { /* gone */ } finish({ code: 124 }); }, timeoutMs);
         child.stdout.on('data', (d) => { if (out.length < maxOut) out += d.toString('utf8'); });
         child.stderr.on('data', (d) => { if (err.length < 100000) err += d.toString('utf8'); });
@@ -476,7 +502,7 @@ function searchFiles(cfg, bases, { query, regex = false, context = 0, max_result
 
 async function commitPaths(cfg, paths, message, author) {
     const add = await git(cfg, ['add', '-A', '--', ...paths]);
-    if (add.code !== 0) throw bad('git_failed', 'git add failed.', 500);
+    if (add.code !== 0) throw bad('git_failed', `git add failed: ${add.stderr.trim().split('\n')[0].slice(0, 200)}`, 500);
     const c = await git(cfg, ['commit', '--quiet', '--no-verify', '-m', message, '--', ...paths], { env: authorEnv(author) });
     if (c.code !== 0) {
         if (/nothing to commit|no changes/i.test(c.stdout + c.stderr)) return null;
@@ -812,7 +838,7 @@ function start(getDb) {
     setInterval(run, TICK_MS).unref();
 }
 
-const resetForTests = () => { states.clear(); queues.clear(); lastRun.clear(); };
+const resetForTests = () => { states.clear(); queues.clear(); lastRun.clear(); running.clear(); };
 
 module.exports = {
     commitPaths, revertPaths, writeAtomic,
