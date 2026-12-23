@@ -1,4 +1,5 @@
 import { Alert, Badge, Button, Card, Code, Grid, Group, ScrollArea, SegmentedControl, Select, Skeleton, Stack, Switch, Text, Title, Tooltip } from '@mantine/core';
+import { UnifiedDiff } from '../components/UnifiedDiff';
 import { IconFile, IconFileOff, IconFileText, IconFolder } from '@tabler/icons-react';
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ReactNode, useState } from 'react';
@@ -37,34 +38,22 @@ interface File {
 const sizeWords = (n?: number | null) => (n == null ? '' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 function DiffView({ base, path, cmp }: { base: string; path: string; cmp: string }) {
+  const [byWords, setByWords] = useState(true);
   const d = useQuery({ queryKey: ['papers', 'diff', base, cmp, path], staleTime: STALE, queryFn: () => api<DiffRes>(`${base}/diff?against=${encodeURIComponent(cmp)}&path=${encodeURIComponent(path)}`) });
   if (d.isLoading) return <Skeleton h={160} />;
   if (!d.data) return <Alert color="red" title="Could not load the diff">{d.error?.message}</Alert>;
   if (d.data.binary) return <Text size="sm" c="dimmed">binary file, {sizeWords(d.data.size)}</Text>;
   if (!d.data.diff?.trim()) return <Text size="sm" c="dimmed">No differences.</Text>;
-  let a = 0, b = 0;
-  const rows = d.data.diff.split('\n').map((l) => {
-    const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(l);
-    if (m) { a = +m[1]; b = +m[2]; return { l, a: '', b: '', c: 'var(--mantine-color-blue-7)' }; }
-    if (/^(diff |index |---|\+\+\+|new file|deleted file)/.test(l)) return null;
-    if (l.startsWith('+')) return { l, a: '', b: String(b++), c: 'var(--mantine-color-green-7)' };
-    if (l.startsWith('-')) return { l, a: String(a++), b: '', c: 'var(--mantine-color-red-7)' };
-    if (l.startsWith('\\')) return { l, a: '', b: '', c: undefined };
-    return { l, a: String(a++), b: String(b++), c: undefined };
-  }).filter((r): r is { l: string; a: string; b: string; c: string | undefined } => r !== null);
   return (
     <Stack gap={4}>
       {d.data.truncated && <Alert color="yellow">The diff is cut: it is longer than shown.</Alert>}
+      <Group justify="flex-end">
+        <SegmentedControl size="xs" aria-label="Show changes by" value={byWords ? 'words' : 'lines'} onChange={(v) => setByWords(v === 'words')} data={[{ label: 'Words', value: 'words' }, { label: 'Lines', value: 'lines' }]} />
+      </Group>
       {/* A plain scrolling box, not ScrollArea: its inner table-width content stops long lines from wrapping, so the box grew sideways. */}
       <div style={{ maxHeight: 600, overflowY: 'auto', minWidth: 0 }}>
         <Code block style={{ fontSize: 12, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-          {rows.map((r, i) => (
-            <div key={i} style={{ color: r.c, display: 'flex', gap: 8, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-              <span style={{ flex: 'none', width: 36, opacity: 0.5, textAlign: 'right' }}>{r.a}</span>
-              <span style={{ flex: 'none', width: 36, opacity: 0.5, textAlign: 'right' }}>{r.b}</span>
-              <span style={{ flex: 1, minWidth: 0 }}>{r.l || ' '}</span>
-            </div>
-          ))}
+          <UnifiedDiff diff={d.data.diff} byWords={byWords} />
         </Code>
       </div>
     </Stack>
