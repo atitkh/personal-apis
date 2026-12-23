@@ -50,7 +50,7 @@ test('a text file is committed by admin with its INDEX.md line; a png is listed'
 
 test('rejects bad types and names, writing nothing outside context/docs', async () => {
     const head = hub.git('rev-parse', 'HEAD');
-    for (const name of ['run.exe', 'x.svg', '../x.txt', '../../paper/main.tex', 'a/b.txt', 'a\\b.txt', '.hidden.txt', 'index.md']) {
+    for (const name of ['../x.txt', '../../paper/main.tex', 'a/b.txt', 'a\\b.txt', '.hidden.txt', 'index.md']) {
         await post({ name, data: b64('x'), overwrite: true }).expect(400);
     }
     expect(hub.git('rev-parse', 'HEAD')).toBe(head);
@@ -225,4 +225,19 @@ describe('fixing the index', () => {
         expect(read(`${DOCS}/INDEX.md`)).not.toContain('- old.pdf.txt');
         expect(hub.git('status', '--porcelain')).toBe('');
     });
+});
+
+test('any plain-text file is accepted whatever its extension; binary content and invalid UTF-8 are refused', async () => {
+    const r = await post({ name: 'runs.jsonl', data: b64('{"a":1}\n{"a":2}\n') }).expect(201);
+    expect(r.body).toMatchObject({ path: 'context/docs/runs.jsonl', kind: 'text' });
+    expect(read(`${DOCS}/runs.jsonl`)).toBe('{"a":1}\n{"a":2}\n');
+    await post({ name: 'notes.weirdext', data: b64('plain words') }).expect(201);
+    await post({ name: 'noext', data: b64('plain words') }).expect(201);
+    const list = (await agent.get(URL).expect(200)).body;
+    expect(list.find((f) => f.path === 'context/docs/runs.jsonl')).toMatchObject({ kind: 'text' });
+    const head = hub.git('rev-parse', 'HEAD');
+    await post({ name: 'run.exe', data: Buffer.from([0x4d, 0x5a, 0x90, 0x00, 0x03]).toString('base64') }).expect(400);
+    await post({ name: 'archive.zip', data: Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00]).toString('base64') }).expect(400);
+    await post({ name: 'latin.dat', data: Buffer.from([0xff, 0xfe, 0xfa, 0x41]).toString('base64') }).expect(400);
+    expect(hub.git('rev-parse', 'HEAD')).toBe(head);
 });

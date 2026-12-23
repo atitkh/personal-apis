@@ -13,7 +13,6 @@ interface Doc { path: string; size: number; kind: 'pdf' | 'image' | 'markdown' |
 interface Uploaded { status: string; path: string; warnings?: string[] }
 
 const MAX = 25 * 1024 * 1024;
-const ACCEPT = '.pdf,.png,.jpg,.jpeg,.gif,.webp,.md,.txt,.csv,.bib,.tex';
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 const base64 = (file: File) => new Promise<string>((resolve, reject) => {
   const r = new FileReader();
@@ -114,7 +113,7 @@ export function PaperDocs({ slug, auto }: { slug: string; auto?: boolean }) {
       <Stack gap="sm">
         <form onSubmit={upload}>
           <Group align="flex-start" gap="sm">
-            <FileInput label="File" placeholder="Choose a file (25 MB at most)" accept={ACCEPT} clearable value={file} onChange={setFile}
+            <FileInput label="File" placeholder="Choose a file (25 MB at most)" clearable value={file} onChange={setFile}
               error={tooBig ? 'The file is over 25 MB.' : undefined} w={{ base: '100%', sm: 280 }} disabled={busy} />
             <TextInput label="Description (optional)" maxLength={300} value={description} onChange={(e) => setDescription(e.currentTarget.value)}
               style={{ flex: 1, minWidth: 200 }} disabled={busy} />

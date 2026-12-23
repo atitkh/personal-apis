@@ -11,11 +11,15 @@ const TOTAL_MAX = 200 * 1024 * 1024;
 const NAME_MAX = 120;
 const DESC_MAX = 300;
 const OFFICE_RE = /\.(docx|pptx|xlsx)\.txt$/i;
-const KINDS = { docx: 'office', pptx: 'office', xlsx: 'office', pdf: 'pdf', png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', webp: 'image', md: 'markdown', txt: 'text', csv: 'text', bib: 'text', tex: 'text' };
+const KINDS = { docx: 'office', pptx: 'office', xlsx: 'office', pdf: 'pdf', png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', webp: 'image', md: 'markdown', txt: 'text', csv: 'text', bib: 'text', tex: 'text',
+    // More text types that are listed and previewed as text. Any other extension is accepted when the content is plain UTF-8 text.
+    jsonl: 'text', ndjson: 'text', json: 'text', tsv: 'text', yaml: 'text', yml: 'text', xml: 'text', log: 'text', toml: 'text', ini: 'text', py: 'text', ipynb: 'text' };
 const PARTICIPANT_RE = /\b(participants?|consent|interviews?|transcripts?|demographics?|respondents?|subject ?\d+|p\d{1,3}|raw data|survey responses?|pii)\b/i;
 
 const bad = (code, message, status = 400) => new pg.PaperGitError(status, code, message);
 const kindOf = (name) => KINDS[path.extname(name).slice(1).toLowerCase()] || 'other';
+// What an upload of this file counts as: a text file with an unlisted extension is text.
+const uploadKind = (name) => KINDS[path.extname(name).slice(1).toLowerCase()] || 'text';
 
 // A plain file name: no folders, no leading dot, safe characters, at most NAME_MAX.
 function cleanName(raw) {
@@ -23,11 +27,18 @@ function cleanName(raw) {
     if (!s || /[/\\\0]/.test(s) || s.startsWith('.')) throw bad('bad_name', 'name must be a plain file name: no folders and no leading dot.');
     const safe = s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[.-]+/, '');
     const ext = path.extname(safe).toLowerCase();
-    if (!KINDS[ext.slice(1)]) throw bad('bad_type', `Allowed file types: ${Object.keys(KINDS).join(', ')}.`);
-    const stem = safe.slice(0, -ext.length).slice(0, NAME_MAX - ext.length);
+    const stem = safe.slice(0, safe.length - ext.length).slice(0, NAME_MAX - ext.length);
     const name = stem + ext;
     if (!stem || name.toLowerCase() === INDEX.toLowerCase()) throw bad('bad_name', 'That file name cannot be used.');
     return name;
+}
+
+// Known extensions are accepted as before. Any other file must be plain text: valid UTF-8 with no zero bytes (so a renamed zip, video or program is refused).
+function checkType(file, buf) {
+    if (KINDS[path.extname(file).slice(1).toLowerCase()]) return;
+    let ok = !buf.includes(0);
+    if (ok) { try { new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { ok = false; } }
+    if (!ok) throw bad('bad_type', 'That file is not plain text. Allowed: PDF, Word, Excel and PowerPoint files, images, and any UTF-8 text file (md, txt, csv, json, jsonl, yaml, xml, log, ...).');
 }
 
 function decode(data) {
@@ -77,6 +88,7 @@ function upload(cfg, base, { name, data, description, overwrite } = {}, author) 
         await pg.precheck(cfg);
         const file = cleanName(name);
         const buf = decode(data);
+        checkType(file, buf);
         const desc = String(description == null ? '' : description).replace(/[\0-\x1f\x7f\u2028\u2029]+/g, ' ').trim().slice(0, DESC_MAX);
         const target = (n) => pg.guard(cfg, base, `${DIR}/${n}`);
         const g = target(file);
@@ -123,7 +135,7 @@ function upload(cfg, base, { name, data, description, overwrite } = {}, author) 
         if (textStatus && textStatus !== 'ok') warnings.push(`No text copy of the ${kindOf(file) === 'pdf' ? 'PDF' : 'Office file'} was made (${textStatus === 'unavailable' ? 'pdftotext is not installed' : textStatus}).`);
         return {
             status: !commit ? 'unchanged' : exists ? 'replaced' : 'created',
-            path: `${DIR}/${file}`, size: buf.length, kind: kindOf(file), commit,
+            path: `${DIR}/${file}`, size: buf.length, kind: uploadKind(file), commit,
             ...(textStatus ? { text_copy: textStatus === 'ok' ? `${DIR}/${file}.txt` : null, text_status: textStatus } : {}),
             warnings,
         };
