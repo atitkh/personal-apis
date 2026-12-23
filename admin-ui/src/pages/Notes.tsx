@@ -1,4 +1,5 @@
 import { Anchor, Badge, Button, Card, Chip, Group, SegmentedControl, SimpleGrid, Skeleton, Stack, Table, Text, TextInput, Title } from '@mantine/core';
+import { Fold } from '../components/Fold';
 import { IconNotes, IconPin, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useEffect, useState } from 'react';
@@ -100,7 +101,7 @@ export function Notes() {
             {f.kinds.map((k) => <Chip key={k.kind} checked={kind === k.kind} onChange={() => put('kind', kind === k.kind ? '' : k.kind)}>{k.kind} ({k.count})</Chip>)}
             <Chip checked={pinned} onChange={() => put('pinned', pinned ? '' : '1')}>Pinned ({f.pinned})</Chip>
           </Group>
-          {!!tags.length && <Group gap={6}>{tags.map((t) => <Chip key={t.tag} size="xs" variant="light" checked={tag === t.tag} onChange={() => put('tag', tag === t.tag ? '' : t.tag)}>#{t.tag}</Chip>)}</Group>}
+          {!!tags.length && <Fold label={tag ? `Tag: #${tag}` : `Tags (${tags.length})`}><Group gap={6}>{tags.map((t) => <Chip key={t.tag} size="xs" variant="light" checked={tag === t.tag} onChange={() => put('tag', tag === t.tag ? '' : t.tag)}>#{t.tag}</Chip>)}</Group></Fold>}
         </Stack>
       )}
       {error && <Text c="red" role="alert">{(error as Error).message}</Text>}

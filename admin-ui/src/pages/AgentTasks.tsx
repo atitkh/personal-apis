@@ -183,7 +183,7 @@ export function AgentTasks() {
               const all = byStatus(st);
               const shown = st === 'done' && !status ? all.slice(0, DONE_SHOWN) : all;
               return (
-                <Box key={st} w={280} style={{ flex: 'none' }}>
+                <Box key={st} miw={200} style={{ flex: '1 1 200px' }}>
                   <Group justify="space-between" mb="xs" px={4}>
                     <Group gap={8}>
                       <Box w={10} h={10} style={{ borderRadius: '50%', background: `var(--mantine-color-${COLOR[st]}-6)` }} />

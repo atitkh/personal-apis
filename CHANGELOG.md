@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Easier to use, mostly on phones: stat cards are small tiles, long filter-chip rows fold behind a button, the Projects board shows six cards per column, the agent task board fits its Done column, API keys and Apps are cards with a per-domain access summary (revoked keys hidden until asked for), and Switch off sits under the page.
 - Connectors: the hub can relay tools from other MCP servers (remote, Streamable HTTP). Add one on the Connectors page, discover its tools and approve each as read or write; a tool whose definition changes upstream stops being offered until you review the before and after. Each connector has its own access scopes (mcp-name:read and mcp-name:agent-write) in the key editor, the consent page and Apps, Edit access; "All access" never includes them. Every call shows in Activity (tool name and outcome only).
 - Vehicles: a new domain for the cars you keep, with mileage, fill-ups, service records, MPG, cost per mile and what is due next. A dashboard page with charts and a maintenance timeline, an agent tool that logs directly and files other changes as suggestions, search, links, graph and briefing reminders.
 

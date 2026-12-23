@@ -1,4 +1,5 @@
 import { Alert, Anchor, Badge, Button, Card, Chip, Group, Popover, SegmentedControl, SimpleGrid, Skeleton, Stack, Switch, Text, TextInput, useMantineTheme, useComputedColorScheme } from '@mantine/core';
+import { Fold } from '../components/Fold';
 import { useElementSize, useLocalStorage } from '@mantine/hooks';
 import { IconSearch } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
@@ -254,12 +255,12 @@ export function Graph() {
           ))}
         </Group>
         {!!rels.length && (
-          <Group gap={6}>
-            <Text size="xs" c="dimmed">Relations</Text>
+          <Fold always label={hiddenRel.length ? `Relations (${hiddenRel.length} hidden)` : `Relations (${rels.length})`}><Group gap={6}>
+            
             {rels.map((r) => (
               <Chip key={r} size="xs" variant="outline" checked={!hiddenRel.includes(r)} onChange={(on) => set({ hiderel: (on ? hiddenRel.filter((h) => h !== r) : [...hiddenRel, r]).join(',') })}>{r}</Chip>
             ))}
-          </Group>
+          </Group></Fold>
         )}
         {graph.error && <Alert color="red">{(graph.error as Error).message}</Alert>}
         {graph.isLoading && <Skeleton h={520} />}
