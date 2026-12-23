@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Code, Group, Modal, ScrollArea, SegmentedControl, Skeleton, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Alert, Badge, Button, Code, Group, Modal, SegmentedControl, Skeleton, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
@@ -62,7 +62,7 @@ function Editor({ slug, path, start, onClose }: { slug: string; path: string; st
           <Alert color="yellow" title="The file changed since you opened it">
             <Stack gap="xs">
               <Text size="sm">This is the current version. Keep mine saves your text over it; Use theirs drops your text.</Text>
-              <ScrollArea.Autosize mah={220}><Code block>{theirs.content}</Code></ScrollArea.Autosize>
+              <div style={{ maxHeight: 220, overflowY: 'auto', minWidth: 0 }}><Code block style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{theirs.content}</Code></div>
               <Group gap="xs">
                 <Button size="xs" color="red" loading={busy} onClick={() => save(theirs.sha256)}>Keep mine</Button>
                 <Button size="xs" variant="default" disabled={busy} onClick={() => { setFrom(theirs); setText(theirs.content); setTheirs(null); }}>Use theirs</Button>

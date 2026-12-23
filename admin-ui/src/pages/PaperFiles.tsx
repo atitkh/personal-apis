@@ -55,17 +55,18 @@ function DiffView({ base, path, cmp }: { base: string; path: string; cmp: string
   return (
     <Stack gap={4}>
       {d.data.truncated && <Alert color="yellow">The diff is cut: it is longer than shown.</Alert>}
-      <ScrollArea.Autosize mah={600}>
-        <Code block style={{ fontSize: 12 }}>
+      {/* A plain scrolling box, not ScrollArea: its inner table-width content stops long lines from wrapping, so the box grew sideways. */}
+      <div style={{ maxHeight: 600, overflowY: 'auto', minWidth: 0 }}>
+        <Code block style={{ fontSize: 12, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
           {rows.map((r, i) => (
-            <div key={i} style={{ color: r.c, whiteSpace: 'pre' }}>
-              <span style={{ display: 'inline-block', width: 36, opacity: 0.5, textAlign: 'right' }}>{r.a}</span>
-              <span style={{ display: 'inline-block', width: 36, opacity: 0.5, textAlign: 'right', marginRight: 8 }}>{r.b}</span>
-              {r.l || ' '}
+            <div key={i} style={{ color: r.c, display: 'flex', gap: 8, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              <span style={{ flex: 'none', width: 36, opacity: 0.5, textAlign: 'right' }}>{r.a}</span>
+              <span style={{ flex: 'none', width: 36, opacity: 0.5, textAlign: 'right' }}>{r.b}</span>
+              <span style={{ flex: 1, minWidth: 0 }}>{r.l || ' '}</span>
             </div>
           ))}
         </Code>
-      </ScrollArea.Autosize>
+      </div>
     </Stack>
   );
 }
@@ -94,7 +95,7 @@ function Viewer({ base, path, cmp, changed, actions }: { base: string; path: str
         {changed && <SegmentedControl size="xs" value={mode} onChange={(v) => setMode(v as 'diff' | 'text')} data={[{ label: 'Diff', value: 'diff' }, { label: 'Text', value: 'text' }]} />}</Group>
       {actions}
       <Text size="xs" c="dimmed">{sizeWords(r.size)}{r.total_lines != null ? ` · ${r.total_lines} lines` : ''} · sha256 {r.sha256.slice(0, 12)}</Text>
-      {r.content == null ? <Text size="sm" c="dimmed">{r.note}</Text> : <ScrollArea.Autosize mah={600}><Code block>{r.content}</Code></ScrollArea.Autosize>}
+      {r.content == null ? <Text size="sm" c="dimmed">{r.note}</Text> : <div style={{ maxHeight: 600, overflowY: 'auto', minWidth: 0 }}><Code block style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{r.content}</Code></div>}
       {r.truncated && <Text size="xs" c="dimmed">{r.note || 'Cut: the file is longer.'}</Text>}
     </Stack>
   );
