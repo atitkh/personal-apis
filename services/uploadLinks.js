@@ -58,12 +58,12 @@ function issue(key, { slug, path: to, description, overwrite }) {
 
 // A link for one wardrobe item's photo: the file arrives at /hub/upload like a paper file does. Bound to the item and the key.
 // `kind` says whose photo: a wardrobe item or a vehicle (item_id is then the vehicle id).
-function issuePhoto(key, { item_id, remove_background, kind = 'wardrobe_photo' }) {
+function issuePhoto(key, { item_id, remove_background, kind = 'wardrobe_photo', credit }) {
     purge();
     if (pending.size >= PENDING_MAX) throw bad('busy', 'Too many unused upload links. Wait a few minutes.', 429);
     const token = crypto.randomBytes(32).toString('base64url');
     const expires = Date.now() + TTL_MS;
-    pending.set(hash(token), { kind, item_id, remove_background: remove_background !== false, expires, key: { id: key.id, name: key.name } });
+    pending.set(hash(token), { kind, item_id, remove_background: remove_background !== false, credit, expires, key: { id: key.id, name: key.name } });
     return { token, expires };
 }
 

@@ -10,6 +10,7 @@ const papers = require('../../services/papers');
 const papersGit = require('../../services/papersGit');
 const wardrobePhotos = require('../../services/wardrobePhotos');
 const vehiclePhotos = require('../../services/vehiclePhotos');
+const vehicleModels = require('../../services/vehicleModels');
 const wardrobeBg = require('../../services/wardrobeBg');
 const { HubError } = require('../../services/errors');
 
@@ -26,10 +27,12 @@ router.put('/', (req, res) => {
     const conn = db.get();
     const key = links.currentKey(conn, grant.key);
     const car = grant.kind === 'vehicle_photo';
+    const model = grant.kind === 'vehicle_model';
     const photo = car || grant.kind === 'wardrobe_photo';
-    const tool = car ? 'vehicles' : photo ? 'wardrobe' : 'paper_files';
-    const def = photo ? registry.TOOLS.find((t) => t.domain === tool && t.actions.set_photo) : registry.TOOLS.find((t) => t.domain === 'papers' && t.actions.upload_url);
-    if (!key || !def || !registry.visibleActions(conn, def, key).includes(photo ? 'set_photo' : 'upload_url')) return fail(res, 403, 'not_allowed', 'The key that asked for this link may no longer upload.');
+    const tool = car || model ? 'vehicles' : photo ? 'wardrobe' : 'paper_files';
+    const action = model ? 'set_model' : photo ? 'set_photo' : 'upload_url';
+    const def = registry.TOOLS.find((t) => t.domain === (tool === 'paper_files' ? 'papers' : tool) && t.actions[action]);
+    if (!key || !def || !registry.visibleActions(conn, def, key).includes(action)) return fail(res, 403, 'not_allowed', 'The key that asked for this link may no longer upload.');
     raw(req, res, async (err) => {
         const log = (ok, error) => {
             try { audit.recordKey(db.get(), key, 'mcp_call', { key: key.name, tool, action: photo ? 'set_photo' : 'upload', ok, ...(error ? { error } : {}) }, req.ip); } catch (e) { console.error('upload audit failed:', e.message); }
@@ -37,6 +40,11 @@ router.put('/', (req, res) => {
         try {
             if (err) { log(false, 'too_large'); return fail(res, err.status || 400, 'too_large', 'A file may be at most 25 MB.'); }
             if (!Buffer.isBuffer(req.body)) { log(false, 'bad_request'); return fail(res, 400, 'bad_request', 'Send the file itself as the body: curl -T <file>.'); }
+            if (model) {
+                const out = vehicleModels.store(db.get(), grant.item_id, req.body, key.name, grant.credit);
+                log(true);
+                return res.status(201).json({ vehicle_id: grant.item_id, model: out.name, bytes: out.bytes, note: 'It now shows in the 3D view on the vehicle page.' });
+            }
             if (photo) {
                 let image = req.body;
                 let removed = false;

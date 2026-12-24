@@ -23,7 +23,7 @@ function guard(fn) {
     }
 }
 const pickFields = (args, keys) => Object.fromEntries(keys.filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
-const noVin = ({ has_vin, photo, ...v }) => ({ ...v, has_photo: Boolean(photo) }); // eslint-disable-line no-unused-vars
+const noVin = ({ has_vin, photo, model_file, ...v }) => ({ ...v, has_photo: Boolean(photo), has_3d_model: Boolean(model_file) }); // eslint-disable-line no-unused-vars
 
 // The same fill-up, service or reading sent twice (a retry, or two agents) is refused.
 function refuseRepeat(db, kind, vehicleId, fields) {
@@ -46,6 +46,7 @@ module.exports = {
         logs: { scope: 'vehicles:read', describe: 'logs: entries of one kind for a vehicle, newest first (id = the vehicle; kind = odometer, fuel or service; limit)' },
         proposals: { scope: 'vehicles:read', describe: 'proposals: suggestions filed for the owner (status = pending, approved, rejected or all, default pending)' },
         view: { scope: 'vehicles:read', describe: 'view: the vehicle\'s photo (id): the image itself comes back (WebP). link = true gives a one-time address instead' },
+        set_model: { scope: 'vehicles:agent-write', write: true, describe: 'set_model: get a one-time link to upload a vehicle\'s 3D model, a self-contained .glb up to 25 MB (id = the vehicle; credit = the author and licence line if it needs one). It replaces the old one' },
         set_photo: { scope: 'vehicles:agent-write', write: true, describe: 'set_photo: get a one-time link to upload a vehicle photo without sending the bytes through a tool call (id = the vehicle; it replaces the current photo; remove_background default true, the original is kept when that service is down). Send the file with the curl in the answer, then check it with view' },
         log_odometer: { scope: 'vehicles:agent-write', write: true, describe: 'log_odometer: record a mileage reading (id = the vehicle; miles; date default today; notes)' },
         log_fuel: { scope: 'vehicles:agent-write', write: true, describe: 'log_fuel: record a fill-up (id = the vehicle; miles = odometer; gallons; total or unit_price; date default today; full_tank default true; missed_previous = true when an earlier fill-up was never logged; station, notes). A warning in the answer means the mileage does not fit: tell him' },
@@ -60,7 +61,7 @@ module.exports = {
         const has = (...names) => names.some((n) => actions.includes(n));
         const shape = {};
         const writes = has('log_odometer', 'log_fuel', 'log_service');
-        if (has('get', 'view', 'set_photo', 'logs', 'log_odometer', 'log_fuel', 'log_service', 'propose_vehicle_change')) shape.id = z.number().int().positive().optional().describe('the vehicle id');
+        if (has('get', 'view', 'set_photo', 'set_model', 'logs', 'log_odometer', 'log_fuel', 'log_service', 'propose_vehicle_change')) shape.id = z.number().int().positive().optional().describe('the vehicle id');
         if (has('list', 'proposals')) shape.status = z.enum(['active', 'retired', 'pending', 'approved', 'rejected', 'all']).optional().describe('list: active, retired or all; proposals: pending, approved, rejected or all');
         if (has('logs', 'propose_log_change', 'propose_log_delete')) shape.kind = z.enum(KINDS).optional().describe('which log');
         if (has('logs')) shape.limit = z.number().int().min(1).max(200).optional().describe('logs: how many');
@@ -89,6 +90,7 @@ module.exports = {
         if (has('propose_vehicle_change', 'propose_log_change')) shape.changes = z.record(z.string(), z.any()).optional().describe('propose_*_change: the fields to change');
         if (has('propose_log_change', 'propose_log_delete')) shape.entry_id = z.number().int().positive().optional().describe('the log entry');
         if (has('propose_vehicle', 'propose_vehicle_change', 'propose_log_change', 'propose_log_delete')) shape.reason = z.string().max(500).optional().describe('propose_*: why, or where the value comes from');
+        if (has('set_model')) shape.credit = z.string().max(300).optional().describe('set_model: who made the model and its licence, shown under the 3D view');
         if (has('set_photo')) shape.remove_background = z.boolean().optional().describe('set_photo: false keeps the background (default true)');
         if (has('view')) {
             shape.link = z.boolean().optional().describe('view: true = a one-time address instead of the image');
@@ -123,6 +125,15 @@ module.exports = {
                     { type: 'text', text: `${DATA_NOTE}\n${JSON.stringify({ ...who, mime: 'image/webp' })}` },
                     { type: 'image', data: fs.readFileSync(file).toString('base64'), mimeType: 'image/webp' },
                 ] };
+            }
+            case 'set_model': {
+                const id = need(args.id, 'an id');
+                guard(() => vehicles.getVehicle(db, id));
+                const l = uploadLinks.issuePhoto(key, { item_id: id, kind: 'vehicle_model', credit: args.credit });
+                const url = `${require('../../oauth').publicUrl() || 'http://localhost:3000'}/hub/upload`;
+                return { vehicle_id: id, expires_at: new Date(l.expires).toISOString(), max_mb: 25,
+                    curl: `curl -sS -X PUT -H 'X-Upload-Token: ${l.token}' -T '<your file.glb>' '${url}'`,
+                    note: 'Replace <your file.glb> with the local path. The link works once and lasts 10 minutes; the answer is JSON.' };
             }
             case 'set_photo': {
                 const id = need(args.id, 'an id');

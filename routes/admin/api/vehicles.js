@@ -1,6 +1,7 @@
 const express = require('express');
 const vehicles = require('../../../services/vehicles');
 const vehiclePhotos = require('../../../services/vehiclePhotos');
+const vehicleModels = require('../../../services/vehicleModels');
 const wardrobeBg = require('../../../services/wardrobeBg');
 const proposals = require('../../../services/vehicleProposals');
 const { HubError } = require('../../../services/errors');
@@ -82,6 +83,23 @@ module.exports = (api) => {
 
     api.delete('/vehicles/:id/photo', handler((req, res, conn) => {
         res.json(vehiclePhotos.removePhoto(conn, req.params.id, ADMIN));
+    }));
+
+    // ---- the 3D model (.glb). PUT takes the file as the body and ?credit= for the line its licence asks for. ----
+    api.get('/vehicles/:id/model', handler((req, res, conn) => {
+        const file = vehicleModels.pathFor(conn, vehicles.getVehicle(conn, req.params.id).model_file);
+        if (!file) return res.status(404).json({ error: 'There is no such model.' });
+        res.set({ 'Content-Type': 'model/gltf-binary', 'Cache-Control': 'private, max-age=86400' });
+        res.sendFile(file);
+    }));
+
+    api.put('/vehicles/:id/model', express.raw({ type: () => true, limit: vehicleModels.MAX_BYTES }), handler((req, res, conn) => {
+        vehicleModels.store(conn, req.params.id, req.body, ADMIN, req.query.credit);
+        res.json({ model_file: vehicles.getVehicle(conn, req.params.id).model_file });
+    }));
+
+    api.delete('/vehicles/:id/model', handler((req, res, conn) => {
+        res.json(vehicleModels.removeModel(conn, req.params.id, ADMIN));
     }));
 
     // ---- logs: kind is odometer, fuel or service ----

@@ -111,7 +111,7 @@ test('every agent write action has an audit name that some filter shows', () => 
     for (const t of TOOLS) {
         const tool = t.tool || t.domain;
         for (const [a, d] of Object.entries(t.actions)) {
-            if (d.write && !(tool === 'paper_files' && a === 'upload_url') && !((tool === 'wardrobe' || tool === 'vehicles') && a === 'set_photo') && !shown.has((NAMES[tool] || {})[a])) missing.push(`${tool}.${a}`);
+            if (d.write && !(tool === 'paper_files' && a === 'upload_url') && !((tool === 'wardrobe' || tool === 'vehicles') && a === 'set_photo') && !(tool === 'vehicles' && a === 'set_model') && !shown.has((NAMES[tool] || {})[a])) missing.push(`${tool}.${a}`);
         }
     }
     expect(missing).toEqual([]);
