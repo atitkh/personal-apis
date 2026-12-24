@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Portfolio page: everything the website shows (projects, papers, press and events) as picture cards or a table, with search, filters and what is missing. A click opens a window to read and edit it, show or hide it, and, for press and events, compare, restore or delete it. New entries are added there. Public details can take their picture and PDFs from Assets.
 - Portfolio: press, talks and events are records of their own (migration 058) instead of lines in atit.json, so the dashboard can add, edit, hide and delete them, with earlier versions kept. scripts/portfolio-entries-import.js files the existing ones; the public answers do not change. The public id of a deleted project, paper or entry is never given again.
 - Papers: BibTeX of one paper or of all published ones, to copy or download (the key is the paper's slug, so it stays the same). The briefing says when a paper gained citations in the last 3 days and when a work on ORCID waits for a decision.
 - Papers on the website: a "Show on website" switch on each paper (separate from its status, dashboard only), with its picture and PDF picked from the stored files. The publication cards of /portfolio/atit/full and /atit/publications now come from the hub instead of a live ORCID lookup (POST /atit/publications/refresh is gone); a paper a published project stands for shows as that project's citation count.

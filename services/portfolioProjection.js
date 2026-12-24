@@ -281,4 +281,4 @@ function mediaIsPublic(name, db = conn()) {
     return highlights.some((e) => points(JSON.stringify(e)) || points(page(e.id, db).text));
 }
 
-module.exports = { PAPER_CATEGORY, full, publications, coveredBy, publicPaperIds, mediaIsPublic, refsIn, hiddenAssets, atit, entries, page, assetHidden, entryOf, build, highlightsOf, publicCategories, useDb, ATIT_JSON, ATIT_DIR, MD_DIR };
+module.exports = { MEDIA, PAPER_CATEGORY, full, publications, coveredBy, publicPaperIds, mediaIsPublic, refsIn, hiddenAssets, atit, entries, page, assetHidden, entryOf, build, highlightsOf, publicCategories, useDb, ATIT_JSON, ATIT_DIR, MD_DIR };

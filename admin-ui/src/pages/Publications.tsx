@@ -176,7 +176,7 @@ export function BibButton({ slug }: { slug?: string }) {
 interface StoredFile { group: string; name: string; type: string; title: string | null; uses: { title: string }[] }
 
 // Picks a stored portfolio file, or uploads one and picks it.
-function FilePick({ label, kind, value, onPick }: { label: string; kind: 'picture' | 'pdf'; value: string | null; onPick: (name: string | null) => Promise<unknown> }) {
+export function FilePick({ label, kind, value, onPick }: { label: string; kind: 'picture' | 'pdf'; value: string | null; onPick: (name: string | null) => Promise<unknown> }) {
   const client = useQueryClient();
   const files = useQuery({ queryKey: ['assets'], queryFn: () => api<{ files: StoredFile[] }>('/assets') });
   const [busy, setBusy] = useState(false);

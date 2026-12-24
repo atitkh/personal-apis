@@ -2,6 +2,7 @@ import { Button, Card, Group, MultiSelect, SimpleGrid, Stack, TagsInput, Text, T
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../api';
+import { FilePick } from './Publications';
 import { guard, useDirtyGuard } from '../components/dirty';
 
 interface Fields {
@@ -14,6 +15,9 @@ const toDraft = (p: Fields): Draft => ({
   title: p.title, date_text: p.date_text ?? '', doi: p.doi ?? '', image: p.image ?? '', video: p.video ?? '',
   tech: p.tech ?? [], categories: p.categories ?? [], links: (p.links ?? []).join('\n'),
 });
+// Stored files are named by content; records hold their full public address.
+export const MEDIA = 'https://api.atitkharel.com.np/portfolio/atit/media/';
+const stored = (address: string) => (address.startsWith(MEDIA) ? address.slice(MEDIA.length) : null);
 const lines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean);
 
 // What only a field change should send: lists stay lists, an emptied text becomes null.
@@ -30,7 +34,7 @@ function changes(before: Draft, after: Draft) {
 }
 
 // The public portfolio fields (summary and the page text have their own editors).
-export function PublicFields({ p, save }: { p: Fields; save: (body: Record<string, unknown>) => Promise<boolean> }) {
+export function PublicFields({ p, save, noun = 'project' }: { p: Fields; save: (body: Record<string, unknown>) => Promise<boolean>; noun?: string }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const cats = useQuery({ queryKey: ['projects', 'categories'], queryFn: () => api<{ categories: { name: string }[] }>('/projects/categories'), enabled: draft !== null });
@@ -60,7 +64,7 @@ export function PublicFields({ p, save }: { p: Fields; save: (body: Record<strin
         </Stack>
       ) : (
         <Stack gap="xs">
-          {!!p.published && <Text size="xs" c="dimmed">This project is published: saving changes the public portfolio.</Text>}
+          {!!p.published && <Text size="xs" c="dimmed">This {noun} is on the website: saving changes it there.</Text>}
           <TextInput label="Title" maxLength={120} value={draft.title} onChange={(e) => set('title', e.currentTarget.value)} />
           <TagsInput label="Tech" value={draft.tech} onChange={(v) => set('tech', v)} splitChars={[',']} acceptValueOnBlur />
           <MultiSelect label="Categories" data={names} value={draft.categories} onChange={(v) => set('categories', v)} />
@@ -71,6 +75,8 @@ export function PublicFields({ p, save }: { p: Fields; save: (body: Record<strin
             <TextInput label="Image" maxLength={500} value={draft.image} onChange={(e) => set('image', e.currentTarget.value)} />
             <TextInput label="Video" maxLength={500} value={draft.video} onChange={(e) => set('video', e.currentTarget.value)} />
           </SimpleGrid>
+          <FilePick label="Choose the image from Assets" kind="picture" value={stored(draft.image)} onPick={async (name) => set('image', name ? MEDIA + name : '')} />
+          <FilePick label="Add a PDF to the links" kind="pdf" value={null} onPick={async (name) => { if (name) set('links', [...lines(draft.links), MEDIA + name].join('\n')); }} />
           <Group justify="flex-end" gap="xs">
             <Button size="xs" variant="default" disabled={saving} onClick={() => guard(() => setDraft(null), 'Leave without saving?')}>Cancel</Button>
             <Button size="xs" loading={saving} disabled={!dirty || !draft.title.trim()} onClick={commit}>Save</Button>

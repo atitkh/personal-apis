@@ -117,3 +117,19 @@ test('needs an admin session', async () => {
     await request(app).post(BASE).set(H).send({ title: 'x' }).expect(401);
     expect(byTitle('x')).toBeUndefined();
 });
+
+test('the board lists what the website shows, and what is hidden, with what is missing', async () => {
+    const { items, categories } = (await agent.get('/admin/api/portfolio/board').expect(200)).body;
+    const onSite = projection.full(conn).portfolio.map((e) => e.id).sort();
+    expect(items.filter((x) => x.shown).map((x) => x.public_id).sort()).toEqual(onSite);
+    expect(categories.map((c) => c.name)).toContain('In the Media');
+    const { id } = entries.create(conn, { title: 'Bare', date_text: 'May 2099' }, 't');
+    const find = async () => (await agent.get('/admin/api/portfolio/board')).body.items.find((x) => x.kind === 'entry' && x.ref === id);
+    expect(await find()).toMatchObject({ shown: false, missing: [] });
+    entries.setShown(conn, id, true, 't');
+    expect(await find()).toMatchObject({ shown: true, missing: ['picture', 'description', 'links'] });
+    const paper = papers.create(conn, { title: 'Board paper', doi: '10.5555/board' }, 't', { admin: true });
+    const all = (await agent.get('/admin/api/portfolio/board')).body.items;
+    expect(all.find((x) => x.ref === paper.slug)).toMatchObject({ kind: 'paper', shown: false, links: 1, through: [] });
+    await request(app).get('/admin/api/portfolio/board').expect(401);
+});

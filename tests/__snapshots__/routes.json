@@ -269,6 +269,7 @@
     "POST /admin/api/papers/:slug/publication/sync",
     "PUT /admin/api/papers/:slug/website",
     "POST /admin/api/papers/:slug/publication/use",
+    "GET /admin/api/portfolio/board",
     "GET /admin/api/portfolio/entries",
     "POST /admin/api/portfolio/entries",
     "GET /admin/api/portfolio/entries/:id",

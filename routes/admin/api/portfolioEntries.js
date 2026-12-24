@@ -1,4 +1,5 @@
 const entries = require('../../../services/portfolioEntries');
+const { board } = require('../../../services/portfolioBoard');
 const { adminHandler } = require('../../lib/handle');
 const { adminChanged } = require('../../lib/changed');
 const { removal } = require('../../lib/remove');
@@ -9,6 +10,9 @@ module.exports = (api) => {
     const handler = adminHandler(entries.EntryError, 'admin portfolio entries error:', { extra: true, async: true });
     const changed = adminChanged(entries.auditDetail);
     const base = '/portfolio/entries';
+
+    // The Portfolio page: projects, papers and entries together. Each is changed through its own routes.
+    api.get('/portfolio/board', handler((req, res, conn) => res.json(board(conn))));
 
     api.get(base, handler((req, res, conn) => res.json({ entries: entries.list(conn) })));
     api.post(base, handler((req, res, conn) => changed(req, res, conn, 'portfolio_entry_created', entries.create(conn, req.body, 'admin'), 201)));
