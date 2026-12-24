@@ -139,6 +139,10 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'wardrobe_proposal_filed': return [who, ' suggested a change to the wardrobe (proposal #', String(d.id ?? ''), ')'];
     case 'wardrobe_proposal_approved': return [who, ' approved wardrobe proposal #', String(d.id ?? '')];
     case 'wardrobe_proposal_rejected': return [who, ' rejected wardrobe proposal #', String(d.id ?? '')];
+    case 'portfolio_media_stored': return [who, ' stored a portfolio file'];
+    case 'portfolio_media_renamed': return [who, ' named a portfolio file'];
+    case 'portfolio_media_replaced': return [who, ` replaced a portfolio file${d.projects ? ` used by ${d.projects} project${d.projects === 1 ? '' : 's'}` : ''}`];
+    case 'portfolio_media_deleted': return [who, ' deleted an unused portfolio file'];
     case 'wardrobe_photo_stored': return [who, ' stored a photo for ', wardrobeItemRef(d)];
     case 'wardrobe_photo_removed': return [who, ' removed the photo of ', itemRef(d)];
     case 'paper_file_uploaded': return [who, ' uploaded ', d.path ? strong(d.path) : 'a file', ' to ', slugRef(d.slug)];

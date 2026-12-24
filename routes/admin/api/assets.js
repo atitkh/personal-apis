@@ -1,9 +1,11 @@
+const express = require('express');
 const assets = require('../../../services/assets');
+const media = require('../../../services/portfolioMedia');
 const { HubError } = require('../../../services/errors');
 const { adminHandler } = require('../../lib/handle');
 
 module.exports = (api) => {
-    // ---- stored files: one read-only list over every file store, behind the admin session guard in admin.js. ----
+    // ---- stored files: one list over every file store, and changes to portfolio media, behind the admin session guard in admin.js. ----
     const handler = adminHandler(HubError, 'admin assets error:', { extra: true });
     const asyncHandler = adminHandler(HubError, 'admin assets error:', { extra: true, async: true });
 
@@ -20,4 +22,13 @@ module.exports = (api) => {
         res.set({ 'Content-Type': mime, 'Cache-Control': 'private, max-age=86400' });
         return res.sendFile(file);
     }));
+
+    // Portfolio media. The file is the raw body.
+    const raw = express.raw({ type: () => true, limit: media.MAX_BYTES });
+    api.post('/assets/portfolio', raw, asyncHandler(async (req, res, conn) => {
+        res.status(201).json(await media.upload(conn, req.body, { title: req.query.title, actor: 'admin' }));
+    }));
+    api.put('/assets/portfolio/:name', raw, asyncHandler(async (req, res, conn) => { res.json(await media.replace(conn, req.params.name, req.body, 'admin')); }));
+    api.patch('/assets/portfolio/:name', handler((req, res, conn) => { res.json(media.rename(conn, req.params.name, (req.body || {}).title, 'admin')); }));
+    api.delete('/assets/file', handler((req, res, conn) => { res.json(assets.remove(conn, req.query.group, req.query.name, 'admin')); }));
 };

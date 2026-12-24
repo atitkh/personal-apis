@@ -57,3 +57,55 @@ test('a name never reaches outside its store', async () => {
     for (const q of [{ group: 'portfolio-img', name: '../atit.json' }, { group: 'portfolio-pdf', name: '../../portfolio.js' }, { group: 'portfolio', name: '../../hub.db' },
         { group: 'constructor', name: 'x' }, { group: 'portfolio-md', name: '15.md' }, {}, { group: ['portfolio-img'], name: ['a', 'b'] }]) expect((await get(q)).status).toBe(404);
 });
+
+describe('changing portfolio media', () => {
+    const H = { 'X-Requested-With': 'hub-admin', 'Content-Type': 'application/octet-stream' };
+    const send = (verb, url, body) => agent[verb](`/admin/api/assets${url}`).set(H).send(body);
+    const find = async (name) => (await agent.get('/admin/api/assets')).body.files.find((f) => f.name === name);
+    const projection = require('../services/portfolioProjection');
+    const real = projection.ATIT_JSON;
+    // rewriteAll writes the highlights file: these tests use a copy.
+    beforeAll(() => { projection.ATIT_JSON = path.join(root, 'atit.json'); fs.copyFileSync(real, projection.ATIT_JSON); });
+    afterAll(() => { projection.ATIT_JSON = real; });
+
+    test('upload, name, use, replace everywhere, then delete the old one', async () => {
+        const up = await send('post', '/portfolio?title=Poster%20draft', await png(33));
+        expect(up.status).toBe(201);
+        expect(await find(up.body.name)).toMatchObject({ title: 'Poster draft', access: 'hidden', unused: true, source: null });
+        expect((await send('post', '/portfolio?title=Other', await png(33))).body).toMatchObject({ name: up.body.name, existed: true });
+        expect((await agent.patch(`/admin/api/assets/portfolio/${up.body.name}`).set({ 'X-Requested-With': 'hub-admin' }).send({ title: 'Poster' })).body.title).toBe('Poster');
+        conn.prepare("UPDATE projects SET image = ?, page_md = ? WHERE slug = 'shown'").run(URL_OF(up.body.name), `![p](${URL_OF(up.body.name)})`);
+        const del = (name, group = 'portfolio') => agent.delete('/admin/api/assets/file').query({ group, name }).set({ 'X-Requested-With': 'hub-admin' });
+        expect((await del(up.body.name)).status).toBe(409);
+        const next = await send('put', `/portfolio/${up.body.name}`, await png(44));
+        expect(next.body).toMatchObject({ projects: 1, highlights: false });
+        const p = conn.prepare("SELECT image, page_md FROM projects WHERE slug = 'shown'").get();
+        expect(p).toEqual({ image: URL_OF(next.body.name), page_md: `![p](${URL_OF(next.body.name)})` });
+        expect(await find(next.body.name)).toMatchObject({ title: 'Poster', access: 'public' });
+        expect((await del(up.body.name)).status).toBe(200);
+        expect(await find(up.body.name)).toBeUndefined();
+        expect(media.pathFor(conn, up.body.name)).toBeNull();
+    });
+
+    test('a replaced highlight file changes only the highlight in atit.json', async () => {
+        const e = projection.build(conn).highlights.find((x) => /atit\/media\//.test(x.image));
+        const text = fs.readFileSync(projection.ATIT_JSON, 'utf8');
+        const links = require('../services/portfolioLinks');
+        const after = links.rewriteFile(conn, text, [[e.image, 'https://x.test/new.webp']]);
+        const was = JSON.parse(text).portfolio; const is = JSON.parse(after).portfolio;
+        expect(is.filter((x, i) => JSON.stringify(x) !== JSON.stringify(was[i])).map((x) => x.id)).toEqual([e.id]);
+    });
+
+    test('refuses junk, website files, other pages\' files and a missing session', async () => {
+        expect((await send('post', '/portfolio', Buffer.from('<html></html>'))).status).toBe(400);
+        expect((await send('post', '/portfolio', Buffer.from('%PDF-1.4 tiny'))).status).toBe(201);
+        const site = (await media.store(conn, await png(77), { sourceUrl: 'https://x.test/site.png', site: true })).name;
+        expect((await send('put', `/portfolio/${site}`, await png(78))).status).toBe(409);
+        const kill = (group, name) => agent.delete('/admin/api/assets/file').query({ group, name }).set({ 'X-Requested-With': 'hub-admin' });
+        expect((await kill('portfolio', site)).status).toBe(409);
+        const car = (await agent.get('/admin/api/assets')).body.files.find((f) => f.group === 'vehicle-photos');
+        expect((await kill(car.group, car.name)).status).toBe(400);
+        expect((await kill('portfolio-img', '../atit.json')).status).toBe(404);
+        expect((await request(app).post('/admin/api/assets/portfolio').set(H).send(await png(1))).status).toBe(401);
+    });
+});

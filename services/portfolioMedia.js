@@ -1,5 +1,5 @@
-// Media of the public portfolio: pictures and animations (kept as WebP), and the 3D gallery's files (.glb, .env, .dds), in
-// `portfolio/media` next to the database file. Naming, safe writing and backup copying are services/assetStore.js.
+// Media of the public portfolio: pictures and animations (kept as WebP), PDFs, and the 3D gallery's files (.glb, .env,
+// .dds), in `portfolio/media` next to the database file. Naming, safe writing and backup copying are services/assetStore.js.
 // PUBLIC: a file is served only when a published project or a highlight points at it, or the website itself uses it (site = 1).
 const sharp = require('sharp');
 const audit = require('./audit');
@@ -10,7 +10,7 @@ const projection = require('./portfolioProjection');
 
 const MAX_BYTES = 40 * 1024 * 1024;
 const MAX_SIDE = 1920;
-const TYPES = { webp: 'image/webp', glb: 'model/gltf-binary', env: 'application/octet-stream', dds: 'image/vnd.ms-dds' };
+const TYPES = { webp: 'image/webp', glb: 'model/gltf-binary', env: 'application/octet-stream', dds: 'image/vnd.ms-dds', pdf: 'application/pdf' };
 
 const bad = (status, code, message) => new HubError(status, code, message);
 const files = createStore({
@@ -24,11 +24,12 @@ async function prepare(buffer) {
     if (buffer.length > MAX_BYTES) throw bad(413, 'too_large', 'The file is larger than 40 MB.');
     const magic = buffer.toString('latin1', 0, 4);
     if (magic === 'glTF') { checkGlb(buffer); return { ext: 'glb', data: buffer, animated: false }; }
+    if (magic === '%PDF') return { ext: 'pdf', data: buffer, animated: false };
     if (magic === 'DDS ') return { ext: 'dds', data: buffer, animated: false };
     if (buffer.length > 8 && buffer.toString('hex', 0, 8) === '86168796f6d69636') return { ext: 'env', data: buffer, animated: false };
     let meta;
     try { meta = await sharp(buffer, { animated: true }).metadata(); } catch (e) { meta = null; }
-    if (!meta || !['png', 'jpeg', 'webp', 'gif'].includes(meta.format)) throw bad(400, 'bad_media', 'Only PNG, JPEG, WebP, GIF, GLB, .env and .dds files can be stored.');
+    if (!meta || !['png', 'jpeg', 'webp', 'gif'].includes(meta.format)) throw bad(400, 'bad_media', 'Only PNG, JPEG, WebP, GIF, PDF, GLB, .env and .dds files can be stored.');
     if ((meta.pages || 1) > 1) {
         // An animated WebP is already what we want. A GIF is re-encoded, all frames and timing kept.
         if (meta.format === 'webp') return { ext: 'webp', data: buffer, animated: true };
@@ -39,7 +40,7 @@ async function prepare(buffer) {
 }
 
 // Stores a file and remembers where it came from. The same address again replaces what it stood for.
-async function store(conn, buffer, { sourceUrl, site = false, actor } = {}) {
+async function store(conn, buffer, { sourceUrl, site = false, actor, title } = {}) {
     if (typeof sourceUrl !== 'string' || !sourceUrl) throw bad(400, 'bad_media', 'Say where the file came from.');
     files.folderOf(conn);
     const { ext, data } = await prepare(buffer);
@@ -53,6 +54,55 @@ async function store(conn, buffer, { sourceUrl, site = false, actor } = {}) {
     return { name, bytes: data.length };
 }
 
+const cleanTitle = (v) => (typeof v === 'string' ? v.replace(/[\0-\x1f\x7f]+/g, ' ').trim().slice(0, 120) : '') || null;
+
+// A file sent from the dashboard. The same file again is the same entry; a file already here keeps its name.
+async function upload(conn, buffer, { title, actor } = {}) {
+    files.folderOf(conn);
+    const { ext, data } = await prepare(buffer);
+    const name = files.put(conn, data, ext);
+    const known = conn.prepare('SELECT 1 FROM portfolio_media WHERE name = ? LIMIT 1').get(name);
+    if (!known) {
+        conn.prepare('INSERT INTO portfolio_media (source_url, name, bytes, source_bytes, site, created_at, title) VALUES (?, ?, ?, ?, 0, ?, ?)')
+            .run(`upload:${name}`, name, data.length, buffer.length, new Date().toISOString(), cleanTitle(title));
+        audit.record(conn, actor || 'system', 'portfolio_media_stored', { name, bytes: data.length });
+    }
+    return { name, bytes: data.length, existed: Boolean(known) };
+}
+
+const need = (conn, name) => {
+    const r = typeof name === 'string' ? conn.prepare('SELECT name, title, MAX(site) AS site FROM portfolio_media WHERE name = ?').get(name) : null;
+    if (!r || !r.name) throw bad(404, 'not_found', 'There is no such file.');
+    return r;
+};
+
+function rename(conn, name, title, actor) {
+    need(conn, name);
+    conn.prepare('UPDATE portfolio_media SET title = ? WHERE name = ?').run(cleanTitle(title), name);
+    audit.record(conn, actor || 'system', 'portfolio_media_renamed', { name });
+    return { name, title: cleanTitle(title) };
+}
+
+// Stores a new file and points everything that used the old one at it. The old file stays, unused, until it is deleted.
+async function replace(conn, name, buffer, actor) {
+    const old = need(conn, name);
+    if (old.site) throw bad(409, 'site_file', 'The website\'s own code asks for this file by name, so it is replaced together with a website change.');
+    const next = await upload(conn, buffer, { title: old.title, actor });
+    if (next.name === name) throw bad(409, 'same_file', 'That is the same file.');
+    const links = require('./portfolioLinks');
+    const done = links.rewriteAll(conn, [[links.BASE + name, links.BASE + next.name]], { actor, note: 'A portfolio file was replaced' });
+    audit.record(conn, actor || 'system', 'portfolio_media_replaced', { name, to: next.name, projects: done.projects });
+    return { ...next, ...done };
+}
+
+// Forgets a file and deletes it. The caller has checked that nothing uses it.
+function remove(conn, name, actor) {
+    if (need(conn, name).site) throw bad(409, 'in_use', 'The website itself uses this file.');
+    conn.prepare('DELETE FROM portfolio_media WHERE name = ?').run(name);
+    files.dropIfUnused(conn, name);
+    audit.record(conn, actor || 'system', 'portfolio_media_deleted', { name });
+}
+
 // { file, type } for a name the public may have, or null. Throws if the database cannot be read.
 function publicFile(name, conn = require('../db').get()) {
     const file = files.pathFor(conn, name);
@@ -62,4 +112,4 @@ function publicFile(name, conn = require('../db').get()) {
     return { file, type: TYPES[name.split('.')[1]] };
 }
 
-module.exports = { prepare, store, publicFile, pathFor: files.pathFor, mirrorTo: files.mirrorTo, MAX_BYTES };
+module.exports = { prepare, store, upload, rename, replace, remove, publicFile, pathFor: files.pathFor, mirrorTo: files.mirrorTo, MAX_BYTES };

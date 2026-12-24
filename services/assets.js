@@ -1,10 +1,12 @@
 // Every file the hub stores for its records, in one list for the dashboard: portfolio media, the older portfolio folders
-// (git-tracked pictures and PDFs), wardrobe photos, vehicle photos and vehicle 3D models. Reading only.
+// (git-tracked pictures and PDFs), wardrobe photos, vehicle photos and vehicle 3D models. Portfolio
+// media can be uploaded, named, replaced and deleted from there (services/portfolioMedia.js); deleting asks here first whether it is used.
 //   uses: the records that point at the file. unused: nothing does, and the website itself does not need it either.
 //   access: public (anyone with the link), hidden (portfolio file no published record uses: 404 outside), private (dashboard only).
 const fs = require('fs');
 const path = require('path');
 const sharp = require('sharp');
+const audit = require('./audit');
 const { HubError } = require('./errors');
 const projection = require('./portfolioProjection');
 const portfolioMedia = require('./portfolioMedia');
@@ -67,9 +69,9 @@ function list(conn) {
     const out = [];
     const uses = portfolioUses(conn);
     const media = new Map();
-    for (const m of conn.prepare('SELECT name, source_url, site, created_at FROM portfolio_media ORDER BY created_at DESC').all()) {
+    for (const m of conn.prepare('SELECT name, title, source_url, site, created_at FROM portfolio_media ORDER BY created_at DESC').all()) {
         const had = media.get(m.name);
-        media.set(m.name, { site: Boolean(m.site) || Boolean(had && had.site), added: m.created_at, source: new URL(m.source_url).hostname });
+        media.set(m.name, { site: Boolean(m.site) || Boolean(had && had.site), title: m.title || (had && had.title) || null, added: m.created_at, source: m.source_url.startsWith('upload:') ? null : new URL(m.source_url).hostname });
     }
     for (const [name, m] of media) {
         const file = portfolioMedia.pathFor(conn, name);
@@ -115,6 +117,20 @@ function open(conn, group, name) {
     return { file, mime: MIME[path.extname(file)] || 'application/octet-stream' };
 }
 
+// Deletes a file nothing uses: portfolio media, or one in the older folders (git still has that one).
+function remove(conn, group, name, actor) {
+    const { file } = open(conn, group, name);
+    if (group !== 'portfolio' && !group.startsWith('portfolio-')) throw new HubError(400, 'not_here', 'Change this one on its own page.');
+    const f = list(conn).find((x) => x.group === group && x.name === name);
+    if (!f || !f.unused) throw new HubError(409, 'in_use', 'Something still uses this file, so it was not deleted.');
+    if (group === 'portfolio') portfolioMedia.remove(conn, name, actor);
+    else {
+        fs.unlinkSync(file);
+        audit.record(conn, actor || 'system', 'portfolio_media_deleted', { name, folder: group.slice(10) });
+    }
+    return { deleted: true };
+}
+
 // A small still picture of a stored picture or animation (its first frame).
 async function thumb(conn, group, name) {
     const { file, mime } = open(conn, group, name);
@@ -122,4 +138,4 @@ async function thumb(conn, group, name) {
     return sharp(file).resize(360, 360, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 75 }).toBuffer();
 }
 
-module.exports = { list, open, thumb };
+module.exports = { list, open, thumb, remove };

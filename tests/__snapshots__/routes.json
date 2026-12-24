@@ -349,6 +349,10 @@
     "DELETE /admin/api/connectors/:id",
     "GET /admin/api/assets",
     "GET /admin/api/assets/file",
+    "POST /admin/api/assets/portfolio",
+    "PUT /admin/api/assets/portfolio/:name",
+    "PATCH /admin/api/assets/portfolio/:name",
+    "DELETE /admin/api/assets/file",
     "USE /admin/api/ fn"
   ],
   "hub": [
