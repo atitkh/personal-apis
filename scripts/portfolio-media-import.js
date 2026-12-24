@@ -32,7 +32,7 @@ function collect(conn, siteUrls = []) {
     for (const u of siteUrls) add(u, 'website code', true);
     add(FALLBACK_IMAGE, 'publication cards', true);
     const { highlights } = projection.build(conn);
-    for (const p of conn.prepare('SELECT id, public_id, title, image, video, links, extras, page_md FROM projects').all()) {
+    for (const p of conn.prepare('SELECT id, public_id, title, image, video, links, extras, page_md FROM projects UNION ALL SELECT id, public_id, title, image, video, links, extras, page_md FROM portfolio_entries').all()) {
         const who = `project ${p.public_id == null ? `(db ${p.id})` : p.public_id} ${p.title}`;
         add(p.image, `${who}: image`);
         add(p.video, `${who}: video`);
@@ -50,7 +50,7 @@ function collect(conn, siteUrls = []) {
 
 // Our own older files in use: address -> the file in the folder. Papers' files count: the publication cards ask for them by DOI.
 function collectOwn(conn) {
-    const texts = conn.prepare('SELECT image, video, links, extras, page_md FROM projects').all().flatMap((p) => Object.values(p));
+    const texts = conn.prepare('SELECT image, video, links, extras, page_md FROM projects UNION ALL SELECT image, video, links, extras, page_md FROM portfolio_entries').all().flatMap((p) => Object.values(p));
     for (const e of projection.build(conn).highlights) texts.push(JSON.stringify(e), projection.page(e.id, conn).text);
     const urls = new Set(texts.flatMap((t) => (typeof t === 'string' ? t.match(/https:\/\/api\.atitkharel\.com\.np\/portfolio\/atit\/(?:img|pdf|gif)\?id=[^\s"'<>)\\]+/g) || [] : [])));
     for (const [folder, ext] of [['img', '.png'], ['pdf', '.pdf']]) {

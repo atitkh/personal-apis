@@ -1,8 +1,10 @@
-// The public portfolio, generated: the base keys and the highlights (press, talks, events) come from atit.json, the
+// The public portfolio, generated: the base keys come from atit.json, press, talks and events from their own records
+// (services/portfolioEntries.js, read and served exactly like projects; "project" below means either), the
 // projects come from the projects domain, and only the PUBLISHED ones, in the legacy entry shape the site reads.
 //
 //   - A file entry whose id is the public_id of ANY project (published or not) is that project's stale copy and is never
-//     served: the db is the source of truth. The other file entries are highlights and are served as they are.
+//     served: the db is the source of truth. The other file entries are highlights (none once
+//     scripts/portfolio-entries-import.js has filed them) and are served as they are. The id of a deleted record stays taken.
 //   - Projects are written out by an allowlist serializer (public fields + extras); a db row is never serialized.
 //     extras._legacy (key order, int date) only shapes the output and is never written out.
 //   - PAPERS (services/papers.js) add publication cards: those the dashboard shows on the website, through the allowlist in
@@ -41,6 +43,7 @@ const useDb = (fn) => { conn = fn; };
 const MEDIA = 'https://api.atitkharel.com.np/portfolio/atit/media/';
 // The columns of papers the projection may read. Brief, next step, notes, status, venue and co-authors are not even selected.
 const PAPER_COLUMNS = 'id, public_id, show_on_website, title, doi, pub_authors, abstract, pub_venue, publisher, pages, pub_date, pub_type, pub_url, pub_image, pub_pdf, citation_count';
+const PAPER_CATEGORY = 'Research'; // every publication card is in it
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 // Papers with something public: [{ row, projects: published projects standing for it }].
@@ -78,7 +81,7 @@ function cardOf(row) {
         categories: [type, row.publisher].filter(Boolean),
         date: m ? `${MONTHS[Number(m) - 1]} ${d ? `${d}, ` : ''}${y}` : y,
         rawDate: y ? `${y}-${m || '01'}-${d || '01'}` : null,
-        mainCategory: ['Research'],
+        mainCategory: [PAPER_CATEGORY],
         publicationType: row.pub_type || 'publication',
         metadata: {
             fullTitle: row.title, doi: row.doi, abstract, journal: row.pub_venue, authors: row.pub_authors,
@@ -88,7 +91,7 @@ function cardOf(row) {
 }
 
 function rows(db) {
-    return db.prepare(`SELECT ${COLUMNS} FROM projects WHERE public_id IS NOT NULL`).all();
+    return db.prepare(`SELECT ${COLUMNS} FROM projects WHERE public_id IS NOT NULL UNION ALL SELECT ${COLUMNS} FROM portfolio_entries WHERE public_id IS NOT NULL`).all();
 }
 
 // One published project -> the legacy entry. Only the fields named here can ever reach the public site.
@@ -138,7 +141,7 @@ function highlightsOf(db) {
 function build(db) {
     const file = readJson(ATIT_JSON);
     const list = rows(db);
-    const owned = new Set(list.map((r) => String(r.public_id)));
+    const owned = new Set([...list, ...db.prepare('SELECT public_id FROM portfolio_retired_ids').all()].map((r) => String(r.public_id)));
     const highlights = (Array.isArray(file.portfolio) ? file.portfolio : []).filter((e) => !owned.has(String(e && e.id)));
     const projects = list.filter((r) => r.published === 1).map(entryOf);
     const papers = publicPapers(db);
@@ -204,7 +207,7 @@ function projectById(db, id) {
     const s = String(id == null ? '' : id);
     // Only the canonical form (15, not 015): any other spelling is not a project id and keeps the file behaviour.
     if (!/^\d+$/.test(s) || String(Number(s)) !== s) return null;
-    return db.prepare('SELECT public_id, published, page_md FROM projects WHERE public_id = ?').get(Number(s)) || null;
+    return db.prepare('SELECT public_id, published, page_md FROM projects WHERE public_id = @id UNION ALL SELECT public_id, published, page_md FROM portfolio_entries WHERE public_id = @id').get({ id: Number(s) }) || null;
 }
 
 // The detail page for a public id: { owner: 'project'|'file', text } (text null = no page / not public).
@@ -278,4 +281,4 @@ function mediaIsPublic(name, db = conn()) {
     return highlights.some((e) => points(JSON.stringify(e)) || points(page(e.id, db).text));
 }
 
-module.exports = { full, publications, coveredBy, publicPaperIds, mediaIsPublic, refsIn, hiddenAssets, atit, entries, page, assetHidden, entryOf, build, highlightsOf, publicCategories, useDb, ATIT_JSON, ATIT_DIR, MD_DIR };
+module.exports = { PAPER_CATEGORY, full, publications, coveredBy, publicPaperIds, mediaIsPublic, refsIn, hiddenAssets, atit, entries, page, assetHidden, entryOf, build, highlightsOf, publicCategories, useDb, ATIT_JSON, ATIT_DIR, MD_DIR };

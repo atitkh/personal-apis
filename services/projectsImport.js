@@ -89,4 +89,4 @@ function importPortfolio(db, { file = projects.ATIT_JSON, mdDir, dryRun = false,
 const auditDetail = (r) => ({ dry_run: r.dry_run, entries: r.entries, imported: r.imported, skipped_highlights: r.skipped_highlights,
     already_present: r.already_present, invalid: r.invalid, slug_dedupes: r.slug_dedupes });
 
-module.exports = { importPortfolio, auditDetail, HIGHLIGHT_CATEGORIES };
+module.exports = { fieldsOf, readMd, importPortfolio, auditDetail, HIGHLIGHT_CATEGORIES };

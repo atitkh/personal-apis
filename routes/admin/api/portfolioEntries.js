@@ -1,0 +1,28 @@
+const entries = require('../../../services/portfolioEntries');
+const { adminHandler } = require('../../lib/handle');
+const { adminChanged } = require('../../lib/changed');
+const { removal } = require('../../lib/remove');
+
+module.exports = (api) => {
+    // ---- portfolio entries that are neither a project nor a paper (press, talks, events). Works while the domain is switched off. Audit rows
+    // carry ids and field names, never titles or text. ----
+    const handler = adminHandler(entries.EntryError, 'admin portfolio entries error:', { extra: true, async: true });
+    const changed = adminChanged(entries.auditDetail);
+    const base = '/portfolio/entries';
+
+    api.get(base, handler((req, res, conn) => res.json({ entries: entries.list(conn) })));
+    api.post(base, handler((req, res, conn) => changed(req, res, conn, 'portfolio_entry_created', entries.create(conn, req.body, 'admin'), 201)));
+    api.get(`${base}/:id`, handler((req, res, conn) => {
+        res.json(req.query.rev ? entries.revision(conn, req.params.id, req.query.rev) : entries.get(conn, req.params.id));
+    }));
+    api.patch(`${base}/:id`, handler((req, res, conn) => changed(req, res, conn, 'portfolio_entry_updated', entries.update(conn, req.params.id, req.body, 'admin'))));
+    // The "Show on website" switch: body { show: true | false }.
+    api.put(`${base}/:id/website`, handler((req, res, conn) => changed(req, res, conn, 'portfolio_entry_updated', entries.setShown(conn, req.params.id, (req.body || {}).show, 'admin'))));
+    api.post(`${base}/:id/restore`, handler((req, res, conn) => changed(req, res, conn, 'portfolio_entry_restored', entries.restore(conn, req.params.id, (req.body || {}).rev, 'admin'))));
+    api.get(`${base}/:id/delete-preview`, handler((req, res, conn) => res.json(entries.removalPreview(conn, req.params.id))));
+    api.delete(`${base}/:id`, handler((req, res, conn) => removal(req, res, conn, 'portfolio_entry_deleted', {
+        plan: () => entries.removalPreview(conn, req.params.id),
+        run: () => entries.remove(conn, req.params.id, req.body),
+        detail: entries.removedAuditDetail,
+    })));
+};
