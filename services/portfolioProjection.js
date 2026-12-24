@@ -1,13 +1,17 @@
-// The public portfolio, generated: the base keys and the highlights (press, talks, events) come from atit.json, the
+// The public portfolio, generated: the base keys come from atit.json, press, talks and events from their own records
+// (services/portfolioEntries.js, read and served exactly like projects; "project" below means either), the
 // projects come from the projects domain, and only the PUBLISHED ones, in the legacy entry shape the site reads.
 //
 //   - A file entry whose id is the public_id of ANY project (published or not) is that project's stale copy and is never
-//     served: the db is the source of truth. The other file entries are highlights and are served as they are.
+//     served: the db is the source of truth. The other file entries are highlights (none once
+//     scripts/portfolio-entries-import.js has filed them) and are served as they are. The id of a deleted record stays taken.
 //   - Projects are written out by an allowlist serializer (public fields + extras); a db row is never serialized.
 //     extras._legacy (key order, int date) only shapes the output and is never written out.
 //   - PAPERS (services/papers.js) add publication cards: those the dashboard shows on the website, through the allowlist in
 //     cardOf. A paper that a published project stands for (the same DOI, or shown and linked to it) gets no second card: the
 //     project's card carries its citation count. /atit has no paper cards; full() adds them.
+//   - AWARDS (services/awards.js) that are shown come as `awards` in full(), through the allowlist in awardsOf. A shown award with a place
+//     puts the winner badge (`win`) on the card it is linked to; it replaces a `win` kept in the record's own extras.
 //   - Nothing is cached here (the file is cached by mtime in freshJson): a publish, unpublish or edit shows on the next request.
 //   - main_categories (the site's filter bar) is generated: 'All' first, then the catalog's categories (services/projectCategories.js,
 //     in catalog order) that at least one PUBLISHED project or one highlight uses. A category only unpublished projects use is not
@@ -41,6 +45,7 @@ const useDb = (fn) => { conn = fn; };
 const MEDIA = 'https://api.atitkharel.com.np/portfolio/atit/media/';
 // The columns of papers the projection may read. Brief, next step, notes, status, venue and co-authors are not even selected.
 const PAPER_COLUMNS = 'id, public_id, show_on_website, title, doi, pub_authors, abstract, pub_venue, publisher, pages, pub_date, pub_type, pub_url, pub_image, pub_pdf, citation_count';
+const PAPER_CATEGORY = 'Research'; // every publication card is in it
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 // Papers with something public: [{ row, projects: published projects standing for it }].
@@ -78,7 +83,7 @@ function cardOf(row) {
         categories: [type, row.publisher].filter(Boolean),
         date: m ? `${MONTHS[Number(m) - 1]} ${d ? `${d}, ` : ''}${y}` : y,
         rawDate: y ? `${y}-${m || '01'}-${d || '01'}` : null,
-        mainCategory: ['Research'],
+        mainCategory: [PAPER_CATEGORY],
         publicationType: row.pub_type || 'publication',
         metadata: {
             fullTitle: row.title, doi: row.doi, abstract, journal: row.pub_venue, authors: row.pub_authors,
@@ -87,12 +92,35 @@ function cardOf(row) {
     };
 }
 
+/* ---------- awards ---------- */
+
+// `on` is the public id of the card an award belongs to: for a paper that a published project stands for, that project's card.
+function shownAwards(db, papers) {
+    const through = new Map(papers.filter((p) => p.projects.length).map((p) => [p.row.id, p.projects[0].public_id]));
+    return db.prepare('SELECT title, year, issuer, kind, place, description, link_kind, link_id, file FROM awards WHERE published = 1 ORDER BY year DESC, id').all()
+        .map((a) => ({ ...a, on: (a.link_kind === 'paper' && through.get(a.link_id)) || (require('./awards').target(db, a.link_kind, a.link_id) || {}).public_id }));
+}
+
+// Public id -> badge. The best place wins when a card has several.
+function badges(awards) {
+    const out = new Map();
+    for (const a of [...awards].sort((x, y) => (x.place || 9) - (y.place || 9))) {
+        if (a.place && a.on != null && !out.has(a.on)) out.set(a.on, { [a.kind === 'hackathon' ? 'hackathon' : 'category']: a.kind === 'hackathon' ? `${a.title} ${a.year}` : a.title, position: a.place - 1 });
+    }
+    return out;
+}
+
+// `entry` is the card an award belongs to, only when that card is on the website: a hidden record is not hinted at.
+const awardsOf = (awards, onSite) => awards.map((a) => ({
+    title: a.title, year: a.year, issuer: a.issuer, kind: a.kind, place: a.place, description: a.description, file: a.file ? MEDIA + a.file : null, entry: onSite.has(a.on) ? a.on : null,
+}));
+
 function rows(db) {
-    return db.prepare(`SELECT ${COLUMNS} FROM projects WHERE public_id IS NOT NULL`).all();
+    return db.prepare(`SELECT ${COLUMNS} FROM projects WHERE public_id IS NOT NULL UNION ALL SELECT ${COLUMNS} FROM portfolio_entries WHERE public_id IS NOT NULL`).all();
 }
 
 // One published project -> the legacy entry. Only the fields named here can ever reach the public site.
-function entryOf(row) {
+function entryOf(row, win) {
     const all = plainObject(parse(row.extras, {}));
     const legacy = plainObject(all._legacy);
     const extras = {};
@@ -114,6 +142,7 @@ function entryOf(row) {
     // with a page gets true, including an imported one whose page was written later. No page, no `more`.
     if (hasPage(row)) values.more = 'more' in all ? all.more : true;
     Object.assign(values, extras);
+    if (win) values.win = win;
     const order = Array.isArray(legacy.key_order) ? legacy.key_order.map(String) : DEFAULT_ORDER;
     const out = {};
     for (const k of order) if (values[k] !== undefined && !(k in out)) out[k] = values[k];
@@ -138,11 +167,13 @@ function highlightsOf(db) {
 function build(db) {
     const file = readJson(ATIT_JSON);
     const list = rows(db);
-    const owned = new Set(list.map((r) => String(r.public_id)));
+    const owned = new Set([...list, ...db.prepare('SELECT public_id FROM portfolio_retired_ids').all()].map((r) => String(r.public_id)));
     const highlights = (Array.isArray(file.portfolio) ? file.portfolio : []).filter((e) => !owned.has(String(e && e.id)));
-    const projects = list.filter((r) => r.published === 1).map(entryOf);
     const papers = publicPapers(db);
-    const cards = papers.filter((p) => p.row.show_on_website && !p.projects.length).map((p) => cardOf(p.row));
+    const awards = shownAwards(db, papers);
+    const won = badges(awards);
+    const projects = list.filter((r) => r.published === 1).map((r) => entryOf(r, won.get(r.public_id)));
+    const cards = papers.filter((p) => p.row.show_on_website && !p.projects.length).map((p) => ({ ...cardOf(p.row), ...(won.has(p.row.public_id) ? { win: won.get(p.row.public_id) } : {}) }));
     for (const { row, projects: by } of papers) {
         if (row.citation_count == null) continue;
         for (const p of by) {
@@ -159,7 +190,7 @@ function build(db) {
     const out = {};
     for (const k of Object.keys(file)) out[k] = k === 'portfolio' ? portfolio : base[k];
     if (!('portfolio' in out)) out.portfolio = portfolio;
-    return { data: out, owned, rows: list, highlights, cards };
+    return { data: out, owned, rows: list, highlights, cards, awards: awardsOf(awards, new Set([...portfolio, ...cards].map((e) => e.id))) };
 }
 
 let lastError = null;
@@ -186,12 +217,13 @@ function full(db) {
     try {
         const r = build(db || conn());
         lastError = null;
-        return { ...r.data, portfolio: [...r.data.portfolio, ...r.cards] };
+        return { ...r.data, portfolio: [...r.data.portfolio, ...r.cards], awards: r.awards };
     } catch (err) {
         return fallback(err);
     }
 }
 const publications = (db = conn()) => build(db).cards;
+const publicAwards = (db = conn()) => build(db).awards;
 
 // The public entries (what /portfolio/atit lists).
 const entries = (db) => {
@@ -204,14 +236,20 @@ function projectById(db, id) {
     const s = String(id == null ? '' : id);
     // Only the canonical form (15, not 015): any other spelling is not a project id and keeps the file behaviour.
     if (!/^\d+$/.test(s) || String(Number(s)) !== s) return null;
-    return db.prepare('SELECT public_id, published, page_md FROM projects WHERE public_id = ?').get(Number(s)) || null;
+    return db.prepare('SELECT public_id, published, page_md FROM projects WHERE public_id = @id UNION ALL SELECT public_id, published, page_md FROM portfolio_entries WHERE public_id = @id').get({ id: Number(s) }) || null;
 }
+
+const retired = (db, id) => /^\d+$/.test(String(id)) && Boolean(db.prepare('SELECT 1 FROM portfolio_retired_ids WHERE public_id = ?').get(Number(id)));
 
 // The detail page for a public id: { owner: 'project'|'file', text } (text null = no page / not public).
 // A project's page comes from the db (published only); an id no project has keeps the md file. Db failure -> the file.
 function page(id, db) {
     let p = null;
     try { p = projectById(db || conn(), id); } catch (err) { fallback(err); p = null; }
+    // The md file of a deleted record is as gone as the record.
+    if (!p) {
+        try { if (retired(db || conn(), id)) return { owner: 'project', text: null }; } catch (err) { fallback(err); }
+    }
     // An empty page ('' from an empty md file) is still a page, as the file was.
     if (p) return { owner: 'project', text: p.published === 1 && typeof p.page_md === 'string' ? p.page_md : null };
     const file = path.join(MD_DIR, `${id}.md`);
@@ -268,14 +306,15 @@ function assetHidden(kind, name, db) {
 // References to stored media (services/portfolioMedia.js): /portfolio/atit/media/NAME.
 const REF_MEDIA = /\/portfolio\/atit\/media\/([a-f0-9]{16}\.[a-z0-9]+)/g;
 
-// True when a published project, a public paper or a highlight (its entry or its md page) points at this stored file. Unlike the older
+// True when a published project, a public paper or a highlight (its entry or its md page) or award points at this stored file. Unlike the older
 // folders, a file nothing public points at is not public. Throws if the db cannot be read: the caller decides.
 function mediaIsPublic(name, db = conn()) {
     const { rows: list, highlights } = build(db);
     const points = (v) => typeof v === 'string' && [...v.matchAll(REF_MEDIA)].some((m) => m[1] === name);
     if (list.some((r) => r.published === 1 && [r.image, r.video, r.links, r.page_md, r.extras].some(points))) return true;
+    if (db.prepare('SELECT 1 FROM awards WHERE published = 1 AND file = ? LIMIT 1').get(name)) return true;
     if (publicPapers(db).some((p) => paperFiles(p.row).includes(name))) return true;
     return highlights.some((e) => points(JSON.stringify(e)) || points(page(e.id, db).text));
 }
 
-module.exports = { full, publications, coveredBy, publicPaperIds, mediaIsPublic, refsIn, hiddenAssets, atit, entries, page, assetHidden, entryOf, build, highlightsOf, publicCategories, useDb, ATIT_JSON, ATIT_DIR, MD_DIR };
+module.exports = { publicAwards, MEDIA, PAPER_CATEGORY, full, publications, coveredBy, publicPaperIds, mediaIsPublic, refsIn, hiddenAssets, atit, entries, page, assetHidden, entryOf, build, highlightsOf, publicCategories, useDb, ATIT_JSON, ATIT_DIR, MD_DIR };

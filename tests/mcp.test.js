@@ -136,7 +136,7 @@ describe('mcp: which tools a key sees', () => {
 
     test('portfolio is read-only', async () => {
         domains.setMcpMode(db.get(), 'portfolio', 'write', 'test');
-        expect(await actionsOf('everything', 'portfolio')).toEqual(['get', 'list']);
+        expect(await actionsOf('everything', 'portfolio')).toEqual(['awards', 'get', 'list']);
     });
 
     test('mcp_mode rejects unknown values and domains.list reports it', () => {

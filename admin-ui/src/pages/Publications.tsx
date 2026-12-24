@@ -176,7 +176,7 @@ export function BibButton({ slug }: { slug?: string }) {
 interface StoredFile { group: string; name: string; type: string; title: string | null; uses: { title: string }[] }
 
 // Picks a stored portfolio file, or uploads one and picks it.
-function FilePick({ label, kind, value, onPick }: { label: string; kind: 'picture' | 'pdf'; value: string | null; onPick: (name: string | null) => Promise<unknown> }) {
+export function FilePick({ label, kind, value, onPick }: { label: string; kind: 'picture' | 'pdf' | 'any'; value: string | null; onPick: (name: string | null) => Promise<unknown> }) {
   const client = useQueryClient();
   const files = useQuery({ queryKey: ['assets'], queryFn: () => api<{ files: StoredFile[] }>('/assets') });
   const [busy, setBusy] = useState(false);
@@ -189,19 +189,20 @@ function FilePick({ label, kind, value, onPick }: { label: string; kind: 'pictur
     if (!f) return;
     // Refused here, before it is stored: the picker's file filter can be switched off by the user.
     const pdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
-    if (pdf !== (kind === 'pdf') || (kind === 'picture' && !f.type.startsWith('image/'))) return toast(kind === 'pdf' ? 'That is not a PDF.' : 'That is not a picture.', 'red');
+    const picture = !pdf && f.type.startsWith('image/');
+    if (!((pdf && kind !== 'picture') || (picture && kind !== 'pdf'))) return toast(`That is not a ${kind === 'pdf' ? 'PDF' : kind === 'picture' ? 'picture' : 'picture or a PDF'}.`, 'red');
     pick(async () => {
       const r = await api<{ name: string }>('/assets/portfolio', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
       return r.name;
     });
   };
-  const fits = (f: StoredFile) => f.group === 'portfolio' && (kind === 'pdf' ? f.type === 'pdf' : f.type === 'picture' || f.type === 'animation');
+  const fits = (f: StoredFile) => f.group === 'portfolio' && ((kind !== 'picture' && f.type === 'pdf') || (kind !== 'pdf' && (f.type === 'picture' || f.type === 'animation')));
   const data = (files.data?.files ?? []).filter(fits).map((f) => ({ value: f.name, label: `${f.title ?? f.uses[0]?.title ?? 'Not used'} (${f.name.slice(0, 6)})` }));
   return (
     <Group gap="xs" align="flex-end">
       <Select size="xs" style={{ flex: '1 1 200px' }} label={label} placeholder="None" searchable clearable disabled={busy} value={value} data={data} nothingFoundMessage="No such file"
         onChange={(v) => { if (v !== value) pick(async () => v); }} />
-      <FileButton onChange={upload} accept={kind === 'pdf' ? '.pdf' : '.png,.jpg,.jpeg,.webp,.gif'}>{(props) => <Button {...props} size="xs" variant="default" loading={busy}>Upload</Button>}</FileButton>
+      <FileButton onChange={upload} accept={[kind !== 'picture' && '.pdf', kind !== 'pdf' && '.png,.jpg,.jpeg,.webp,.gif'].filter(Boolean).join(',')}>{(props) => <Button {...props} size="xs" variant="default" loading={busy}>Upload</Button>}</FileButton>
     </Group>
   );
 }

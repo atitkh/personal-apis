@@ -1,6 +1,6 @@
 // Media of the public portfolio: pictures and animations (kept as WebP), PDFs, and the 3D gallery's files (.glb, .env,
 // .dds), in `portfolio/media` next to the database file. Naming, safe writing and backup copying are services/assetStore.js.
-// PUBLIC: a file is served only when a published project, a paper on the website or a highlight points at it, or the website itself uses it (site = 1).
+// PUBLIC: a file is served only when a published project, a paper or award on the website or a highlight points at it, or the website itself uses it (site = 1).
 const sharp = require('sharp');
 const audit = require('./audit');
 const { HubError } = require('./errors');
@@ -90,6 +90,7 @@ async function replace(conn, name, buffer, actor) {
     // Checked before anything is stored, so a refused file leaves nothing behind.
     const prepared = await prepare(buffer);
     if (prepared.ext !== name.split('.')[1] && conn.prepare('SELECT 1 FROM papers WHERE pub_image = ? OR pub_pdf = ? LIMIT 1').get(name, name)) throw bad(409, 'other_kind', 'A paper uses this file, so the new one must be of the same kind.');
+    if (!['webp', 'pdf'].includes(prepared.ext) && conn.prepare('SELECT 1 FROM awards WHERE file = ? LIMIT 1').get(name)) throw bad(409, 'other_kind', 'An award uses this file, so the new one must be a picture or a PDF.');
     const next = await upload(conn, buffer, { title: old.title, actor, prepared });
     if (next.name === name) throw bad(409, 'same_file', 'That is the same file.');
     const links = require('./portfolioLinks');
@@ -98,6 +99,8 @@ async function replace(conn, name, buffer, actor) {
     for (const p of conn.prepare('SELECT slug, pub_image, pub_pdf FROM papers WHERE pub_image = ? OR pub_pdf = ?').all(name, name)) {
         papers.update(conn, p.slug, { ...(p.pub_image === name ? { pub_image: next.name } : { pub_pdf: next.name }), note: 'A portfolio file was replaced' }, actor, { admin: true });
     }
+    const awards = require('./awards');
+    for (const a of conn.prepare('SELECT id FROM awards WHERE file = ?').all(name)) awards.update(conn, a.id, { file: next.name, note: 'A portfolio file was replaced' }, actor);
     // Old addresses follow the new file; the old file keeps an entry of its own so it can still be deleted.
     conn.transaction(() => {
         conn.prepare('UPDATE portfolio_media SET name = ? WHERE name = ? AND source_url LIKE ?').run(next.name, name, `${OLD}%`);

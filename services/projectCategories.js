@@ -3,10 +3,10 @@
 //
 //   name       unique without regard to case, 1 to 40 characters, never 'All' (the site's synthetic first entry).
 //   sort       order of the list; the public bar follows it.
-//   file_owned 1 for the categories entries kept in atit.json use (press, talks, events, publications): they cannot be renamed
-//              or deleted here, because the file would keep the old name.
-// Renaming cascades to every project's `categories` (a new revision per project that held it). Deleting is refused while a
-// project uses the category or it is file_owned. Writes are the dashboard's; REST and MCP only read the catalog.
+//   file_owned 1 for the categories that entries kept in atit.json, or the publication cards, use: they cannot be renamed or deleted here,
+//              because those would keep the old name. Once the entries are records (services/portfolioEntries.js) theirs are free.
+// Renaming cascades to the `categories` of every project and portfolio entry (a new revision each). Deleting is refused while one
+// uses the category or it is file_owned. Writes are the dashboard's; REST and MCP only read the catalog.
 // Category names are public text: audit rows may carry them.
 const { HubError } = require('./errors');
 const { commitRevision } = require('./lib/revisions');
@@ -28,12 +28,21 @@ const parse = (v) => { try { const x = JSON.parse(v); return Array.isArray(x) ? 
 const norm = (s) => String(s == null ? '' : s).normalize('NFKC').replace(/\s+/g, ' ').trim();
 const lc = (s) => norm(s).toLowerCase();
 const stamp = () => new Date().toISOString();
+const shownEntries = (db) => db.prepare('SELECT id, title, published, categories FROM portfolio_entries').all();
+
+// Why a category cannot be renamed or deleted here: something uses its name that a change would not reach. Null when nothing does.
+function lockOf(db, row) {
+    if (row.name === require('./portfolioProjection').PAPER_CATEGORY) return { why: 'is the category of every publication card', highlights: [] };
+    const hi = row.file_owned ? highlights(db).filter((e) => e.categories.includes(row.name)) : [];
+    return hi.length ? { why: `is used by entries kept in the portfolio file (${hi.map((e) => e.title).slice(0, 8).join(', ')})`, highlights: hi.map((e) => ({ id: e.id, title: e.title })) } : null;
+}
 
 // The catalog in order: [{ id, name, sort, file_owned }].
 function all(db) {
-    return db.prepare('SELECT id, name, sort, file_owned FROM project_categories ORDER BY sort, id').all().map((r) => ({ ...r, file_owned: r.file_owned ? 1 : 0 }));
+    return db.prepare('SELECT id, name, sort, file_owned FROM project_categories ORDER BY sort, id').all().map((r) => ({ ...r, file_owned: lockOf(db, r) ? 1 : 0 }));
 }
-const names = (db) => all(db).map((c) => c.name);
+// Straight from the table: the projection asks for the names while it is being built, and `all` asks the projection.
+const names = (db) => db.prepare('SELECT name FROM project_categories ORDER BY sort, id').all().map((r) => r.name);
 
 function cleanName(v) {
     if (typeof v !== 'string') throw bad('bad_name', 'name is required (text, 1 to 40 characters).', 400, { field: 'name' });
@@ -78,7 +87,7 @@ function highlights(db) {
 // The catalog with counts: projects (any status), published projects, file highlights, and which file_owned ones are in use.
 function list(db) {
     const rows = db.prepare('SELECT slug, title, published, categories FROM projects').all();
-    const hi = highlights(db);
+    const hi = [...highlights(db), ...shownEntries(db).filter((e) => e.published === 1).map((e) => ({ categories: parse(e.categories) }))];
     const cats = all(db).map((c) => {
         const used = rows.filter((r) => parse(r.categories).includes(c.name));
         return {
@@ -127,13 +136,15 @@ function rename(db, ref, input, actor) {
     return db.transaction(() => {
         const row = need(db, ref);
         if (row.name === name) return { status: 'unchanged', id: row.id, name };
-        if (row.file_owned) {
-            const hi = highlights(db).filter((e) => e.categories.includes(row.name));
-            throw bad('file_owned', `${row.name} is used by entries kept in the portfolio file${hi.length ? ` (${hi.map((e) => e.title).slice(0, 8).join(', ')})` : ''}: the file would keep the old name, so it cannot be renamed here.`, 409, { highlights: hi.map((e) => ({ id: e.id, title: e.title })) });
-        }
+        const lock = lockOf(db, row);
+        if (lock) throw bad('file_owned', `${row.name} ${lock.why}: it would keep the old name, so it cannot be renamed here.`, 409, { highlights: lock.highlights });
         const other = canonical(db, name);
         if (other && other.toLowerCase() !== row.name.toLowerCase()) throw bad('exists', `There is already a category called ${other}.`, 409, { field: 'name' });
         const touched = [];
+        for (const e of shownEntries(db)) {
+            const cats = parse(e.categories);
+            if (cats.includes(row.name)) require('./portfolioEntries').renameCategory(db, e.id, [...new Set(cats.map((c) => (c === row.name ? name : c)))], actor, `Category ${row.name} renamed to ${name}`);
+        }
         for (const p of db.prepare('SELECT id, categories FROM projects').all()) {
             const cats = parse(p.categories);
             if (!cats.includes(row.name)) continue;
@@ -177,10 +188,10 @@ function reorder(db, input) {
 function remove(db, ref) {
     return db.transaction(() => {
         const row = need(db, ref);
-        if (row.file_owned) {
-            const hi = highlights(db).filter((e) => e.categories.includes(row.name));
-            throw bad('file_owned', `${row.name} is used by entries kept in the portfolio file: it cannot be deleted here.`, 409, { highlights: hi.map((e) => ({ id: e.id, title: e.title })) });
-        }
+        const lock = lockOf(db, row);
+        if (lock) throw bad('file_owned', `${row.name} ${lock.why}: it cannot be deleted here.`, 409, { highlights: lock.highlights });
+        const inUse = shownEntries(db).filter((e) => parse(e.categories).includes(row.name));
+        if (inUse.length) throw bad('in_use', `${row.name} is used by ${inUse.length} portfolio entr${inUse.length === 1 ? 'y' : 'ies'} (${inUse.slice(0, 6).map((e) => e.title).join(', ')}${inUse.length > 6 ? ', ...' : ''}). Take it off those first.`, 409);
         const used = users(db, row.name);
         if (used.length) {
             throw bad('in_use', `${row.name} is used by ${used.length} project${used.length === 1 ? '' : 's'} (${used.slice(0, 6).map((u) => u.title).join(', ')}${used.length > 6 ? ', ...' : ''}). Take it off those projects first.`, 409, { projects: used });
