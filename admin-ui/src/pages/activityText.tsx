@@ -153,6 +153,9 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'paper_file_restored': return [who, ' restored ', d.path ? strong(d.path) : 'a file', ' in ', slugRef(d.slug)];
     case 'paper_created': return [who, ' added the paper ', paper(d)];
     case 'paper_updated': return [who, ' changed ', paper(d), d.fields && d.fields.length ? `: ${d.fields.join(', ')}` : ''];
+    case 'publications_synced': return [who, ` synced the publications of ${d.papers} paper${d.papers === 1 ? '' : 's'}${d.filled ? `, filled ${d.filled}` : ''}`];
+    case 'publication_approved': return [who, d.created ? ' added a paper from ORCID' : ' linked a paper to its ORCID work'];
+    case 'publication_dismissed': return [who, ' dismissed a suggested publication'];
     case 'paper_logged': return [who, ' added a ', d.type || 'note', ' to the log of ', paper(d)];
     case 'paper_restored': return [who, ' restored an earlier version of a paper'];
     case 'paper_deleted': return [who, ' deleted a paper record (the files stay in git)'];

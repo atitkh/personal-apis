@@ -270,7 +270,7 @@ function brief(db, row) {
     const f = editable(row, db);
     return {
         slug: row.slug, title: f.title, aliases: f.aliases, status: f.status, venue: f.venue, deadline: f.deadline, days_left: daysLeft(f.deadline), tags: f.tags,
-        co_authors: f.co_authors.length, projects: f.projects, next_step: f.next_step, updated_at: row.updated_at,
+        co_authors: f.co_authors.length, projects: f.projects, next_step: f.next_step, doi: f.doi, citation_count: row.citation_count == null ? null : row.citation_count, updated_at: row.updated_at,
     };
 }
 

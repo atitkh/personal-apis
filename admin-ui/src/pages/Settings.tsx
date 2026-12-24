@@ -6,6 +6,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { Actions, PageHeader, SectionCard } from '../components/ui';
 import { Backups, bytes, everyWords } from './SettingsBackups';
+import { SettingsPublications } from './SettingsPublications';
 import { SettingsTailscale } from './SettingsTailscale';
 import { About, Account, Appearance, Shortcuts } from './SettingsMisc';
 import { SettingsSearch } from './SettingsSearch';
@@ -31,6 +32,7 @@ const SECTIONS = [
   { id: 'gitea', label: 'Gitea' },
   { id: 'backups', label: 'Backups' },
   { id: 'papers', label: 'Papers' },
+  { id: 'publications', label: 'Publications' },
   { id: 'tailscale', label: 'Tailscale' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'account', label: 'Account' },
@@ -50,7 +52,7 @@ export function useSave(done: string) {
     setError(null);
     try {
       await api('/settings', { method: 'PUT', body: JSON.stringify(body) });
-      await Promise.all(['settings', 'backups', 'tailscale'].map((k) => client.invalidateQueries({ queryKey: [k] })));
+      await Promise.all(['settings', 'backups', 'tailscale', 'papers'].map((k) => client.invalidateQueries({ queryKey: [k] })));
       notifications.show({ color: 'green', message: done });
       return true;
     } catch (e) {
@@ -235,6 +237,7 @@ export function Settings() {
   else if (active === 'webhooks') body = <SettingsWebhooks />;
   else if (active === 'shortcuts') body = <Shortcuts />;
   else if (active === 'about') body = <About />;
+  else if (active === 'publications') body = <SettingsPublications />;
   else if (settings.isLoading) body = <Skeleton h={300} />;
   else if (!settings.data) body = <Alert color="red">{settings.error?.message ?? 'Could not load the settings.'}</Alert>;
   else if (active === 'timezone') body = <TimeZone data={settings.data} />;
