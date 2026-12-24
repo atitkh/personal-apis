@@ -23,6 +23,17 @@ const nameOf = (folder, file, ext) => path.relative(path.join(__dirname, 'atit',
 // An asset that only unpublished projects point at does not exist for the public.
 const hidden = (kind, folder, file, ext) => projection.assetHidden(kind, nameOf(folder, file, ext));
 
+// A file that moved to the media store: its old address forwards there. Answers true when it has replied. If the database
+// cannot be read, the copy in the folder is served as before.
+function forwarded(kind, name, res) {
+    let to = null;
+    try { to = media.forward(kind, name); } catch (err) { console.error(`Portfolio media: ${err.message}`); }
+    if (!to) return false;
+    if (!to.name) res.status(404).send('Error');
+    else res.set({ 'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Cache-Control': 'public, max-age=300' }).redirect(302, `/portfolio/atit/media/${to.name}`);
+    return true;
+}
+
 // A domain the operator switched off in the dashboard answers 503. With no readable database the portfolio
 // stays on (see services/domains.js).
 router.use(requireDomain('portfolio'));
@@ -59,6 +70,7 @@ router.get('/atit/pdf', (req, res) => {
     const fs = require('fs');
     const filePath = assetPath('pdf', id, '.pdf');
     if (!filePath) return res.status(400).send('Error');
+    if (forwarded('pdf', nameOf('pdf', filePath, '.pdf'), res)) return;
     if (hidden('pdf', 'pdf', filePath, '.pdf')) return res.status(404).send('Error');
 
     fs.readFile(filePath, (err, data) => {
@@ -75,6 +87,7 @@ router.get('/atit/img', (req, res) => {
     const fs = require('fs');
     const filePath = assetPath('img', id, '.png');
     if (!filePath) return res.status(400).send('Error');
+    if (forwarded('img', nameOf('img', filePath, '.png'), res)) return;
     if (hidden('img', 'img', filePath, '.png')) return res.status(404).send('Error');
 
     fs.readFile(filePath, (err, data) => {
@@ -121,6 +134,7 @@ router.get('/atit/gif', (req, res) => {
     if (!filePath.startsWith(dir + path.sep)) {
         return res.status(400).send('Error');
     }
+    if (forwarded('gif', nameOf('img', filePath, '.gif'), res)) return;
     if (projection.assetHidden('gif', path.relative(dir, filePath).split(path.sep).join('/').slice(0, -4))) return res.status(404).send('Error');
 
     fs.readFile(filePath, (err, data) => {

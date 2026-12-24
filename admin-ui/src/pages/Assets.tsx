@@ -15,7 +15,7 @@ const ModelView = lazy(() => import('../components/ModelView'));
 interface Use { domain: string; id: string | number; title: string; published?: boolean }
 interface Asset {
   group: string; name: string; type: 'picture' | 'animation' | '3d' | 'pdf'; bytes: number; added: string | null;
-  access: 'public' | 'hidden' | 'private'; uses: Use[]; unused: boolean; site?: boolean; url?: string; source?: string | null; title?: string | null;
+  access: 'public' | 'hidden' | 'private'; uses: Use[]; unused: boolean; site?: boolean; url?: string; source?: string | null; title?: string | null; kept?: string;
 }
 
 const GROUPS: Record<string, string> = {
@@ -52,7 +52,7 @@ function AssetCard({ a, onOpen }: { a: Asset; onOpen: () => void }) {
         <Text size="sm" fw={600} truncate c={a.unused ? 'dimmed' : undefined}>{nameOf(a)}{a.uses.length > 1 ? ` +${a.uses.length - 1}` : ''}</Text>
         <Group justify="space-between" gap={4} wrap="nowrap">
           <Text size="xs" c="dimmed" truncate>{TYPES[a.type]} · {size(a.bytes)}</Text>
-          <Badge size="xs" variant="light" color={a.unused ? 'red' : ACCESS[a.access].color} style={{ flexShrink: 0 }}>{a.unused ? 'Unused' : ACCESS[a.access].label}</Badge>
+          <Badge size="xs" variant="light" color={a.unused ? 'red' : a.kept ? 'gray' : ACCESS[a.access].color} style={{ flexShrink: 0 }}>{a.unused ? 'Unused' : a.kept ? 'Old link' : ACCESS[a.access].label}</Badge>
         </Group>
       </Stack>
     </Card></UnstyledButton>
@@ -77,6 +77,7 @@ function Manage({ a, onMoved }: { a: Asset; onMoved: (name: string | null) => vo
     onSuccess: async () => { setAsk(false); onMoved(null); await refresh(); notifications.show({ message: 'Deleted.' }); }, onError: fail('Could not delete the file'),
   });
   if (!a.group.startsWith('portfolio')) return null;
+  if (a.kept) return <Text size="sm" c="dimmed">This file moved to the portfolio media. Its old link forwards to <Anchor inherit component="button" type="button" onClick={() => onMoved(a.kept!)}>the current file</Anchor>, which is the one to change. This copy stays as a fallback.</Text>;
   if (a.site) return <Text size="sm" c="dimmed">The website's own code asks for this file by name, so it can only be changed together with the website.</Text>;
   const mine = a.group === 'portfolio';
   return (
@@ -125,7 +126,7 @@ function AssetDetail({ a, onClose, onMoved }: { a: Asset; onClose: () => void; o
             <Table.Tr><Table.Td w={90} valign="top"><Text size="sm" c="dimmed">Used by</Text></Table.Td><Table.Td>
               {a.uses.length ? <Stack gap={2}>{a.uses.map((u) => (
                 <Group key={`${u.domain}:${u.id}`} gap="xs"><Anchor size="sm" component={Link} to={recordPath(u.domain, u.id, { title: u.title })}>{u.title}</Anchor>{u.published === false && <Badge size="xs" variant="light" color="gray">Not published</Badge>}</Group>
-              ))}</Stack> : <Text size="sm">{a.site ? 'The website itself' : 'Nothing'}</Text>}
+              ))}</Stack> : <Text size="sm">{a.site ? 'The website itself' : a.kept ? 'Its old link only' : 'Nothing'}</Text>}
             </Table.Td></Table.Tr>
             <Table.Tr><Table.Td><Text size="sm" c="dimmed">Access</Text></Table.Td><Table.Td><Text size="sm"><b>{ACCESS[a.access].label}.</b> {ACCESS[a.access].why}</Text></Table.Td></Table.Tr>
             <Table.Tr><Table.Td><Text size="sm" c="dimmed">Kept in</Text></Table.Td><Table.Td><Text size="sm">{GROUPS[a.group]} · {TYPES[a.type]}, {size(a.bytes)}</Text></Table.Td></Table.Tr>
@@ -189,7 +190,7 @@ export function Assets() {
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
       onDrop={(e) => { if (hasFiles(e)) { e.preventDefault(); setOver(false); if (!open && !upload.isPending) upload.mutate(Array.from(e.dataTransfer.files)); } }}>
       {over && !open && <Overlay radius="md" backgroundOpacity={0.75} center><Text fw={600} c="white">Drop to add to the portfolio files</Text></Overlay>}
-      <PageHeader title="Assets" description="Every picture, animation, 3D file and PDF the hub stores, and what uses it. Uploads go to the portfolio files; wardrobe and vehicle files are changed on their own pages."
+      <PageHeader title="Assets" description="Every picture, animation, 3D file and PDF the hub stores, and what uses it. Uploads go to the portfolio media; wardrobe and vehicle files are changed on their own pages."
         actions={<FileButton multiple accept={ACCEPT} onChange={(f) => f.length && upload.mutate(f)}>{(props) => <Button {...props} loading={upload.isPending} leftSection={<IconUpload size={18} />}>Upload</Button>}</FileButton>} />
       {q.error && <Alert color="red">{(q.error as Error).message}</Alert>}
       {!q.data ? !q.error && <Skeleton h={300} /> : <>

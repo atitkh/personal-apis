@@ -2,8 +2,11 @@
 //   node scripts/portfolio-media-import.js [--site-urls FILE] [--json FILE]          dry run: downloads, measures, writes nothing
 //   node scripts/portfolio-media-import.js --copy [--site-urls FILE]                 also stores the files (no link is changed)
 // --site-urls: a text file with one address per line, for files the website's own code uses (the 3D gallery).
+//   node scripts/portfolio-media-import.js --own [--copy]                            the same for the files in our own older
+//     folders (/portfolio/atit/img|pdf|gif) that a record or a publication card uses; their old addresses then forward
 // Badges (img.shields.io) are drawn live and stay where they are.
 const fs = require('fs');
+const path = require('path');
 const db = require('../db');
 const media = require('../services/portfolioMedia');
 const projection = require('../services/portfolioProjection');
@@ -45,6 +48,27 @@ function collect(conn, siteUrls = []) {
     return found;
 }
 
+// Our own older files in use: address -> the file in the folder. Papers' files count: the publication cards ask for them by DOI.
+function collectOwn(conn) {
+    const texts = conn.prepare('SELECT image, video, links, extras, page_md FROM projects').all().flatMap((p) => Object.values(p));
+    for (const e of projection.build(conn).highlights) texts.push(JSON.stringify(e), projection.page(e.id, conn).text);
+    const urls = new Set(texts.flatMap((t) => (typeof t === 'string' ? t.match(/https:\/\/api\.atitkharel\.com\.np\/portfolio\/atit\/(?:img|pdf|gif)\?id=[^\s"'<>)\\]+/g) || [] : [])));
+    for (const [folder, ext] of [['img', '.png'], ['pdf', '.pdf']]) {
+        for (const top of fs.readdirSync(path.join(projection.ATIT_DIR, folder)).filter((d) => /^10\.\d{4,9}$/.test(d))) {
+            for (const f of fs.readdirSync(path.join(projection.ATIT_DIR, folder, top))) if (f.endsWith(ext)) urls.add(`${media.OLD}${folder}?id=${top}/${f.slice(0, -ext.length)}`);
+        }
+    }
+    const moved = media.oldLinks(conn);
+    const out = new Map();
+    for (const url of urls) {
+        const [key] = projection.refsIn([url]);
+        if (moved.has(key)) continue;
+        const kind = key.slice(0, 3);
+        out.set(url, path.join(projection.ATIT_DIR, kind === 'pdf' ? 'pdf' : 'img', `${key.slice(4)}.${kind === 'img' ? 'png' : kind}`));
+    }
+    return out;
+}
+
 async function download(url) {
     const res = await fetch(url, { signal: AbortSignal.timeout(60000), headers: { Accept: 'image/*,*/*;q=0.5', 'User-Agent': 'Mozilla/5.0' } });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -54,9 +78,12 @@ async function download(url) {
     return Buffer.from(await res.arrayBuffer());
 }
 
-async function run(conn, { siteUrls = [], copy = false, fetchFile = download, pause = 300 } = {}) {
+async function run(conn, { siteUrls = [], copy = false, own = false, fetchFile = download, pause = 300 } = {}) {
     const report = [];
-    for (const [url, { site, uses }] of collect(conn, siteUrls)) {
+    const ours = own ? collectOwn(conn) : null;
+    if (own) { fetchFile = async (url) => fs.readFileSync(ours.get(url)); pause = 0; }
+    const list = own ? [...ours.keys()].map((url) => [url, { site: false, uses: ['our own folder'] }]) : collect(conn, siteUrls);
+    for (const [url, { site, uses }] of list) {
         const row = { url, site, uses };
         try {
             const raw = await fetchFile(url);
@@ -73,18 +100,18 @@ async function run(conn, { siteUrls = [], copy = false, fetchFile = download, pa
     return report;
 }
 
-module.exports = { collect, run };
+module.exports = { collect, collectOwn, run };
 
 if (require.main === module) {
     const args = process.argv.slice(2);
     const opt = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : null);
     const siteUrls = opt('--site-urls') ? fs.readFileSync(opt('--site-urls'), 'utf8').split('\n').map((s) => s.trim()).filter(Boolean) : [];
     const mb = (n) => `${(n / 1048576).toFixed(2)} MB`;
-    run(db.get(), { siteUrls, copy: args.includes('--copy') }).then((report) => {
+    run(db.get(), { siteUrls, copy: args.includes('--copy'), own: args.includes('--own') }).then((report) => {
         if (opt('--json')) fs.writeFileSync(opt('--json'), JSON.stringify(report, null, 1));
         const ok = report.filter((r) => !r.error);
         const sum = (list, k) => mb(list.reduce((n, r) => n + r[k], 0));
-        for (const [label, list] of [['pictures', ok.filter((r) => r.ext === 'webp' && !r.animated)], ['animations', ok.filter((r) => r.animated)], ['3D files', ok.filter((r) => r.ext !== 'webp')]]) {
+        for (const [label, list] of [['pictures', ok.filter((r) => r.ext === 'webp' && !r.animated)], ['animations', ok.filter((r) => r.animated)], ['PDFs', ok.filter((r) => r.ext === 'pdf')], ['3D files', ok.filter((r) => !['webp', 'pdf'].includes(r.ext))]]) {
             console.log(`${label}: ${list.length}, ${sum(list, 'source_bytes')} now, ${sum(list, 'bytes')} stored`);
         }
         console.log('largest stored:');

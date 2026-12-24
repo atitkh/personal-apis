@@ -91,6 +91,15 @@ async function replace(conn, name, buffer, actor) {
     if (next.name === name) throw bad(409, 'same_file', 'That is the same file.');
     const links = require('./portfolioLinks');
     const done = links.rewriteAll(conn, [[links.BASE + name, links.BASE + next.name]], { actor, note: 'A portfolio file was replaced' });
+    // Old addresses follow the new file; the old file keeps an entry of its own so it can still be deleted.
+    conn.transaction(() => {
+        conn.prepare('UPDATE portfolio_media SET name = ? WHERE name = ? AND source_url LIKE ?').run(next.name, name, `${OLD}%`);
+        if (!conn.prepare('SELECT 1 FROM portfolio_media WHERE name = ? LIMIT 1').get(name)) {
+            const size = require('fs').statSync(files.pathFor(conn, name)).size;
+            conn.prepare('INSERT INTO portfolio_media (source_url, name, bytes, source_bytes, site, created_at, title) VALUES (?, ?, ?, ?, 0, ?, ?)')
+                .run(`upload:${name}`, name, size, size, new Date().toISOString(), old.title);
+        }
+    })();
     audit.record(conn, actor || 'system', 'portfolio_media_replaced', { name, to: next.name, projects: done.projects });
     return { ...next, ...done };
 }
@@ -103,13 +112,40 @@ function remove(conn, name, actor) {
     audit.record(conn, actor || 'system', 'portfolio_media_deleted', { name });
 }
 
+// OLD LINKS: a file that came from the older folders remembers its old address (/portfolio/atit/img|pdf|gif?id=...). That address
+// forwards to whatever the file is now, and the publication cards (built from ORCID) find their picture and PDF by DOI that way.
+const OLD = 'https://api.atitkharel.com.np/portfolio/atit/';
+const keysOf = (url) => (url.startsWith(OLD) ? [...projection.refsIn([url])] : []);
+const isPaper = (key) => /^(?:img|pdf):10\.\d{4,9}\//.test(key);
+
+// Map: 'img:NAME' | 'gif:NAME' | 'pdf:NAME' -> the stored file that took its place.
+function oldLinks(conn) {
+    const out = new Map();
+    for (const r of conn.prepare('SELECT source_url, name FROM portfolio_media WHERE source_url LIKE ?').all(`${OLD}%`)) for (const k of keysOf(r.source_url)) out.set(k, r.name);
+    return out;
+}
+
+// The stored file an old address stands for: { name } (null name: not public), or null when that file never moved.
+function forward(kind, id, conn = require('../db').get()) {
+    const [key] = projection.refsIn([`${OLD}${kind}?id=${encodeURIComponent(id)}`]);
+    const name = key && oldLinks(conn).get(key);
+    if (!name || !files.pathFor(conn, name)) return null;
+    return { name: publicFile(name, conn) ? name : null };
+}
+
+// A paper's file is public through its publication card, unless a project that is not published holds it.
+function paperIsPublic(conn, name) {
+    if (![...oldLinks(conn)].some(([k, n]) => n === name && isPaper(k))) return false;
+    return !conn.prepare("SELECT 1 FROM projects WHERE instr(coalesce(image,'') || coalesce(video,'') || coalesce(links,'') || coalesce(page_md,'') || coalesce(extras,''), ?) LIMIT 1").get(name);
+}
+
 // { file, type } for a name the public may have, or null. Throws if the database cannot be read.
 function publicFile(name, conn = require('../db').get()) {
     const file = files.pathFor(conn, name);
     if (!file) return null;
     const site = conn.prepare('SELECT 1 FROM portfolio_media WHERE name = ? AND site = 1 LIMIT 1').get(name);
-    if (!site && !projection.mediaIsPublic(name, conn)) return null;
+    if (!site && !projection.mediaIsPublic(name, conn) && !paperIsPublic(conn, name)) return null;
     return { file, type: TYPES[name.split('.')[1]] };
 }
 
-module.exports = { prepare, store, upload, rename, replace, remove, publicFile, pathFor: files.pathFor, mirrorTo: files.mirrorTo, MAX_BYTES };
+module.exports = { OLD, oldLinks, isPaper, forward, prepare, store, upload, rename, replace, remove, publicFile, pathFor: files.pathFor, mirrorTo: files.mirrorTo, MAX_BYTES };
