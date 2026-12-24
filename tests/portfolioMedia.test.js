@@ -95,7 +95,7 @@ test('storing the same address again drops the old file; the backup copy follows
 test('the import finds outside media, writes nothing in a dry run, and only copies with copy', async () => {
     const id = project({
         published: 1, image: 'https://i.test/a.png', video: 'https://i.test/dead.gif',
-        links: JSON.stringify([{ Shot: 'https://i.test/b.png' }, { Site: 'https://i.test/page' }]),
+        links: JSON.stringify(['https://i.test/b.png', 'https://i.test/page']),
         page_md: '![b](https://img.shields.io/x) <img width="3" src="https://i.test/c.gif"> ![own](https://api.atitkharel.com.np/portfolio/atit/img?id=1)',
     });
     const all = importer.collect(conn, ['https://i.test/room.glb']);
@@ -114,4 +114,24 @@ test('the import finds outside media, writes nothing in a dry run, and only copi
     expect(count()).toBe(before + dry.length - 1);
     expect(conn.prepare("SELECT site FROM portfolio_media WHERE source_url = 'https://i.test/room.glb'").get().site).toBe(1);
     expect(conn.prepare('SELECT image FROM projects WHERE public_id = ?').get(id).image).toBe('https://i.test/a.png');
+});
+
+test('switching the links changes whole addresses only, shows on the public site, and goes back exactly', async () => {
+    const links = require('../scripts/portfolio-media-links');
+    const src = 'https://i.test/swap.gif?cid=1&ct=g';
+    const { name } = await media.store(conn, await gif(), { sourceUrl: src });
+    await media.store(conn, await png(7), { sourceUrl: 'https://i.test/swap.gif' });
+    const page = `<img src="${src}"> ![x](${src}) see https://i.test/swap.gif.bak`;
+    const id = project({ published: 1, video: src, links: JSON.stringify([src]), page_md: page });
+    const read = () => conn.prepare('SELECT video, links, page_md FROM projects WHERE public_id = ?').get(id);
+    const was = read();
+    links.switchProjects(conn, {});
+    expect(read()).toEqual(was);
+    links.switchProjects(conn, { apply: true });
+    const url = links.BASE + name;
+    expect(read()).toMatchObject({ video: url, page_md: `<img src="${url}"> ![x](${url}) see https://i.test/swap.gif.bak` });
+    expect(JSON.parse(read().links)).toEqual([url]);
+    expect((await get(name)).status).toBe(200);
+    links.switchProjects(conn, { back: true, apply: true });
+    expect(read()).toEqual(was);
 });
