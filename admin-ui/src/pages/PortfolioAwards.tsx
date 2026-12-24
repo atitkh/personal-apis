@@ -100,7 +100,8 @@ function AwardWindow({ id, linkable, onClose }: { id: number; linkable: Linkable
           </Group>
           {history && <HistoryCompare path={path} current={a} history={a.history ?? []}
             onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'The award goes back to how it was then, as a new revision. Whether it is shown does not change.', confirm: 'Restore', run: () => call('/restore', 'POST', { rev }) })} />}
-          <AwardForm key={a.rev} award={a} linkable={linkable} onSaved={() => {}} />
+          {/* Starts over when the saved fields change, not when only the switch did: that would drop what is being typed. */}
+          <AwardForm key={JSON.stringify(toDraft(a))} award={a} linkable={linkable} onSaved={() => {}} />
           {a.file && <Anchor size="sm" href={`/admin/api/assets/file?group=portfolio&name=${a.file}`} target="_blank" rel="noreferrer">Open the photo or certificate</Anchor>}
           <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
           <DeleteModal doomed={doomed} queryKey="portfolio" onClose={() => setDoomed(null)} />

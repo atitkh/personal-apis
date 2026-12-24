@@ -30,12 +30,16 @@ const lc = (s) => norm(s).toLowerCase();
 const stamp = () => new Date().toISOString();
 const shownEntries = (db) => db.prepare('SELECT id, title, published, categories FROM portfolio_entries').all();
 
-// Still used by something a rename here would not reach.
-const locked = (db, name) => name === require('./portfolioProjection').PAPER_CATEGORY || highlights(db).some((e) => e.categories.includes(name));
+// Why a category cannot be renamed or deleted here: something uses its name that a change would not reach. Null when nothing does.
+function lockOf(db, row) {
+    if (row.name === require('./portfolioProjection').PAPER_CATEGORY) return { why: 'is the category of every publication card', highlights: [] };
+    const hi = row.file_owned ? highlights(db).filter((e) => e.categories.includes(row.name)) : [];
+    return hi.length ? { why: `is used by entries kept in the portfolio file (${hi.map((e) => e.title).slice(0, 8).join(', ')})`, highlights: hi.map((e) => ({ id: e.id, title: e.title })) } : null;
+}
 
 // The catalog in order: [{ id, name, sort, file_owned }].
 function all(db) {
-    return db.prepare('SELECT id, name, sort, file_owned FROM project_categories ORDER BY sort, id').all().map((r) => ({ ...r, file_owned: r.file_owned && locked(db, r.name) ? 1 : 0 }));
+    return db.prepare('SELECT id, name, sort, file_owned FROM project_categories ORDER BY sort, id').all().map((r) => ({ ...r, file_owned: lockOf(db, r) ? 1 : 0 }));
 }
 // Straight from the table: the projection asks for the names while it is being built, and `all` asks the projection.
 const names = (db) => db.prepare('SELECT name FROM project_categories ORDER BY sort, id').all().map((r) => r.name);
@@ -132,10 +136,8 @@ function rename(db, ref, input, actor) {
     return db.transaction(() => {
         const row = need(db, ref);
         if (row.name === name) return { status: 'unchanged', id: row.id, name };
-        if (row.file_owned && locked(db, row.name)) {
-            const hi = highlights(db).filter((e) => e.categories.includes(row.name));
-            throw bad('file_owned', `${row.name} is used by entries kept in the portfolio file${hi.length ? ` (${hi.map((e) => e.title).slice(0, 8).join(', ')})` : ''}: the file would keep the old name, so it cannot be renamed here.`, 409, { highlights: hi.map((e) => ({ id: e.id, title: e.title })) });
-        }
+        const lock = lockOf(db, row);
+        if (lock) throw bad('file_owned', `${row.name} ${lock.why}: it would keep the old name, so it cannot be renamed here.`, 409, { highlights: lock.highlights });
         const other = canonical(db, name);
         if (other && other.toLowerCase() !== row.name.toLowerCase()) throw bad('exists', `There is already a category called ${other}.`, 409, { field: 'name' });
         const touched = [];
@@ -186,10 +188,8 @@ function reorder(db, input) {
 function remove(db, ref) {
     return db.transaction(() => {
         const row = need(db, ref);
-        if (row.file_owned && locked(db, row.name)) {
-            const hi = highlights(db).filter((e) => e.categories.includes(row.name));
-            throw bad('file_owned', `${row.name} is used by entries kept in the portfolio file: it cannot be deleted here.`, 409, { highlights: hi.map((e) => ({ id: e.id, title: e.title })) });
-        }
+        const lock = lockOf(db, row);
+        if (lock) throw bad('file_owned', `${row.name} ${lock.why}: it cannot be deleted here.`, 409, { highlights: lock.highlights });
         const inUse = shownEntries(db).filter((e) => parse(e.categories).includes(row.name));
         if (inUse.length) throw bad('in_use', `${row.name} is used by ${inUse.length} portfolio entr${inUse.length === 1 ? 'y' : 'ies'} (${inUse.slice(0, 6).map((e) => e.title).join(', ')}${inUse.length > 6 ? ', ...' : ''}). Take it off those first.`, 409);
         const used = users(db, row.name);

@@ -55,7 +55,11 @@ test('categories of the entries are free to rename now, the publication one is n
     expect(projection.atit(conn).main_categories).toContain('Press');
     expect(entries.list(conn).some((e) => e.categories.includes('In the Media'))).toBe(false);
     cats.rename(conn, id('Press'), { name: 'In the Media' }, 't');
-    expect(code(() => cats.rename(conn, id('Research'), { name: 'Science' }, 't'))).toBe('file_owned');
+    // locked for the publication cards, whatever the file or the old flag says
+    conn.prepare("UPDATE project_categories SET file_owned = 0 WHERE name = 'Research'").run();
+    expect(cats.all(conn).find((c) => c.name === 'Research').file_owned).toBe(1);
+    expect(() => cats.rename(conn, id('Research'), { name: 'Science' }, 't')).toThrow(/publication card/);
+    expect(() => cats.remove(conn, id('Research'))).toThrow(/publication card/);
 });
 
 test('create, show, edit, restore, hide, delete; a hidden entry and its files are nowhere public', async () => {
@@ -96,7 +100,7 @@ test('create, show, edit, restore, hide, delete; a hidden entry and its files ar
     expect(JSON.stringify(conn.prepare("SELECT detail FROM audit_log WHERE action LIKE 'portfolio_entry%'").all())).not.toMatch(/canary/i);
 });
 
-test('a deleted record does not come back from the old copy in the file', () => {
+test('a deleted record does not come back from the old copy in the file', async () => {
     const e = entries.list(conn).find((x) => x.public_id != null);
     entries.remove(conn, e.id, { confirm: true });
     const p = conn.prepare('SELECT slug, public_id FROM projects WHERE public_id = 3').get();
@@ -105,6 +109,10 @@ test('a deleted record does not come back from the old copy in the file', () => 
     expect(ids).not.toContain(e.public_id);
     expect(ids).not.toContain(3);
     expect(entries.importFile(conn).entries).toEqual([]);
+    // 3 has a page in the older md folder: it is gone with the record, on the site and for agents
+    expect(fs.existsSync(path.join(projection.MD_DIR, '3.md'))).toBe(true);
+    expect((await request(app).get('/portfolio/atit/md?id=3')).status).toBe(404);
+    expect(projection.page(3, conn).text).toBeNull();
     const paper = papers.create(conn, { title: 'P' }, 't', { admin: true });
     papers.setShown(conn, paper.slug, true, 't');
     const was = papers.get(conn, paper.slug).public_id;

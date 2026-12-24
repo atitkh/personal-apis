@@ -66,6 +66,19 @@ test('the best place makes the badge; no place, no badge; papers get one too', a
     expect((await full()).awards.map((a) => a.title)).toEqual(['Honour', 'Third', 'Best Poster']);
 });
 
+test('an award of a paper shown through a project belongs to the project card', async () => {
+    const { slug } = projects.create(conn, { title: 'Carrier', published: 1, doi: '10.5555/carried' }, 'admin', ADMIN);
+    const paper = papers.create(conn, { title: 'Carried paper', doi: '10.5555/carried' }, 't', ADMIN);
+    const { id } = awards.create(conn, { title: 'Best Paper', year: 2024, kind: 'academic', place: 1, link: `paper:${paper.slug}` }, 't');
+    awards.setShown(conn, id, true, 't');
+    const c = await card('Carrier');
+    expect(c.win).toEqual({ category: 'Best Paper', position: 0 });
+    expect((await full()).awards.find((a) => a.title === 'Best Paper').entry).toBe(c.id);
+    // without the published project the paper is hidden again, and so is the connection
+    projects.update(conn, slug, { published: 0 }, 'admin', ADMIN);
+    expect((await full()).awards.find((a) => a.title === 'Best Paper').entry).toBeNull();
+});
+
 test('fields are checked, versions kept', async () => {
     const { id } = awards.create(conn, { title: 'V1', year: '2019' }, 't');
     const patch = (b) => agent.patch(`${BASE}/${id}`).set(H).send(b);

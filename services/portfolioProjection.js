@@ -94,8 +94,12 @@ function cardOf(row) {
 
 /* ---------- awards ---------- */
 
-const shownAwards = (db) => db.prepare('SELECT title, year, issuer, kind, place, description, link_kind, link_id, file FROM awards WHERE published = 1 ORDER BY year DESC, id').all()
-    .map((a) => ({ ...a, on: (require('./awards').target(db, a.link_kind, a.link_id) || {}).public_id }));
+// `on` is the public id of the card an award belongs to: for a paper that a published project stands for, that project's card.
+function shownAwards(db, papers) {
+    const through = new Map(papers.filter((p) => p.projects.length).map((p) => [p.row.id, p.projects[0].public_id]));
+    return db.prepare('SELECT title, year, issuer, kind, place, description, link_kind, link_id, file FROM awards WHERE published = 1 ORDER BY year DESC, id').all()
+        .map((a) => ({ ...a, on: (a.link_kind === 'paper' && through.get(a.link_id)) || (require('./awards').target(db, a.link_kind, a.link_id) || {}).public_id }));
+}
 
 // Public id -> badge. The best place wins when a card has several.
 function badges(awards) {
@@ -165,10 +169,10 @@ function build(db) {
     const list = rows(db);
     const owned = new Set([...list, ...db.prepare('SELECT public_id FROM portfolio_retired_ids').all()].map((r) => String(r.public_id)));
     const highlights = (Array.isArray(file.portfolio) ? file.portfolio : []).filter((e) => !owned.has(String(e && e.id)));
-    const awards = shownAwards(db);
+    const papers = publicPapers(db);
+    const awards = shownAwards(db, papers);
     const won = badges(awards);
     const projects = list.filter((r) => r.published === 1).map((r) => entryOf(r, won.get(r.public_id)));
-    const papers = publicPapers(db);
     const cards = papers.filter((p) => p.row.show_on_website && !p.projects.length).map((p) => ({ ...cardOf(p.row), ...(won.has(p.row.public_id) ? { win: won.get(p.row.public_id) } : {}) }));
     for (const { row, projects: by } of papers) {
         if (row.citation_count == null) continue;
@@ -235,11 +239,17 @@ function projectById(db, id) {
     return db.prepare('SELECT public_id, published, page_md FROM projects WHERE public_id = @id UNION ALL SELECT public_id, published, page_md FROM portfolio_entries WHERE public_id = @id').get({ id: Number(s) }) || null;
 }
 
+const retired = (db, id) => /^\d+$/.test(String(id)) && Boolean(db.prepare('SELECT 1 FROM portfolio_retired_ids WHERE public_id = ?').get(Number(id)));
+
 // The detail page for a public id: { owner: 'project'|'file', text } (text null = no page / not public).
 // A project's page comes from the db (published only); an id no project has keeps the md file. Db failure -> the file.
 function page(id, db) {
     let p = null;
     try { p = projectById(db || conn(), id); } catch (err) { fallback(err); p = null; }
+    // The md file of a deleted record is as gone as the record.
+    if (!p) {
+        try { if (retired(db || conn(), id)) return { owner: 'project', text: null }; } catch (err) { fallback(err); }
+    }
     // An empty page ('' from an empty md file) is still a page, as the file was.
     if (p) return { owner: 'project', text: p.published === 1 && typeof p.page_md === 'string' ? p.page_md : null };
     const file = path.join(MD_DIR, `${id}.md`);
