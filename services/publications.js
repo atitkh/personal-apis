@@ -14,9 +14,9 @@ const papers = require('./papers');
 const settings = require('./settings');
 const { toId } = require('./lib/validate');
 
-const { PaperError, PUB_FIELDS, parseDoi } = papers;
+const { PaperError, PUB_FIELDS, PUB_FILES, parseDoi } = papers;
 const SOURCES = ['orcid', 'crossref', 'openalex', 'semanticscholar'];
-const COMPARED = ['title', ...PUB_FIELDS.filter((f) => f !== 'doi')];
+const COMPARED = ['title', ...PUB_FIELDS.filter((f) => f !== 'doi' && !PUB_FILES[f])];
 const ACTOR = 'publications-sync';
 const DAY = 24 * 60 * 60 * 1000;
 const TICK_MS = 15 * 60 * 1000;
@@ -62,6 +62,12 @@ const wholeCount = (n) => (Number.isInteger(n) && n >= 0 ? n : null);
 const pad = (n) => String(n).padStart(2, '0');
 const dateOf = (y, m, d) => (y ? [String(y), m && pad(m), m && d && pad(d)].filter(Boolean).join('-') : null);
 
+// CrossRef's kinds of work, in the words of papers.PUB_TYPES. One it does not name here is left for a person.
+const TYPES = {
+    'proceedings-article': 'conference-paper', 'journal-article': 'journal-article', 'posted-content': 'preprint', 'book-chapter': 'book-chapter', book: 'book', monograph: 'book',
+    dissertation: 'thesis', report: 'report', dataset: 'dataset',
+};
+
 function readCrossref(body) {
     const m = body && body.message;
     if (!m || typeof m !== 'object') throw new Error('unexpected answer');
@@ -70,7 +76,7 @@ function readCrossref(body) {
     return {
         values: compact({
             title: text((m.title || [])[0]), pub_authors: authors.join(', '), pub_venue: text((m['container-title'] || [])[0]), publisher: text(m.publisher),
-            pages: text(m.page), pub_date: dateOf(...parts), abstract: (text(m.abstract) || '').replace(/^abstract[:.\s]+/i, ''),
+            pages: text(m.page), pub_date: dateOf(...parts), pub_type: TYPES[m.type], pub_url: ((m.resource || {}).primary || {}).URL, abstract: (text(m.abstract) || '').replace(/^abstract[:.\s]+/i, ''),
         }),
         citations: wholeCount(m['is-referenced-by-count']),
     };
@@ -278,6 +284,8 @@ function details(db, ref) {
     const values = db.prepare('SELECT field, value, source, seen_at FROM paper_source_values WHERE paper_id = ? ORDER BY field').all(row.id);
     return {
         differs: values.filter((v) => row[v.field] !== v.value).map((v) => ({ ...v, yours: row[v.field] == null ? null : row[v.field] })),
+        // Published projects whose card already stands for this paper on the website.
+        shown_through: require('./portfolioProjection').coveredBy(db, row.id),
         citations: db.prepare('SELECT count, source, at FROM paper_citations WHERE paper_id = ? ORDER BY id DESC LIMIT 100').all(row.id),
     };
 }
@@ -311,7 +319,7 @@ function needPending(db, id) {
 const decide = (db, id, status, paperId) => { const at = stamp(); db.prepare('UPDATE publication_suggestions SET status = ?, paper_id = ?, updated_at = ?, decided_at = ? WHERE id = ?').run(status, paperId, at, at, id); };
 
 // With a slug the work is linked to that paper (its DOI is set); without one a new paper is made. Which one is always the caller's choice.
-function approve(db, id, { slug } = {}, actor) {
+function approve(db, id, { slug, show = false } = {}, actor) {
     return db.transaction(() => {
         const s = needPending(db, id);
         const d = JSON.parse(s.data);
@@ -325,6 +333,7 @@ function approve(db, id, { slug } = {}, actor) {
             const title = d.title.length > 160 ? `${d.title.slice(0, 159)}…` : d.title;
             r = papers.create(db, { title, status: 'published', doi: s.doi, pub_venue: s.doi ? null : accepted('pub_venue', d.venue), pub_date: s.doi ? null : accepted('pub_date', d.date) }, actor, { admin: true });
         }
+        if (show) papers.setShown(db, r.slug, true, actor);
         decide(db, s.id, 'approved', r.id);
         return { status: 'approved', suggestion_id: s.id, id: r.id, slug: r.slug, rev: r.rev, created: r.status === 'created' };
     })();

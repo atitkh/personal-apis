@@ -35,6 +35,7 @@ interface Paper {
   has_overleaf?: boolean;
   doi?: string | null;
   citation_count?: number | null;
+  show_on_website?: boolean;
 }
 interface Repo {
   configured?: boolean;
@@ -128,7 +129,7 @@ function PaperCard({ p }: { p: Paper }) {
             <DeadlineBadge p={p} />
           </Group>
         )}
-        <SyncChip p={p} />
+        <Group gap={6}><SyncChip p={p} />{p.show_on_website && <Badge size="sm" variant="light" color="cyan" tt="none">On the website</Badge>}</Group>
         {p.tags.length > 0 && <Group gap={4}>{p.tags.map((t) => <Badge key={t} size="xs" variant="light" color="gray">{t}</Badge>)}</Group>}
         {(p.co_authors > 0 || p.citation_count != null) && (
           <Text size="xs" c="dimmed">{[p.co_authors > 0 && `${p.co_authors} ${p.co_authors === 1 ? 'co-author' : 'co-authors'}`, p.citation_count != null && `${p.citation_count} ${p.citation_count === 1 ? 'citation' : 'citations'}`].filter(Boolean).join(' · ')}</Text>

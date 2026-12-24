@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Card, Group, Select, Stack, Text } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Card, Checkbox, FileButton, Group, Image, Select, Stack, Switch, Text } from '@mantine/core';
 import { IconQuote, IconRefresh } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -6,13 +6,14 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { DetailModal } from '../components/DetailModal';
 import { Field, RecordForm, valuesOf } from '../components/fields';
-import { toast, when } from '../components/records';
+import { Ask, ConfirmModal, toast, when } from '../components/records';
 import { SectionCard } from '../components/ui';
 import { ago } from './SettingsBackups';
 
 export interface Publication {
   doi: string | null; pub_authors: string | null; abstract: string | null; pub_venue: string | null;
   publisher: string | null; pages: string | null; pub_date: string | null; citation_count: number | null; citations_at: string | null;
+  pub_type: string | null; pub_url: string | null; pub_image: string | null; pub_pdf: string | null; show_on_website: boolean; public_id: number | null;
 }
 interface SyncResult { papers: { slug: string; filled: string[]; differs: unknown[] }[]; suggestions: { new: boolean }[]; errors: Record<string, string> }
 interface Suggestion { id: number; doi: string | null; title: string; venue: string | null; date: string | null; match: { slug: string; title: string } | null }
@@ -24,7 +25,8 @@ export interface PublicationsState {
 }
 
 export const SOURCE_NAMES: Record<string, string> = { orcid: 'ORCID', crossref: 'CrossRef', openalex: 'OpenAlex', semanticscholar: 'Semantic Scholar' };
-const LABELS: Record<string, string> = { title: 'Title', pub_authors: 'Authors', abstract: 'Abstract', pub_venue: 'Official venue', publisher: 'Publisher', pages: 'Pages', pub_date: 'Date' };
+const LABELS: Record<string, string> = { title: 'Title', pub_authors: 'Authors', abstract: 'Abstract', pub_venue: 'Official venue', publisher: 'Publisher', pages: 'Pages', pub_date: 'Date', pub_type: 'Type', pub_url: 'Publisher page' };
+const TYPES: [string, string][] = [['', 'Not set'], ['conference-paper', 'Conference paper'], ['journal-article', 'Journal article'], ['poster', 'Poster'], ['book-chapter', 'Book chapter'], ['book', 'Book'], ['preprint', 'Preprint'], ['thesis', 'Thesis'], ['report', 'Technical report'], ['dataset', 'Dataset'], ['software', 'Software']];
 const FIELDS: Field[] = [
   { name: 'doi', label: 'DOI', help: 'Like 10.1109/abc.2026.00012; a doi.org address works too.' },
   { name: 'pub_date', label: 'Published', help: 'YYYY-MM-DD, YYYY-MM or YYYY' },
@@ -32,6 +34,8 @@ const FIELDS: Field[] = [
   { name: 'pub_venue', label: 'Official venue', wide: true },
   { name: 'publisher', label: 'Publisher' },
   { name: 'pages', label: 'Pages' },
+  { name: 'pub_type', label: 'Type', type: 'select', options: TYPES },
+  { name: 'pub_url', label: 'Publisher page' },
   { name: 'abstract', label: 'Abstract', type: 'textarea' },
 ];
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -64,6 +68,7 @@ export function usePublicationCall() {
 
 function SuggestionRow({ s, papers, busy, call }: { s: Suggestion; papers: { slug: string; title: string; doi?: string | null }[] } & ReturnType<typeof usePublicationCall>) {
   const [choice, setChoice] = useState<string | null>(s.match && s.doi ? s.match.slug : '');
+  const [show, setShow] = useState(false);
   const base = `/publications/suggestions/${s.id}`;
   return (
     <Card padding="sm" withBorder shadow="none">
@@ -71,10 +76,11 @@ function SuggestionRow({ s, papers, busy, call }: { s: Suggestion; papers: { slu
         <Text size="sm" fw={600}>{s.title}</Text>
         <Text size="xs" c="dimmed">{[s.venue, s.date].filter(Boolean).join(' · ')}{s.doi && <>{' · '}<Anchor size="xs" href={`https://doi.org/${s.doi}`} target="_blank" rel="noreferrer">{s.doi}</Anchor></>}</Text>
         {s.match && s.doi && <Text size="xs">The hub has a paper with this title.</Text>}
+        <Checkbox size="xs" label="Show on website" checked={show} onChange={(e) => setShow(e.currentTarget.checked)} />
         <Group gap="xs" align="flex-end">
           <Select size="xs" style={{ flex: '1 1 240px' }} label="Add it as" allowDeselect={false} searchable={papers.length > 8} value={choice} onChange={setChoice}
             data={[{ value: '', label: 'A new paper' }, ...(s.doi ? papers.filter((p) => !p.doi).map((p) => ({ value: p.slug, label: p.title })) : [])]} />
-          <Button size="xs" loading={busy === `${base}/approve`} disabled={!!busy} onClick={() => call(`${base}/approve`, choice ? { slug: choice } : { create: true }, (r) => (r.created ? 'Paper added' : 'Linked to the paper'))}>Approve</Button>
+          <Button size="xs" loading={busy === `${base}/approve`} disabled={!!busy} onClick={() => call(`${base}/approve`, { ...(choice ? { slug: choice } : { create: true }), show }, (r) => (r.created ? 'Paper added' : 'Linked to the paper'))}>Approve</Button>
           <Button size="xs" variant="default" disabled={!!busy} onClick={() => call(`${base}/dismiss`, {}, () => 'Dismissed')}>Dismiss</Button>
         </Group>
       </Stack>
@@ -116,7 +122,7 @@ export function PublicationsLine({ papers }: { papers: { slug: string; title: st
   );
 }
 
-interface Details { differs: { field: string; value: string; yours: string | null; source: string }[]; citations: { count: number; source: string; at: string }[] }
+interface Details { shown_through: { slug: string; title: string }[]; differs: { field: string; value: string; yours: string | null; source: string }[]; citations: { count: number; source: string; at: string }[] }
 
 function Abstract({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
@@ -129,10 +135,69 @@ function Abstract({ text }: { text: string }) {
   );
 }
 
+interface StoredFile { group: string; name: string; type: string; title: string | null; uses: { title: string }[] }
+
+// Picks a stored portfolio file, or uploads one and picks it.
+function FilePick({ label, kind, value, onPick }: { label: string; kind: 'picture' | 'pdf'; value: string | null; onPick: (name: string | null) => Promise<unknown> }) {
+  const client = useQueryClient();
+  const files = useQuery({ queryKey: ['assets'], queryFn: () => api<{ files: StoredFile[] }>('/assets') });
+  const [busy, setBusy] = useState(false);
+  const pick = async (what: () => Promise<string | null>) => {
+    setBusy(true);
+    try { await onPick(await what()); await client.invalidateQueries({ queryKey: ['assets'] }); } catch (e) { toast((e as Error).message, 'red'); }
+    setBusy(false);
+  };
+  const upload = (f: File | null) => f && pick(async () => {
+    const r = await api<{ name: string }>('/assets/portfolio', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
+    if (r.name.endsWith('.pdf') !== (kind === 'pdf')) throw new Error(kind === 'pdf' ? 'That is not a PDF.' : 'That is not a picture.');
+    return r.name;
+  });
+  const fits = (f: StoredFile) => f.group === 'portfolio' && (kind === 'pdf' ? f.type === 'pdf' : f.type === 'picture' || f.type === 'animation');
+  const data = (files.data?.files ?? []).filter(fits).map((f) => ({ value: f.name, label: `${f.title ?? f.uses[0]?.title ?? 'Not used'} (${f.name.slice(0, 6)})` }));
+  return (
+    <Group gap="xs" align="flex-end">
+      <Select size="xs" style={{ flex: '1 1 200px' }} label={label} placeholder="None" searchable clearable disabled={busy} value={value} data={data} nothingFoundMessage="No such file"
+        onChange={(v) => { if (v !== value) pick(async () => v); }} />
+      <FileButton onChange={upload} accept={kind === 'pdf' ? '.pdf' : '.png,.jpg,.jpeg,.webp,.gif'}>{(props) => <Button {...props} size="xs" variant="default" loading={busy}>Upload</Button>}</FileButton>
+    </Group>
+  );
+}
+
+function Website({ slug, p, through, save }: { slug: string; p: Publication & { status: string; title: string }; through: { slug: string; title: string }[]; save: (body: Record<string, string | null>) => Promise<boolean> }) {
+  const client = useQueryClient();
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = async (show: boolean) => {
+    setBusy(true);
+    try {
+      await api(`/papers/${encodeURIComponent(slug)}/website`, { method: 'PUT', body: JSON.stringify({ show }) });
+      toast(show ? 'Shown on the website' : 'Taken off the website');
+    } catch (e) { toast((e as Error).message, 'red'); }
+    await Promise.all([client.invalidateQueries({ queryKey: ['papers'] }), client.invalidateQueries({ queryKey: ['assets'] })]);
+    setBusy(false);
+  };
+  const toggle = (show: boolean) => (show && !['accepted', 'published'].includes(p.status)
+    ? setAsk({ title: 'Show this paper on the website?', body: `Its status is "${p.status}". Everyone will see its title, authors and abstract.`, confirm: 'Show it', run: () => set(true) })
+    : set(show));
+  return (
+    <SectionCard h="auto" title="Website" description="Your public portfolio. The brief, notes, status and files of the paper are never shown.">
+      <Stack gap="sm">
+        <Switch label="Show on website" checked={p.show_on_website} disabled={busy} onChange={(e) => toggle(e.currentTarget.checked)} />
+        {through.length > 0 && <Text size="sm">Already there through {through.map((x, i) => <span key={x.slug}>{i ? ', ' : ''}<Anchor component={Link} to={`/projects/${encodeURIComponent(x.slug)}`}>{x.title}</Anchor></span>)}: that card shows its citations, so the paper gets no card of its own.</Text>}
+        {p.pub_image && <Image src={`/admin/api/assets/file?group=portfolio&name=${p.pub_image}&thumb=1`} alt="Picture on the card" mah={140} w="auto" maw="100%" fit="contain" radius="sm" style={{ alignSelf: 'flex-start' }} />}
+        <FilePick label="Picture" kind="picture" value={p.pub_image} onPick={(v) => save({ pub_image: v })} />
+        <FilePick label="PDF" kind="pdf" value={p.pub_pdf} onPick={(v) => save({ pub_pdf: v })} />
+        {p.pub_pdf && <Anchor size="sm" href={`/admin/api/assets/file?group=portfolio&name=${p.pub_pdf}`} target="_blank" rel="noreferrer">Open the PDF</Anchor>}
+      </Stack>
+      <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
+    </SectionCard>
+  );
+}
+
 // The public facts of one paper. Shown once a paper is accepted or published, or as soon as it has any of them.
-export function PaperPublication({ slug, p, save }: { slug: string; p: Publication & { status: string }; save: (body: Record<string, string | null>) => Promise<boolean> }) {
+export function PaperPublication({ slug, p, save }: { slug: string; p: Publication & { status: string; title: string }; save: (body: Record<string, string | null>) => Promise<boolean> }) {
   const base = `/papers/${encodeURIComponent(slug)}/publication`;
-  const some = FIELDS.some((f) => p[f.name as keyof Publication]);
+  const some = !!(p.pub_image || p.pub_pdf || p.show_on_website) || FIELDS.some((f) => p[f.name as keyof Publication]);
   const show = some || ['accepted', 'published'].includes(p.status);
   const details = useQuery({ queryKey: ['papers', 'publication', slug], queryFn: () => api<Details>(base), enabled: show });
   const { busy, call } = usePublicationCall();
@@ -140,8 +205,9 @@ export function PaperPublication({ slug, p, save }: { slug: string; p: Publicati
   if (!show) return null;
   const history = details.data?.citations ?? [];
   const differs = details.data?.differs ?? [];
-  const line = [p.pub_date, p.pages && `pages ${p.pages}`, p.publisher].filter(Boolean).join(' · ');
+  const line = [TYPES.find(([k]) => k && k === p.pub_type)?.[1], p.pub_date, p.pages && `pages ${p.pages}`, p.publisher].filter(Boolean).join(' · ');
   return (
+    <>
     <SectionCard h="auto" title="Publication" description={p.doi ? 'Empty fields are filled from CrossRef and OpenAlex; what you typed is never changed.' : 'Add the DOI and the sync fills in the rest.'}
       action={<Group gap="xs" wrap="nowrap">
         {p.doi && <Button size="compact-sm" variant="default" loading={busy === `${base}/sync`} disabled={!!busy} onClick={() => call(`${base}/sync`, {}, syncWords)}>Sync</Button>}
@@ -173,5 +239,7 @@ export function PaperPublication({ slug, p, save }: { slug: string; p: Publicati
         </DetailModal>
       )}
     </SectionCard>
+    <Website slug={slug} p={p} through={details.data?.shown_through ?? []} save={save} />
+    </>
   );
 }

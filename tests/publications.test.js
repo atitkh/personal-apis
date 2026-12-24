@@ -42,7 +42,7 @@ describe('filling a paper', () => {
         mk({ doi: `https://doi.org/${ECHO.toUpperCase()}`, venue: 'My workshop', next_step: 'rest', tags: ['a'] });
         const r = await run();
         expect(r.errors).toEqual({});
-        expect(r.papers).toEqual([{ slug: 'echo', doi: ECHO, filled: ['pub_authors', 'abstract', 'pub_venue', 'publisher', 'pages', 'pub_date'], differs: [], citations: 2 }]);
+        expect(r.papers).toEqual([{ slug: 'echo', doi: ECHO, filled: ['pub_authors', 'abstract', 'pub_venue', 'publisher', 'pages', 'pub_date', 'pub_type', 'pub_url'], differs: [], citations: 2 }]);
         const p = papers.get(conn, 'echo');
         expect(p).toMatchObject({
             doi: ECHO, pub_authors: 'Atit Kharel, M. J. M. Sunny, Aryabrata Basu', publisher: 'IEEE', pages: '272-279', pub_date: '2026-03-21', citation_count: 2,
@@ -194,7 +194,7 @@ describe('the paper fields', () => {
         mk({ doi: ECHO, pages: '1' });
         await run();
         papers.update(conn, 'echo', { doi: CARED }, 'admin', ADMIN);
-        expect(pubs.details(conn, 'echo')).toEqual({ differs: [], citations: [] });
+        expect(pubs.details(conn, 'echo')).toEqual({ differs: [], citations: [], shown_through: [] });
         expect(papers.get(conn, 'echo').citation_count).toBeNull();
     });
 });

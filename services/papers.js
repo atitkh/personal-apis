@@ -13,6 +13,8 @@
 //   Publication facts (migration 056): doi, pub_authors, abstract, pub_venue (the official venue; `venue` stays free text), publisher, pages,
 //                    pub_date. Only the dashboard and the sync (services/publications.js) write them; citation_count comes from the sources
 //                    only and is not part of a revision.
+//   Website (migration 057): pub_type, pub_url, pub_image, pub_pdf, and the show_on_website switch with its permanent public_id (setShown,
+//                    dashboard only). What the public gets is decided by the allowlist in services/portfolioProjection.js.
 //
 // WHO MAY WRITE WHAT: every write takes { admin }. `overleaf` is the dashboard's. There is no delete on /hub or MCP; the dashboard deletes
 // the RECORD permanently (preview with counts, confirm); the files stay in git.
@@ -28,8 +30,16 @@ const { toId } = validate;
 
 const STATUSES = ['idea', 'drafting', 'submitted', 'revision', 'accepted', 'published', 'archived'];
 const FIELDS = ['title', 'aliases', 'status', 'venue', 'deadline', 'co_authors', 'tags', 'brief', 'next_step', 'overleaf', 'projects',
-    'doi', 'pub_authors', 'abstract', 'pub_venue', 'publisher', 'pages', 'pub_date'];
-const PUB_FIELDS = ['doi', 'pub_authors', 'abstract', 'pub_venue', 'publisher', 'pages', 'pub_date'];
+    'doi', 'pub_authors', 'abstract', 'pub_venue', 'publisher', 'pages', 'pub_date', 'pub_type', 'pub_url', 'pub_image', 'pub_pdf'];
+const PUB_FIELDS = ['doi', 'pub_authors', 'abstract', 'pub_venue', 'publisher', 'pages', 'pub_date', 'pub_type', 'pub_url', 'pub_image', 'pub_pdf'];
+// Files the dashboard picks from the portfolio media; the sync never sets them.
+const PUB_FILES = { pub_image: 'webp', pub_pdf: 'pdf' };
+// While a paper is on the website its public fields are the dashboard's: these on top of PUB_FIELDS, which always are.
+const LOCKED_WHEN_SHOWN = ['title', 'projects'];
+const PUB_TYPES = {
+    'conference-paper': 'Conference Paper', 'journal-article': 'Journal Article', poster: 'Poster', 'book-chapter': 'Book Chapter', book: 'Book', preprint: 'Preprint',
+    thesis: 'Thesis', report: 'Technical Report', dataset: 'Dataset', software: 'Software',
+};
 const JSON_FIELDS = ['aliases', 'co_authors', 'tags', 'overleaf'];
 const BRIEF_MAX = 1500;
 const SLUG_MAX = 40;
@@ -167,7 +177,27 @@ function cleanPubDate(v) {
     return s;
 }
 
+function cleanUrl(v) {
+    if (v == null || v === '') return null;
+    let u = null;
+    try { u = new URL(String(v).trim()); } catch (e) { /* refused below */ }
+    if (!u || !/^https?:$/.test(u.protocol) || u.username || u.password || u.href.length > 500) throw fieldErr('bad_url', 'pub_url is an http or https address.', 'pub_url');
+    return u.href;
+}
+
+function cleanFile(v, field, ctx) {
+    if (v == null || v === '') return null;
+    const s = String(v);
+    const ok = new RegExp(`^[a-f0-9]{16}\\.${PUB_FILES[field]}$`).test(s) && (!ctx || !ctx.db || ctx.db.prepare('SELECT 1 FROM portfolio_media WHERE name = ? LIMIT 1').get(s));
+    if (!ok) throw fieldErr('bad_file', `${field} is the name of a stored portfolio ${field === 'pub_pdf' ? 'PDF' : 'picture'} (Assets page).`, field);
+    return s;
+}
+
 const CLEAN = {
+    pub_type: (v) => { if (v == null || v === '') return null; if (!Object.hasOwn(PUB_TYPES, v)) throw fieldErr('bad_pub_type', `pub_type must be one of: ${Object.keys(PUB_TYPES).join(', ')}.`, 'pub_type'); return v; },
+    pub_url: (v) => cleanUrl(v),
+    pub_image: (v, ctx) => cleanFile(v, 'pub_image', ctx),
+    pub_pdf: (v, ctx) => cleanFile(v, 'pub_pdf', ctx),
     doi: (v) => cleanDoi(v),
     pub_authors: (v) => line(v, 'pub_authors', 2000),
     abstract: (v) => block(v, 'abstract', 10000),
@@ -262,6 +292,7 @@ function shape(db, row) {
         slug: row.slug, id: row.id, title: f.title, status: f.status, venue: f.venue, deadline: f.deadline, days_left: daysLeft(f.deadline),
         aliases: f.aliases, co_authors: f.co_authors, tags: f.tags, brief: f.brief, next_step: f.next_step, overleaf: f.overleaf, projects: proj,
         ...Object.fromEntries(PUB_FIELDS.map((k) => [k, f[k]])), citation_count: row.citation_count == null ? null : row.citation_count, citations_at: row.citations_at || null,
+        show_on_website: row.show_on_website === 1, public_id: row.public_id == null ? null : row.public_id,
         ...entityOf(db, row), rev: row.current_rev, created_at: row.created_at, updated_at: row.updated_at, updated_by: row.updated_by,
     };
 }
@@ -270,7 +301,7 @@ function brief(db, row) {
     const f = editable(row, db);
     return {
         slug: row.slug, title: f.title, aliases: f.aliases, status: f.status, venue: f.venue, deadline: f.deadline, days_left: daysLeft(f.deadline), tags: f.tags,
-        co_authors: f.co_authors.length, projects: f.projects, next_step: f.next_step, doi: f.doi, citation_count: row.citation_count == null ? null : row.citation_count, updated_at: row.updated_at,
+        co_authors: f.co_authors.length, projects: f.projects, next_step: f.next_step, doi: f.doi, citation_count: row.citation_count == null ? null : row.citation_count, show_on_website: row.show_on_website === 1, updated_at: row.updated_at,
     };
 }
 
@@ -368,6 +399,9 @@ function guardAdminOnly(given, admin) {
     if (PUB_FIELDS.some((k) => given[k] !== undefined)) throw bad('admin_only', 'Only the dashboard and the publications sync change the publication details.', 403);
 }
 
+const SHOWN_LOCKED = 'This paper is shown on the website: only the dashboard changes its title and linked projects.';
+const guardShown = (row, changed, admin) => { if (!admin && row.show_on_website && changed.some((k) => LOCKED_WHEN_SHOWN.includes(k))) throw bad('published_locked', SHOWN_LOCKED, 403); };
+
 // Two papers cannot share a DOI.
 function guardDoi(db, doi, id = 0) {
     const other = doi && db.prepare('SELECT slug FROM papers WHERE doi = ? AND id <> ?').get(doi, id);
@@ -424,11 +458,25 @@ function update(db, ref, input, actor, { admin = false, visible = null } = {}) {
         const changed = FIELDS.filter((k) => !same(f[k], was[k]));
         if (named) names.sync(db, 'papers', row.slug, f.co_authors, { visible });
         if (!changed.length) return { status: 'unchanged', id: row.id, slug: row.slug, rev: row.current_rev };
+        guardShown(row, changed, admin);
         if (changed.includes('doi')) guardDoi(db, f.doi, row.id);
         write(db, row.id, f);
         recordAliases.syncMirror(db, row.entity_id, was.aliases, f.aliases, actor);
         const rev = commit(db, row.id, { source: 'edit', actor, note: given.note ? String(given.note).slice(0, 200) : null });
         return { status: 'updated', id: row.id, slug: row.slug, rev, fields: changed };
+    })();
+}
+
+// The dashboard's "Show on website" switch. The first showing gives the public id, which stays with the paper from then on.
+function setShown(db, ref, want, actor) {
+    if (typeof want !== 'boolean') throw fieldErr('bad_request', 'show is true or false.', 'show');
+    return db.transaction(() => {
+        const row = need(db, ref);
+        if ((row.show_on_website === 1) === want) return { status: 'unchanged', id: row.id, slug: row.slug, rev: row.current_rev };
+        const publicId = row.public_id != null || !want ? row.public_id : require('./projects').nextPublicId(db);
+        db.prepare('UPDATE papers SET show_on_website = ?, public_id = ? WHERE id = ?').run(want ? 1 : 0, publicId, row.id);
+        const rev = commit(db, row.id, { source: 'edit', actor, note: want ? 'Shown on the website' : 'Taken off the website' });
+        return { status: 'updated', id: row.id, slug: row.slug, rev, fields: ['show_on_website'], show_on_website: want, public_id: publicId };
     })();
 }
 
@@ -443,11 +491,14 @@ function restore(db, ref, rev, actor, { admin = false, visible = null } = {}) {
         const input = Object.fromEntries(FIELDS.filter((k) => k in snap).map((k) => [k, snap[k]]));
         // A project deleted since is not brought back.
         if (input.projects) input.projects = input.projects.filter((s) => db.prepare('SELECT 1 FROM projects WHERE slug = ? COLLATE NOCASE').get(s));
+        // Nor is a file deleted since: the current one stays.
+        for (const k of Object.keys(PUB_FILES)) if (input[k] && !db.prepare('SELECT 1 FROM portfolio_media WHERE name = ? LIMIT 1').get(input[k])) delete input[k];
         const was = build(input, now, { db });
         const changed = FIELDS.filter((k) => !same(was[k], now[k]));
         if (!changed.length) return { status: 'unchanged', id: row.id, slug: row.slug, rev: row.current_rev };
         if (!admin && changed.includes('overleaf')) throw bad('admin_only', 'Only the dashboard changes the Overleaf link.', 403);
         if (!admin && changed.some((k) => PUB_FIELDS.includes(k))) throw bad('admin_only', 'Only the dashboard changes the publication details.', 403);
+        guardShown(row, changed, admin);
         if (changed.includes('doi')) guardDoi(db, was.doi, row.id);
         write(db, row.id, was);
         recordAliases.syncMirror(db, row.entity_id, now.aliases, was.aliases, actor);
@@ -532,7 +583,7 @@ function remove(db, ref, input) {
 const removedAuditDetail = (r) => ({ id: r.id, ...r.counts });
 
 module.exports = {
-    PaperError, STATUSES, FIELDS, PUB_FIELDS, parseDoi, LIST_MAX, SLUG_MAX, BRIEF_MAX, LOG_TYPES, LOG_TEXT_MAX, CARD_LOG, CARD_LOG_CHARS, OVERLEAF_PUSH,
+    PaperError, STATUSES, FIELDS, PUB_FIELDS, PUB_FILES, PUB_TYPES, parseDoi, setShown, LIST_MAX, SLUG_MAX, BRIEF_MAX, LOG_TYPES, LOG_TEXT_MAX, CARD_LOG, CARD_LOG_CHARS, OVERLEAF_PUSH,
     build, editable, need, slugify, freeSlug, list, get, getCard, locate, history, stats, boardStats, create, update, restore, auditDetail,
     logList, logAdd, removalPreview, remove, removedAuditDetail, daysLeft, clip,
 };

@@ -319,7 +319,12 @@
       "given": "Aryabrata",
       "family": "Basu"
      }
-    ]
+    ],
+    "resource": {
+     "primary": {
+      "URL": "https://ieeexplore.ieee.org/document/11489749/"
+     }
+    }
    }
   },
   "10.1109/vrw70859.2026.00159": {
@@ -365,7 +370,12 @@
       "given": "Aryabrata",
       "family": "Basu"
      }
-    ]
+    ],
+    "resource": {
+     "primary": {
+      "URL": "https://ieeexplore.ieee.org/document/11489918/"
+     }
+    }
    }
   },
   "10.1109/vrw66409.2025.00028": {
@@ -423,7 +433,12 @@
       "given": "Aryabrata",
       "family": "Basu"
      }
-    ]
+    ],
+    "resource": {
+     "primary": {
+      "URL": "https://ieeexplore.ieee.org/document/10972667/"
+     }
+    }
    }
   }
  },

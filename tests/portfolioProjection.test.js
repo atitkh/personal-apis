@@ -17,7 +17,6 @@ const links = require('../services/links');
 const embeddings = require('../services/embeddings');
 const projection = require('../services/portfolioProjection');
 const { importPortfolio } = require('../services/projectsImport');
-const publicationService = require('../routes/portfolio/publicationService');
 const { DATA_NOTE } = require('../services/mcp/util');
 const { seedMachines } = require('./fixtures/machines');
 const app = require('../app');
@@ -27,21 +26,6 @@ const DIR = path.join(__dirname, '..', 'routes', 'portfolio', 'atit');
 const FILE = path.join(DIR, 'atit.json');
 const RAW = fs.readFileSync(FILE, 'utf8');
 const TODAY = JSON.parse(RAW); // the copy of today's file every golden check compares with
-
-// ORCID is not called: two invented publications, one with the doi of a file entry (de-duped) and one without.
-const ownDoi = TODAY.portfolio.find((e) => e.doi).doi;
-const PUBS = [
-    { title: 'Invented paper with an own entry', metadata: { doi: ownDoi }, projectLink: [] },
-    { title: 'Invented generated paper', metadata: { doi: '10.0000/invented.1' }, projectLink: [] },
-];
-// What /atit/full answered before this change, rebuilt from the copy with the old route's code.
-function oldFull(file, pubs) {
-    let maxId = Math.max(...file.portfolio.map((p) => p.id || 0));
-    const ownDois = new Set(file.portfolio.map((p) => p.doi && String(p.doi).toLowerCase()).filter(Boolean));
-    const generated = pubs.filter((pub) => !ownDois.has(String(pub.metadata && pub.metadata.doi).toLowerCase()));
-    const enhanced = generated.map((pub) => { maxId++; return { id: maxId, image: 'https://i.imgur.com/cyFcMd7.jpeg', video: '', ...pub }; });
-    return { ...file, portfolio: [...file.portfolio, ...enhanced] };
-}
 
 // Every asset URL the site can ask for: each md id, each png/gif/pdf on disk (subfolders too), the demo folder.
 function filesIn(folder, ext) {
@@ -85,8 +69,6 @@ let agent;
 let before; // the answers before any project exists (= the file-based routes)
 
 beforeAll(async () => {
-    jest.spyOn(publicationService, 'getPublications').mockImplementation(async () => PUBS.map((p) => ({ ...p })));
-    jest.spyOn(publicationService, 'getCacheStatus').mockImplementation(() => ({ cached: false }));
     agent = request.agent(app);
     await agent.post('/admin/api/login').set(H).send({ key: KEY }).expect(200);
     make('portfolio-only', 'portfolio:read, links:read, search:read, overview:read');
@@ -112,7 +94,7 @@ const publish = (slug, on) => agent.patch(`/admin/api/projects/${slug}`).set(H).
 describe('golden: the generated portfolio is today\'s', () => {
     test('before the import (no projects) the answers are the file\'s', () => {
         expect(before.atit).toBe(JSON.stringify(TODAY));
-        expect(before.full).toBe(JSON.stringify(oldFull(TODAY, PUBS)));
+        expect(before.full).toBe(JSON.stringify(TODAY));
         for (const e of TODAY.portfolio) {
             const md = path.join(DIR, 'md', `${e.id}.md`);
             const a = before.assets[`/portfolio/atit/md?id=${e.id}`];
@@ -132,9 +114,8 @@ describe('golden: the generated portfolio is today\'s', () => {
         const built = projection.build(db.get());
         expect(built.owned.size).toBe(r.imported);
         const full = await request(app).get('/portfolio/atit/full').expect(200);
-        expect(full.text).toBe(JSON.stringify(oldFull(TODAY, PUBS)));
+        expect(full.text).toBe(JSON.stringify(TODAY));
         expect(await fetchAll(ASSET_URLS)).toEqual(asToday(before.assets, projectIds()));
-        expect(publicationService.getPublications).toHaveBeenCalled();
     });
 
     test('an edit of a published project shows on the next request (no stale copy)', async () => {
@@ -152,7 +133,7 @@ describe('golden: the generated portfolio is today\'s', () => {
         projection.useDb(() => { throw new Error('database is locked'); });
         try {
             expect((await request(app).get('/portfolio/atit').expect(200)).text).toBe(JSON.stringify(TODAY));
-            expect((await request(app).get('/portfolio/atit/full').expect(200)).text).toBe(JSON.stringify(oldFull(TODAY, PUBS)));
+            expect((await request(app).get('/portfolio/atit/full').expect(200)).text).toBe(JSON.stringify(TODAY));
             expect((await request(app).get('/portfolio/atit/img?id=dataecho').expect(200)).headers['access-control-allow-origin']).toBe('*');
             expect(spy).toHaveBeenCalledWith(expect.stringContaining('Portfolio projection failed'));
         } finally {
@@ -206,7 +187,6 @@ describe('asset gating by ownership', () => {
         expect((await request(app).get('/portfolio/atit/pdf?id=2025_expo_poster').expect(200)).headers['content-type']).toMatch(/pdf/); // project 59 too
         await request(app).get('/portfolio/atit/pdf?id=10.1109/vrw70859.2026.00159').expect(200); // nobody points at it
         await request(app).get('/portfolio/atit/img?id=no-such-image').expect(500); // today's answer for a missing file
-        // /atit/full: the entry is gone, so its paper is no longer de-duped (an ORCID card, ORCID's own data).
         const full = (await request(app).get('/portfolio/atit/full').expect(200)).body;
         const title60 = TODAY.portfolio.find((e) => e.id === 60).title;
         expect(full.portfolio.filter((e) => e.title === title60)).toEqual([]);

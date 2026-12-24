@@ -1,5 +1,5 @@
 // Files that moved from the older portfolio folders to the media store: the old address forwards, follows a replacement and
-// the publish state, and papers found by DOI count as used.
+// the publish state, and a paper's files are public while the paper is.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -11,6 +11,7 @@ const sharp = require('sharp');
 const db = require('../db');
 const media = require('../services/portfolioMedia');
 const assets = require('../services/assets');
+const papers = require('../services/papers');
 const importer = require('../scripts/portfolio-media-import');
 const links = require('../scripts/portfolio-media-links');
 const app = require('../app');
@@ -27,8 +28,7 @@ test('import, switch, forward, unpublish and replace', async () => {
     conn.prepare("INSERT INTO projects (public_id, slug, title, status, published, image, page_md, created_at, updated_at, updated_by) VALUES (960, 'mover', 'Mover', 'active', 1, ?, ?, ?, ?, 'test')").run(IMG, `![x](${media.OLD}gif?id=vortex-axis-idle)`, now, now);
     const before = assets.list(conn);
     const of = (list, group, name) => list.find((f) => f.group === group && f.name === name);
-    // The DOI files were never "unused": the publication card asks for them.
-    expect(of(before, 'portfolio-pdf', `${DOI}.pdf`)).toMatchObject({ unused: false, access: 'public' });
+    expect(of(before, 'portfolio-pdf', `${DOI}.pdf`)).toMatchObject({ access: 'public' });
     expect((await get('/portfolio/atit/img?id=dataecho')).headers['content-type']).toBe('image/png');
 
     const dry = await importer.run(conn, { own: true });
@@ -49,7 +49,11 @@ test('import, switch, forward, unpublish and replace', async () => {
     const after = assets.list(conn);
     expect(of(after, 'portfolio-img', 'dataecho.png')).toMatchObject({ kept: name, unused: false, access: 'public' });
 
-    // The paper's PDF is byte for byte the same, and public without any project.
+    // The paper's old address opens its PDF, byte for byte the same, once the paper is on the website.
+    const pdfName = media.oldLinks(conn).get(`pdf:${DOI}`);
+    papers.create(conn, { title: 'A paper', slug: 'a-paper', doi: DOI, pub_pdf: pdfName }, 'test', { admin: true });
+    expect((await get(`/portfolio/atit/pdf?id=${DOI}`)).status).toBe(404);
+    papers.setShown(conn, 'a-paper', true, 'test');
     const pdf = await get(`/portfolio/atit/pdf?id=${DOI}`).redirects(1).buffer(true).parse((res, cb) => { const c = []; res.on('data', (d) => c.push(d)); res.on('end', () => cb(null, Buffer.concat(c))); });
     expect(pdf.headers['content-type']).toBe('application/pdf');
     expect(pdf.body.equals(fs.readFileSync(path.join(__dirname, `../routes/portfolio/atit/pdf/${DOI}.pdf`)))).toBe(true);

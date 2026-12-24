@@ -1,5 +1,4 @@
 const router = require('express').Router();
-const publicationService = require('./publicationService');
 const path = require('path');
 const { readJson } = require('./freshJson');
 const { requireDomain } = require('../../middleware/domain');
@@ -171,82 +170,20 @@ router.get('/ashlesha', (req, res) => {
     res.json(ashleshaPortfolio);
 });
 
-// NEW: Get publications from ORCID
-router.get('/atit/publications', async (req, res) => {
+// The papers shown on the website, as publication cards (synced into the hub by services/publications.js).
+router.get('/atit/publications', (req, res) => {
     try {
-        const atitPortfolio = projection.atit();
-        const orcidId = atitPortfolio.social_links.orcid.split('/').pop(); // Extract ORCID ID from URL
-        const useCache = req.query.cache !== 'false'; // Allow cache bypass with ?cache=false
-        
-        const publications = await publicationService.getPublications(orcidId, useCache);
-        
-        res.json({
-            success: true,
-            count: publications.length,
-            cache: publicationService.getCacheStatus(),
-            publications
-        });
-    } catch (error) {
-        res.status(500).json({
-            success: false,
-            error: 'Failed to fetch publications',
-            message: error.message
-        });
+        const publications = projection.publications();
+        res.json({ success: true, count: publications.length, publications });
+    } catch (err) {
+        console.error(`Portfolio publications: ${err.message}`);
+        res.status(500).json({ success: false, error: 'Failed to fetch publications' });
     }
 });
 
-// NEW: Merge publications with existing portfolio
-router.get('/atit/full', async (req, res) => {
-    try {
-        const useCache = req.query.cache !== 'false';
-        
-        // Get static portfolio (the projection: published projects and highlights)
-        const atitPortfolio = projection.atit();
-        const orcidId = atitPortfolio.social_links.orcid.split('/').pop(); // Extract ORCID ID from URL
-        
-        // Get dynamic publications
-        const publications = await publicationService.getPublications(orcidId, useCache);
-        
-        // Find highest ID in existing portfolio
-        let maxId = Math.max(...atitPortfolio.portfolio.map(p => p.id || 0));
-        
-        // A paper that has its own entry in atit.json (matched by its `doi` field) is shown there, with its
-        // detail page, and left out of the generated publication cards so it does not appear twice.
-        const ownDois = new Set(atitPortfolio.portfolio.map(p => p.doi && String(p.doi).toLowerCase()).filter(Boolean));
-        const generated = publications.filter(pub => !ownDois.has(String(pub.metadata && pub.metadata.doi).toLowerCase()));
-
-        // Add IDs and images to publications
-        const enhancedPublications = generated.map((pub, index) => {
-            maxId++;
-            return {
-                id: maxId,
-                image: 'https://i.imgur.com/cyFcMd7.jpeg', // Default research image
-                video: '',
-                ...pub
-            };
-        });
-        
-        // Merge portfolios
-        const merged = {
-            ...atitPortfolio,
-            portfolio: [...atitPortfolio.portfolio, ...enhancedPublications]
-        };
-        
-        res.json(merged);
-    } catch (error) {
-        // If publication fetch fails, return static portfolio only
-        res.json(projection.atit());
-    }
+// Everything the website shows: /atit plus those cards.
+router.get('/atit/full', (req, res) => {
+    res.json(projection.full());
 });
-
-// NEW: Clear publications cache
-router.post('/atit/publications/refresh', (req, res) => {
-    publicationService.clearCache();
-    res.json({
-        success: true,
-        message: 'Publications cache cleared'
-    });
-});
-
 
 module.exports = router;

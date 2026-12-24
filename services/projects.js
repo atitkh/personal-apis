@@ -755,9 +755,9 @@ function applyPublished(db, row, want, { file } = {}) {
 
 const ATIT_JSON = path.join(__dirname, '..', 'routes', 'portfolio', 'atit', 'atit.json');
 
-// max(ids in the portfolio file, ids in the database) + 1: the site's int ids never collide.
+// max(ids in the portfolio file, ids of projects and papers in the database) + 1: the site's int ids never collide.
 function nextPublicId(db, { file } = {}) {
-    let max = db.prepare('SELECT MAX(public_id) AS m FROM projects').get().m || 0;
+    let max = db.prepare('SELECT MAX(public_id) AS m FROM (SELECT public_id FROM projects UNION ALL SELECT public_id FROM papers)').get().m || 0;
     try {
         const data = JSON.parse(fs.readFileSync(file || ATIT_JSON, 'utf8'));
         for (const e of Array.isArray(data.portfolio) ? data.portfolio : []) if (Number.isInteger(e.id) && e.id > max) max = e.id;
