@@ -57,4 +57,4 @@ function removeModel(conn, vehicleId, actor) {
     return { removed: true };
 }
 
-module.exports = { store, removeModel, checkGlb, pathFor: files.pathFor, mirrorTo: files.mirrorTo, MAX_BYTES };
+module.exports = { folder: files.folderOf, store, removeModel, checkGlb, pathFor: files.pathFor, mirrorTo: files.mirrorTo, MAX_BYTES };

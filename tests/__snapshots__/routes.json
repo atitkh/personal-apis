@@ -347,6 +347,8 @@
     "POST /admin/api/connectors/:id/test",
     "POST /admin/api/connectors/:id/discover",
     "DELETE /admin/api/connectors/:id",
+    "GET /admin/api/assets",
+    "GET /admin/api/assets/file",
     "USE /admin/api/ fn"
   ],
   "hub": [

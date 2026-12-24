@@ -50,4 +50,4 @@ async function store(conn, itemId, buffer, actor) {
     return { name, bytes: out.length };
 }
 
-module.exports = { photoDir, store, removePhoto, dropIfUnused, pathFor, mirrorTo, MAX_BYTES, MAX_SIDE };
+module.exports = { folder: files.folderOf, photoDir, store, removePhoto, dropIfUnused, pathFor, mirrorTo, MAX_BYTES, MAX_SIDE };

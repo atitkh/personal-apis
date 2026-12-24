@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Assets page: every picture, animation, 3D file and PDF the hub stores in one place, with its size, what uses it, whether the public can open it, and which files nothing uses.
 - Portfolio media: the hub can keep the public portfolio's pictures, animations and 3D gallery files and serve them at /portfolio/atit/media, with long caching. A file is public only while a published project or highlight uses it. scripts/portfolio-media-import.js lists what is still hosted elsewhere (dry run) and copies it in with --copy.
 - Vehicles can have a 3D model (.glb, 25 MB at most) with a credit line: the vehicle page shows it first, with a 3D / Photo switch. Upload it on the page, or an agent can with the vehicles tool's set_model link. Wardrobe photos, vehicle photos and models now share one file store.
 - Easier to use, mostly on phones: stat cards are small tiles, long filter-chip rows fold behind a button, the Projects board shows six cards per column, the agent task board fits its Done column, API keys and Apps are cards with a per-domain access summary (revoked keys hidden until asked for), and Switch off sits under the page.
