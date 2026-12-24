@@ -1,5 +1,6 @@
 const papers = require('../../../services/papers');
 const publications = require('../../../services/publications');
+const bibtex = require('../../../services/bibtex');
 const papersGit = require('../../../services/papersGit');
 const paperFolder = require('../../../services/papersScaffold');
 const audit = require('../../../services/audit');
@@ -15,6 +16,11 @@ module.exports = (api) => {
 
     api.get('/publications', handler((req, res, conn) => {
         res.json({ ...publications.status(conn), ...publications.suggestions(conn, { status: req.query.status || 'pending' }) });
+    }));
+
+    // BibTeX of one paper (?slug=) or of every published one.
+    api.get('/publications/bibtex', handler((req, res, conn) => {
+        res.json(bibtex.exportOf(conn, req.query.slug));
     }));
 
     // Sync now. Body { dry_run: true } asks the sources and says what would change, saving nothing.

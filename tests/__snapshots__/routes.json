@@ -261,6 +261,7 @@
     "GET /admin/api/papers/:slug/delete-preview",
     "DELETE /admin/api/papers/:slug",
     "GET /admin/api/publications",
+    "GET /admin/api/publications/bibtex",
     "POST /admin/api/publications/sync",
     "POST /admin/api/publications/suggestions/:id/approve",
     "POST /admin/api/publications/suggestions/:id/dismiss",

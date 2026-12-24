@@ -1,5 +1,5 @@
-import { Alert, Anchor, Badge, Button, Card, Checkbox, FileButton, Group, Image, Select, Stack, Switch, Text } from '@mantine/core';
-import { IconQuote, IconRefresh } from '@tabler/icons-react';
+import { Alert, Anchor, Badge, Button, Card, Checkbox, Code, CopyButton, FileButton, Group, Image, Select, Stack, Switch, Text } from '@mantine/core';
+import { IconCopy, IconDownload, IconQuote, IconRefresh } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -109,8 +109,11 @@ export function PublicationsLine({ papers }: { papers: { slug: string; title: st
               : state.isError && <Text size="sm" c="red">{state.error.message}</Text>}
             {failing.length > 0 && <Badge component={Link} to="/settings/publications" style={{ cursor: 'pointer' }} variant="light" color="orange" tt="none">No answer from {failing.map((x) => SOURCE_NAMES[x.source]).join(', ')}</Badge>}
           </Group>
-          <Button size="compact-sm" variant="default" leftSection={<IconRefresh size={14} />} loading={acts.busy === '/publications/sync'} disabled={!!acts.busy}
-            onClick={() => acts.call('/publications/sync', {}, syncWords)}>Sync now</Button>
+          <Group gap="xs">
+            <BibButton />
+            <Button size="compact-sm" variant="default" leftSection={<IconRefresh size={14} />} loading={acts.busy === '/publications/sync'} disabled={!!acts.busy}
+              onClick={() => acts.call('/publications/sync', {}, syncWords)}>Sync now</Button>
+          </Group>
         </Group>
       </Card>
       {!!s?.suggestions.length && (
@@ -132,6 +135,41 @@ function Abstract({ text }: { text: string }) {
       <Text size="sm" lineClamp={open ? undefined : 4} style={{ whiteSpace: 'pre-line' }}>{text}</Text>
       {text.length > 320 && <Anchor component="button" type="button" size="xs" onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show all'}</Anchor>}
     </div>
+  );
+}
+
+interface Bib { count: number; bibtex: string; missing: { slug: string; fields: string[] }[] }
+
+// BibTeX of one paper, or of all published ones, to copy or download.
+export function BibButton({ slug }: { slug?: string }) {
+  const [open, setOpen] = useState(false);
+  const q = useQuery({ queryKey: ['papers', 'bibtex', slug ?? ''], queryFn: () => api<Bib>(`/publications/bibtex${slug ? `?slug=${encodeURIComponent(slug)}` : ''}`), enabled: open });
+  const save = () => {
+    const url = URL.createObjectURL(new Blob([q.data!.bibtex], { type: 'text/plain' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slug ?? 'publications'}.bib`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  return (
+    <>
+      <Button size="compact-sm" variant="default" onClick={() => setOpen(true)}>BibTeX</Button>
+      {open && (
+        <DetailModal title={slug ? 'BibTeX' : `BibTeX of ${q.data ? many(q.data.count, 'published paper') : 'the published papers'}`} size="min(760px, 94vw)" onClose={() => setOpen(false)}>
+          {q.isError ? <Alert color="red">{q.error.message}</Alert> : !q.data ? <Text size="sm" c="dimmed">Loading…</Text> : !q.data.count ? <Text size="sm">No paper is published yet.</Text> : (
+            <Stack>
+              {q.data.missing.length > 0 && <Alert color="yellow" variant="light">{q.data.missing.map((m) => `${slug ? 'This paper' : m.slug} has no ${m.fields.join(', ')}`).join('; ')}. Add it under Publication, Edit.</Alert>}
+              <Code block style={{ maxHeight: '55vh', overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{q.data.bibtex}</Code>
+              <Group gap="xs">
+                <CopyButton value={q.data.bibtex}>{({ copied, copy }) => <Button size="xs" leftSection={<IconCopy size={14} />} onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>}</CopyButton>
+                <Button size="xs" variant="default" leftSection={<IconDownload size={14} />} onClick={save}>Download .bib</Button>
+              </Group>
+            </Stack>
+          )}
+        </DetailModal>
+      )}
+    </>
   );
 }
 
@@ -209,7 +247,8 @@ export function PaperPublication({ slug, p, save }: { slug: string; p: Publicati
   return (
     <>
     <SectionCard h="auto" title="Publication" description={p.doi ? 'Empty fields are filled from CrossRef and OpenAlex; what you typed is never changed.' : 'Add the DOI and the sync fills in the rest.'}
-      action={<Group gap="xs" wrap="nowrap">
+      action={<Group gap="xs" justify="flex-end">
+        {some && <BibButton slug={slug} />}
         {p.doi && <Button size="compact-sm" variant="default" loading={busy === `${base}/sync`} disabled={!!busy} onClick={() => call(`${base}/sync`, {}, syncWords)}>Sync</Button>}
         <Button size="compact-sm" variant="default" onClick={() => setEditing(true)}>{some ? 'Edit' : 'Add'}</Button>
       </Group>}>
