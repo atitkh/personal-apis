@@ -1,5 +1,5 @@
 // Settings: the hub time zone, the backup schedule and Gitea (base URL, refresh interval; never the token). Admin session only; never over /hub or MCP.
-// Shape (GET and PUT body): { timezone, backup: { enabled, dir, every_hours, keep, verify_after }, gitea: { base_url, public_url, refresh_hours }, tailscale: { sync, refresh_minutes, ignore_mobile, stale_days, offline_alert_hours, auto_prune, socket } }. PUT is partial: only the
+// Shape (GET and PUT body): { timezone, backup: { enabled, dir, every_hours, keep, verify_after }, gitea: { base_url, public_url, refresh_hours }, tailscale: { sync, refresh_minutes, ignore_mobile, stale_days, offline_alert_hours, auto_prune, socket }, publications: { orcid, auto, every } }. PUT is partial: only the
 // keys sent change; every one is checked before any is saved. backup.dir null (or empty) goes back to the default folder.
 const settings = require('../../../services/settings');
 const backup = require('../../../services/backup');
@@ -14,6 +14,7 @@ const BACKUP_KEYS = ['enabled', 'dir', 'every_hours', 'keep', 'verify_after'];
 const PAPERS_KEYS = ['dir', 'overleaf_pull_minutes', 'overleaf_autopublish_minutes'];
 const GITEA_KEYS = ['base_url', 'public_url', 'refresh_hours'];
 const TS_KEYS = ['sync', 'refresh_minutes', 'ignore_mobile', 'stale_days', 'offline_alert_hours', 'auto_prune', 'socket'];
+const PUB_KEYS = ['orcid', 'auto', 'every'];
 
 const shape = (conn) => {
     const { values, defaults, custom } = settings.all(conn);
@@ -23,6 +24,7 @@ const shape = (conn) => {
         papers: Object.fromEntries(PAPERS_KEYS.map((k) => [k, v[`papers.${k}`]])),
         gitea: Object.fromEntries(GITEA_KEYS.map((k) => [k, v[`gitea_${k}`]])),
         tailscale: Object.fromEntries(TS_KEYS.map((k) => [k, v[`tailscale_${k}`]])),
+        publications: Object.fromEntries(PUB_KEYS.map((k) => [k, v[`publications.${k}`]])),
     });
     // gitea_token_set: only whether GITEA_ACCESS_TOKEN is set in the environment, never the token.
     return { settings: pick(values), defaults: pick(defaults), custom, status: backup.status(conn), gitea_token_set: require('../../../services/adapters/gitea').configured() };
@@ -53,6 +55,11 @@ function flatten(body) {
             for (const [tk, tv] of Object.entries(v)) {
                 if (!TS_KEYS.includes(tk)) throw new settings.SettingError(`Unknown tailscale setting ${String(tk).slice(0, 40)}.`, `tailscale_${tk}`);
                 out.push([`tailscale_${tk}`, tv]);
+            }
+        } else if (k === 'publications' && v && typeof v === 'object' && !Array.isArray(v)) {
+            for (const [pk, pv] of Object.entries(v)) {
+                if (!PUB_KEYS.includes(pk)) throw new settings.SettingError(`Unknown publications setting ${String(pk).slice(0, 40)}.`, `publications.${pk}`);
+                out.push([`publications.${pk}`, pv]);
             }
         } else throw new settings.SettingError(`Unknown setting ${String(k).slice(0, 40)}.`, k);
     }

@@ -260,6 +260,7 @@ if (!config.isTest()) {
         require('./services/tailscaleSync').start(() => db.get());
         require('./services/papersGit').start(() => db.get());
         require('./services/papersOverleafAuto').start(() => db.get());
+        require('./services/publications').start(() => db.get());
     } catch (err) {
         console.error('Hub database failed to open:', err);
     }
