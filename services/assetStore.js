@@ -1,4 +1,5 @@
-// The one file store for what the hub keeps next to its database: wardrobe photos, vehicle photos, vehicle 3D models.
+// The one file store for what the hub keeps next to its database: wardrobe photos, vehicle photos, vehicle 3D models,
+//   the public portfolio's media.
 // NAMES: a file is named by the first 16 hex characters of the SHA-256 of its own bytes, so the same file stored twice is
 //   one file, and pathFor only accepts that exact name shape: a request can never point outside the folder.
 // BACKUP: mirrorTo makes the backup folder match the live one: files that are missing are copied (never overwritten), and backed-up
@@ -31,10 +32,12 @@ async function toWebp(buffer, maxSide, quality = 85) {
     return sharp(buffer).rotate().resize(maxSide, maxSide, { fit: 'inside', withoutEnlargement: true }).webp({ quality }).toBuffer();
 }
 
-// One kind of file. folder: path parts beside the database; mirror: its folder in the backup target; ext: without the dot;
+// One kind of file. folder: path parts beside the database; mirror: its folder in the backup target; ext: without the dot, or a
+// list of them (put then takes which one);
 // inUse(conn, name): whether any record still points at it; what: the word used in messages.
 function createStore({ folder, mirror, ext, inUse, what }) {
-    const NAME = new RegExp(`^[a-f0-9]{16}\\.${ext}$`);
+    const exts = [].concat(ext);
+    const NAME = new RegExp(`^[a-f0-9]{16}\\.(?:${exts.join('|')})$`);
 
     // The live folder for this database. Does not create it.
     function folderOf(conn) {
@@ -49,8 +52,9 @@ function createStore({ folder, mirror, ext, inUse, what }) {
     }
 
     // Stores the bytes and answers their name. The caller then points a record at it.
-    function put(conn, buffer) {
-        const name = `${crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 16)}.${ext}`;
+    function put(conn, buffer, as = exts[0]) {
+        if (!exts.includes(as)) throw new Error(`${what} cannot be .${as} files.`);
+        const name = `${crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 16)}.${as}`;
         const file = path.join(dir(conn), name);
         if (!fs.existsSync(file)) writeAtomic(file, buffer);
         return name;

@@ -190,4 +190,16 @@ function assetHidden(kind, name, db) {
     }
 }
 
-module.exports = { atit, entries, page, assetHidden, entryOf, build, highlightsOf, publicCategories, useDb, ATIT_JSON, ATIT_DIR, MD_DIR };
+// References to stored media (services/portfolioMedia.js): /portfolio/atit/media/NAME.
+const REF_MEDIA = /\/portfolio\/atit\/media\/([a-f0-9]{16}\.[a-z0-9]+)/g;
+
+// True when a published project or a highlight (its entry or its md page) points at this stored file. Unlike the older
+// folders, a file nothing public points at is not public. Throws if the db cannot be read: the caller decides.
+function mediaIsPublic(name, db = conn()) {
+    const { rows: list, highlights } = build(db);
+    const points = (v) => typeof v === 'string' && [...v.matchAll(REF_MEDIA)].some((m) => m[1] === name);
+    if (list.some((r) => r.published === 1 && [r.image, r.video, r.links, r.page_md, r.extras].some(points))) return true;
+    return highlights.some((e) => points(JSON.stringify(e)) || points(page(e.id, db).text));
+}
+
+module.exports = { mediaIsPublic, atit, entries, page, assetHidden, entryOf, build, highlightsOf, publicCategories, useDb, ATIT_JSON, ATIT_DIR, MD_DIR };

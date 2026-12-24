@@ -12,6 +12,7 @@ const fs = require('fs');
 const wardrobePhotos = require('./wardrobePhotos');
 const vehiclePhotos = require('./vehiclePhotos');
 const vehicleModels = require('./vehicleModels');
+const portfolioMedia = require('./portfolioMedia');
 const os = require('os');
 const path = require('path');
 const db = require('../db');
@@ -141,6 +142,11 @@ async function runOnce(conn = db.get(), { keep, force = false, now = new Date(),
         vehicleModels.mirrorTo(conn, target);
     } catch (err) {
         recordFailure(conn, `vehicle models: ${err.message}`, 'vehicle_models');
+    }
+    try {
+        portfolioMedia.mirrorTo(conn, target);
+    } catch (err) {
+        recordFailure(conn, `portfolio media: ${err.message}`, 'portfolio_media');
     }
     prune(target, keep == null ? cfg.keep : keep);
     return dest;

@@ -5,6 +5,7 @@ const { readJson } = require('./freshJson');
 const { requireDomain } = require('../../middleware/domain');
 // /atit is generated from the projects domain (published projects) plus the file's highlights; see the service.
 const projection = require('../../services/portfolioProjection');
+const media = require('../../services/portfolioMedia');
 
 // atit.json is re-read when it changes on disk (freshJson), and is read only through the projection.
 const ASHLESHA_JSON = path.join(__dirname, 'ashlesha', 'ashlesha.json');
@@ -131,6 +132,23 @@ router.get('/atit/gif', (req, res) => {
         res.header('Cache-Control', 'public, max-age=86400');
         res.contentType('image/gif');
         res.send(data);
+    });
+});
+
+// Stored media: pictures, animations and the 3D gallery's files, named by content (services/portfolioMedia.js).
+// The name never changes meaning, so browsers keep it for a year; shared caches (the CDN) for an hour only, so
+// unpublishing a project also takes its pictures away. no-transform keeps Content-Length, which the 3D loading bar needs.
+router.get('/atit/media/:name', (req, res) => {
+    let found = null;
+    try { found = media.publicFile(req.params.name); } catch (err) { console.error(`Portfolio media: ${err.message}`); }
+    if (!found) return res.set('Cache-Control', 'no-store').status(404).send('Error');
+    res.set({
+        'Access-Control-Allow-Origin': '*',
+        'Cross-Origin-Resource-Policy': 'cross-origin',
+        'Content-Type': found.type,
+    });
+    res.sendFile(found.file, { cacheControl: false, headers: { 'Cache-Control': 'public, max-age=31536000, s-maxage=3600, immutable, no-transform' } }, (err) => {
+        if (err && !res.headersSent) res.set('Cache-Control', 'no-store').status(404).send('Error');
     });
 });
 
