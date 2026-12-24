@@ -1,0 +1,767 @@
+{
+ "orcid": {
+  "last-modified-date": {
+   "value": 1780182715519
+  },
+  "group": [
+   {
+    "last-modified-date": {
+     "value": 1780182715519
+    },
+    "external-ids": {
+     "external-id": [
+      {
+       "external-id-type": "doi",
+       "external-id-value": "10.1109/vrw70859.2026.00159",
+       "external-id-normalized": {
+        "value": "10.1109/vrw70859.2026.00159",
+        "transient": true
+       },
+       "external-id-normalized-error": null,
+       "external-id-url": {
+        "value": "https://doi.org/10.1109/vrw70859.2026.00159"
+       },
+       "external-id-relationship": "self"
+      }
+     ]
+    },
+    "work-summary": [
+     {
+      "put-code": 216247858,
+      "created-date": {
+       "value": 1780182715519
+      },
+      "last-modified-date": {
+       "value": 1780182715519
+      },
+      "source": {
+       "source-orcid": {
+        "uri": "https://orcid.org/0009-0001-6174-7314",
+        "path": "0009-0001-6174-7314",
+        "host": "orcid.org"
+       },
+       "source-client-id": null,
+       "source-name": {
+        "value": "Atit Kharel"
+       },
+       "assertion-origin-orcid": null,
+       "assertion-origin-client-id": null,
+       "assertion-origin-name": null
+      },
+      "title": {
+       "title": {
+        "value": "CARED-VR: Context-Aware Reinforcement and Enforcement for Drill Training in VR"
+       },
+       "subtitle": null,
+       "translated-title": null
+      },
+      "external-ids": {
+       "external-id": [
+        {
+         "external-id-type": "doi",
+         "external-id-value": "10.1109/vrw70859.2026.00159",
+         "external-id-normalized": {
+          "value": "10.1109/vrw70859.2026.00159",
+          "transient": true
+         },
+         "external-id-normalized-error": null,
+         "external-id-url": {
+          "value": "https://doi.org/10.1109/vrw70859.2026.00159"
+         },
+         "external-id-relationship": "self"
+        }
+       ]
+      },
+      "url": {
+       "value": "http://dx.doi.org/10.1109/vrw70859.2026.00159"
+      },
+      "type": "conference-paper",
+      "publication-date": {
+       "year": {
+        "value": "2026"
+       },
+       "month": {
+        "value": "03"
+       },
+       "day": {
+        "value": "21"
+       }
+      },
+      "journal-title": {
+       "value": "2026 IEEE Conference on Virtual Reality and 3D User Interfaces Abstracts and Workshops (VRW)"
+      },
+      "visibility": "public",
+      "path": "/0009-0001-6174-7314/work/216247858",
+      "display-index": "0"
+     }
+    ]
+   },
+   {
+    "last-modified-date": {
+     "value": 1780182642800
+    },
+    "external-ids": {
+     "external-id": [
+      {
+       "external-id-type": "doi",
+       "external-id-value": "10.1109/vrw70859.2026.00057",
+       "external-id-normalized": {
+        "value": "10.1109/vrw70859.2026.00057",
+        "transient": true
+       },
+       "external-id-normalized-error": null,
+       "external-id-url": {
+        "value": "https://doi.org/10.1109/vrw70859.2026.00057"
+       },
+       "external-id-relationship": "self"
+      }
+     ]
+    },
+    "work-summary": [
+     {
+      "put-code": 216247843,
+      "created-date": {
+       "value": 1780182642800
+      },
+      "last-modified-date": {
+       "value": 1780182642800
+      },
+      "source": {
+       "source-orcid": {
+        "uri": "https://orcid.org/0009-0001-6174-7314",
+        "path": "0009-0001-6174-7314",
+        "host": "orcid.org"
+       },
+       "source-client-id": null,
+       "source-name": {
+        "value": "Atit Kharel"
+       },
+       "assertion-origin-orcid": null,
+       "assertion-origin-client-id": null,
+       "assertion-origin-name": null
+      },
+      "title": {
+       "title": {
+        "value": "DataEcho: Reflective Telemetry Replay for Studying Navigation Strategy Refinement in XR"
+       },
+       "subtitle": null,
+       "translated-title": null
+      },
+      "external-ids": {
+       "external-id": [
+        {
+         "external-id-type": "doi",
+         "external-id-value": "10.1109/vrw70859.2026.00057",
+         "external-id-normalized": {
+          "value": "10.1109/vrw70859.2026.00057",
+          "transient": true
+         },
+         "external-id-normalized-error": null,
+         "external-id-url": {
+          "value": "https://doi.org/10.1109/vrw70859.2026.00057"
+         },
+         "external-id-relationship": "self"
+        }
+       ]
+      },
+      "url": {
+       "value": "http://dx.doi.org/10.1109/vrw70859.2026.00057"
+      },
+      "type": "conference-paper",
+      "publication-date": {
+       "year": {
+        "value": "2026"
+       },
+       "month": {
+        "value": "03"
+       },
+       "day": {
+        "value": "21"
+       }
+      },
+      "journal-title": {
+       "value": "2026 IEEE Conference on Virtual Reality and 3D User Interfaces Abstracts and Workshops (VRW)"
+      },
+      "visibility": "public",
+      "path": "/0009-0001-6174-7314/work/216247843",
+      "display-index": "0"
+     }
+    ]
+   },
+   {
+    "last-modified-date": {
+     "value": 1765093183944
+    },
+    "external-ids": {
+     "external-id": [
+      {
+       "external-id-type": "doi",
+       "external-id-value": "10.1109/vrw66409.2025.00028",
+       "external-id-normalized": {
+        "value": "10.1109/vrw66409.2025.00028",
+        "transient": true
+       },
+       "external-id-normalized-error": null,
+       "external-id-url": {
+        "value": "https://doi.org/10.1109/vrw66409.2025.00028"
+       },
+       "external-id-relationship": "self"
+      }
+     ]
+    },
+    "work-summary": [
+     {
+      "put-code": 198945382,
+      "created-date": {
+       "value": 1765085806808
+      },
+      "last-modified-date": {
+       "value": 1765093183944
+      },
+      "source": {
+       "source-orcid": {
+        "uri": "https://orcid.org/0009-0001-6174-7314",
+        "path": "0009-0001-6174-7314",
+        "host": "orcid.org"
+       },
+       "source-client-id": null,
+       "source-name": {
+        "value": "Atit Kharel"
+       },
+       "assertion-origin-orcid": null,
+       "assertion-origin-client-id": null,
+       "assertion-origin-name": null
+      },
+      "title": {
+       "title": {
+        "value": "Gaze Insights in XR: Real-Time Eye-Tracking Analytics with Elasticsearch"
+       },
+       "subtitle": null,
+       "translated-title": null
+      },
+      "external-ids": {
+       "external-id": [
+        {
+         "external-id-type": "doi",
+         "external-id-value": "10.1109/vrw66409.2025.00028",
+         "external-id-normalized": {
+          "value": "10.1109/vrw66409.2025.00028",
+          "transient": true
+         },
+         "external-id-normalized-error": null,
+         "external-id-url": {
+          "value": "https://doi.org/10.1109/vrw66409.2025.00028"
+         },
+         "external-id-relationship": "self"
+        }
+       ]
+      },
+      "url": {
+       "value": "http://dx.doi.org/10.1109/vrw66409.2025.00028"
+      },
+      "type": "conference-paper",
+      "publication-date": {
+       "year": {
+        "value": "2025"
+       },
+       "month": {
+        "value": "03"
+       },
+       "day": {
+        "value": "08"
+       }
+      },
+      "journal-title": {
+       "value": "2025 IEEE Conference on Virtual Reality and 3D User Interfaces Abstracts and Workshops (VRW)"
+      },
+      "visibility": "public",
+      "path": "/0009-0001-6174-7314/work/198945382",
+      "display-index": "0"
+     }
+    ]
+   }
+  ],
+  "path": "/0009-0001-6174-7314/works"
+ },
+ "crossref": {
+  "10.1109/vrw70859.2026.00057": {
+   "message": {
+    "DOI": "10.1109/vrw70859.2026.00057",
+    "title": [
+     "DataEcho: Reflective Telemetry Replay for Studying Navigation Strategy Refinement in XR"
+    ],
+    "container-title": [
+     "2026 IEEE Conference on Virtual Reality and 3D User Interfaces Abstracts and Workshops (VRW)"
+    ],
+    "publisher": "IEEE",
+    "page": "272-279",
+    "published": {
+     "date-parts": [
+      [
+       2026,
+       3,
+       21
+      ]
+     ]
+    },
+    "type": "proceedings-article",
+    "is-referenced-by-count": 2,
+    "author": [
+     {
+      "given": "Atit",
+      "family": "Kharel"
+     },
+     {
+      "given": "M. J. M.",
+      "family": "Sunny"
+     },
+     {
+      "given": "Aryabrata",
+      "family": "Basu"
+     }
+    ]
+   }
+  },
+  "10.1109/vrw70859.2026.00159": {
+   "message": {
+    "DOI": "10.1109/vrw70859.2026.00159",
+    "title": [
+     "CARED-VR: Context-Aware Reinforcement and Enforcement for Drill Training in VR"
+    ],
+    "container-title": [
+     "2026 IEEE Conference on Virtual Reality and 3D User Interfaces Abstracts and Workshops (VRW)"
+    ],
+    "publisher": "IEEE",
+    "page": "830-837",
+    "published": {
+     "date-parts": [
+      [
+       2026,
+       3,
+       21
+      ]
+     ]
+    },
+    "type": "proceedings-article",
+    "is-referenced-by-count": 1,
+    "author": [
+     {
+      "given": "Md Asif Bin",
+      "family": "Karim"
+     },
+     {
+      "given": "Karun",
+      "family": "Shrestha"
+     },
+     {
+      "given": "Atit",
+      "family": "Kharel"
+     },
+     {
+      "given": "M. J. M.",
+      "family": "Sunny"
+     },
+     {
+      "given": "Aryabrata",
+      "family": "Basu"
+     }
+    ]
+   }
+  },
+  "10.1109/vrw66409.2025.00028": {
+   "message": {
+    "DOI": "10.1109/vrw66409.2025.00028",
+    "title": [
+     "Gaze Insights in XR: Real-Time Eye-Tracking Analytics with Elasticsearch"
+    ],
+    "container-title": [
+     "2025 IEEE Conference on Virtual Reality and 3D User Interfaces Abstracts and Workshops (VRW)"
+    ],
+    "publisher": "IEEE",
+    "page": "97-103",
+    "published": {
+     "date-parts": [
+      [
+       2025,
+       3,
+       8
+      ]
+     ]
+    },
+    "type": "proceedings-article",
+    "is-referenced-by-count": 2,
+    "author": [
+     {
+      "given": "M. J. M.",
+      "family": "Sunny"
+     },
+     {
+      "given": "Jayasri",
+      "family": "Sai Nikitha Guthula"
+     },
+     {
+      "given": "Atit",
+      "family": "Kharel"
+     },
+     {
+      "given": "Meherun Nesa",
+      "family": "Shraboni"
+     },
+     {
+      "given": "Hadi",
+      "family": "Rashid"
+     },
+     {
+      "given": "Praveshika",
+      "family": "Bhandari"
+     },
+     {
+      "given": "Jan P.",
+      "family": "Springer"
+     },
+     {
+      "given": "Aryabrata",
+      "family": "Basu"
+     }
+    ]
+   }
+  }
+ },
+ "openalex": {
+  "10.1109/vrw70859.2026.00057": {
+   "title": "DataEcho: Reflective Telemetry Replay for Studying Navigation Strategy Refinement in XR",
+   "publication_date": "2026-03-21",
+   "cited_by_count": 2,
+   "biblio": {
+    "volume": null,
+    "issue": null,
+    "first_page": "272",
+    "last_page": "279"
+   },
+   "authorships": [
+    {
+     "author": {
+      "display_name": "Atit Kharel"
+     }
+    },
+    {
+     "author": {
+      "display_name": "M. J. M. Sunny"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Aryabrata Basu"
+     }
+    }
+   ],
+   "primary_location": {
+    "source": {
+     "display_name": "IEEE Conference on Virtual Reality and 3D User Interfaces Abstracts and Workshops (VRW)"
+    }
+   },
+   "abstract_inverted_index": {
+    "We": [
+     0
+    ],
+    "investigate": [
+     1
+    ],
+    "how": [
+     2
+    ],
+    "persistent": [
+     3
+    ],
+    "telemetry": [
+     4
+    ],
+    "and": [
+     5
+    ],
+    "reflective": [
+     6
+    ],
+    "replay": [
+     7
+    ],
+    "can": [
+     8
+    ],
+    "support": [
+     9
+    ],
+    "navigation": [
+     10
+    ],
+    "strategy": [
+     11
+    ],
+    "refinement": [
+     12
+    ],
+    "in": [
+     13,
+     17
+    ],
+    "spatial": [
+     14
+    ],
+    "learning": [
+     15
+    ],
+    "tasks": [
+     16
+    ],
+    "XR.": [
+     18
+    ],
+    "Our": [
+     19
+    ]
+   }
+  },
+  "10.1109/vrw70859.2026.00159": {
+   "title": "CARED-VR: Context-Aware Reinforcement and Enforcement for Drill Training in VR",
+   "publication_date": "2026-03-21",
+   "cited_by_count": 1,
+   "biblio": {
+    "volume": null,
+    "issue": null,
+    "first_page": "830",
+    "last_page": "837"
+   },
+   "authorships": [
+    {
+     "author": {
+      "display_name": "Md Asif Bin Karim"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Karun Shrestha"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Atit Kharel"
+     }
+    },
+    {
+     "author": {
+      "display_name": "M. J. M. Sunny"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Aryabrata Basu"
+     }
+    }
+   ],
+   "primary_location": {
+    "source": {
+     "display_name": "IEEE Conference on Virtual Reality and 3D User Interfaces Abstracts and Workshops (VRW)"
+    }
+   },
+   "abstract_inverted_index": {
+    "Effective": [
+     0
+    ],
+    "VR": [
+     1
+    ],
+    "safety": [
+     2
+    ],
+    "training": [
+     3
+    ],
+    "needs": [
+     4
+    ],
+    "context-aware": [
+     5
+    ],
+    "regulation": [
+     6
+    ],
+    "during": [
+     7
+    ],
+    "task": [
+     8
+    ],
+    "execution,": [
+     9
+    ],
+    "not": [
+     10
+    ],
+    "just": [
+     11
+    ],
+    "immersive": [
+     12
+    ],
+    "visuals": [
+     13
+    ],
+    "or": [
+     14
+    ],
+    "instructional": [
+     15
+    ],
+    "feedback.": [
+     16
+    ],
+    "We": [
+     17
+    ],
+    "present": [
+     18
+    ],
+    "CARED-VR,": [
+     19
+    ]
+   }
+  },
+  "10.1109/vrw66409.2025.00028": {
+   "title": "Gaze Insights in XR: Real-Time Eye-Tracking Analytics with Elasticsearch",
+   "publication_date": "2025-03-08",
+   "cited_by_count": 2,
+   "biblio": {
+    "volume": null,
+    "issue": null,
+    "first_page": "97",
+    "last_page": "103"
+   },
+   "authorships": [
+    {
+     "author": {
+      "display_name": "M. J. M. Sunny"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Jayasri Sai Nikitha Guthula"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Atit Kharel"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Meherun Nesa Shraboni"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Hadi Rashid"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Praveshika Bhandari"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Jan P. Springer"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Aryabrata Basu"
+     }
+    }
+   ],
+   "primary_location": {
+    "source": {
+     "display_name": "IEEE Conference on Virtual Reality and 3D User Interfaces Abstracts and Workshops (VRW)"
+    }
+   },
+   "abstract_inverted_index": {
+    "Gaze": [
+     0
+    ],
+    "tracking": [
+     1
+    ],
+    "serves": [
+     2
+    ],
+    "as": [
+     3
+    ],
+    "a": [
+     4
+    ],
+    "critical": [
+     5
+    ],
+    "component": [
+     6
+    ],
+    "in": [
+     7
+    ],
+    "human-computer": [
+     8
+    ],
+    "interaction,": [
+     9
+    ],
+    "significantly": [
+     10
+    ],
+    "enhancing": [
+     11
+    ],
+    "the": [
+     12
+    ],
+    "capabilities": [
+     13
+    ],
+    "of": [
+     14
+    ],
+    "immersive": [
+     15
+    ],
+    "extended-reality": [
+     16
+    ],
+    "(XR)": [
+     17
+    ],
+    "applications.": [
+     18
+    ],
+    "Despite": [
+     19
+    ]
+   }
+  }
+ },
+ "semanticscholar": {
+  "10.1109/vrw70859.2026.00057": {
+   "title": "DataEcho: Reflective Telemetry Replay for Studying Navigation Strategy Refinement in XR",
+   "abstract": null,
+   "citationCount": 2
+  },
+  "10.1109/vrw70859.2026.00159": {
+   "title": "CARED-VR: Context-Aware Reinforcement and Enforcement for Drill Training in VR",
+   "abstract": null,
+   "citationCount": 0
+  },
+  "10.1109/vrw66409.2025.00028": {
+   "title": "Gaze Insights in XR: Real-Time Eye-Tracking Analytics with Elasticsearch",
+   "abstract": "Gaze tracking serves as a critical component in human-computer interaction, significantly enhancing the capabilities of ",
+   "citationCount": 0
+  }
+ }
+}

@@ -10,6 +10,9 @@
 //                    filed, never rewritten); restore puts a paper back as a new revision.
 //   paper_log        append-only dated log (decision | shipped | blocker | note); nothing over /hub or MCP edits or removes an entry.
 //   paper_projects   linked projects, many to many.
+//   Publication facts (migration 056): doi, pub_authors, abstract, pub_venue (the official venue; `venue` stays free text), publisher, pages,
+//                    pub_date. Only the dashboard and the sync (services/publications.js) write them; citation_count comes from the sources
+//                    only and is not part of a revision.
 //
 // WHO MAY WRITE WHAT: every write takes { admin }. `overleaf` is the dashboard's. There is no delete on /hub or MCP; the dashboard deletes
 // the RECORD permanently (preview with counts, confirm); the files stay in git.
@@ -24,7 +27,9 @@ const { needConfirm, count } = require('./lib/remove');
 const { toId } = validate;
 
 const STATUSES = ['idea', 'drafting', 'submitted', 'revision', 'accepted', 'published', 'archived'];
-const FIELDS = ['title', 'aliases', 'status', 'venue', 'deadline', 'co_authors', 'tags', 'brief', 'next_step', 'overleaf', 'projects'];
+const FIELDS = ['title', 'aliases', 'status', 'venue', 'deadline', 'co_authors', 'tags', 'brief', 'next_step', 'overleaf', 'projects',
+    'doi', 'pub_authors', 'abstract', 'pub_venue', 'publisher', 'pages', 'pub_date'];
+const PUB_FIELDS = ['doi', 'pub_authors', 'abstract', 'pub_venue', 'publisher', 'pages', 'pub_date'];
 const JSON_FIELDS = ['aliases', 'co_authors', 'tags', 'overleaf'];
 const BRIEF_MAX = 1500;
 const SLUG_MAX = 40;
@@ -140,7 +145,36 @@ function cleanProjects(v, ctx) {
     return out;
 }
 
+// 10.1109/abc in lower case; a doi.org address is accepted. Null when it is not a DOI.
+function parseDoi(v) {
+    const s = String(v == null ? '' : v).trim().replace(/^(https?:\/\/(dx\.)?doi\.org\/|doi:\s*)/i, '').toLowerCase();
+    return s.length <= 200 && /^10\.\d{4,9}\/[^\s"<>?#\\]+$/.test(s) && !s.split('/').some((p) => p === '.' || p === '..') ? s : null;
+}
+
+function cleanDoi(v) {
+    if (v == null || v === '') return null;
+    const doi = parseDoi(v);
+    if (!doi) throw fieldErr('bad_doi', 'doi looks like 10.1109/vr.2026.00012 (a doi.org address works too).', 'doi');
+    return doi;
+}
+
+function cleanPubDate(v) {
+    if (v == null || v === '') return null;
+    const s = String(v).trim();
+    const m = /^(\d{4})(?:-(\d\d)(?:-(\d\d))?)?$/.exec(s);
+    const d = m && new Date(Date.UTC(+m[1], (m[2] || 1) - 1, +(m[3] || 1)));
+    if (!d || d.toISOString().slice(0, s.length) !== s) throw fieldErr('bad_pub_date', 'pub_date is a date like 2026-03-21, 2026-03 or 2026.', 'pub_date');
+    return s;
+}
+
 const CLEAN = {
+    doi: (v) => cleanDoi(v),
+    pub_authors: (v) => line(v, 'pub_authors', 2000),
+    abstract: (v) => block(v, 'abstract', 10000),
+    pub_venue: (v) => line(v, 'pub_venue', 300),
+    publisher: (v) => line(v, 'publisher', 200),
+    pages: (v) => line(v, 'pages', 40),
+    pub_date: (v) => cleanPubDate(v),
     title: (v) => { const t = line(v, 'title', 160); if (!t || !t.trim()) throw fieldErr('bad_title', 'title is required (1 to 160 characters).', 'title'); return t; },
     status: (v) => { if (!STATUSES.includes(v)) throw fieldErr('bad_status', `status must be one of: ${STATUSES.join(', ')}.`, 'status'); return v; },
     venue: (v) => line(v, 'venue', 120),
@@ -157,7 +191,7 @@ const CLEAN = {
     projects: (v, ctx) => cleanProjects(v, ctx),
 };
 
-const DEFAULTS = { title: null, aliases: [], status: 'idea', venue: null, deadline: null, co_authors: [], tags: [], brief: null, next_step: null, overleaf: null, projects: [] };
+const DEFAULTS = { title: null, aliases: [], status: 'idea', venue: null, deadline: null, co_authors: [], tags: [], brief: null, next_step: null, overleaf: null, projects: [], ...Object.fromEntries(PUB_FIELDS.map((k) => [k, null])) };
 
 function build(input, current = DEFAULTS, { db, allow = [] } = {}) {
     const given = input || {};
@@ -179,6 +213,7 @@ function editable(row, db) {
         title: row.title, status: row.status, venue: row.venue == null ? null : row.venue, deadline: row.deadline == null ? null : row.deadline,
         aliases: parse(row.aliases, []), co_authors: parse(row.co_authors, []), tags: parse(row.tags, []), brief: row.brief == null ? null : row.brief,
         next_step: row.next_step == null ? null : row.next_step, overleaf: parse(row.overleaf, null), projects: db ? linkedSlugs(db, row.id) : [],
+        ...Object.fromEntries(PUB_FIELDS.map((k) => [k, row[k] == null ? null : row[k]])),
     };
 }
 
@@ -226,6 +261,7 @@ function shape(db, row) {
     return {
         slug: row.slug, id: row.id, title: f.title, status: f.status, venue: f.venue, deadline: f.deadline, days_left: daysLeft(f.deadline),
         aliases: f.aliases, co_authors: f.co_authors, tags: f.tags, brief: f.brief, next_step: f.next_step, overleaf: f.overleaf, projects: proj,
+        ...Object.fromEntries(PUB_FIELDS.map((k) => [k, f[k]])), citation_count: row.citation_count == null ? null : row.citation_count, citations_at: row.citations_at || null,
         ...entityOf(db, row), rev: row.current_rev, created_at: row.created_at, updated_at: row.updated_at, updated_by: row.updated_by,
     };
 }
@@ -327,17 +363,26 @@ function boardStats(db) {
 const auditDetail = (r) => ({ id: r.id, ...(r.rev != null ? { rev: r.rev } : {}), ...(r.entry_id != null ? { entry_id: r.entry_id, type: r.type } : {}), ...(r.fields ? { fields: r.fields } : {}) });
 
 function guardAdminOnly(given, admin) {
-    if (!admin && given.overleaf !== undefined) throw bad('admin_only', 'Only the dashboard changes the Overleaf link.', 403);
+    if (admin) return;
+    if (given.overleaf !== undefined) throw bad('admin_only', 'Only the dashboard changes the Overleaf link.', 403);
+    if (PUB_FIELDS.some((k) => given[k] !== undefined)) throw bad('admin_only', 'Only the dashboard and the publications sync change the publication details.', 403);
+}
+
+// Two papers cannot share a DOI.
+function guardDoi(db, doi, id = 0) {
+    const other = doi && db.prepare('SELECT slug FROM papers WHERE doi = ? AND id <> ?').get(doi, id);
+    if (other) throw bad('doi_taken', `The paper ${other.slug} already has that DOI.`, 409, { field: 'doi', slug: other.slug });
 }
 
 function insert(db, f, { slug, source, actor }) {
     const at = stamp();
     let id;
     try {
-        id = Number(db.prepare(`INSERT INTO papers (slug, title, aliases, status, venue, deadline, co_authors, tags, brief, next_step, overleaf, current_rev, created_at, updated_at, updated_by)
-            VALUES (@slug, @title, @aliases, @status, @venue, @deadline, @co_authors, @tags, @brief, @next_step, @overleaf, 0, @at, @at, @actor)`).run({
+        id = Number(db.prepare(`INSERT INTO papers (slug, title, aliases, status, venue, deadline, co_authors, tags, brief, next_step, overleaf, ${PUB_FIELDS.join(', ')}, current_rev, created_at, updated_at, updated_by)
+            VALUES (@slug, @title, @aliases, @status, @venue, @deadline, @co_authors, @tags, @brief, @next_step, @overleaf, ${PUB_FIELDS.map((k) => `@${k}`).join(', ')}, 0, @at, @at, @actor)`).run({
             slug, title: f.title, aliases: JSON.stringify(f.aliases), status: f.status, venue: f.venue, deadline: f.deadline, co_authors: JSON.stringify(f.co_authors), tags: JSON.stringify(f.tags),
             brief: f.brief, next_step: f.next_step, overleaf: f.overleaf == null ? null : JSON.stringify(f.overleaf), at, actor: who(actor),
+            ...Object.fromEntries(PUB_FIELDS.map((k) => [k, f[k]])),
         }).lastInsertRowid);
     } catch (err) {
         if (!/UNIQUE/.test(String(err.message))) throw err;
@@ -354,6 +399,7 @@ function create(db, input, actor, { admin = false, source = 'create', visible = 
     f.co_authors = names.resolve(db, 'papers', f.co_authors, { anyName: admin, visible });
     if (!f.title) throw fieldErr('bad_title', 'title is required (1 to 160 characters).', 'title');
     return db.transaction(() => {
+        guardDoi(db, f.doi);
         let slug;
         if (given.slug != null && given.slug !== '') {
             slug = cleanSlug(given.slug);
@@ -378,6 +424,7 @@ function update(db, ref, input, actor, { admin = false, visible = null } = {}) {
         const changed = FIELDS.filter((k) => !same(f[k], was[k]));
         if (named) names.sync(db, 'papers', row.slug, f.co_authors, { visible });
         if (!changed.length) return { status: 'unchanged', id: row.id, slug: row.slug, rev: row.current_rev };
+        if (changed.includes('doi')) guardDoi(db, f.doi, row.id);
         write(db, row.id, f);
         recordAliases.syncMirror(db, row.entity_id, was.aliases, f.aliases, actor);
         const rev = commit(db, row.id, { source: 'edit', actor, note: given.note ? String(given.note).slice(0, 200) : null });
@@ -400,6 +447,8 @@ function restore(db, ref, rev, actor, { admin = false, visible = null } = {}) {
         const changed = FIELDS.filter((k) => !same(was[k], now[k]));
         if (!changed.length) return { status: 'unchanged', id: row.id, slug: row.slug, rev: row.current_rev };
         if (!admin && changed.includes('overleaf')) throw bad('admin_only', 'Only the dashboard changes the Overleaf link.', 403);
+        if (!admin && changed.some((k) => PUB_FIELDS.includes(k))) throw bad('admin_only', 'Only the dashboard changes the publication details.', 403);
+        if (changed.includes('doi')) guardDoi(db, was.doi, row.id);
         write(db, row.id, was);
         recordAliases.syncMirror(db, row.entity_id, now.aliases, was.aliases, actor);
         if (changed.includes('co_authors')) names.sync(db, 'papers', row.slug, was.co_authors, { visible });
@@ -483,7 +532,7 @@ function remove(db, ref, input) {
 const removedAuditDetail = (r) => ({ id: r.id, ...r.counts });
 
 module.exports = {
-    PaperError, STATUSES, FIELDS, LIST_MAX, SLUG_MAX, BRIEF_MAX, LOG_TYPES, LOG_TEXT_MAX, CARD_LOG, CARD_LOG_CHARS, OVERLEAF_PUSH,
+    PaperError, STATUSES, FIELDS, PUB_FIELDS, parseDoi, LIST_MAX, SLUG_MAX, BRIEF_MAX, LOG_TYPES, LOG_TEXT_MAX, CARD_LOG, CARD_LOG_CHARS, OVERLEAF_PUSH,
     build, editable, need, slugify, freeSlug, list, get, getCard, locate, history, stats, boardStats, create, update, restore, auditDetail,
     logList, logAdd, removalPreview, remove, removedAuditDetail, daysLeft, clip,
 };

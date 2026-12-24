@@ -24,6 +24,9 @@
 //   papers.overleaf_pull_minutes integer 0..1440, default 10 or env OVERLEAF_PULL_MINUTES (0 = off): how often every Overleaf-linked paper is pulled
 //   papers.overleaf_autopublish_minutes integer 0..1440, default 5 (0 = off): quiet time after the last paper/ edit before an 'automatic' paper is published
 //   papers_push               bool, default false: push the hub's commits to Gitea after each edit (off until Atit turns it on)
+//   publications.orcid        ORCID iD whose public works the publications sync reads (services/publications.js)
+//   publications.auto         bool, default false: sync the publications by itself
+//   publications.every        daily (default) or weekly
 //   tailscale_socket          absolute path of tailscaled's socket (default /var/run/tailscale/tailscaled.sock)
 const path = require('path');
 
@@ -162,6 +165,27 @@ DEFS.papers_repo = {
         return s;
     },
     def: () => 'atitkh/Papers-Hub',
+};
+// The last character of an ORCID iD is an ISO 7064 mod 11-2 check digit.
+const orcidOk = (s) => {
+    const d = s.replace(/-/g, '');
+    let t = 0;
+    for (const c of d.slice(0, 15)) t = (t + Number(c)) * 2;
+    const k = (12 - (t % 11)) % 11;
+    return (k === 10 ? 'X' : String(k)) === d[15];
+};
+DEFS['publications.orcid'] = {
+    parse: (v) => {
+        const s = String(v == null ? '' : v).trim().replace(/^https?:\/\/orcid\.org\//i, '').toUpperCase();
+        if (!/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(s) || !orcidOk(s)) throw new SettingError('ORCID iD looks like 0000-0002-1825-0097.', 'publications.orcid');
+        return s;
+    },
+    def: () => '0009-0001-6174-7314',
+};
+DEFS['publications.auto'] = { parse: bool('publications.auto'), def: () => false };
+DEFS['publications.every'] = {
+    parse: (v) => { if (v !== 'daily' && v !== 'weekly') throw new SettingError('publications.every is daily or weekly.', 'publications.every'); return v; },
+    def: () => 'daily',
 };
 const KEYS = Object.keys(DEFS);
 const INTERNAL = ['last_backup_error'];
