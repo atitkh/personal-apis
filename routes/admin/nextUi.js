@@ -17,7 +17,7 @@ const CSP = [
     "font-src 'self' data:",
     "frame-src 'self'",
     "manifest-src 'self'",
-    "connect-src 'self'",
+    "connect-src 'self' blob:",
     "worker-src 'self'",
     "base-uri 'none'",
     "form-action 'self'",

@@ -1,7 +1,7 @@
-import { ActionIcon, Badge, Box, Button, Checkbox, FileButton, Card, ColorSwatch, CopyButton, Group, RingProgress, SimpleGrid, Stack, Text, Title, Tooltip, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Badge, Box, Button, Checkbox, FileButton, Card, ColorSwatch, CopyButton, Group, RingProgress, SimpleGrid, Stack, Text, Title, Tooltip, UnstyledButton, Center, Loader, Modal, SegmentedControl, TextInput } from '@mantine/core';
 import { IconCheck, IconCoin, IconCopy, IconDropletHalf2, IconEye, IconGauge, IconTool } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ReactNode, useState } from 'react';
+import { ReactNode, useState, Suspense, lazy } from 'react';
 import { api } from '../api';
 import { toast } from '../components/records';
 import { freshness, MileageUpdate } from './VehicleMileage';
@@ -134,13 +134,20 @@ export function ShopSpecs({ specs, notes, vin, hasVin, onReveal }: { specs: Reco
   );
 }
 
+export const modelUrl = (id: number, model: string) => `/admin/api/vehicles/${id}/model?v=${model}`;
+const ModelView = lazy(() => import('../components/ModelView'));
 export const photoUrl = (id: number, photo: string) => `/admin/api/vehicles/${id}/photo?v=${photo}`;
 
-// The car's picture, or the drawing, with the buttons to add, replace or remove it.
-export function CarPicture({ id, name, photo }: { id: number; name: string; photo?: string | null }) {
+// The car as a 3D model or a photo (3D first when there is one), or the drawing, with the buttons to add, replace or remove.
+export function CarPicture({ id, name, photo, model, credit }: { id: number; name: string; photo?: string | null; model?: string | null; credit?: string | null }) {
   const client = useQueryClient();
   const [cut, setCut] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [chosen, setChosen] = useState<'3d' | 'photo' | null>(null);
+  const [pending, setPending] = useState<File | null>(null);
+  const [line, setLine] = useState('');
+  const [ask, setAsk] = useState(false);
+  const view = model ? chosen ?? '3d' : 'photo';
   const run = async (work: () => Promise<unknown>) => {
     setBusy(true);
     try {
@@ -157,16 +164,46 @@ export function CarPicture({ id, name, photo }: { id: number; name: string; phot
     void run(async () => {
       const out = await api<{ background_removed: boolean }>(`/vehicles/${id}/photo${cut ? '?remove_background=1' : ''}`, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
       toast(cut && !out.background_removed ? 'Saved with its background: the background service did not answer' : 'Photo saved', cut && !out.background_removed ? 'yellow' : 'green');
+      setChosen('photo');
     });
   };
+  const saveModel = () => {
+    const file = pending;
+    if (!file) return;
+    setPending(null);
+    void run(async () => {
+      await api(`/vehicles/${id}/model?credit=${encodeURIComponent(line)}`, { method: 'PUT', headers: { 'Content-Type': 'model/gltf-binary' }, body: file });
+      toast('3D model saved', 'green');
+      setChosen('3d');
+    });
+  };
+  const remove = (what: 'photo' | 'model') => run(() => api(`/vehicles/${id}/${what}`, { method: 'DELETE' }));
   return (
     <Stack align="center" gap="xs" w="100%">
-      {photo ? <img src={photoUrl(id, photo)} alt={name} style={{ maxWidth: '100%', maxHeight: 280, objectFit: 'contain' }} /> : <Silhouette />}
+      {model && <SegmentedControl size="xs" aria-label="Show the car as" value={view} onChange={(v) => setChosen(v as '3d' | 'photo')} data={[{ value: '3d', label: '3D' }, { value: 'photo', label: 'Photo' }]} />}
+      {view === '3d' && model ? (
+        <Suspense fallback={<Center h={340}><Loader size="sm" /></Center>}><ModelView src={modelUrl(id, model)} label={`3D model of ${name}. Drag to rotate.`} /></Suspense>
+      ) : photo ? <img src={photoUrl(id, photo)} alt={name} style={{ maxWidth: '100%', maxHeight: 280, objectFit: 'contain' }} /> : <Silhouette />}
+      {view === '3d' && credit && <Text size="xs" c="dimmed" ta="center">Model: {credit}</Text>}
       <Group gap="sm" justify="center">
-        <FileButton onChange={upload} accept="image/png,image/jpeg,image/webp">{(props) => <Button {...props} size="compact-sm" variant="subtle" color="gray" loading={busy}>{photo ? 'Change photo' : 'Add photo'}</Button>}</FileButton>
-        <Checkbox size="xs" label="Remove background" checked={cut} onChange={(e) => setCut(e.currentTarget.checked)} />
-        {photo && <Button size="compact-sm" variant="subtle" color="red" disabled={busy} onClick={() => run(() => api(`/vehicles/${id}/photo`, { method: 'DELETE' }))}>Remove photo</Button>}
+        {view === 'photo' && <>
+          <FileButton onChange={upload} accept="image/png,image/jpeg,image/webp">{(props) => <Button {...props} size="compact-sm" variant="subtle" color="gray" loading={busy}>{photo ? 'Change photo' : 'Add photo'}</Button>}</FileButton>
+          <Checkbox size="xs" label="Remove background" checked={cut} onChange={(e) => setCut(e.currentTarget.checked)} />
+          {photo && <Button size="compact-sm" variant="subtle" color="red" disabled={busy} onClick={() => remove('photo')}>Remove photo</Button>}
+        </>}
+        <FileButton onChange={(f) => { if (f) { setLine(credit ?? ''); setPending(f); } }} accept=".glb,model/gltf-binary">{(props) => <Button {...props} size="compact-sm" variant="subtle" color="gray" loading={busy}>{model ? 'Change 3D model' : 'Add 3D model'}</Button>}</FileButton>
+        {view === '3d' && model && <Button size="compact-sm" variant="subtle" color="red" disabled={busy} onClick={() => setAsk(true)}>Remove 3D model</Button>}
       </Group>
+      <Modal opened={!!pending} onClose={() => setPending(null)} title="Add 3D model">
+        <Stack>
+          <Text size="sm">{pending?.name} ({pending ? (pending.size / 1048576).toFixed(1) : 0} MB, 25 MB at most)</Text>
+          <TextInput label="Credit" description="Who made it and its licence, if it asks to be credited. Shown under the 3D view." maxLength={300} value={line} onChange={(e) => setLine(e.currentTarget.value)} />
+          <Group justify="flex-end"><Button variant="default" onClick={() => setPending(null)}>Cancel</Button><Button onClick={saveModel}>Upload</Button></Group>
+        </Stack>
+      </Modal>
+      <Modal opened={ask} onClose={() => setAsk(false)} title="Remove the 3D model?">
+        <Group justify="flex-end"><Button variant="default" onClick={() => setAsk(false)}>Cancel</Button><Button color="red" onClick={() => { setAsk(false); void remove('model'); }}>Remove</Button></Group>
+      </Modal>
     </Stack>
   );
 }
