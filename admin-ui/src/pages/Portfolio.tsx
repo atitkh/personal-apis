@@ -1,4 +1,4 @@
-import { Alert, Anchor, AspectRatio, Badge, Button, Card, Center, Group, Image, MultiSelect, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Switch, Table, Text, TextInput, UnstyledButton } from '@mantine/core';
+import { Alert, Anchor, AspectRatio, Badge, Button, Card, Center, Group, Image, MultiSelect, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Switch, Table, Tabs, Text, TextInput, UnstyledButton } from '@mantine/core';
 import { IconExternalLink, IconEyeOff, IconNews, IconPhotoOff, IconPlus, IconSearch, IconTool, IconWorld } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, ReactNode, useState } from 'react';
@@ -12,6 +12,7 @@ import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui'
 import { EditableText } from './ProjectDetail';
 import { MarkdownEditor, PublishControl } from './ProjectEditors';
 import { MEDIA, PublicFields } from './ProjectPublic';
+import { PortfolioAwards } from './PortfolioAwards';
 import { ManageCategoriesLink } from './ProjectTools';
 import { PaperPublication, Publication } from './Publications';
 
@@ -228,18 +229,26 @@ export function Portfolio() {
   const show = (x: { kind: Kind; ref: string | number }) => set({ open: keyOf(x) });
   const close = () => set({ open: '' });
   const table = get('view') === 'table';
+  const tab = get('tab') === 'awards' ? 'awards' : 'entries';
   const filtered = !!(kind || category || needle || get('state'));
   const stat = (s: string, label: string, detail: string, icon: typeof IconWorld, color?: string): ReactNode => (
     <StatCard label={label} value={count(s)} detail={detail} icon={icon} color={color} active={state === s} onClick={() => set({ state: s === 'shown' ? '' : s })} />
   );
   return (
     <Stack>
-      <PageHeader title="Portfolio" description={<span aria-live="polite">{shown.length} of {items.length} projects, papers, press and events</span>}
-        actions={<Group gap="sm">
+      <PageHeader title="Portfolio" description="Everything on your website, and what could be."
+        actions={<Button variant="default" component="a" href={SITE} target="_blank" rel="noreferrer" leftSection={<IconExternalLink size={16} />}>Website</Button>} />
+      <Tabs value={tab} onChange={(v) => setParams(v === 'awards' ? { tab: 'awards' } : {}, { replace: true })}>
+        <Tabs.List><Tabs.Tab value="entries">Entries</Tabs.Tab><Tabs.Tab value="awards">Awards</Tabs.Tab></Tabs.List>
+      </Tabs>
+      {tab === 'awards' ? <PortfolioAwards linkable={items} /> : <>
+      <Group justify="space-between" gap="sm">
+        <Text size="sm" c="dimmed" aria-live="polite">{shown.length} of {items.length} projects, papers, press and events</Text>
+        <Group gap="sm">
           <SegmentedControl aria-label="View" value={table ? 'table' : 'cards'} onChange={(v) => set({ view: v === 'table' ? v : '' })} data={[{ value: 'cards', label: 'Cards' }, { value: 'table', label: 'Table' }]} />
-          <Button variant="default" component="a" href={SITE} target="_blank" rel="noreferrer" leftSection={<IconExternalLink size={16} />}>Website</Button>
           <Button leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>New entry</Button>
-        </Group>} />
+        </Group>
+      </Group>
       <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm">
         {stat('shown', 'On the website', 'what visitors see', IconWorld, 'teal')}
         {stat('gaps', 'To complete', 'no picture, text or link', IconTool, 'orange')}
@@ -258,6 +267,7 @@ export function Portfolio() {
         : table ? <ItemTable items={shown} onOpen={show} />
           : <SimpleGrid cols={{ base: 2, sm: 3, lg: 4, xl: 5 }} spacing="sm">{shown.map((x) => <ItemCard key={keyOf(x)} x={x} onOpen={() => show(x)} />)}</SimpleGrid>}
       <Fold label="Categories"><Categories list={categories} /></Fold>
+      </>}
       {open && (
         <DetailModal key={keyOf(open)} title={open.title} size="min(900px, 94vw)" onClose={close}>
           {open.kind === 'paper' ? <PaperWindow slug={String(open.ref)} /> : <EntryWindow x={open} onClose={close} />}

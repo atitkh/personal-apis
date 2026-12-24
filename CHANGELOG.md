@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Awards: a tab on the Portfolio page with title, year, who gave it, kind, place, a linked project, paper or entry, and a photo or certificate (migration 059). Shown ones are in /portfolio/atit/full as `awards`, and one with a place puts the winner badge on its linked card. The portfolio agent tool has an awards action.
 - Portfolio page: everything the website shows (projects, papers, press and events) as picture cards or a table, with search, filters and what is missing. A click opens a window to read and edit it, show or hide it, and, for press and events, compare, restore or delete it. New entries are added there. Public details can take their picture and PDFs from Assets.
 - Portfolio: press, talks and events are records of their own (migration 058) instead of lines in atit.json, so the dashboard can add, edit, hide and delete them, with earlier versions kept. scripts/portfolio-entries-import.js files the existing ones; the public answers do not change. The public id of a deleted project, paper or entry is never given again.
 - Papers: BibTeX of one paper or of all published ones, to copy or download (the key is the paper's slug, so it stays the same). The briefing says when a paper gained citations in the last 3 days and when a work on ORCID waits for a decision.

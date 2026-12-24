@@ -48,6 +48,9 @@ function portfolioUses(conn) {
     for (const e of conn.prepare('SELECT id, public_id, title, published, image, video, links, extras, page_md FROM portfolio_entries').all()) {
         add([e.image, e.video, e.links, e.page_md, e.extras], { domain: 'portfolio', id: e.public_id == null ? `entry-${e.id}` : e.public_id, title: e.title, published: e.published === 1 });
     }
+    for (const a of conn.prepare('SELECT id, title, year, published, file FROM awards WHERE file IS NOT NULL').all()) {
+        uses.set(`media:${a.file}`, [...(uses.get(`media:${a.file}`) || []), { domain: 'awards', id: a.id, title: `${a.title} ${a.year}`, published: a.published === 1 }]);
+    }
     const shown = projection.publicPaperIds(conn);
     for (const p of conn.prepare('SELECT id, slug, title, pub_image, pub_pdf FROM papers WHERE pub_image IS NOT NULL OR pub_pdf IS NOT NULL').all()) {
         for (const name of [p.pub_image, p.pub_pdf]) if (name) uses.set(`media:${name}`, [...(uses.get(`media:${name}`) || []), { domain: 'papers', id: p.slug, title: p.title, published: shown.has(p.id) }]);

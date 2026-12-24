@@ -175,6 +175,7 @@ function createAdminRouter({ loginMax = 5, loginWindowMs = 15 * 60 * 1000 } = {}
     require('./api/papers')(api, ctx);
     require('./api/publications')(api, ctx);
     require('./api/portfolioEntries')(api, ctx);
+    require('./api/awards')(api, ctx);
     require('./api/names')(api, ctx);
     require('./api/lifelog')(api, ctx);
     require('./api/agentTasks')(api, ctx);

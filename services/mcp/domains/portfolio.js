@@ -9,10 +9,11 @@ const page = (id) => projection.page(id).text;
 module.exports = {
     domain: 'portfolio',
     readScope: 'portfolio:read',
-    description: "Atit's public portfolio: his projects with dates, categories, technologies, links and project pages.",
+    description: "Atit's public portfolio: his projects with dates, categories, technologies, links and project pages, and his awards.",
     actions: {
         list: { scope: 'portfolio:read', describe: 'list: all projects, newest data as stored (optional category, for example "Web")' },
         get: { scope: 'portfolio:read', describe: 'get: one project with its description, links and page text (id from list)' },
+        awards: { scope: 'portfolio:read', describe: 'awards: his awards, newest first: title, year, issuer, kind (hackathon, academic, other), place (1 to 3 or null) and entry (the id of the project it was won with, if any)' },
     },
 
     input(z) {
@@ -30,6 +31,7 @@ module.exports = {
                 .map((e) => ({ id: e.id, title: e.title || '', category: e.mainCategory || '', date: e.date || '', tech: e.categories || [], hasPage: Boolean(e.more) }));
             return { count: items.length, projects: items };
         }
+        if (action === 'awards') { const awards = projection.publicAwards(); return { count: awards.length, awards }; }
         if (action === 'get') {
             if (args.id == null || args.id === '') throw new ToolError('bad_request', 'The get action needs an id.');
             const e = entries().find((x) => String(x.id) === String(args.id));

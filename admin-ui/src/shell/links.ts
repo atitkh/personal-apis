@@ -8,6 +8,7 @@ export function recordPath(domain: string, id: string | number, extra: { date?: 
     case 'wardrobe': return `/wardrobe/${s}`;
     case 'agent_tasks': return `/agent-tasks?id=${s}`;
     case 'lifelog': return `/lifelog?id=${s}${extra.date ? `&date=${extra.date}` : ''}`;
+    case 'awards': return `/portfolio?tab=awards&award=${s}`;
     case 'portfolio': return `/portfolio?q=${encodeURIComponent(extra.title || s)}`;
     case 'entities': case 'notes': return `/${domain}/${s}`;
     case 'projects': case 'papers': case 'machines': return `/${domain}/${encodeURIComponent(s)}`;
