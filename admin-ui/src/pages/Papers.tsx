@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { EmptyState, PageHeader, StatCard } from '../components/ui';
+import { PublicationsLine } from './Publications';
 import { NewPaper } from './NewPaper';
 
 export const PAPER_STATUSES: [string, string, string][] = [
@@ -32,6 +33,9 @@ interface Paper {
   co_authors: number;
   open_conflicts?: number;
   has_overleaf?: boolean;
+  doi?: string | null;
+  citation_count?: number | null;
+  show_on_website?: boolean;
 }
 interface Repo {
   configured?: boolean;
@@ -125,9 +129,11 @@ function PaperCard({ p }: { p: Paper }) {
             <DeadlineBadge p={p} />
           </Group>
         )}
-        <SyncChip p={p} />
+        <Group gap={6}><SyncChip p={p} />{p.show_on_website && <Badge size="sm" variant="light" color="cyan" tt="none">On the website</Badge>}</Group>
         {p.tags.length > 0 && <Group gap={4}>{p.tags.map((t) => <Badge key={t} size="xs" variant="light" color="gray">{t}</Badge>)}</Group>}
-        {p.co_authors > 0 && <Text size="xs" c="dimmed">{p.co_authors} {p.co_authors === 1 ? 'co-author' : 'co-authors'}</Text>}
+        {(p.co_authors > 0 || p.citation_count != null) && (
+          <Text size="xs" c="dimmed">{[p.co_authors > 0 && `${p.co_authors} ${p.co_authors === 1 ? 'co-author' : 'co-authors'}`, p.citation_count != null && `${p.citation_count} ${p.citation_count === 1 ? 'citation' : 'citations'}`].filter(Boolean).join(' · ')}</Text>
+        )}
       </Stack>
     </Card>
   );
@@ -234,6 +240,7 @@ export function Papers() {
           {anyFilter && <Button variant="subtle" size="compact-sm" onClick={clear}>Clear filters</Button>}
         </Group>
       </Card>
+      <PublicationsLine papers={rows} />
       <RepoLine />
       {!rows.length ? (
         <Card><EmptyState icon={IconFileText} action={<Button size="xs" onClick={() => setAdding(true)}>New paper</Button>}>No papers yet</EmptyState></Card>

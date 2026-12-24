@@ -13,13 +13,14 @@ import { PaperAdmin, PaperCore } from './PaperEditors';
 import { PaperDocs } from './PaperDocs';
 import { PaperFiles } from './PaperFiles';
 import { OverleafLink, PaperOverleaf } from './PaperOverleaf';
+import { PaperPublication, Publication } from './Publications';
 import { DeadlineBadge, deadlineWords, PAPER_STATUSES } from './Papers';
 import { EditableText, Fact } from './ProjectDetail';
 import { ProjectLog } from './ProjectLog';
 
 import { SuggestInput } from '../components/pickers';
 
-interface Detail {
+interface Detail extends Publication {
   slug: string;
   open_conflicts?: number;
   entity_id?: number | null;
@@ -39,7 +40,7 @@ interface Detail {
   rev: number;
   updated_at: string;
 }
-type Patch = Partial<Record<'status' | 'venue' | 'deadline' | 'brief' | 'next_step', string>>;
+type Patch = Record<string, string | null>;
 
 // Venue and deadline: only what was changed is sent; empty clears.
 function Facts({ p, save }: { p: Detail; save: (body: Patch) => Promise<boolean> }) {
@@ -128,6 +129,7 @@ function PaperView({ slug }: { slug: string }) {
           <Stack gap="md">
             <EditableText title="Brief" value={p.brief} max={1500} save={(v) => save({ brief: v })} />
             <EditableText title="Next step" value={p.next_step} max={500} save={(v) => save({ next_step: v })} />
+            <PaperPublication slug={slug} p={p} save={save} />
             <PaperAdmin slug={slug} current={p} history={p.history ?? []} onGone={() => nav('/papers')} />
             <PaperOverleaf key={slug} slug={slug} link={p.overleaf} />
             <ProjectLog slug={slug} domain="papers" />

@@ -11,7 +11,6 @@ const db = require('../db');
 const apiKeys = require('../services/apiKeys');
 const projects = require('../services/projects');
 const embeddings = require('../services/embeddings');
-const publicationService = require('../routes/portfolio/publicationService');
 const { DATA_NOTE } = require('../services/mcp/util');
 const app = require('../app');
 const { TOKEN, ENV, repo, commit, server } = require('./fixtures/gitea');
@@ -53,8 +52,6 @@ async function surfaces(id) {
 
 beforeAll(async () => {
     process.env.GITEA_ACCESS_TOKEN = ENV.GITEA_ACCESS_TOKEN;
-    jest.spyOn(publicationService, 'getPublications').mockImplementation(async () => []);
-    jest.spyOn(publicationService, 'getCacheStatus').mockImplementation(() => ({ cached: false }));
     agent = request.agent(app);
     await agent.post('/admin/api/login').set(H).send({ key: KEY }).expect(200);
     keys['portfolio-only'] = apiKeys.create(db.get(), { name: 'portfolio-only', scopes: 'portfolio:read, links:read, search:read, overview:read' }).key;

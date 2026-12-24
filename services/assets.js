@@ -45,6 +45,10 @@ function portfolioUses(conn) {
     for (const p of conn.prepare('SELECT slug, title, published, image, video, links, extras, page_md FROM projects').all()) {
         add([p.image, p.video, p.links, p.page_md, p.extras], { domain: 'projects', id: p.slug, title: p.title, published: p.published === 1 });
     }
+    const shown = projection.publicPaperIds(conn);
+    for (const p of conn.prepare('SELECT id, slug, title, pub_image, pub_pdf FROM papers WHERE pub_image IS NOT NULL OR pub_pdf IS NOT NULL').all()) {
+        for (const name of [p.pub_image, p.pub_pdf]) if (name) uses.set(`media:${name}`, [...(uses.get(`media:${name}`) || []), { domain: 'papers', id: p.slug, title: p.title, published: shown.has(p.id) }]);
+    }
     for (const e of projection.build(conn).highlights) {
         add([JSON.stringify(e), projection.page(e.id, conn).text], { domain: 'portfolio', id: e.id, title: String(e.title || e.id), published: true });
     }
@@ -74,12 +78,9 @@ function list(conn) {
         media.set(m.name, { site: Boolean(m.site) || Boolean(had && had.site), title: m.title || (had && had.title) || null, added: m.created_at, source: m.source_url.startsWith('upload:') ? null : m.source_url.startsWith(portfolioMedia.OLD) ? 'the older portfolio folder' : new URL(m.source_url).hostname });
     }
     const moved = portfolioMedia.oldLinks(conn);
-    // A publication card (from ORCID) finds its files by DOI, so those count as used without any record naming them.
-    const paper = (key, u) => (portfolioMedia.isPaper(key) ? [...u, { domain: 'portfolio', id: key.slice(4), title: `Publication ${key.slice(4)}`, published: !u.length || u.some((x) => x.published) }] : u);
-    const papers = new Map([...moved].filter(([k]) => portfolioMedia.isPaper(k)).map(([k, name]) => [name, k]));
     for (const [name, m] of media) {
         const file = portfolioMedia.pathFor(conn, name);
-        const u = paper(papers.get(name) || '', uses.get(`media:${name}`) || []);
+        const u = uses.get(`media:${name}`) || [];
         if (file) out.push(row('portfolio', name, file, { ...m, uses: u, access: m.site || u.some((x) => x.published) ? 'public' : 'hidden', url: `${PUBLIC_BASE}/media/${name}` }));
     }
     const hidden = projection.hiddenAssets(conn);
@@ -97,7 +98,7 @@ function list(conn) {
                 out.push({ ...kept, unused: false });
                 continue;
             }
-            out.push(row(`portfolio-${folder}`, name, path.join(projection.ATIT_DIR, folder, name), { uses: paper(key, uses.get(key) || []), access: hidden.has(key) ? 'hidden' : 'public', url: `${PUBLIC_BASE}/${kind}?id=${encodeURIComponent(id)}` }));
+            out.push(row(`portfolio-${folder}`, name, path.join(projection.ATIT_DIR, folder, name), { uses: uses.get(key) || [], access: hidden.has(key) ? 'hidden' : 'public', url: `${PUBLIC_BASE}/${kind}?id=${encodeURIComponent(id)}` }));
         }
     }
     const owned = (group, store, sql, domain) => {

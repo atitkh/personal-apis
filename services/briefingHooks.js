@@ -222,7 +222,24 @@ function papers(db, { now }) {
         (left <= 14 ? attention : upcoming).push(item);
     }
     overleafItems(db, attention);
+    publicationItems(db, now, attention, upcoming);
     return { attention, upcoming };
+}
+
+// Publications (services/publications.js): a paper that gained citations in the last days (against the count at the start of that window; the
+// first count ever is no gain) and one line for works on ORCID waiting for a decision.
+const CITATION_DAYS = 3;
+function publicationItems(db, now, attention, upcoming) {
+    const from = new Date(now.getTime() - CITATION_DAYS * 86400000).toISOString();
+    for (const p of db.prepare('SELECT id, slug, title, citation_count FROM papers WHERE citation_count IS NOT NULL ORDER BY slug').all()) {
+        const rows = db.prepare('SELECT count, at FROM paper_citations WHERE paper_id = ? ORDER BY id').all(p.id);
+        const base = rows.filter((r) => r.at < from).pop() || rows[0];
+        const gained = base ? p.citation_count - base.count : 0;
+        if (gained <= 0) continue;
+        upcoming.push({ id: `papers:${p.slug}:citations-${p.citation_count}`, severity: 'info', text: `${p.title}: ${plural(gained, 'new citation')}, ${p.citation_count} in all`, ref: { domain: 'papers', id: p.slug } });
+    }
+    const s = db.prepare("SELECT COUNT(*) AS n, MAX(id) AS last FROM publication_suggestions WHERE status = 'pending'").get();
+    if (s.n) attention.push({ id: `papers:suggestions-${s.last}`, severity: 'attention', count: s.n, text: `${plural(s.n, 'work')} on your ORCID ${s.n === 1 ? 'is' : 'are'} not in the hub: approve or dismiss on the Papers page` });
 }
 
 // Overleaf attention items, from the saved state only (no git): one per open conflict flag (id from the flag's OLDEST branch, so merging another

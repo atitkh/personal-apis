@@ -1,6 +1,6 @@
 // Media of the public portfolio: pictures and animations (kept as WebP), PDFs, and the 3D gallery's files (.glb, .env,
 // .dds), in `portfolio/media` next to the database file. Naming, safe writing and backup copying are services/assetStore.js.
-// PUBLIC: a file is served only when a published project or a highlight points at it, or the website itself uses it (site = 1).
+// PUBLIC: a file is served only when a published project, a paper on the website or a highlight points at it, or the website itself uses it (site = 1).
 const sharp = require('sharp');
 const audit = require('./audit');
 const { HubError } = require('./errors');
@@ -57,9 +57,9 @@ async function store(conn, buffer, { sourceUrl, site = false, actor, title } = {
 const cleanTitle = (v) => (typeof v === 'string' ? v.replace(/[\0-\x1f\x7f]+/g, ' ').trim().slice(0, 120) : '') || null;
 
 // A file sent from the dashboard. The same file again is the same entry; a file already here keeps its name.
-async function upload(conn, buffer, { title, actor } = {}) {
+async function upload(conn, buffer, { title, actor, prepared } = {}) {
     files.folderOf(conn);
-    const { ext, data } = await prepare(buffer);
+    const { ext, data } = prepared || await prepare(buffer);
     const name = files.put(conn, data, ext);
     const known = conn.prepare('SELECT 1 FROM portfolio_media WHERE name = ? LIMIT 1').get(name);
     if (!known) {
@@ -87,10 +87,17 @@ function rename(conn, name, title, actor) {
 async function replace(conn, name, buffer, actor) {
     const old = need(conn, name);
     if (old.site) throw bad(409, 'site_file', 'The website\'s own code asks for this file by name, so it is replaced together with a website change.');
-    const next = await upload(conn, buffer, { title: old.title, actor });
+    // Checked before anything is stored, so a refused file leaves nothing behind.
+    const prepared = await prepare(buffer);
+    if (prepared.ext !== name.split('.')[1] && conn.prepare('SELECT 1 FROM papers WHERE pub_image = ? OR pub_pdf = ? LIMIT 1').get(name, name)) throw bad(409, 'other_kind', 'A paper uses this file, so the new one must be of the same kind.');
+    const next = await upload(conn, buffer, { title: old.title, actor, prepared });
     if (next.name === name) throw bad(409, 'same_file', 'That is the same file.');
     const links = require('./portfolioLinks');
     const done = links.rewriteAll(conn, [[links.BASE + name, links.BASE + next.name]], { actor, note: 'A portfolio file was replaced' });
+    const papers = require('./papers');
+    for (const p of conn.prepare('SELECT slug, pub_image, pub_pdf FROM papers WHERE pub_image = ? OR pub_pdf = ?').all(name, name)) {
+        papers.update(conn, p.slug, { ...(p.pub_image === name ? { pub_image: next.name } : { pub_pdf: next.name }), note: 'A portfolio file was replaced' }, actor, { admin: true });
+    }
     // Old addresses follow the new file; the old file keeps an entry of its own so it can still be deleted.
     conn.transaction(() => {
         conn.prepare('UPDATE portfolio_media SET name = ? WHERE name = ? AND source_url LIKE ?').run(next.name, name, `${OLD}%`);
@@ -113,10 +120,9 @@ function remove(conn, name, actor) {
 }
 
 // OLD LINKS: a file that came from the older folders remembers its old address (/portfolio/atit/img|pdf|gif?id=...). That address
-// forwards to whatever the file is now, and the publication cards (built from ORCID) find their picture and PDF by DOI that way.
+// forwards to whatever the file is now (a paper's old address is its DOI).
 const OLD = 'https://api.atitkharel.com.np/portfolio/atit/';
 const keysOf = (url) => (url.startsWith(OLD) ? [...projection.refsIn([url])] : []);
-const isPaper = (key) => /^(?:img|pdf):10\.\d{4,9}\//.test(key);
 
 // Map: 'img:NAME' | 'gif:NAME' | 'pdf:NAME' -> the stored file that took its place.
 function oldLinks(conn) {
@@ -133,19 +139,13 @@ function forward(kind, id, conn = require('../db').get()) {
     return { name: publicFile(name, conn) ? name : null };
 }
 
-// A paper's file is public through its publication card, unless a project that is not published holds it.
-function paperIsPublic(conn, name) {
-    if (![...oldLinks(conn)].some(([k, n]) => n === name && isPaper(k))) return false;
-    return !conn.prepare("SELECT 1 FROM projects WHERE instr(coalesce(image,'') || coalesce(video,'') || coalesce(links,'') || coalesce(page_md,'') || coalesce(extras,''), ?) LIMIT 1").get(name);
-}
-
 // { file, type } for a name the public may have, or null. Throws if the database cannot be read.
 function publicFile(name, conn = require('../db').get()) {
     const file = files.pathFor(conn, name);
     if (!file) return null;
     const site = conn.prepare('SELECT 1 FROM portfolio_media WHERE name = ? AND site = 1 LIMIT 1').get(name);
-    if (!site && !projection.mediaIsPublic(name, conn) && !paperIsPublic(conn, name)) return null;
+    if (!site && !projection.mediaIsPublic(name, conn)) return null;
     return { file, type: TYPES[name.split('.')[1]] };
 }
 
-module.exports = { OLD, oldLinks, isPaper, forward, prepare, store, upload, rename, replace, remove, publicFile, pathFor: files.pathFor, mirrorTo: files.mirrorTo, MAX_BYTES };
+module.exports = { OLD, oldLinks, forward, prepare, store, upload, rename, replace, remove, publicFile, pathFor: files.pathFor, mirrorTo: files.mirrorTo, MAX_BYTES };

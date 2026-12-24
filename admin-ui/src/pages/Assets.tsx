@@ -25,7 +25,7 @@ const GROUPS: Record<string, string> = {
 const TYPES = { picture: 'Picture', animation: 'Animation', '3d': '3D file', pdf: 'PDF' };
 const ACCESS = {
   public: { label: 'Public', color: 'teal', why: 'Anyone with the link can open it.' },
-  hidden: { label: 'Hidden', color: 'orange', why: 'No published project uses it, so the public link does not work yet. Put the link in a published project and it does.' },
+  hidden: { label: 'Hidden', color: 'orange', why: 'Nothing public uses it, so the public link does not work yet. It does once a published project or a paper on the website uses it.' },
   private: { label: 'Private', color: 'gray', why: 'Only this dashboard can open it.' },
 };
 const PAGE = 48;
@@ -65,7 +65,7 @@ function Manage({ a, onMoved }: { a: Asset; onMoved: (name: string | null) => vo
   const [title, setTitle] = useState(a.title ?? '');
   const [next, setNext] = useState<File | null>(null);
   const [ask, setAsk] = useState(false);
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['assets'] }), qc.invalidateQueries({ queryKey: ['projects'] })]);
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['assets'] }), qc.invalidateQueries({ queryKey: ['projects'] }), qc.invalidateQueries({ queryKey: ['papers'] })]);
   const rename = useMutation({ mutationFn: () => api(`/assets/portfolio/${a.name}`, { method: 'PATCH', body: JSON.stringify({ title }) }), onSuccess: async () => { await refresh(); notifications.show({ message: 'Name saved.' }); }, onError: fail('Could not save the name') });
   const replace = useMutation({
     mutationFn: (f: File) => send<{ name: string }>(`/assets/portfolio/${a.name}`, 'PUT', f),
