@@ -33,8 +33,8 @@ export default function ModelView({ src, label, height = 340 }: { src: string; l
     const pmrem = new THREE.PMREMGenerator(renderer);
     const env = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = env.texture;
-    scene.environmentIntensity = 0.85;
-    const top = new THREE.DirectionalLight(0xffffff, 1.4);
+    scene.environmentIntensity = 0.6;
+    const top = new THREE.DirectionalLight(0xffffff, 1.9);
     top.position.set(2, 6, 3);
     scene.add(top);
     const camera = new THREE.PerspectiveCamera(28, 1, 0.05, 500);
@@ -47,22 +47,24 @@ export default function ModelView({ src, label, height = 340 }: { src: string; l
     const stop = () => { controls.autoRotate = false; };
     controls.addEventListener('start', stop);
 
-    let radius = 1;
     let gone = false;
     const fit = () => {
       const w = host.clientWidth || 1;
-      renderer.setSize(w, height);
-      camera.aspect = w / height;
+      const tall = Math.min(height, Math.max(210, Math.round(w * 0.72))); // shorter on a narrow screen
+      renderer.setSize(w, tall);
+      camera.aspect = w / tall;
       camera.updateProjectionMatrix();
     };
-    // Far enough that the whole thing fits, whichever of width or height is the tighter one.
+    // Far enough that it fits from every side as it turns: its footprint's half diagonal across, its height plus that
+    // diagonal's foreshortening up and down, whichever needs more room.
+    let across = 1;
+    let up = 1;
     const frame = () => {
-      const v = THREE.MathUtils.degToRad(camera.fov) / 2;
-      const h = Math.atan(Math.tan(v) * camera.aspect);
-      const d = (radius / Math.sin(Math.min(h, v * 1.55))) * 0.92;
+      const v = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+      const d = Math.max(across / (v * camera.aspect), (up + across * 0.22) / v) + across * 0.22;
       camera.position.set(d * 0.72, d * 0.2, d * 0.66);
       controls.target.set(0, 0, 0);
-      controls.minDistance = radius * 1.4;
+      controls.minDistance = across * 1.3;
       controls.maxDistance = d * 1.8;
       controls.update();
     };
@@ -77,7 +79,8 @@ export default function ModelView({ src, label, height = 340 }: { src: string; l
       const mid = size.getCenter(new THREE.Vector3());
       const dim = size.getSize(new THREE.Vector3());
       model.position.sub(mid);
-      radius = dim.length() / 2 || 1;
+      across = Math.hypot(dim.x, dim.z) / 2 || 1;
+      up = dim.y / 2 || 1;
       scene.add(model);
       // A soft shadow under it, so it sits on something.
       const c = document.createElement('canvas');
@@ -120,7 +123,7 @@ export default function ModelView({ src, label, height = 340 }: { src: string; l
   }, [src, height]);
 
   return (
-    <div style={{ position: 'relative', width: '100%', minHeight: height }}>
+    <div style={{ position: 'relative', width: '100%', minHeight: 210 }}>
       <div ref={box} role="img" aria-label={label} style={{ width: '100%', cursor: 'grab' }} />
       {state !== 'ready' && (
         <Center style={{ position: 'absolute', inset: 0 }}>
