@@ -12,6 +12,7 @@ import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui'
 import { EditableText } from './ProjectDetail';
 import { MarkdownEditor, PublishControl } from './ProjectEditors';
 import { MEDIA, PublicFields } from './ProjectPublic';
+import { FeatureButton, PortfolioFeatured } from './PortfolioFeatured';
 import { PortfolioAwards } from './PortfolioAwards';
 import { ManageCategoriesLink } from './ProjectTools';
 import { PaperPublication, Publication } from './Publications';
@@ -19,7 +20,7 @@ import { PaperPublication, Publication } from './Publications';
 type Kind = 'project' | 'paper' | 'entry';
 interface Item {
   kind: Kind; ref: string | number; public_id: number | null; title: string; summary: string | null; image: string | null; date: string | null;
-  categories: string[]; tech: string[]; links: number; has_page: boolean; shown: boolean; missing: string[]; citations?: number | null; through?: string[];
+  categories: string[]; tech: string[]; links: number; has_page: boolean; shown: boolean; missing: string[]; featured: number | null; citations?: number | null; through?: string[];
 }
 interface Board { items: Item[]; categories: { name: string; projects: number; published: number; highlights: number }[] }
 interface Details {
@@ -65,6 +66,7 @@ function ItemCard({ x, onOpen }: { x: Item; onOpen: () => void }) {
           <Group gap={4}>
             <Badge size="xs" variant="light" color={COLORS[x.kind]} tt="none">{KINDS[x.kind]}</Badge>
             <State x={x} />
+            {x.featured && <Badge size="xs" variant="light" color="yellow" tt="none">Featured</Badge>}
             {!!x.citations && <Badge size="xs" variant="outline" color="gray" tt="none">{x.citations} {x.citations === 1 ? 'citation' : 'citations'}</Badge>}
           </Group>
           <Text size="xs" c="dimmed">{[x.date, x.categories.join(', ')].filter(Boolean).join(' · ')}</Text>
@@ -229,7 +231,7 @@ export function Portfolio() {
   const show = (x: { kind: Kind; ref: string | number }) => set({ open: keyOf(x) });
   const close = () => set({ open: '' });
   const table = get('view') === 'table';
-  const tab = get('tab') === 'awards' ? 'awards' : 'entries';
+  const tab = ['awards', 'featured'].includes(get('tab')) ? get('tab') : 'entries';
   const filtered = !!(kind || category || needle || get('state'));
   const stat = (s: string, label: string, detail: string, icon: typeof IconWorld, color?: string): ReactNode => (
     <StatCard label={label} value={count(s)} detail={detail} icon={icon} color={color} active={state === s} onClick={() => set({ state: s === 'shown' ? '' : s })} />
@@ -238,10 +240,10 @@ export function Portfolio() {
     <Stack>
       <PageHeader title="Portfolio" description="Everything on your website, and what could be."
         actions={<Button variant="default" component="a" href={SITE} target="_blank" rel="noreferrer" leftSection={<IconExternalLink size={16} />}>Website</Button>} />
-      <Tabs value={tab} onChange={(v) => setParams(v === 'awards' ? { tab: 'awards' } : {}, { replace: true })}>
-        <Tabs.List><Tabs.Tab value="entries">Entries</Tabs.Tab><Tabs.Tab value="awards">Awards</Tabs.Tab></Tabs.List>
+      <Tabs value={tab} onChange={(v) => setParams(v && v !== 'entries' ? { tab: v } : {}, { replace: true })}>
+        <Tabs.List><Tabs.Tab value="entries">Entries</Tabs.Tab><Tabs.Tab value="featured">Featured</Tabs.Tab><Tabs.Tab value="awards">Awards</Tabs.Tab></Tabs.List>
       </Tabs>
-      {tab === 'awards' ? <PortfolioAwards linkable={items} /> : <>
+      {tab === 'awards' ? <PortfolioAwards linkable={items} /> : tab === 'featured' ? <PortfolioFeatured items={items} thumbOf={thumbOf} /> : <>
       <Group justify="space-between" gap="sm">
         <Text size="sm" c="dimmed" aria-live="polite">{shown.length} of {items.length} projects, papers, press and events</Text>
         <Group gap="sm">
@@ -270,6 +272,7 @@ export function Portfolio() {
       </>}
       {open && (
         <DetailModal key={keyOf(open)} title={open.title} size="min(900px, 94vw)" onClose={close}>
+          <FeatureButton x={open} items={items} />
           {open.kind === 'paper' ? <PaperWindow slug={String(open.ref)} /> : <EntryWindow x={open} onClose={close} />}
         </DetailModal>
       )}

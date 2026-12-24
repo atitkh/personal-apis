@@ -270,6 +270,7 @@
     "PUT /admin/api/papers/:slug/website",
     "POST /admin/api/papers/:slug/publication/use",
     "GET /admin/api/portfolio/board",
+    "PUT /admin/api/portfolio/featured",
     "GET /admin/api/portfolio/entries",
     "POST /admin/api/portfolio/entries",
     "GET /admin/api/portfolio/entries/:id",
