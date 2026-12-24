@@ -77,7 +77,7 @@ function cardOf(row) {
         projectLink: [row.pub_pdf && MEDIA + row.pub_pdf, row.pub_url, row.doi && `https://doi.org/${row.doi}`].filter(Boolean),
         categories: [type, row.publisher].filter(Boolean),
         date: m ? `${MONTHS[Number(m) - 1]} ${d ? `${d}, ` : ''}${y}` : y,
-        rawDate: m ? `${y}-${m}-${d || '01'}` : null,
+        rawDate: y ? `${y}-${m || '01'}-${d || '01'}` : null,
         mainCategory: ['Research'],
         publicationType: row.pub_type || 'publication',
         metadata: {

@@ -91,6 +91,19 @@ test('dry run, sync, link, take a source value, create, dismiss', async () => {
     expect(audit).not.toMatch(/Gaze|CARED|DataEcho|10\.1109/);
 });
 
+test('an approval stands when the paper folder cannot be made', async () => {
+    const conn = db.get();
+    conn.prepare("INSERT INTO publication_suggestions (work_key, data, created_at, updated_at) VALUES ('orcid:9', '{\"title\":\"No folder\"}', 'x', 'x')").run();
+    const { id } = conn.prepare("SELECT id FROM publication_suggestions WHERE work_key = 'orcid:9'").get();
+    const quiet = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const spy = jest.spyOn(require('../services/papersScaffold'), 'scaffold').mockRejectedValue(Object.assign(new Error('x'), { code: 'git_failed' }));
+    const out = (await post(`/publications/suggestions/${id}/approve`, { create: true }).expect(200)).body;
+    spy.mockRestore();
+    quiet.mockRestore();
+    expect(out).toMatchObject({ status: 'approved', created: true, folder: { status: 'failed', code: 'git_failed' } });
+    expect(await read(`/papers/${out.slug}`)).toMatchObject({ title: 'No folder' });
+});
+
 test('agents read the publication details and cannot write them', async () => {
     const { key } = apiKeys.create(db.get(), { name: 'pub-agent', scopes: 'papers:read, papers:write' });
     const one = (await request(app).get('/hub/papers/gaze').set('Authorization', `Bearer ${key}`).expect(200)).body;

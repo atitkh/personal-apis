@@ -57,9 +57,9 @@ async function store(conn, buffer, { sourceUrl, site = false, actor, title } = {
 const cleanTitle = (v) => (typeof v === 'string' ? v.replace(/[\0-\x1f\x7f]+/g, ' ').trim().slice(0, 120) : '') || null;
 
 // A file sent from the dashboard. The same file again is the same entry; a file already here keeps its name.
-async function upload(conn, buffer, { title, actor } = {}) {
+async function upload(conn, buffer, { title, actor, prepared } = {}) {
     files.folderOf(conn);
-    const { ext, data } = await prepare(buffer);
+    const { ext, data } = prepared || await prepare(buffer);
     const name = files.put(conn, data, ext);
     const known = conn.prepare('SELECT 1 FROM portfolio_media WHERE name = ? LIMIT 1').get(name);
     if (!known) {
@@ -87,10 +87,11 @@ function rename(conn, name, title, actor) {
 async function replace(conn, name, buffer, actor) {
     const old = need(conn, name);
     if (old.site) throw bad(409, 'site_file', 'The website\'s own code asks for this file by name, so it is replaced together with a website change.');
-    const next = await upload(conn, buffer, { title: old.title, actor });
+    // Checked before anything is stored, so a refused file leaves nothing behind.
+    const prepared = await prepare(buffer);
+    if (prepared.ext !== name.split('.')[1] && conn.prepare('SELECT 1 FROM papers WHERE pub_image = ? OR pub_pdf = ? LIMIT 1').get(name, name)) throw bad(409, 'other_kind', 'A paper uses this file, so the new one must be of the same kind.');
+    const next = await upload(conn, buffer, { title: old.title, actor, prepared });
     if (next.name === name) throw bad(409, 'same_file', 'That is the same file.');
-    const ext = (n) => n.split('.')[1];
-    if (ext(next.name) !== ext(name) && conn.prepare('SELECT 1 FROM papers WHERE pub_image = ? OR pub_pdf = ? LIMIT 1').get(name, name)) throw bad(409, 'other_kind', 'A paper uses this file, so the new one must be of the same kind.');
     const links = require('./portfolioLinks');
     const done = links.rewriteAll(conn, [[links.BASE + name, links.BASE + next.name]], { actor, note: 'A portfolio file was replaced' });
     const papers = require('./papers');

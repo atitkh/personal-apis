@@ -32,14 +32,15 @@ module.exports = (api) => {
         res.json(out);
     }));
 
-    // Body { slug } links the work to that paper; { create: true } makes a new one; show: true also puts it on the website. The paper is then filled from the sources: when they do
-    // not answer the approval stands and the next sync fills it.
+    // Body { slug } links the work to that paper; { create: true } makes a new one; show: true also puts it on the website. The paper then gets its folder and is
+    // filled from the sources: when either fails the approval stands, the answer says so, and the next sync fills it.
     api.post('/publications/suggestions/:id/approve', handler(async (req, res, conn) => {
         const { slug, create } = req.body || {};
         if ((typeof slug === 'string' && slug.trim() !== '') === (create === true)) throw new papers.PaperError(400, 'bad_request', 'Send slug (the paper to link) or create: true.');
         const out = publications.approve(conn, req.params.id, { ...(create === true ? {} : { slug }), show: req.body.show === true }, 'admin');
         audit.record(conn, 'admin', 'publication_approved', { id: out.id, suggestion_id: out.suggestion_id, created: out.created, shown: req.body.show === true }, req.ip);
-        if (out.created) out.folder = await paperFolder.scaffold(papersGit.config(conn), out.slug, papers.get(conn, out.slug).title);
+        if (out.created) out.folder = await paperFolder.scaffold(papersGit.config(conn), out.slug, papers.get(conn, out.slug).title)
+            .catch((err) => { console.error('publication approve: no folder:', err.code || err.name); return { status: 'failed', code: err.code || 'error' }; });
         if (papers.get(conn, out.slug).doi) out.sync = await publications.sync(conn, { slug: out.slug }).catch((err) => ({ status: 'failed', code: err.code || 'error' }));
         res.json(out);
     }));

@@ -22,6 +22,11 @@ test('a conference paper: key from the slug, months, page ranges, protected capi
     ].join('\n') });
 });
 
+test('capitals after a digit are kept too; plain words and numbers are not braced', () => {
+    mk('three', { title: 'A 3D and 2D study of 50 Feathers' });
+    expect(exportOf(conn, 'three').bibtex).toContain('title = {A {3D} and {2D} study of 50 Feathers}');
+});
+
 test('author names: suffixes, "Last, First" lists, a name with "and", special characters', () => {
     expect(authors('Ann One, Bo Q. Two, Jr., Cy Three')).toBe('Ann One and Two, Jr., Bo Q. and Cy Three');
     expect(authors('One, Ann; van Two, Bo')).toBe('One, Ann and van Two, Bo');

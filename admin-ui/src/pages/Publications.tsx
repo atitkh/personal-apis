@@ -185,11 +185,16 @@ function FilePick({ label, kind, value, onPick }: { label: string; kind: 'pictur
     try { await onPick(await what()); await client.invalidateQueries({ queryKey: ['assets'] }); } catch (e) { toast((e as Error).message, 'red'); }
     setBusy(false);
   };
-  const upload = (f: File | null) => f && pick(async () => {
-    const r = await api<{ name: string }>('/assets/portfolio', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
-    if (r.name.endsWith('.pdf') !== (kind === 'pdf')) throw new Error(kind === 'pdf' ? 'That is not a PDF.' : 'That is not a picture.');
-    return r.name;
-  });
+  const upload = (f: File | null) => {
+    if (!f) return;
+    // Refused here, before it is stored: the picker's file filter can be switched off by the user.
+    const pdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+    if (pdf !== (kind === 'pdf') || (kind === 'picture' && !f.type.startsWith('image/'))) return toast(kind === 'pdf' ? 'That is not a PDF.' : 'That is not a picture.', 'red');
+    pick(async () => {
+      const r = await api<{ name: string }>('/assets/portfolio', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
+      return r.name;
+    });
+  };
   const fits = (f: StoredFile) => f.group === 'portfolio' && (kind === 'pdf' ? f.type === 'pdf' : f.type === 'picture' || f.type === 'animation');
   const data = (files.data?.files ?? []).filter(fits).map((f) => ({ value: f.name, label: `${f.title ?? f.uses[0]?.title ?? 'Not used'} (${f.name.slice(0, 6)})` }));
   return (
@@ -232,21 +237,21 @@ function Website({ slug, p, through, save }: { slug: string; p: Publication & { 
   );
 }
 
-// The public facts of one paper. Shown once a paper is accepted or published, or as soon as it has any of them.
+// The public facts of one paper. Before a paper is accepted this is only an Add button (a DOI or preprint link can come early);
+// with any of them filled in, the rest and the website switch show too.
 export function PaperPublication({ slug, p, save }: { slug: string; p: Publication & { status: string; title: string }; save: (body: Record<string, string | null>) => Promise<boolean> }) {
   const base = `/papers/${encodeURIComponent(slug)}/publication`;
   const some = !!(p.pub_image || p.pub_pdf || p.show_on_website) || FIELDS.some((f) => p[f.name as keyof Publication]);
-  const show = some || ['accepted', 'published'].includes(p.status);
-  const details = useQuery({ queryKey: ['papers', 'publication', slug], queryFn: () => api<Details>(base), enabled: show });
+  const full = some || ['accepted', 'published'].includes(p.status);
+  const details = useQuery({ queryKey: ['papers', 'publication', slug], queryFn: () => api<Details>(base), enabled: full });
   const { busy, call } = usePublicationCall();
   const [editing, setEditing] = useState(false);
-  if (!show) return null;
   const history = details.data?.citations ?? [];
   const differs = details.data?.differs ?? [];
   const line = [TYPES.find(([k]) => k && k === p.pub_type)?.[1], p.pub_date, p.pages && `pages ${p.pages}`, p.publisher].filter(Boolean).join(' · ');
   return (
     <>
-    <SectionCard h="auto" title="Publication" description={p.doi ? 'Empty fields are filled from CrossRef and OpenAlex; what you typed is never changed.' : 'Add the DOI and the sync fills in the rest.'}
+    <SectionCard h="auto" title="Publication" description={p.doi ? 'Empty fields are filled from CrossRef and OpenAlex; what you typed is never changed.' : full ? 'Add the DOI and the sync fills in the rest.' : 'Has a DOI or a preprint already? Add it here.'}
       action={<Group gap="xs" justify="flex-end">
         {some && <BibButton slug={slug} />}
         {p.doi && <Button size="compact-sm" variant="default" loading={busy === `${base}/sync`} disabled={!!busy} onClick={() => call(`${base}/sync`, {}, syncWords)}>Sync</Button>}
@@ -278,7 +283,7 @@ export function PaperPublication({ slug, p, save }: { slug: string; p: Publicati
         </DetailModal>
       )}
     </SectionCard>
-    <Website slug={slug} p={p} through={details.data?.shown_through ?? []} save={save} />
+    {full && <Website slug={slug} p={p} through={details.data?.shown_through ?? []} save={save} />}
     </>
   );
 }

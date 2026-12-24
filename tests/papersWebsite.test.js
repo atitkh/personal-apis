@@ -121,8 +121,16 @@ test('a paper a published project stands for gets no second card; the project ca
     await show('quill', true);
 });
 
+test('a card with only a year still has a date to sort by', () => {
+    papers.update(conn, 'quill', { pub_date: '2026' }, 'admin', ADMIN);
+    expect(require('../services/portfolioProjection').publications(conn)[0]).toMatchObject({ date: '2026', rawDate: '2026-01-01' });
+    papers.update(conn, 'quill', { pub_date: '2026-03-01' }, 'admin', ADMIN);
+});
+
 test('replacing a file moves the paper to the new one; another kind is refused', async () => {
+    const before = assets.list(conn).length;
     await expect(media.replace(conn, pdf, await png('#445566'), 't')).rejects.toMatchObject({ code: 'other_kind' });
+    expect(assets.list(conn)).toHaveLength(before); // the refused file was not kept
     const next = await media.replace(conn, img, await png('#778899'), 't');
     expect((await cards())[0].image).toContain(next.name);
     expect(assets.list(conn).find((f) => f.name === img)).toMatchObject({ unused: true });

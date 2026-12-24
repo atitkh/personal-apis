@@ -4,8 +4,8 @@ const papers = require('./papers');
 
 const SPECIAL = { '\\': '\\textbackslash{}', '{': '\\{', '}': '\\}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}' };
 const escape = (s) => String(s).replace(/[\\{}~^&%$#_]/g, (c) => SPECIAL[c] || `\\${c}`);
-// Styles put titles in lower case; a word with a capital after its first letter (DataEcho, XR, CARED-VR) is kept as it is.
-const title = (s) => String(s).split(/(\s+)/).map((w) => (/^\P{L}*\p{L}.*\p{Lu}/u.test(w) ? `{${escape(w)}}` : escape(w))).join('');
+// Styles put titles in lower case; a word with a capital after its first letter or digit (DataEcho, XR, CARED-VR, 3D) is kept as it is.
+const title = (s) => String(s).split(/(\s+)/).map((w) => (/[\p{L}\p{N}].*\p{Lu}/u.test(w) ? `{${escape(w)}}` : escape(w))).join('');
 // Raw fields (doi, url): braces would end the field early, the rest is left for \url and \doi.
 const raw = (s) => String(s).replace(/[{}\\]/g, (c) => encodeURIComponent(c));
 
