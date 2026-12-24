@@ -153,6 +153,7 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'paper_file_restored': return [who, ' restored ', d.path ? strong(d.path) : 'a file', ' in ', slugRef(d.slug)];
     case 'paper_created': return [who, ' added the paper ', paper(d)];
     case 'paper_updated': return [who, ' changed ', paper(d), d.fields && d.fields.length ? `: ${d.fields.join(', ')}` : ''];
+    case 'portfolio_featured_changed': return [who, ` changed the featured portfolio entries (${d.count})`];
     case 'award_created': return [who, ' added an award'];
     case 'award_updated': return [who, d.published === 1 ? ' put an award on the website' : d.published === 0 ? ' took an award off the website' : ` changed an award${d.fields?.length ? `: ${d.fields.join(', ')}` : ''}`];
     case 'award_restored': return [who, ' restored an earlier version of an award'];

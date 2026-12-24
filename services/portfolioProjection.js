@@ -12,6 +12,7 @@
 //     project's card carries its citation count. /atit has no paper cards; full() adds them.
 //   - AWARDS (services/awards.js) that are shown come as `awards` in full(), through the allowlist in awardsOf. A shown award with a place
 //     puts the winner badge (`win`) on the card it is linked to; it replaces a `win` kept in the record's own extras.
+//   - FEATURED: full() carries `featured`, the ids picked on the Portfolio page in their order, those on the website only.
 //   - Nothing is cached here (the file is cached by mtime in freshJson): a publish, unpublish or edit shows on the next request.
 //   - main_categories (the site's filter bar) is generated: 'All' first, then the catalog's categories (services/projectCategories.js,
 //     in catalog order) that at least one PUBLISHED project or one highlight uses. A category only unpublished projects use is not
@@ -190,7 +191,9 @@ function build(db) {
     const out = {};
     for (const k of Object.keys(file)) out[k] = k === 'portfolio' ? portfolio : base[k];
     if (!('portfolio' in out)) out.portfolio = portfolio;
-    return { data: out, owned, rows: list, highlights, cards, awards: awardsOf(awards, new Set([...portfolio, ...cards].map((e) => e.id))) };
+    const onSite = new Set([...portfolio, ...cards].map((e) => e.id));
+    const featured = db.prepare('SELECT public_id FROM portfolio_featured ORDER BY position').all().map((r) => r.public_id).filter((id) => onSite.has(id));
+    return { data: out, owned, rows: list, highlights, cards, awards: awardsOf(awards, onSite), featured };
 }
 
 let lastError = null;
@@ -217,7 +220,7 @@ function full(db) {
     try {
         const r = build(db || conn());
         lastError = null;
-        return { ...r.data, portfolio: [...r.data.portfolio, ...r.cards], awards: r.awards };
+        return { ...r.data, portfolio: [...r.data.portfolio, ...r.cards], awards: r.awards, featured: r.featured };
     } catch (err) {
         return fallback(err);
     }

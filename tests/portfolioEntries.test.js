@@ -120,6 +120,29 @@ test('a deleted record does not come back from the old copy in the file', async 
     expect(projects.nextPublicId(conn)).toBe(was + 1);
 });
 
+test('featured: ordered, only what is on the website goes out, a deleted record leaves', async () => {
+    const put = (ids) => agent.put('/admin/api/portfolio/featured').set(H).send({ ids });
+    const out = async () => JSON.parse(await pub('/full')).featured;
+    const site = projection.entries(conn).map((e) => e.id);
+    const own = entries.list(conn).find((e) => e.published).public_id;
+    const [a, b] = site.filter((id) => id !== own);
+    expect(await out()).toEqual([]);
+    await put([b, own, a]).expect(200);
+    expect(await out()).toEqual([b, own, a]);
+    expect((await agent.get('/admin/api/portfolio/board')).body.items.find((x) => x.public_id === own).featured).toBe(2);
+    for (const bad of [[a, a], [99999], ['1'], 'x', undefined, site.slice(0, 13)]) await put(bad).expect(400);
+    const { id } = entries.list(conn).find((e) => e.public_id === own);
+    entries.setShown(conn, id, false, 't');
+    expect(await out()).toEqual([b, a]);
+    await put([own, b, a]).expect(200); // one hidden since may stay
+    expect(await out()).toEqual([b, a]);
+    entries.remove(conn, id, { confirm: true });
+    await put([a, b]).expect(200);
+    expect(conn.prepare('SELECT COUNT(*) AS n FROM portfolio_featured').get().n).toBe(2);
+    await request(app).put('/admin/api/portfolio/featured').set(H).send({ ids: [] }).expect(401);
+    await put([]).expect(200);
+});
+
 test('needs an admin session', async () => {
     await request(app).get(BASE).expect(401);
     await request(app).post(BASE).set(H).send({ title: 'x' }).expect(401);

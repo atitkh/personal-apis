@@ -94,7 +94,7 @@ const publish = (slug, on) => agent.patch(`/admin/api/projects/${slug}`).set(H).
 describe('golden: the generated portfolio is today\'s', () => {
     test('before the import (no projects) the answers are the file\'s', () => {
         expect(before.atit).toBe(JSON.stringify(TODAY));
-        expect(before.full).toBe(JSON.stringify({ ...TODAY, awards: [] }));
+        expect(before.full).toBe(JSON.stringify({ ...TODAY, awards: [], featured: [] }));
         for (const e of TODAY.portfolio) {
             const md = path.join(DIR, 'md', `${e.id}.md`);
             const a = before.assets[`/portfolio/atit/md?id=${e.id}`];
@@ -114,7 +114,7 @@ describe('golden: the generated portfolio is today\'s', () => {
         const built = projection.build(db.get());
         expect(built.owned.size).toBe(r.imported);
         const full = await request(app).get('/portfolio/atit/full').expect(200);
-        expect(full.text).toBe(JSON.stringify({ ...TODAY, awards: [] }));
+        expect(full.text).toBe(JSON.stringify({ ...TODAY, awards: [], featured: [] }));
         expect(await fetchAll(ASSET_URLS)).toEqual(asToday(before.assets, projectIds()));
     });
 

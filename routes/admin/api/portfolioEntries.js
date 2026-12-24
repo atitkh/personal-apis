@@ -1,5 +1,7 @@
 const entries = require('../../../services/portfolioEntries');
-const { board } = require('../../../services/portfolioBoard');
+const { HubError } = require('../../../services/errors');
+const audit = require('../../../services/audit');
+const { board, setFeatured } = require('../../../services/portfolioBoard');
 const { adminHandler } = require('../../lib/handle');
 const { adminChanged } = require('../../lib/changed');
 const { removal } = require('../../lib/remove');
@@ -13,6 +15,13 @@ module.exports = (api) => {
 
     // The Portfolio page: projects, papers and entries together. Each is changed through its own routes.
     api.get('/portfolio/board', handler((req, res, conn) => res.json(board(conn))));
+
+    // The featured list, whole and in order: body { ids: [public id, ...] }.
+    api.put('/portfolio/featured', adminHandler(HubError, 'admin portfolio featured error:')((req, res, conn) => {
+        const out = setFeatured(conn, (req.body || {}).ids);
+        if (out.status !== 'unchanged') audit.record(conn, 'admin', 'portfolio_featured_changed', { count: out.featured.length }, req.ip);
+        res.json(out);
+    }));
 
     api.get(base, handler((req, res, conn) => res.json({ entries: entries.list(conn) })));
     api.post(base, handler((req, res, conn) => changed(req, res, conn, 'portfolio_entry_created', entries.create(conn, req.body, 'admin'), 201)));
