@@ -194,19 +194,23 @@ describe('asset gating by ownership', () => {
     });
 
     test('an asset shared with a published project or a highlight stays; one owned by no project behaves as today', async () => {
-        const slug = slugOf(60); // DataEcho: img dataecho, page pointing at the paper pdfs/images and the expo poster (also a highlight's)
+        const slug = slugOf(60); // DataEcho: img dataecho, page pointing at the paper pdfs/images and the expo poster (also on another published project here)
+        const page59 = db.get().prepare('SELECT page_md FROM projects WHERE public_id = 59').get().page_md;
+        const setPage = (t) => db.get().prepare('UPDATE projects SET page_md = ? WHERE public_id = 59').run(t);
+        setPage(`${page59}\n[poster](https://api.atitkharel.com.np/portfolio/atit/pdf?id=2025_expo_poster)`);
         await publish(slug, false);
         await request(app).get('/portfolio/atit/img?id=dataecho').expect(404);
         await request(app).get('/portfolio/atit/img?id=10.1109/vrw70859.2026.00057').expect(404);
         await request(app).get('/portfolio/atit/pdf?id=10.1109/vrw66409.2025.00028').expect(404);
         await request(app).get('/portfolio/atit/md?id=60').expect(404);
-        expect((await request(app).get('/portfolio/atit/pdf?id=2025_expo_poster').expect(200)).headers['content-type']).toMatch(/pdf/); // highlight 44 too
+        expect((await request(app).get('/portfolio/atit/pdf?id=2025_expo_poster').expect(200)).headers['content-type']).toMatch(/pdf/); // project 59 too
         await request(app).get('/portfolio/atit/pdf?id=10.1109/vrw70859.2026.00159').expect(200); // nobody points at it
         await request(app).get('/portfolio/atit/img?id=no-such-image').expect(500); // today's answer for a missing file
         // /atit/full: the entry is gone, so its paper is no longer de-duped (an ORCID card, ORCID's own data).
         const full = (await request(app).get('/portfolio/atit/full').expect(200)).body;
         const title60 = TODAY.portfolio.find((e) => e.id === 60).title;
         expect(full.portfolio.filter((e) => e.title === title60)).toEqual([]);
+        setPage(page59);
         await publish(slug, true);
         expect(await fetchAll(ASSET_URLS)).toEqual(asToday(before.assets, projectIds()));
     });

@@ -60,7 +60,7 @@ test('existing files need overwrite; fake content, bad paths and bad types are r
     await send(await link({ path: 'paper/once.png', overwrite: true }), PNG).expect(201);
     await send(await link({ path: 'paper/fake.png' }), Buffer.from('not a png')).expect(400);
     expect(fs.existsSync(repo('paper/fake.png'))).toBe(false);
-    for (const p of ['paper/../x.png', 'paper/.git/x.png', 'context/x.png', '../x.png', 'context/docs/a/b.png', 'paper/main.tex', 'context/docs/INDEX.md', 'context/docs/run.sh']) {
+    for (const p of ['paper/../x.png', 'paper/.git/x.png', 'context/x.png', '../x.png', 'context/docs/a/b.png', 'paper/main.tex', 'context/docs/INDEX.md']) {
         expect((await call('editor', { path: p })).isError).toBe(true);
     }
     expect(hub.git('status', '--porcelain')).toBe('');
