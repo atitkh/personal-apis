@@ -7,7 +7,7 @@ import { Actions, SectionCard } from '../components/ui';
 
 interface Show { titles: boolean; notes: boolean; personal: boolean }
 interface Screen extends Show { approve: boolean; pin: boolean; locked: boolean; id: number; name: string; created_at: string; expires_at: string | null; last_seen_at: string | null }
-interface Agent { key: string; name: string; label: string | null; shown: boolean }
+interface Agent { key: string; name: string; label: string | null; shown: boolean; may_show: boolean }
 
 const LASTS = [{ value: '1', label: '1 day' }, { value: '30', label: '30 days' }, { value: '', label: 'Until I switch it off' }];
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -70,10 +70,10 @@ function ScreenForm({ existing: s, onDone }: { existing: Screen | null; onDone: 
 
 function AgentName({ agent, onSaved }: { agent: Agent; onSaved: () => void }) {
   const [label, setLabel] = useState(agent.label ?? '');
-  const save = async (change: { label?: string; shown?: boolean }) => {
+  const save = async (change: { label?: string; shown?: boolean; may_show?: boolean }) => {
     try {
       await api('/live-agents', { method: 'PUT', body: JSON.stringify({ key: agent.key, ...change }) });
-      notifications.show({ color: 'green', message: change.shown === undefined ? 'Name saved' : change.shown ? `${agent.name} shows on the live screens` : `${agent.name} stays off the live screens` });
+      notifications.show({ color: 'green', message: change.may_show !== undefined ? (change.may_show ? `${agent.name} may show things` : `${agent.name} may not show things`) : change.shown === undefined ? 'Name saved' : change.shown ? `${agent.name} shows on the live screens` : `${agent.name} stays off the live screens` });
       onSaved();
     } catch (e) { notifications.show({ color: 'red', message: (e as Error).message }); }
   };
@@ -82,6 +82,7 @@ function AgentName({ agent, onSaved }: { agent: Agent; onSaved: () => void }) {
     <Group align="flex-end" wrap="nowrap">
       <TextInput flex={1} label={agent.key} placeholder={agent.name} maxLength={24} autoComplete="off" value={label} onChange={(e) => setLabel(e.currentTarget.value)} onBlur={saveName} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
       <Switch mb={8} label="Show" aria-label={`Show ${agent.name}`} checked={agent.shown} onChange={(e) => save({ shown: e.currentTarget.checked })} />
+      <Switch mb={8} label="May show things" aria-label={`${agent.name} may show things`} disabled={!agent.shown} checked={agent.shown && agent.may_show} onChange={(e) => save({ may_show: e.currentTarget.checked })} />
     </Group>
   );
 }
@@ -134,7 +135,7 @@ export function SettingsLive() {
         </Stack>
       </SectionCard>
       {agents.length > 0 && (
-        <SectionCard h="auto" title="Agents" description="What each agent is called on the live screens (empty keeps the name in grey), and whether they show what it does. A task that waits for you shows either way.">
+        <SectionCard h="auto" title="Agents" description="What each agent is called on the live screens (empty keeps the name in grey), whether they show what it does, and whether it may put pictures, outfits, trips and flights on them. It also needs Show things access to Live screens on its key, and Live screens set to Read and write under Agents, Access. A task that waits for you shows either way.">
           <Stack>{agents.map((a) => <AgentName key={a.key} agent={a} onSaved={reload} />)}</Stack>
         </SectionCard>
       )}

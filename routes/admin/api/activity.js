@@ -10,7 +10,7 @@ const ACTIVITY_TYPES = {
     keys: ['key_created', 'key_updated', 'key_revoked', 'oauth_client_registered', 'oauth_grant', 'oauth_grant_updated', 'oauth_revoke'],
     agents: ['mcp_call', 'domain_mcp_changed'],
     backups: ['backup_run', 'backup_failed', 'backup_verified'],
-    settings: ['setting_changed', 'live_screen_created', 'live_screen_updated', 'live_screen_removed', 'live_screen_locked', 'live_agent_updated'],
+    settings: ['setting_changed', 'live_screen_created', 'live_screen_updated', 'live_screen_removed', 'live_screen_locked', 'live_agent_updated', 'screen_shown', 'screen_cleared'],
     domains: ['domain_enabled', 'domain_disabled', 'domain_mcp_changed'],
     digests: ['digest_published', 'digest_edited', 'digest_restored', 'digest_deleted'],
     places: ['place_suggestion_filed', 'place_created', 'place_updated', 'place_restored', 'place_deleted', 'place_rule_added', 'place_rule_updated', 'place_rule_removed',

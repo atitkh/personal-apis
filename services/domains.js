@@ -161,6 +161,15 @@ const REGISTRY = {
         stats: (db) => require('./vehicles').stats(db),
         briefing: (db, o) => require('./briefingHooks').vehicles(db, o),
     },
+    // The live screens (services/liveScreens.js) as agents see them: which are on, and showing something there (services/liveShows.js).
+    // Agent tool services/mcp/domains/screens.js. Not a set of records.
+    screens: {
+        title: 'Live screens',
+        sensitivity: 'private',
+        storage: 'db',
+        defaultEnabled: true,
+        stats: (db) => ({ records: require('./liveScreens').list(db).length, label: 'screens' }),
+    },
     wardrobe: {
         title: 'Wardrobe',
         sensitivity: 'private',

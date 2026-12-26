@@ -12,6 +12,7 @@ const wardrobePhotos = require('../../services/wardrobePhotos');
 const vehiclePhotos = require('../../services/vehiclePhotos');
 const vehicleModels = require('../../services/vehicleModels');
 const wardrobeBg = require('../../services/wardrobeBg');
+const liveShows = require('../../services/liveShows');
 const { HubError } = require('../../services/errors');
 
 const router = express.Router();
@@ -29,17 +30,26 @@ router.put('/', (req, res) => {
     const car = grant.kind === 'vehicle_photo';
     const model = grant.kind === 'vehicle_model';
     const photo = car || grant.kind === 'wardrobe_photo';
-    const tool = car || model ? 'vehicles' : photo ? 'wardrobe' : 'paper_files';
-    const action = model ? 'set_model' : photo ? 'set_photo' : 'upload_url';
+    const screen = grant.kind === 'screen_picture';
+    const tool = screen ? 'screens' : car || model ? 'vehicles' : photo ? 'wardrobe' : 'paper_files';
+    const action = screen ? 'picture' : model ? 'set_model' : photo ? 'set_photo' : 'upload_url';
     const def = registry.TOOLS.find((t) => t.domain === (tool === 'paper_files' ? 'papers' : tool) && t.actions[action]);
     if (!key || !def || !registry.visibleActions(conn, def, key).includes(action)) return fail(res, 403, 'not_allowed', 'The key that asked for this link may no longer upload.');
+    // Switches off since the link was made: refuse before the file is read
+    if (screen) { try { liveShows.needAllowed(conn, key.name); } catch (e) { return fail(res, e.status || 403, e.code || 'not_allowed', e.message); } }
     raw(req, res, async (err) => {
         const log = (ok, error) => {
-            try { audit.recordKey(db.get(), key, 'mcp_call', { key: key.name, tool, action: photo ? 'set_photo' : 'upload', ok, ...(error ? { error } : {}) }, req.ip); } catch (e) { console.error('upload audit failed:', e.message); }
+            try { audit.recordKey(db.get(), key, 'mcp_call', { key: key.name, tool, action: screen ? 'picture' : photo ? 'set_photo' : 'upload', ok, ...(error ? { error } : {}) }, req.ip); } catch (e) { console.error('upload audit failed:', e.message); }
         };
         try {
             if (err) { log(false, 'too_large'); return fail(res, err.status || 400, 'too_large', 'A file may be at most 25 MB.'); }
             if (!Buffer.isBuffer(req.body)) { log(false, 'bad_request'); return fail(res, 400, 'bad_request', 'Send the file itself as the body: curl -T <file>.'); }
+            if (screen) {
+                const out = await liveShows.picture(db.get(), key.name, grant.show, req.body);
+                log(true);
+                try { audit.recordKey(db.get(), key, 'screen_shown', { via: 'mcp', id: out.id }, req.ip); } catch (e) { console.error('upload audit failed:', e.message); }
+                return res.status(201).json(out);
+            }
             if (model) {
                 const out = vehicleModels.store(db.get(), grant.item_id, req.body, key.name, grant.credit);
                 log(true);

@@ -25,11 +25,11 @@ const NOTE_MAX = 170;
 
 // Everything that is not here is work: projects, papers, machines, tasks, portfolio, connectors and the hub itself.
 const PERSONAL = new Set(['deadlines', 'trips', 'flights', 'places', 'lifelog', 'preferences', 'wardrobe', 'vehicles', 'entities', 'notes', 'digests']);
-const NOUN = { projects: 'project', papers: 'paper', machines: 'machine', agent_tasks: 'task', portfolio: 'portfolio entry', deadlines: 'deadline', trips: 'trip', flights: 'flight', places: 'place', lifelog: 'lifelog', preferences: 'preference', wardrobe: 'wardrobe', vehicles: 'vehicle', entities: 'person or thing', notes: 'note', digests: 'digest', links: 'link', hub: 'hub', connector: 'connected tool' };
-const PLURAL = { projects: 'projects', papers: 'papers', machines: 'machines', agent_tasks: 'tasks', portfolio: 'the portfolio', deadlines: 'deadlines', trips: 'trips', flights: 'flights', places: 'places', lifelog: 'the lifelog', preferences: 'preferences', wardrobe: 'the wardrobe', vehicles: 'vehicles', entities: 'people and things', notes: 'notes', digests: 'digests', links: 'links', hub: 'the hub' };
+const NOUN = { projects: 'project', papers: 'paper', machines: 'machine', agent_tasks: 'task', portfolio: 'portfolio entry', deadlines: 'deadline', trips: 'trip', flights: 'flight', places: 'place', lifelog: 'lifelog', preferences: 'preference', wardrobe: 'wardrobe', vehicles: 'vehicle', entities: 'person or thing', notes: 'note', digests: 'digest', screens: 'screen', links: 'link', hub: 'hub', connector: 'connected tool' };
+const PLURAL = { projects: 'projects', papers: 'papers', machines: 'machines', agent_tasks: 'tasks', portfolio: 'the portfolio', deadlines: 'deadlines', trips: 'trips', flights: 'flights', places: 'places', lifelog: 'the lifelog', preferences: 'preferences', wardrobe: 'the wardrobe', vehicles: 'vehicles', entities: 'people and things', notes: 'notes', digests: 'digests', screens: 'the screens', links: 'links', hub: 'the hub' };
 const DOMAIN_OF_TOOL = { paper_files: 'papers', hub_search: 'hub', hub_overview: 'hub', hub_briefing: 'hub' };
-const DOMAIN_OF_ACTION = [[/^project/, 'projects'], [/^(paper|publication)/, 'papers'], [/^agent_task_/, 'agent_tasks'], [/^wardrobe_/, 'wardrobe'], [/^vehicle_/, 'vehicles'], [/^(portfolio|award)/, 'portfolio'], [/^machine_/, 'machines'], [/^deadline_/, 'deadlines'], [/^trip_/, 'trips'], [/^flight_/, 'flights'], [/^place_/, 'places'], [/^lifelog_/, 'lifelog'], [/^preference_/, 'preferences'], [/^entity_/, 'entities'], [/^note_/, 'notes'], [/^digest_/, 'digests'], [/^link_/, 'links']];
-const VERBS = [[/_(created|added)$/, 'Added'], [/_(noted|logged)$/, 'Noted on'], [/_claimed$/, 'Started'], [/_done$/, 'Finished'], [/_blocked$/, 'Paused'], [/_approved$/, 'Approved'], [/_(deleted|removed|trashed|cancelled)$/, 'Removed'], [/_(filed|suggested)$/, 'Suggested'], [/_(accepted)$/, 'Accepted']];
+const DOMAIN_OF_ACTION = [[/^project/, 'projects'], [/^(paper|publication)/, 'papers'], [/^agent_task_/, 'agent_tasks'], [/^wardrobe_/, 'wardrobe'], [/^vehicle_/, 'vehicles'], [/^(portfolio|award)/, 'portfolio'], [/^machine_/, 'machines'], [/^deadline_/, 'deadlines'], [/^trip_/, 'trips'], [/^flight_/, 'flights'], [/^place_/, 'places'], [/^lifelog_/, 'lifelog'], [/^preference_/, 'preferences'], [/^entity_/, 'entities'], [/^note_/, 'notes'], [/^digest_/, 'digests'], [/^link_/, 'links'], [/^screen_/, 'screens']];
+const VERBS = [[/_(created|added)$/, 'Added'], [/_(noted|logged)$/, 'Noted on'], [/_claimed$/, 'Started'], [/_done$/, 'Finished'], [/_blocked$/, 'Paused'], [/_approved$/, 'Approved'], [/_(deleted|removed|trashed|cancelled)$/, 'Removed'], [/_(filed|suggested)$/, 'Suggested'], [/_(accepted)$/, 'Accepted'], [/_shown$/, 'Showed'], [/_cleared$/, 'Took down']];
 
 const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t; };
 const domainOfItem = (item) => (item.domain === 'outfit' ? 'wardrobe' : item.domain);
@@ -81,6 +81,7 @@ function eventsOf(db, rows, may) {
         let verb = change ? (VERBS.find(([re]) => re.test(e.action)) || [null, 'Changed'])[1] : 'Read';
         let what = item ? `the ${NOUN[domain] || 'record'}` : null;
         if (domain === 'connector') { verb = 'Used'; what = !may.titles ? ANY_TOOL : clip((connector && connector.title && connector.title !== connector.name && connector.title) || screens.plain(d.connector), 30); } else if (domain === 'hub') { verb = /search/.test(d.tool || '') ? 'Searched' : change ? 'Changed' : 'Looked at'; what = 'the hub'; } else if (!item) { if (change) what = `a ${NOUN[domain] || 'record'}`; else { verb = 'Looked through'; what = PLURAL[domain] || 'the hub'; } } else if (!title) what = `a ${NOUN[domain] || 'record'}`;
+        if (domain === 'screens' && change) what = 'something on the screens';
         const written = change && !d.connector ? writtenIn(db, e) : null;
         if (written && LOG_VERB[written.type]) verb = LOG_VERB[written.type];
         out.push({ ...base, area: domain, verb, what, title, text: written && may.notes ? clip(written.text, NOTE_MAX) : null, how: connector && may.titles ? toolWords(d.tool, connector.prefix) : null, [REC]: item ? `${item.domain}:${item.id}` : null });
@@ -189,7 +190,7 @@ function peek(db, screen, now = Date.now()) {
     if (!kept || kept.stamp !== stamp || now - kept.at > CACHE_MS || now < kept.at) { kept = { stamp, at: now, data: build(db, screen, now) }; cache.set(kind, kept); }
     return kept;
 }
-const present = (kept, screen, now = Date.now()) => ({ ...kept.data, now, screen: { name: screen.name, approve: screen.approve, pin: screen.pin, locked: screen.locked } });
-const current = (db, screen, now = Date.now()) => present(peek(db, screen, now), screen, now);
+const present = (kept, screen, now = Date.now(), shows = []) => ({ ...kept.data, now, shows, screen: { name: screen.name, approve: screen.approve, pin: screen.pin, locked: screen.locked } });
+const current = (db, screen, now = Date.now(), visible = false) => present(peek(db, screen, now), screen, now, require('./liveShows').forScreen(db, screen, visible, now));
 
 module.exports = { build, current, peek, present, WINDOW_MS, WORKING_MS, FRESH_MS, PERSONAL };
