@@ -5,7 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
-- Agents can show a picture or an outfit on the live screens (MCP tool `screens`, migration 064): 5 minutes by default, waiting up to 12 hours when no screen is on, tap to fill the screen. Needs the key's screens access and "May show things" per agent (off at first). Personal things only reach screens that allow them.
+- Agents can show a picture, outfit, trip or flight on the live screens (MCP tool `screens`, migrations 064 and 065), when Live screens is Read and write under Agents, Access: 5 minutes by default, waiting up to 12 hours when no screen is on, tap to fill the screen. Needs the key's screens access and "May show things" per agent (off at first). Personal things only reach screens that allow them.
 - Live screens: the tile of an agent says which connected tool it uses at the moment (“Gitea: changing pull request”), also while it works on a task.
 - Live screens can approve waiting tasks, when their switch in Settings is on (migration 063, off for every existing link): tap the yellow tile, read the whole text, approve. A PIN is a choice per screen and locks after 5 wrong tries. A task that was edited since it was read is not approved, and Activity says which screen it came from.
 - Live screens update at once: the hub sends what is new over one open connection (/live/stream). A screen that cannot keep one open asks every 4 seconds, as before.

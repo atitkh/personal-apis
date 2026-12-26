@@ -15,6 +15,7 @@ const WRITE_WARNING: Record<string, string> = {
     digests: "Agents holding a digests agent-write or publish scope will be able to change digests. Every earlier version is kept.",
     places: 'Agents holding a places suggest scope can file streets into the Needs a name queue, and a places agent-write scope can add and change places and their rules. Every earlier version is kept; deleting and naming the queue stay with you.',
 };
+WRITE_WARNING.screens = 'Agents holding the screens Show things scope, and switched on under Settings, Live screens, can put pictures, outfits, trips and flights on your live screens. They cannot read a screen or approve anything.';
 WRITE_WARNING.flights = 'Agents holding a flights suggest scope can file found flights into the review queue, and a flights agent-write scope can add flights and change existing ones. Every earlier version is kept; accepting, dismissing and cancelling stay with you.';
 WRITE_WARNING.deadlines = 'Agents holding a deadlines agent-write scope can add deadlines, change them and mark them done (a repeating one moves to its next date) or ended. Every earlier version is kept; restoring and anything private, like the reference, stay with you.';
 WRITE_WARNING.trips = 'Agents holding a trips agent-write scope can add trips and change them, link and unlink flights, and add, change and remove trip items. Every earlier version of a trip is kept (items have no history); deleting a trip, restoring an older version and accepting or dismissing suggested trips stay with you.';
@@ -32,9 +33,11 @@ WRITE_WARNING.lifelog = 'Agents holding a lifelog agent-write scope can add and 
 export const writeAsk = (d: { name: string; title: string }, run: () => void): Ask => ({ title: `Let agents change ${d.title}?`, body: WRITE_WARNING[d.name] || MCP_WRITE_WARNING, confirm: 'Allow changes', run });
 
 export const MODES = [{ value: 'off', label: 'Off' }, { value: 'read', label: 'Read' }, { value: 'write', label: 'Read and write' }];
+const SCREEN_CAPTION: Record<string, string> = { off: 'Agents cannot reach them', read: 'Agents can see which screens are on', write: 'Agents can show things on them' };
 const caption = (d: Domain) => {
   if (!d.enabled) return 'Paused for every key and visitor';
   if (!d.mcpTool) return 'No agent tool yet';
+  if (d.name === 'screens') return SCREEN_CAPTION[d.mcpMode] || '';
   return { off: 'Agents cannot reach it', read: 'Agents can read', write: 'Agents can read and change it' }[d.mcpMode] || '';
 };
 

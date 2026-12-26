@@ -171,7 +171,7 @@ export const CATALOGUE = [
         note: 'The displays that show the live screen. An agent also needs "May show things" in Settings, Live screens.',
         scopes: [
             { scope: 'screens:read', label: 'Read', text: 'See the screens\' names and whether each is on.' },
-            { scope: 'screens:show', label: 'Show things', text: 'Put a picture or an outfit on the screens, and take it down again.' },
+            { scope: 'screens:show', label: 'Show things', text: 'Put a picture, outfit, trip or flight on the screens, and take it down again. Live screens must also be Read and write under Agents, Access.' },
         ],
     },
     {

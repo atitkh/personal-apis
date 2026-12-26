@@ -1,13 +1,15 @@
-// What an agent put on the live screens: a picture or one of the outfits. The hub draws it; an agent never sends markup or code.
+// What an agent put on the live screens: a picture, an outfit, a trip or a flight. The hub draws it; an agent never sends markup or code.
+// Trips and flights are read again each time (services/liveCards.js), so what changes there changes on the screen.
 //   WHO        the key needs screens:show and the agent's "May show things" switch in Settings must be on (and the agent shown at all).
 //   ONE EACH   a new one replaces the agent's old one.
 //   HOW LONG   `minutes` from the moment a visible screen first has it. Until one does it waits WAIT_MS, then goes.
-//   PRIVACY    outfits are personal; a picture is personal unless the agent says it is not. A personal one only reaches screens that allow
+//   PRIVACY    outfits, trips and flights are personal; a picture is personal unless the agent says it is not. A personal one only reaches screens that allow
 //              personal things, and nothing reaches a screen without titles.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const screens = require('./liveScreens');
+const cards = require('./liveCards');
 const { writeAtomic, toWebp } = require('./assetStore');
 const { HubError } = require('./errors');
 
@@ -75,15 +77,17 @@ function request(db, keyName, input = {}) {
 
 const usable = (s, r) => s.titles && (s.personal || !r.personal) && (r.screen_id == null || r.screen_id === s.id);
 
-function put(db, keyName, req, content, buffer) {
+function put(db, keyName, req, content, buffer = null) {
     needAllowed(db, keyName); // the switch may have gone off since the request
-    const name = `${crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 16)}.webp`;
-    fs.mkdirSync(folder(db), { recursive: true });
-    writeAtomic(path.join(folder(db), name), buffer);
+    const name = buffer ? `${crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 16)}.webp` : null;
+    if (name) {
+        fs.mkdirSync(folder(db), { recursive: true });
+        writeAtomic(path.join(folder(db), name), buffer);
+    }
     const old = db.prepare('SELECT * FROM live_shows WHERE key_name = ?').get(keyName);
     if (old) db.prepare('DELETE FROM live_shows WHERE id = ?').run(old.id);
-    const id = Number(db.prepare('INSERT INTO live_shows (key_name, kind, file, caption, title, items, personal, minutes, screen_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(keyName, content.kind, name, req.caption, content.title || null, content.items ? JSON.stringify(content.items) : null, +content.personal, req.minutes, req.screen_id, new Date().toISOString()).lastInsertRowid);
+    const id = Number(db.prepare('INSERT INTO live_shows (key_name, kind, file, ref, caption, title, items, personal, minutes, screen_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(keyName, content.kind, name, content.ref || null, req.caption, content.title || null, content.items ? JSON.stringify(content.items) : null, +content.personal, req.minutes, req.screen_id, new Date().toISOString()).lastInsertRowid);
     if (old) dropFile(db, old.file);
     const r = db.prepare('SELECT * FROM live_shows WHERE id = ?').get(id);
     const all = screens.list(db).filter((s) => !s.expires_at || Date.parse(s.expires_at) > Date.now());
@@ -118,6 +122,12 @@ async function outfit(db, keyName, req, outfitId) {
     return put(db, keyName, req, { kind: 'outfit', personal: true, title: o.name || `Outfit ${o.id}`, items: o.items.map((i) => i.name).slice(0, 8) }, buffer);
 }
 
+// A trip or a flight by its number; it must exist
+function card(db, keyName, req, kind, id) {
+    cards[kind](db, id);
+    return put(db, keyName, req, { kind, ref: Number(id), personal: true });
+}
+
 function clear(db, keyName) {
     const r = db.prepare('SELECT * FROM live_shows WHERE key_name = ?').get(keyName);
     if (r) drop(db, r);
@@ -130,16 +140,18 @@ const list = (db, now = Date.now()) => screens.list(db).filter((s) => !s.expires
 // What this screen shows now. A visible screen that gets it starts its minutes.
 function forScreen(db, screen, visible, now = Date.now()) {
     const known = new Map(screens.agents(db).map((a) => [a.key, a]));
-    return living(db, now).filter((r) => { const a = known.get(r.key_name); return a && a.may_show && a.shown && usable(screen, r); }).map((r) => {
+    return living(db, now).filter((r) => { const a = known.get(r.key_name); return a && a.may_show && a.shown && usable(screen, r); }).flatMap((r) => {
+        let data = null;
+        if (r.ref != null) { try { data = cards[r.kind](db, r.ref, new Date(now)); } catch (e) { drop(db, r); return []; } } // the record was deleted
         if (visible && !r.seen_at) {
             r.seen_at = new Date(now).toISOString();
             db.prepare('UPDATE live_shows SET seen_at = ? WHERE id = ?').run(r.seen_at, r.id);
         }
         const a = known.get(r.key_name);
-        return {
-            id: r.id, kind: r.kind, name: a.name, colour: a.colour, caption: r.caption, title: r.title, items: r.items ? JSON.parse(r.items) : null,
+        return [{
+            id: r.id, kind: r.kind, card: data, name: a.name, colour: a.colour, caption: r.caption, title: r.title, items: r.items ? JSON.parse(r.items) : null,
             at: Date.parse(r.created_at), until: r.seen_at ? Date.parse(r.seen_at) + r.minutes * 60000 : null, late: Boolean(r.seen_at) && Date.parse(r.seen_at) - Date.parse(r.created_at) > LATE_MS,
-        };
+        }];
     });
 }
 
@@ -151,4 +163,4 @@ function file(db, screen, id, now = Date.now()) {
     return p;
 }
 
-module.exports = { request, picture, asset, outfit, put, clear, list, forScreen, file, saw, isOn, living, MINUTES, MINUTES_MAX, WAIT_MS };
+module.exports = { request, picture, asset, outfit, card, put, clear, list, forScreen, file, saw, isOn, living, MINUTES, MINUTES_MAX, WAIT_MS };

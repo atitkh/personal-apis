@@ -172,6 +172,23 @@
     const img = el('img'); img.src = address; img.alt = s.caption || s.title || 'A picture';
     return el('div', `pic ${s.kind}`, img);
   }
+  const day = (d) => (d ? new Intl.DateTimeFormat(navigator.language, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${d.slice(0, 10)}T12:00:00Z`)) : '');
+  const hour = (d) => (d ? new Intl.DateTimeFormat(navigator.language, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(`${d}:00Z`)) : '');
+  function flightCard(c) {
+    const state = c.status === 'cancelled' ? 'Cancelled' : c.status === 'landed' ? 'Landed' : c.status === 'delayed' ? `Delayed ${c.delay_min} min` : 'On schedule';
+    const end = (code, city, planned, expected) => el('div', 'end', el('b', '', code || '?'), el('span', '', city || ''), el('strong', '', hour(expected || planned)), expected && expected !== planned && el('s', '', hour(planned)));
+    const fact = (label, value) => value && el('div', 'fact', el('small', '', label), el('b', '', value));
+    const landed = c.status === 'landed';
+    const facts = landed ? [fact('Terminal', c.arr_terminal), fact('Gate', c.arr_gate), fact('Baggage', c.belt)] : [fact('Terminal', c.terminal), fact('Gate', c.gate), fact('Arrival gate', c.arr_gate)];
+    return el('div', 'card flight', el('div', 'line1', el('span', '', [c.code, c.airline].filter(Boolean).join(', ')), el('span', '', day(c.dep))),
+      el('div', 'legs', end(c.from, c.from_city, c.dep, c.est_dep), el('i', 'arrow', '→'), end(c.to, c.to_city, c.arr, c.est_arr)),
+      el('div', 'facts', el('div', `fact state ${c.status}`, el('b', '', state)), ...facts.filter(Boolean)));
+  }
+  function tripCard(c) {
+    const when = c.phase === 'ongoing' ? 'Now' : c.phase === 'past' ? 'Over' : c.phase === 'cancelled' ? 'Cancelled' : c.days_to_start == null ? '' : c.days_to_start === 1 ? 'Tomorrow' : `In ${c.days_to_start} days`;
+    return el('div', 'card trip', el('h1', '', c.title), el('div', 'where', [when, c.start && (c.end && c.end !== c.start ? `${day(c.start)} to ${day(c.end)}` : day(c.start)), c.destination].filter(Boolean).join(' · ')),
+      el('div', 'its', ...c.rows.map((r) => el('div', '', el('span', '', [day(r.date), r.time && hour(`${r.date}T${r.time}`)].filter(Boolean).join(', ')), el('b', '', r.title), el('em', '', r.extra || '')))));
+  }
   function drawShow(s, box) {
     const t = tile(`show`, 'agent shows');
     const full = big === s.id;
@@ -181,10 +198,13 @@
     const late = s.late && now() - s.at > 60000;
     const left = s.until ? Math.max(1, Math.ceil((s.until - now()) / 60000)) : null;
     const wide = box[2] > box[3] * 1.15 && s.kind === 'outfit';
-    const image = pictureOf(s);
-    fill(t, [s.id, full, late, left, Boolean(image), wide, minutes(now() - s.at)].join('|'), () => {
+    const isCard = s.kind === 'flight' || s.kind === 'trip';
+    if (isCard) { t.classList.remove('taps'); t.onclick = null; }
+    const image = isCard ? null : pictureOf(s);
+    fill(t, [s.id, full, late, left, Boolean(image), wide, minutes(now() - s.at), JSON.stringify(s.card)].join('|'), () => {
       const head = el('div', 'name', el('span', 'face', el('i'), el('i')), el('span', '', `${s.name} ${late ? 'showed' : 'shows'} you`), el('span', '', minutes(now() - s.at)));
       const note = late && el('span', 'away', 'While this screen was off');
+      if (isCard) return [head, note && el('div', 'late', note), s.caption && el('div', 'say', s.caption), s.kind === 'flight' ? flightCard(s.card) : tripCard(s.card)].filter(Boolean);
       const pic = picture(s);
       if (full) return [pic, el('div', 'bar2', el('span', 'face', el('i'), el('i')), el('span', '', s.caption || s.title || `${s.name} shows you`), el('em', '', 'Tap to close'))];
       if (note) pic.append(note);

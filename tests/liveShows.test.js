@@ -15,6 +15,9 @@ const uploadLinks = require('../services/uploadLinks');
 const apiKeys = require('../services/apiKeys');
 const registry = require('../services/mcp/registry');
 const wardrobe = require('../services/wardrobe');
+const domains = require('../services/domains');
+const trips = require('../services/trips');
+const flights = require('../services/flights');
 
 const conn = () => db.get();
 const files = () => (fs.existsSync(path.join(DIR, 'shows')) ? fs.readdirSync(path.join(DIR, 'shows')) : []);
@@ -118,7 +121,38 @@ test('not an image is refused and leaves nothing behind', async () => {
     expect(files()).toHaveLength(before);
 });
 
+test('a flight and a trip are drawn from the record as it is now, without references', async () => {
+    allow(); desk(); const work = screens.create(conn(), { name: 'Work' });
+    const t = trips.create(conn(), { title: 'Fern valley', destination: 'Mossville', start_date: '2031-03-01', end_date: '2031-03-04' }, 'seed');
+    const tid = t.id || t.trip.id;
+    const f = flights.create(conn(), { airline_iata: 'AA', flight_number: '12', origin_iata: 'LIT', dest_iata: 'DFW', sched_dep: '2031-03-01T08:00', sched_arr: '2031-03-01T09:20', booking_ref: 'ZZTOP9', seat: '14C', notes: 'ferns', trip_id: tid }, 'seed');
+    const fid = f.id || f.flight.id;
+    const shown = () => shows.forScreen(conn(), screens.list(conn()).find((x) => x.name === 'Desk'), false)[0];
+    shows.card(conn(), 'fern-bot', shows.request(conn(), 'fern-bot', { personal: false }), 'flight', fid);
+    expect(shown().card).toMatchObject({ code: 'AA 12', from: 'LIT', to: 'DFW', dep: '2031-03-01T08:00', status: 'scheduled', gate: null });
+    expect(shows.forScreen(conn(), screens.list(conn()).find((x) => x.id === work.id), false)).toEqual([]);
+    conn().prepare("UPDATE flights SET dep_gate = 'B7', delay_min = 25 WHERE id = ?").run(fid);
+    expect(shown().card).toMatchObject({ gate: 'B7', status: 'delayed', delay_min: 25 });
+    expect(JSON.stringify(shown())).not.toMatch(/ZZTOP9|14C|ferns/);
+    shows.card(conn(), 'fern-bot', shows.request(conn(), 'fern-bot', {}), 'trip', tid);
+    expect(shown().card).toMatchObject({ title: 'Fern valley', destination: 'Mossville', rows: [{ kind: 'flight', title: 'LIT to DFW', extra: 'AA 12' }] });
+    expect(JSON.stringify(shown())).not.toMatch(/ZZTOP9|14C|ferns/);
+    expect(() => shows.card(conn(), 'fern-bot', shows.request(conn(), 'fern-bot', {}), 'trip', 999999)).toThrow();
+    conn().prepare('DELETE FROM trips WHERE id = ?').run(tid);
+    expect(shown()).toBeUndefined();
+});
+
+test('screen access alone shows nothing of the hub', async () => {
+    allow(); desk();
+    const def = registry.TOOLS.find((x) => x.domain === 'screens');
+    const run = (action, args, scopes) => def.run(action, args, { db: conn(), key: { name: 'fern-bot', scopes } });
+    for (const [action, args] of [['outfit', { outfit_id: 1 }], ['trip', { trip_id: 1 }], ['flight', { flight_id: 1 }], ['asset', { group: 'wardrobe', file: 'x.webp' }]]) {
+        await expect(run(action, args, ['screens:read', 'screens:show'])).rejects.toMatchObject({ code: 'not_allowed' });
+    }
+});
+
 describe('over the wire', () => {
+    beforeAll(() => domains.setMcpMode(conn(), 'screens', 'write', 'seed'));
     const app = express().use('/live', require('../routes/live')).use('/hub/upload', require('../routes/hub/upload'));
     const get = (s, url, visible) => request(app).get(url).set('X-Live-Token', s.token).set('X-Live-Visible', visible ? '1' : '0');
 
@@ -156,11 +190,18 @@ describe('over the wire', () => {
         await put(gone).expect(403);
     });
 
+    test('showing follows the Read and write switch of the access page', () => {
+        domains.setMcpMode(conn(), 'screens', 'read', 'seed');
+        const def = registry.TOOLS.find((t) => t.domain === 'screens');
+        expect(registry.visibleActions(conn(), def, { scopes: ['screens:read', 'screens:show'] })).toEqual(['list']);
+        domains.setMcpMode(conn(), 'screens', 'write', 'seed');
+    });
+
     test('the tool is offered only to a key with screens access', () => {
         const def = registry.TOOLS.find((t) => t.domain === 'screens');
         const actions = (scopes) => registry.visibleActions(conn(), def, { scopes });
         expect(actions(['screens:read'])).toEqual(['list']);
-        expect(actions(['screens:read', 'screens:show'])).toEqual(['list', 'outfit', 'asset', 'picture', 'clear']);
+        expect(actions(['screens:read', 'screens:show'])).toEqual(['list', 'outfit', 'trip', 'flight', 'asset', 'picture', 'clear']);
         expect(actions(['screens:show', 'wardrobe:read'])).toEqual([]);
     });
 });
