@@ -44,6 +44,8 @@ function afterWrite({ db, key, def, action, args = {}, data, ip }) {
         if (args.to_domain && args.to_id != null) detail.to = `${args.to_domain}:${args.to_id}`;
         if (args.rel) detail.rel = args.rel;
     }
+    if (tool === 'paper_files' && !detail.slug && args.paper) detail.slug = args.paper; // which paper the file is in
+    if (tool === 'digests') for (const f of ['kind', 'period']) { const v = data && data[f] != null ? data[f] : args[f]; if (v != null && typeof v !== 'object') detail[f] = v; }
     if (tool === 'agent_tasks') { // task text is not an identifier; which fields an edit touched is
         delete detail.title;
         if (action === 'edit' && data && Array.isArray(data.edited)) { detail.fields = data.edited; detail.reverted_to_proposed = Boolean(data.reverted_to_proposed); }

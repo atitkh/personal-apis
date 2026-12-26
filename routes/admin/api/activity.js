@@ -2,6 +2,7 @@
 const stats = require('../../../services/adminStats');
 const { clampLimit } = require('../../../services/lib/listing');
 const apiKeys = require('../../../services/apiKeys');
+const activityItems = require('../../../services/activityItems');
 
 // Activity filters: which audit actions each chip shows.
 const ACTIVITY_TYPES = {
@@ -65,7 +66,7 @@ module.exports = (api, ctx) => {
             if (!current || current === e.actor) return e;
             return { ...e, actor: current, detail: e.action === 'mcp_call' ? { ...e.detail, key: current } : e.detail };
         });
-        res.json({ events, more: rows.length > limit });
+        res.json({ events: activityItems.attach(db.get(), events), more: rows.length > limit });
     });
 };
 module.exports.ACTIVITY_TYPES = ACTIVITY_TYPES;
