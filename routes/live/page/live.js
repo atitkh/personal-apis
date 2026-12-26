@@ -299,6 +299,24 @@
     return el('div', 'card trip', el('h1', '', c.title), el('div', 'where', [when, c.start && (c.end && c.end !== c.start ? `${day(c.start)} to ${day(c.end)}` : day(c.start)), c.destination].filter(Boolean).join(' · ')),
       el('div', 'its', ...c.rows.map((r) => el('div', '', el('span', '', [day(r.date), r.time && hour(`${r.date}T${r.time}`)].filter(Boolean).join(', ')), el('b', '', r.title), el('em', '', r.extra || '')))));
   }
+  function listCard(s) {
+    const items = s.items || [];
+    const ticks = items.some((i) => typeof i.done === 'boolean');
+    const rows = items.map((i, n) => el('div', `li${i.done ? ' done' : ''}`, ticks ? el('i', 'box') : el('b', 'num', String(n + 1)), el('span', '', i.text)));
+    const done = items.filter((i) => i.done).length;
+    return el('div', 'card note-list', el('h1', '', s.title), s.caption && el('div', 'where', s.caption), el('div', `lines${items.length > 5 ? ' two' : ''}`, ...rows), ...(ticks ? [el('div', 'foot', `${done} of ${items.length} done, ticked by ${s.name}`)] : []));
+  }
+  function projectCard(c) {
+    const kinds = { shipped: 'Shipped', decision: 'Decided', blocker: 'Stuck', note: 'Noted' };
+    return el('div', 'card proj', el('h1', '', c.title), el('div', 'chips', el('span', 'chip first', c.status.charAt(0).toUpperCase() + c.status.slice(1)), ...c.chips.map((x) => el('span', 'chip', x))),
+      ...(c.next ? [el('div', 'next', el('small', '', 'Next step'), el('b', '', c.next))] : []),
+      el('div', 'log', ...c.log.map((l) => el('div', '', el('em', '', day(new Date(l.at).toISOString())), el('span', '', `${kinds[l.type] || 'Noted'}: ${l.text}`)))));
+  }
+  function deadlineCard(c, caption) {
+    const rows = c.rows.map((d, n) => el('div', `due${n === 0 || d.days_left < 0 ? ' soon' : ''}`, el('div', 'n', el('b', '', String(Math.abs(d.days_left))), el('i', '', d.days_left < 0 ? 'late' : d.days_left === 1 ? 'day' : 'days')),
+      el('div', 't', d.title, el('small', '', d.kind.charAt(0).toUpperCase() + d.kind.slice(1))), el('div', 'w', day(d.date))));
+    return el('div', 'card dues', el('h1', '', caption || (c.rows.some((d) => d.days_left < 0) ? 'Overdue and due soon' : `Due in the next ${c.days} days`)), el('div', 'dl', ...rows), ...(c.more ? [el('div', 'foot', `and ${c.more} more`)] : []));
+  }
   function drawShow(s, box) {
     const t = tile(`show`, 'agent shows');
     const full = big === s.id;
@@ -308,13 +326,13 @@
     const late = s.late && now() - s.at > 60000;
     const left = s.until ? Math.max(1, Math.ceil((s.until - now()) / 60000)) : null;
     const wide = box[2] > box[3] * 1.15 && s.kind === 'outfit';
-    const isCard = s.kind === 'flight' || s.kind === 'trip';
+    const isCard = ['flight', 'trip', 'list', 'project', 'deadlines'].includes(s.kind);
     if (isCard) { t.classList.remove('taps'); t.onclick = null; }
     const image = isCard ? null : pictureOf(s);
     fill(t, [s.id, full, late, left, Boolean(image), wide, minutes(now() - s.at), JSON.stringify(s.card)].join('|'), () => {
       const head = el('div', 'name', el('span', 'face', el('i'), el('i')), el('span', '', `${s.name} ${late ? 'showed' : 'shows'} you`), el('span', '', minutes(now() - s.at)));
       const note = late && el('span', 'away', 'While this screen was off');
-      if (isCard) return [head, note && el('div', 'late', note), s.caption && el('div', 'say', s.caption), s.kind === 'flight' ? flightCard(s.card) : tripCard(s.card)].filter(Boolean);
+      if (isCard) return [head, note && el('div', 'late', note), s.caption && (s.kind === 'flight' || s.kind === 'trip' || s.kind === 'project') && el('div', 'say', s.caption), s.kind === 'flight' ? flightCard(s.card) : s.kind === 'trip' ? tripCard(s.card) : s.kind === 'project' ? projectCard(s.card) : s.kind === 'deadlines' ? deadlineCard(s.card, s.caption) : listCard(s)].filter(Boolean);
       const pic = picture(s);
       if (full) return [pic, el('div', 'bar2', el('span', 'face', el('i'), el('i')), el('span', '', s.caption || s.title || `${s.name} shows you`), el('em', '', 'Tap to close'))];
       if (note) pic.append(note);
