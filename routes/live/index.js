@@ -42,7 +42,7 @@ router.get('/data', (req, res) => {
         const screen = screens.resolve(conn, req.get('x-live-token'));
         if (!screen) return res.status(401).json({ error: 'This link has ended.' });
         const visible = req.get('x-live-visible') === '1';
-        if (visible) shows.saw(screen.id);
+        if (visible) { shows.saw(screen.id); shows.woke(screen.id, req.get('x-live-awake')); }
         return res.json({ ...feed.current(conn, screen, Date.now(), visible), version: VERSION });
     } catch (err) {
         console.error('live data failed:', err.message);

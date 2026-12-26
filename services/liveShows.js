@@ -26,6 +26,11 @@ const NAME = /^[a-f0-9]{16}\.webp$/;
 const bad = (message, status = 400, code = 'bad_request') => new HubError(status, code, message);
 const onAt = new Map(); // screen id -> when it last asked while visible
 const saw = (screenId, now = Date.now()) => onAt.set(screenId, now);
+// What a screen says about staying on: 'on', 'released', 'unsupported' or 'refused:<reason>'. Kept in memory only.
+const wakes = new Map();
+const WAKE = /^(on|released|unsupported|refused:[A-Za-z]{0,30})$/;
+const woke = (screenId, state) => { if (WAKE.test(String(state))) wakes.set(screenId, state); };
+const wakeOf = (screenId, now = Date.now()) => (isOn(screenId, now) ? wakes.get(screenId) || null : null);
 const isOn = (screenId, now = Date.now()) => now - (onAt.get(screenId) || 0) <= ON_MS;
 
 function folder(db) {
@@ -191,4 +196,4 @@ function file(db, screen, id, now = Date.now()) {
     return p;
 }
 
-module.exports = { needAllowed, sweep, start, request, picture, asset, outfit, card, put, clear, list, forScreen, file, saw, isOn, living, MINUTES, MINUTES_MAX, WAIT_MS };
+module.exports = { woke, wakeOf, needAllowed, sweep, start, request, picture, asset, outfit, card, put, clear, list, forScreen, file, saw, isOn, living, MINUTES, MINUTES_MAX, WAIT_MS };

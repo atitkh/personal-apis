@@ -9,6 +9,7 @@
   const QUIET_MS = 30 * 60000;
   const PAD = 20, GAP = 14, HOUR = 3600000;
   const token = location.hash.slice(1);
+  let wake = 'asking';
   const version = new URL(document.currentScript.src).searchParams.get('v');
   const stage = document.getElementById('stage');
   const message = document.getElementById('message');
@@ -426,7 +427,7 @@
     const alive = (ms) => { clearTimeout(watch); watch = setTimeout(() => stop.abort(), ms); };
     alive(10000);
     try {
-      const r = await fetch('stream', { headers: { 'X-Live-Token': token, 'X-Live-Visible': visible() }, cache: 'no-store', signal: stop.signal });
+      const r = await fetch('stream', { headers: { 'X-Live-Token': token, 'X-Live-Visible': visible(), 'X-Live-Awake': wake }, cache: 'no-store', signal: stop.signal });
       if (r.status === 401) { ended(); return true; }
       if (!r.ok || !r.body) return false;
       const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -450,7 +451,7 @@
   }
   async function ask() {
     try {
-      const r = await fetch('data', { headers: { 'X-Live-Token': token, 'X-Live-Visible': visible() }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      const r = await fetch('data', { headers: { 'X-Live-Token': token, 'X-Live-Visible': visible(), 'X-Live-Awake': wake }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
       if (r.status === 401) ended(); else if (!r.ok) throw new Error(String(r.status)); else take(await r.json());
     } catch (e) {
       failed++;
@@ -475,8 +476,24 @@
   }
 
   /* ---------- a display that stays on ---------- */
-  const awake = () => { if (navigator.wakeLock && document.visibilityState === 'visible') navigator.wakeLock.request('screen').catch(() => {}); };
+  // Keeping the display on. The system may take the lock back at any time (power saving, a system panel), so it is watched and asked
+  // for again: when it goes, every half minute, and at any touch. How it went is told to the hub (Settings), nothing is shown here.
+  let lock = null, asking = false;
+  function tell(state) { if (state !== wake) { wake = state; if (line) line.abort(); } }
+  async function awake() {
+    if (!navigator.wakeLock) return tell('unsupported');
+    if (asking || (lock && !lock.released) || document.visibilityState !== 'visible') return;
+    asking = true;
+    try {
+      const got = await navigator.wakeLock.request('screen');
+      lock = got;
+      got.addEventListener('release', () => { if (lock !== got) return; lock = null; if (document.visibilityState === 'visible') { tell('released'); setTimeout(awake, 1000); } });
+      tell('on');
+    } catch (e) { tell(`refused:${String(e.name).replace(/[^A-Za-z]/g, '').slice(0, 30)}`); } finally { asking = false; }
+  }
   document.addEventListener('visibilitychange', awake);
+  document.addEventListener('touchend', awake, { passive: true });
+  setInterval(awake, 30000);
   document.addEventListener('visibilitychange', () => { if (line) line.abort(); }); // connect again, saying whether it is seen
   // After sleep the old connection is often dead without knowing it
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && data && line) draw(); });

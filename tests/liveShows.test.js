@@ -214,6 +214,17 @@ describe('over the wire', () => {
         expect((await get(work, '/live/data', true)).body.shows).toEqual([]);
     });
 
+    test('what a screen says about staying awake reaches Settings only while it is on, and only known words', async () => {
+        const s = desk();
+        const say = (word) => request(app).get('/live/data').set('X-Live-Token', s.token).set('X-Live-Visible', '1').set('X-Live-Awake', word);
+        await say('refused:NotAllowedError').expect(200);
+        expect(shows.wakeOf(s.id)).toBe('refused:NotAllowedError');
+        await say('<b>x</b>').expect(200);
+        expect(shows.wakeOf(s.id)).toBe('refused:NotAllowedError');
+        await say('on');
+        expect(shows.wakeOf(s.id)).toBe('on');
+        expect(shows.wakeOf(s.id, Date.now() + 60000)).toBeNull();
+    });
     test('a picture arrives through a one-time link, only while the key and the switch allow it', async () => {
         const key = apiKeys.create(conn(), { name: 'fern-bot', scopes: ['screens:read', 'screens:show'] });
         desk();
