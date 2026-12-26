@@ -57,6 +57,8 @@ const paper = (d: D) => ref(d, 'a paper');
 const machineRef = (d: D) => ref(d, 'a machine');
 const noteRef = (d: D) => (d.item || d.title ? <> {ref(d, '')}</> : null);
 const entityRef = (d: D) => (d.item || d.name ? <> {ref(d, '')}</> : null);
+// The title of such a row is the item's, not the trip's
+const tripOf = (d: D) => (d.item ? <>the trip {open(d.item)}</> : 'a trip');
 // A change to a wardrobe suggestion names the piece it is about
 const about = (d: D) => (d.item ? <> for {open(d.item)}</> : null);
 const actorName = (actor: string) => (actor === 'admin' ? ADMIN_NAME : actor);
@@ -208,9 +210,9 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'lifelog_observation_added': return [who, ' added a lifelog note'];
     case 'lifelog_episode_created': return [who, ' added the lifelog episode ', ref(d, 'an episode'), d.kind ? ` (${d.kind})` : ''];
     case 'lifelog_episode_updated': return [who, ' changed the lifelog episode ', ref(d, 'an episode'), d.kind ? ` (${d.kind})` : ''];
-    case 'lifelog_episode_restored': return [who, ' restored an older version of a lifelog episode'];
-    case 'lifelog_episode_linked': return [who, ` linked ${d.linked || 0} observation${d.linked === 1 ? '' : 's'} to a lifelog episode`];
-    case 'lifelog_episode_unlinked': return [who, ` took ${d.unlinked || 0} observation${d.unlinked === 1 ? '' : 's'} off a lifelog episode`];
+    case 'lifelog_episode_restored': return [who, ' restored an older version of the lifelog episode ', ref(d, 'an episode')];
+    case 'lifelog_episode_linked': return [who, ` linked ${d.linked || 0} observation${d.linked === 1 ? '' : 's'} to the lifelog episode `, ref(d, 'an episode')];
+    case 'lifelog_episode_unlinked': return [who, ` took ${d.unlinked || 0} observation${d.unlinked === 1 ? '' : 's'} off the lifelog episode `, ref(d, 'an episode')];
     case 'lifelog_cancelled_deleted': return [who, ` deleted ${d.episodes != null ? d.episodes : 'all'} cancelled lifelog episode${d.episodes === 1 ? '' : 's'} forever`];
     case 'lifelog_episode_deleted': return [who, ` deleted a lifelog episode${d.kind ? ` (${d.kind})` : ''} forever`];
     case 'lifelog_forgotten': return [who, ` forgot the lifelog from ${d.from || '?'} to ${d.to || '?'}${d.source ? ` for ${d.source}` : ''} (${d.observations || 0} observations, ${d.episodes || 0} episodes)`];
@@ -220,9 +222,9 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'deadline_ended': return [who, ' ended the deadline ', ref(d, 'a deadline')];
     case 'deadline_restored': return [who, ' restored an older version of the deadline ', ref(d, 'a deadline')];
     case 'flight_deleted': return [who, ' deleted the flight ', strong(d.flight || 'a flight')];
-    case 'trip_item_added': return [who, ' added ', strong(d.title || 'an item'), ' to a trip'];
-    case 'trip_item_updated': return [who, ' changed the trip item ', strong(d.title || 'an item')];
-    case 'trip_item_removed': return [who, ' removed the trip item ', strong(d.title || 'an item')];
+    case 'trip_item_added': return [who, ' added ', strong(d.title || 'an item'), ' to ', tripOf(d)];
+    case 'trip_item_updated': return [who, ' changed ', strong(d.title || 'an item'), ' in ', tripOf(d)];
+    case 'trip_item_removed': return [who, ' removed ', strong(d.title || 'an item'), ' from ', tripOf(d)];
     case 'trip_suggestion_accepted': return [who, ' made the suggested trip ', ref(d, 'a trip'), ' a trip'];
     case 'trip_suggestion_dismissed': return [who, ' dismissed the suggested trip ', ref(d, 'a trip')];
     case 'trip_suggestions_restored': return [who, ' brought back ', `${d.restored || 0} dismissed trip suggestion${d.restored === 1 ? '' : 's'}`];

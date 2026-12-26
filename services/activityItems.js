@@ -14,14 +14,18 @@ const slugOf = (db, table, d) => d.slug || (num(d.id) && db.prepare(`SELECT slug
 
 // First match wins. A rule may answer null: that kind of row has no record to open.
 const CHANGES = [
+    // A part of a record: the record itself is still there when the part is removed, so these come before the deletions
+    [/^paper_file_/, (d, db) => at('papers', slugOf(db, 'papers', d))],
+    [/^place_rule_/, (d) => at('places', d.id)],
+    [/^trip_item_/, (d) => at('trips', d.id)], // id is the trip, item_id the item
+    [/^wardrobe_photo_/, (d) => garment(d) || at('wardrobe', d.id)],
+    [/^vehicle_(log|photo|model)_/, (d) => at('vehicles', d.vehicle_id)],
     [/_deleted$|_removed$|_suggestion|_suggested$|_category_|_settings_|_sources_/, (d, db, action) => {
-        if (action === 'wardrobe_photo_removed') return garment(d) || at('wardrobe', d.id);
         if (action === 'trip_suggestion_accepted') return at('trips', d.id);
         if (action === 'place_suggestion_accepted') return at('places', d.id);
         return null;
     }],
     [/^flight_candidate_/, (d) => at('flights', d.flight_id)],
-    [/^trip_item_/, (d) => at('trips', d.trip_id)],
     [/^project_/, (d, db) => at('projects', slugOf(db, 'projects', d))],
     [/^papers?_/, (d, db) => at('papers', slugOf(db, 'papers', d))],
     [/^agent_task_/, (d) => at('agent_tasks', d.id)],
@@ -52,7 +56,8 @@ function ofCall(d, db) {
         if (d.action === 'proposals') return proposal(db, ref.id);
         return garment(ref) || at(OUTFIT_ID.has(d.action) ? 'outfit' : 'wardrobe', ref.id);
     }
-    return BY_NUMBER.has(d.tool) ? at(d.tool, ref.id) : null;
+    // Without an id of its own a call can still be about a trip, such as the flights of one
+    return (BY_NUMBER.has(d.tool) && at(d.tool, ref.id)) || at('trips', ref.trip_id);
 }
 
 function describe(db, { domain, id }) {

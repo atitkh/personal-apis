@@ -13,6 +13,9 @@ let paper;
 let task;
 let coat;
 let outfit;
+let trip;
+let place;
+let car;
 
 beforeAll(() => {
     project = projects.create(conn(), { title: 'Quillfern Tools', status: 'active' }, 'seed');
@@ -28,6 +31,9 @@ beforeAll(() => {
     task = insert('agent_tasks', { title: 'Sort the ferns', status: 'open' });
     coat = insert('wardrobe_items', { name: 'Fern coat', status: 'active' });
     outfit = insert('wardrobe_outfits', { name: 'Fern walk' });
+    trip = insert('trips', { title: 'Fern valley' });
+    place = insert('places', { label: 'Fern house', kind: 'other' });
+    car = insert('vehicles', { name: 'Fern van', status: 'active' });
 });
 afterAll(() => db.close());
 
@@ -63,4 +69,17 @@ test('a link names both of its ends', () => {
     const [row] = attach(conn(), [{ id: 1, action: 'link_created', detail: { from: `projects:${project.slug}`, to: 'trips:999' } }]);
     expect(row.from).toMatchObject({ domain: 'projects', title: 'Quillfern Tools' });
     expect(row.to).toBeNull();
+});
+
+test('removing a part keeps the link to the record it belonged to', () => {
+    expect(item('paper_file_deleted', { slug: paper.slug, path: 'paper/old.tex' })).toMatchObject({ domain: 'papers', id: paper.slug });
+    expect(item('place_rule_removed', { id: place, rule_id: 4 })).toMatchObject({ domain: 'places', title: 'Fern house' });
+    for (const action of ['trip_item_added', 'trip_item_updated', 'trip_item_removed']) expect(item(action, { id: trip, item_id: 77, title: 'Hotel' })).toMatchObject({ domain: 'trips', id: String(trip), title: 'Fern valley' });
+    expect(item('wardrobe_photo_removed', { id: coat })).toMatchObject({ domain: 'wardrobe', title: 'Fern coat' });
+    for (const action of ['vehicle_photo_removed', 'vehicle_model_removed', 'vehicle_log_deleted']) expect(item(action, { id: 99, vehicle_id: car })).toMatchObject({ domain: 'vehicles', title: 'Fern van' });
+    for (const action of ['paper_deleted', 'place_deleted', 'trip_deleted', 'wardrobe_item_deleted']) expect(item(action, { id: 1 })).toBeUndefined();
+});
+
+test('a call about the flights of a trip names the trip', () => {
+    expect(item('mcp_call', { tool: 'flights', action: 'list', ok: true, ref: { trip_id: trip } })).toMatchObject({ domain: 'trips', title: 'Fern valley' });
 });
