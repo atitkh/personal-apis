@@ -25,6 +25,7 @@ body.idle { cursor: none; }
 
 h1 { font-size: 44px; line-height: 1.05; letter-spacing: -.036em; font-weight: 600; margin-top: 20px; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; flex: none; padding-bottom: .1em; transition: font-size var(--move); }
 .where { font-size: 18px; line-height: 1.3; opacity: .68; margin-top: 6px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; flex: none; }
+.using { font-size: 18px; font-weight: 550; margin-top: 8px; min-height: 26px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; } .using:not(:empty)::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: currentColor; margin-right: 10px; vertical-align: 2px; } .using.new { animation: appear .5s; } @keyframes appear { from { opacity: 0; } }
 .note { margin-top: auto; padding-top: 14px; font-size: 20px; line-height: 1.35; min-height: 0; transition: opacity .5s; }
 .note small { display: block; opacity: .62; font-size: 15px; margin-bottom: 4px; }
 .note p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
@@ -45,7 +46,7 @@ button:focus-visible { outline: 3px solid #15130e; outline-offset: 3px; }
 .pins { display: flex; gap: 16px; margin: 26px 0 20px; } .pins i { width: 20px; height: 20px; border-radius: 50%; border: 3px solid #15130e; } .pins .on { background: #15130e; }
 .pad { display: grid; grid-template-columns: repeat(3, 112px); gap: 14px; } .pad button { height: 84px; border-radius: 26px; background: #15130e14; font-size: 34px; font-weight: 550; }
 .tick-big { width: 92px; height: 92px; border-radius: 50%; background: #15130e; display: grid; place-content: center; flex: none; } .tick-big::before { content: ''; width: 34px; height: 17px; border: solid #ffd34f; border-width: 0 0 6px 6px; border-radius: 3px; transform: translate(1px, -5px) rotate(-45deg); }
-.small .note, .small .where { display: none; }
+.small .note, .small .using, .small .where { display: none; }
 
 .clock .time { position: absolute; left: 28px; top: 24px; font-weight: 600; line-height: 1; letter-spacing: -.055em; font-variant-numeric: tabular-nums; white-space: nowrap; transition: font-size var(--move), left var(--move), top var(--move), translate var(--move); }
 .clock .sum { position: absolute; left: 30px; width: max-content; max-width: calc(100% - 50px); bottom: 24px; transition: left var(--move), bottom var(--move), translate var(--move); color: #a3a3a9; font-size: 17px; line-height: 1.4; }

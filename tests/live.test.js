@@ -175,10 +175,15 @@ describe('headline of an agent without a task', () => {
         reads(project.slug, 5); used('fernforge', 3);
         expect(head()).toEqual({ title: 'Working in Fern Forge', sub: '1 project, Fern Forge' });
         expect(see().feed[0]).toMatchObject({ verb: 'Used', what: 'Fern Forge', how: 'do' });
+        expect(see().working[0].tool).toBeNull(); // three minutes ago
+        used('fernforge', 0.2);
+        expect(see().working[0].tool).toEqual({ name: 'Fern Forge', text: 'Do' });
         const bare = see({ ...all, titles: false });
+        expect(bare.working[0].tool).toBeNull();
         expect(JSON.stringify(bare)).not.toMatch(/fern ?forge|"do"/i);
         expect(bare.working[0].head).toEqual({ title: 'Using a connected tool', sub: '1 project, a connected tool' });
         expect(bare.feed[0]).toMatchObject({ verb: 'Used', what: 'a connected tool', how: null });
+        conn().exec('DELETE FROM audit_log WHERE id = (SELECT MAX(id) FROM audit_log)');
         reads(project.slug, 1);
         expect(head().title).toBe('Reading Quillfern Tools');
         used('mosshome', 0.5);
@@ -186,6 +191,12 @@ describe('headline of an agent without a task', () => {
         expect(JSON.stringify(see({ ...all, personal: false }))).not.toMatch(/mosshome/i);
         conn().exec("DELETE FROM connectors WHERE name = 'fernforge'");
         expect(JSON.stringify(see({ ...all, personal: false }))).not.toMatch(/fernforge|Fern Forge/i);
+    });
+    test('a tool in words', () => {
+        connector('fernforge', 'Fern Forge', 0);
+        const now = (tool) => { conn().exec('DELETE FROM audit_log'); task('Sort the ferns', 'claimed', 'fern-bot', 5); call(0.1, 'fern-bot', tool, 'call', { connector: 'fernforge' }); return see().working[0].tool.text; };
+        expect(['fernforge_pull_request_write', 'fernforge_issue_read', 'fernforge_get_file_contents', 'fernforge_FernTurnOn', 'fernforge_run_script', 'fernforge_read'].map(now))
+            .toEqual(['Changing pull request', 'Reading issue', 'Reading file contents', 'Fern turn on', 'Running script', 'Reading']);
     });
     test('finished: said for three minutes, then it makes room; if it goes on, what it does next', () => {
         task('Sort the ferns', 'done', 'fern-bot', 2);

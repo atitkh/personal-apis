@@ -5,6 +5,7 @@
 (() => {
   'use strict';
   const POLL_MS = 4000;
+  const TOOL_HOLD_MS = 4000;
   const QUIET_MS = 30 * 60000;
   const PAD = 20, GAP = 14, HOUR = 3600000;
   const token = location.hash.slice(1);
@@ -52,8 +53,15 @@
     const text = a.note ? a.note.text : did ? `${did[0].toUpperCase()}${did.slice(1)}${a.areas > 1 ? `, in ${a.areas} parts of the hub` : ''}` : '';
     const time = waiting ? 'waiting' : minutes(now() - a.since);
     fill(t, [a.name, title, where, small2, text, time].join('|'), () => [
-      el('div', 'name', el('span', 'face', el('i'), el('i')), el('span', '', a.name), el('span', '', time)), el('h1', '', title), el('div', 'where', where), text && el('div', 'note', el('small', '', small2), el('p', '', text))].filter(Boolean));
-    heading(t, title, small ? 30 : w > 560 ? 62 : 46, small ? h - 130 : h - 250);
+      el('div', 'name', el('span', 'face', el('i'), el('i')), el('span', '', a.name), el('span', '', time)), el('h1', '', title), el('div', 'where', where), el('div', 'using'), text && el('div', 'note', el('small', '', small2), el('p', '', text))].filter(Boolean));
+    // Tools can change several times a second: each stays long enough to be read
+    const tool = a.tool ? (a.head && a.head.title.endsWith(` ${a.tool.name}`) ? a.tool.text : `${a.tool.name}: ${a.tool.text.charAt(0).toLowerCase()}${a.tool.text.slice(1)}`) : '';
+    if (tool !== t.tool && !(Date.now() - t.toolAt < TOOL_HOLD_MS)) { t.tool = tool; t.toolAt = Date.now(); t.fresh = true; }
+    if (tool !== t.tool) { clearTimeout(t.toolLater); t.toolLater = setTimeout(draw, TOOL_HOLD_MS); }
+    const line = t.querySelector('.using');
+    if (line.textContent !== (t.tool || '')) { line.textContent = t.tool || ''; if (t.fresh) { line.classList.remove('new'); line.getBoundingClientRect(); line.classList.add('new'); } }
+    t.fresh = false;
+    heading(t, title, small ? 30 : w > 560 ? 62 : 46, small ? h - 130 : h - 280);
   }
 
   /* ---------- approving, on a screen that may ---------- */
