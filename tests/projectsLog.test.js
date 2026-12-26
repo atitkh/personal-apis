@@ -186,21 +186,27 @@ describe('tiered get: log entries cut to 300 characters', () => {
 });
 
 describe('log order (migration 032)', () => {
-    test('a note added now follows untimed card entries of the same day; card order is kept; timed entries stay by time', () => {
-        projects.create(conn, { title: 'Order Probe' }, 'seed');
-        const day = new Date().toISOString().slice(0, 10);
-        // date-only bullets are stored at 12:00 Chicago (17:00Z in summer, 18:00Z in winter): later than a note written at 04:45Z
-        projects.logImport(conn, 'order-probe', [
-            { at: `${day}T18:00:00.000Z`, type: 'note', text: '- first bullet' },
-            { at: `${day}T18:00:00.000Z`, type: 'note', text: '- second bullet' },
+    afterEach(() => jest.useRealTimers());
+    // Date-only bullets are stored at 12:00 of their day in Chicago (18:00Z in winter, 17:00Z in summer), so often later than the note.
+    test.each([
+        ['at noon', '2026-12-10T18:30:00Z', '2026-12-10T18:00:00.000Z'],
+        ['in the evening, when it is already tomorrow in UTC', '2026-12-11T04:45:00Z', '2026-12-10T18:00:00.000Z'],
+        ['just after midnight', '2026-12-11T06:05:00Z', '2026-12-11T18:00:00.000Z'],
+        ['just after midnight in summer', '2026-07-11T05:05:00Z', '2026-07-11T17:00:00.000Z'],
+    ])('a note added %s follows untimed card entries of the same day; card order is kept; timed entries stay by time', (when, now, noon) => {
+        jest.useFakeTimers({ now: new Date(now), doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'clearImmediate', 'queueMicrotask', 'hrtime', 'performance'] });
+        const { slug } = projects.create(conn, { title: `Order Probe ${when}`.slice(0, 40) }, 'seed');
+        projects.logImport(conn, slug, [
+            { at: noon, type: 'note', text: '- first bullet' },
+            { at: noon, type: 'note', text: '- second bullet' },
             { at: '2000-01-01T15:30:00.000Z', type: 'note', text: '- 2000-01-01 09:30 timed old' },
         ], 'conv');
-        const added = projects.logAdd(conn, 'order-probe', { text: 'written now' }, 'agent');
-        const all = projects.logList(conn, 'order-probe', { limit: 100 });
+        const added = projects.logAdd(conn, slug, { text: 'written now' }, 'agent');
+        const all = projects.logList(conn, slug, { limit: 100 });
         expect(all.entries.map((e) => e.text)).toEqual(['written now', '- second bullet', '- first bullet', '- 2000-01-01 09:30 timed old']);
         expect(all.entries[0].id).toBe(added.entry_id);
-        const p1 = projects.logList(conn, 'order-probe', { limit: 1 });
-        const p2 = projects.logList(conn, 'order-probe', { limit: 2, before: p1.next_before });
+        const p1 = projects.logList(conn, slug, { limit: 1 });
+        const p2 = projects.logList(conn, slug, { limit: 2, before: p1.next_before });
         expect(p2.entries.map((e) => e.text)).toEqual(['- second bullet', '- first bullet']);
     });
 
