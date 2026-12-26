@@ -315,6 +315,44 @@ describe('approving from a screen', () => {
     });
 });
 
+describe('one agent, opened by a tap', () => {
+    const app = express().use('/live', require('../routes/live'));
+    const get = (s, key) => request(app).get(`/live/agent?key=${encodeURIComponent(key)}`).set('X-Live-Token', s.token);
+    const prepare = () => {
+        const id = task('Sort the ferns', 'claimed', 'fern-bot', 10, 'Half sorted');
+        conn().prepare("UPDATE agent_tasks SET brief = 'By size, then colour' WHERE id = ?").run(id);
+        call(3, 'fern-bot', 'projects', 'get', { ref: { slug: project.slug } });
+        call(2, 'fern-bot', 'trips', 'get', { ref: { id: trip } });
+    };
+
+    test('gives the task, what was written and the hour', async () => {
+        prepare();
+        const d = (await get(screens.create(conn(), { name: 'D', personal: true }), 'fern-bot').expect(200)).body;
+        expect(d).toMatchObject({ name: 'Fern bot', brief: 'By size, then colour', task: { title: 'Sort the ferns' }, reads: 2, changes: 0 });
+        expect(d.wrote.map((n) => n.text)).toEqual(['Half sorted']);
+        expect(d.events.map((e) => e.title)).toEqual(['Fern valley', 'Quillfern Tools']);
+    });
+    test('keeps to the switches of the screen', async () => {
+        prepare();
+        const body = async (more) => JSON.stringify((await get(screens.create(conn(), { name: 'D', ...more }), 'fern-bot').expect(200)).body);
+        expect(await body({})).not.toMatch(/valley|trip/i);
+        expect(await body({ notes: false })).not.toMatch(/By size|Half/);
+        expect(await body({ titles: false })).not.toMatch(/Sort|By size|Half|Quillfern|valley/);
+    });
+    test('nothing for a switched-off agent, the admin, a stranger or a dead link', async () => {
+        prepare();
+        log(1, 'admin', 'project_updated', { id: project.id });
+        const s = screens.create(conn(), { name: 'D' });
+        await get(s, 'nobody').expect(404);
+        await get(s, 'admin').expect(404);
+        see();
+        screens.setAgent(conn(), 'fern-bot', { shown: false });
+        await get(s, 'fern-bot').expect(404);
+        screens.remove(conn(), s.id);
+        await get(s, 'fern-bot').expect(401);
+    });
+});
+
 describe('route', () => {
     const app = express().use('/live', require('../routes/live'));
     test('data needs a live link; the page itself holds nothing', async () => {
@@ -323,7 +361,7 @@ describe('route', () => {
         await request(app).get(`/live/data?token=${s.token}`).expect(401);
         const r = await request(app).get('/live/data').set('X-Live-Token', s.token).expect(200);
         expect(r.headers['cache-control']).toBe('no-store');
-        expect(r.body.screen).toEqual({ name: 'Desk', approve: false, pin: false, locked: false });
+        expect(r.body.screen).toEqual({ name: 'Desk', sees: '110', approve: false, pin: false, locked: false });
         screens.remove(conn(), s.id);
         await request(app).get('/live/data').set('X-Live-Token', s.token).expect(401);
         const page = await request(app).get('/live/').expect(200);

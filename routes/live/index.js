@@ -79,6 +79,20 @@ router.get('/show/:id', rateLimit({ windowMs: 60 * 1000, max: 60, standardHeader
         return res.status(503).json({ error: 'The hub is not ready.' });
     }
 });
+// One agent, for the view a tap on its tile opens
+router.get('/agent', rateLimit({ windowMs: 60 * 1000, max: 120, standardHeaders: true, legacyHeaders: false }), (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+        const conn = db.get();
+        const screen = screens.resolve(conn, req.get('x-live-token'));
+        if (!screen) return res.status(401).json({ error: 'This link has ended.' });
+        const out = feed.detail(conn, screen, String(req.query.key || ''));
+        return out ? res.json(out) : res.status(404).json({ error: 'There is nothing to show.' });
+    } catch (err) {
+        console.error('live agent failed:', err.message);
+        return res.status(503).json({ error: 'The hub is not ready.' });
+    }
+});
 const few = rateLimit({ windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many requests.' } });
 router.get('/task/:id', few, withScreen((conn, screen, req) => approvals.read(conn, screen, req.params.id)));
 router.post('/task/:id/approve', few, express.json({ limit: '2kb' }), withScreen((conn, screen, req) => approvals.approve(conn, screen, req.params.id, req.body || {}, req.ip)));
