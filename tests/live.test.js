@@ -361,7 +361,7 @@ describe('route', () => {
         await request(app).get(`/live/data?token=${s.token}`).expect(401);
         const r = await request(app).get('/live/data').set('X-Live-Token', s.token).expect(200);
         expect(r.headers['cache-control']).toBe('no-store');
-        expect(r.body.screen).toEqual({ name: 'Desk', approve: false, pin: false, locked: false });
+        expect(r.body.screen).toEqual({ name: 'Desk', sees: '110', approve: false, pin: false, locked: false });
         screens.remove(conn(), s.id);
         await request(app).get('/live/data').set('X-Live-Token', s.token).expect(401);
         const page = await request(app).get('/live/').expect(200);

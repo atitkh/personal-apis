@@ -190,7 +190,7 @@ function peek(db, screen, now = Date.now()) {
     if (!kept || kept.stamp !== stamp || now - kept.at > CACHE_MS || now < kept.at) { kept = { stamp, at: now, data: build(db, screen, now) }; cache.set(kind, kept); }
     return kept;
 }
-const present = (kept, screen, now = Date.now(), shows = []) => ({ ...kept.data, now, shows, screen: { name: screen.name, approve: screen.approve, pin: screen.pin, locked: screen.locked } });
+const present = (kept, screen, now = Date.now(), shows = []) => ({ ...kept.data, now, shows, screen: { name: screen.name, sees: `${+screen.titles}${+screen.notes}${+screen.personal}`, approve: screen.approve, pin: screen.pin, locked: screen.locked } });
 const current = (db, screen, now = Date.now(), visible = false) => present(peek(db, screen, now), screen, now, require('./liveShows').forScreen(db, screen, visible, now));
 
 // One agent, opened by a tap on its tile: the task it is on, what it wrote and everything it did in the last hour. The same switches as

@@ -87,8 +87,9 @@
     const newest = a.recent[0];
     const have = new Map([...t.acts.children].map((r) => [Number(r.dataset.id), r]));
     const rows = a.recent.slice(0, fits).map((e) => {
+      const said = JSON.stringify([e.verb, e.what, e.title, e.doing, e.change]);
       let r = have.get(e.id);
-      if (!r) { r = actRow(e); r.dataset.id = e.id; if (t.seen_id && e.id > t.seen_id) r.classList.add('in'); }
+      if (!r || r.dataset.said !== said) { r = actRow(e); r.dataset.id = e.id; r.dataset.said = said; if (t.seen_id && e.id > t.seen_id) r.classList.add('in'); }
       const ago_ = minutes(now() - e.at).replace('just now', 'now');
       const em = r.querySelector('em'); if (em.textContent !== ago_) em.textContent = ago_;
       return r;
@@ -126,12 +127,24 @@
   function closeAgent() { clearTimeout(closing); if (opened) { opened = null; draw(); } }
   function stay() { clearTimeout(closing); closing = setTimeout(closeAgent, 60000); }
   async function openAgent(a) {
-    const s = opened = { key: a.key, colour: a.colour, name: a.name, from: tiles.get(`a:${a.key}`), info: null };
+    const s = opened = { key: a.key, colour: a.colour, name: a.name, from: tiles.get(`a:${a.key}`), info: null, stamp: stampOf(a.key) };
     stay(); draw();
     await loadAgent(s);
   }
+  // Changes when there is something new about this agent, or when what may be shown changes
+  const stampOf = (key) => JSON.stringify([data.rev, data.screen.sees, data.working.find((w) => w.key === key)]);
+  function follow_(s) {
+    if (!data.lanes.some((l) => l.key === s.key)) { opened = null; return; }
+    const stamp = stampOf(s.key);
+    if (stamp === s.stamp) return;
+    // Under other switches nothing that is held may stay up while the new answer is on its way
+    if (JSON.parse(stamp)[1] !== JSON.parse(s.stamp)[1]) s.info = null;
+    s.stamp = stamp;
+    loadAgent(s);
+  }
   async function loadAgent(s) {
-    try { const info = await call(`agent?key=${encodeURIComponent(s.key)}`); if (opened === s) { s.info = info; draw(); } } catch (e) { if (opened === s) closeAgent(); }
+    const asked = s.stamp;
+    try { const info = await call(`agent?key=${encodeURIComponent(s.key)}`); if (opened === s && s.stamp === asked) { s.info = info; draw(); } } catch (e) { if (opened === s) closeAgent(); }
   }
   function drawAgent(s) {
     const t = tile('one', 'agent one');
@@ -141,7 +154,7 @@
     place(t, PAD, PAD, W - PAD * 2, H - PAD * 2);
     t.onclick = (e) => { e.stopPropagation(); closeAgent(); };
     const d = s.info;
-    fill(t, JSON.stringify([s.key, d && [d.wrote, d.events.map((e) => [e.id, minutes(now() - e.at)]), d.brief, d.since && minutes(now() - d.since)]]), () => {
+    fill(t, JSON.stringify([s.key, d, d && d.events.map((e) => minutes(now() - e.at)), d && d.wrote.map((n) => minutes(now() - n.at)), d && d.since && minutes(now() - d.since)]), () => {
       const head = el('div', 'name', el('span', 'face', el('i'), el('i')), el('span', '', d && d.since ? `${s.name}, ${minutes(now() - d.since)} on this` : s.name), el('span', '', 'Close'));
       if (!d) return [head];
       const title = d.task ? d.task.title || 'Working on a task' : (d.head && d.head.title) || 'The last hour';
@@ -503,11 +516,11 @@
   /* ---------- asking ---------- */
   function say(title, text, lost) { message.hidden = false; message.className = lost ? 'lost' : ''; message.replaceChildren(...(lost ? [title] : [el('b', '', title), text])); }
   // An ended link never works again, so there is nothing more to ask
-  function ended() { stopped = true; data = null; sheet = null; river = null; tiles.clear(); stage.replaceChildren(); say('This link has ended', 'Make a new one in the hub: Settings, Live screens.'); }
+  function ended() { stopped = true; data = null; sheet = null; opened = null; clearTimeout(closing); river = null; tiles.clear(); stage.replaceChildren(); say('This link has ended', 'Make a new one in the hub: Settings, Live screens.'); }
   function take(d) {
     data = d;
     // The hub has a newer page. Once per version, so that a stubborn cache cannot make it reload for ever
-    if (opened && (!data.lanes.some((l) => l.key === opened.key) || data.rev !== opened.rev)) { if (!data.lanes.some((l) => l.key === opened.key)) opened = null; else { opened.rev = data.rev; loadAgent(opened); } }
+    if (opened) follow_(opened);
     if (data.version !== version && sessionStorage.getItem('loaded') !== data.version) { sessionStorage.setItem('loaded', data.version); stopped = true; location.reload(); return; }
     skew = data.now - Date.now(); failed = 0; message.hidden = true;
     if (sheet && ['load', 'read', 'pin'].includes(sheet.step)) {
