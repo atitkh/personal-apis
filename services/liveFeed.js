@@ -10,7 +10,7 @@
 //          An agent that is switched off is left out of everything, except that a task of its own that waits for the admin still shows.
 const { attach } = require('./activityItems');
 const screens = require('./liveScreens');
-const { headline, toolNow, REC, ANY_TOOL } = require('./liveHeadline');
+const { headline, toolNow, doing, REC, ANY_TOOL } = require('./liveHeadline');
 const { hubTz } = require('./lib/tz');
 
 const WINDOW_MS = 60 * 60 * 1000;
@@ -84,7 +84,7 @@ function eventsOf(db, rows, may) {
         if (domain === 'screens' && change) what = 'something on the screens';
         const written = change && !d.connector ? writtenIn(db, e) : null;
         if (written && LOG_VERB[written.type]) verb = LOG_VERB[written.type];
-        out.push({ ...base, area: domain, verb, what, title, text: written && may.notes ? clip(written.text, NOTE_MAX) : null, how: connector && may.titles ? toolWords(d.tool, connector.prefix) : null, [REC]: item ? `${item.domain}:${item.id}` : null });
+        out.push({ ...base, area: domain, verb, what, title, text: written && may.notes ? clip(written.text, NOTE_MAX) : null, how: connector && may.titles ? toolWords(d.tool, connector.prefix) : null, doing: connector && may.titles ? doing(toolWords(d.tool, connector.prefix) || 'tool') : null, [REC]: item ? `${item.domain}:${item.id}` : null });
     }
     return out.sort((a, b) => a.at - b.at || a.id - b.id);
 }
@@ -193,4 +193,30 @@ function peek(db, screen, now = Date.now()) {
 const present = (kept, screen, now = Date.now(), shows = []) => ({ ...kept.data, now, shows, screen: { name: screen.name, approve: screen.approve, pin: screen.pin, locked: screen.locked } });
 const current = (db, screen, now = Date.now(), visible = false) => present(peek(db, screen, now), screen, now, require('./liveShows').forScreen(db, screen, visible, now));
 
-module.exports = { build, current, peek, present, WINDOW_MS, WORKING_MS, FRESH_MS, PERSONAL };
+// One agent, opened by a tap on its tile: the task it is on, what it wrote and everything it did in the last hour. The same switches as
+// the screen's other data: without titles no words at all, the task's description only with "what agents write", personal things nameless.
+const BRIEF_MAX = 1500;
+const WROTE_MAX = 700;
+function detail(db, screen, key, now = Date.now()) {
+    const data = build(db, screen, now);
+    const lane = data.lanes.find((l) => l.key === key && key !== 'admin');
+    if (!lane) return null;
+    const may = { titles: screen.titles, personal: screen.personal, notes: screen.notes && screen.titles };
+    const own = eventsOf(db, read(db, now - WINDOW_MS), may).filter((e) => e.key === key);
+    const working = data.working.find((w) => w.key === key);
+    const task = working && working.task;
+    const row = task && db.prepare('SELECT brief FROM agent_tasks WHERE id = ?').get(task.id);
+    const wrote = !may.notes ? [] : [
+        ...(task ? db.prepare('SELECT at, text FROM agent_task_log WHERE task_id = ? AND actor = ? AND text IS NOT NULL ORDER BY id DESC LIMIT 6').all(task.id, key).map((n) => ({ at: Date.parse(n.at), text: n.text })) : []),
+        ...own.filter((e) => e.text).map((e) => ({ at: e.at, text: e.text })),
+    ].sort((a, b) => b.at - a.at).filter((n, i, all) => !i || Math.abs(all[i - 1].at - n.at) > 3000).slice(0, 6).map((n) => ({ at: n.at, text: clip(n.text, WROTE_MAX) }));
+    return {
+        key, name: lane.name, colour: lane.colour, since: working ? working.since : null,
+        task, head: working ? working.head : null,
+        brief: may.notes && row && row.brief ? String(row.brief).slice(0, BRIEF_MAX) : null,
+        wrote, reads: own.filter((e) => !e.change).length, changes: own.filter((e) => e.change).length,
+        events: own.slice(-40).reverse(),
+    };
+}
+
+module.exports = { detail, build, current, peek, present, WINDOW_MS, WORKING_MS, FRESH_MS, PERSONAL };

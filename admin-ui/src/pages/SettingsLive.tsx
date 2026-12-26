@@ -19,7 +19,7 @@ function Shows({ value, onChange }: { value: Show; onChange: (v: Show) => void }
   return (
     <Stack gap="xs">
       <Checkbox label="Titles" description="Names of tasks, projects and records. Off: only what kind of thing it was." checked={value.titles} onChange={(e) => onChange({ ...value, titles: e.currentTarget.checked })} />
-      <Checkbox label="What agents write" description="Their notes on tasks and in the logs of projects and papers. Needs titles." disabled={!value.titles} checked={value.titles && value.notes} onChange={(e) => onChange({ ...value, notes: e.currentTarget.checked })} />
+      <Checkbox label="What agents write" description="Their notes on tasks and in the logs of projects and papers, and the task’s description when a tile is tapped. Needs titles." disabled={!value.titles} checked={value.titles && value.notes} onChange={(e) => onChange({ ...value, notes: e.currentTarget.checked })} />
       <Checkbox label="Personal things" description="Trips, places, deadlines, notes, wardrobe, vehicles, people and the like. Off: they show as “something personal”." checked={value.personal} onChange={(e) => onChange({ ...value, personal: e.currentTarget.checked })} />
     </Stack>
   );

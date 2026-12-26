@@ -77,4 +77,4 @@ function toolNow(own, now) {
     return e && now - e.at <= TOOL_MS ? { name: e.what, text: doing(e.how) } : null;
 }
 
-module.exports = { toolNow, headline, REC, ANY_TOOL };
+module.exports = { doing, toolNow, headline, REC, ANY_TOOL };

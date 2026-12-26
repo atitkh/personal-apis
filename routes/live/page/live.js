@@ -54,7 +54,7 @@
     const text = a.note ? a.note.text : did ? `${did[0].toUpperCase()}${did.slice(1)}${a.areas > 1 ? `, in ${a.areas} parts of the hub` : ''}` : '';
     const time = waiting ? 'waiting' : minutes(now() - a.since);
     fill(t, [a.name, title, where, small2, text, time].join('|'), () => [
-      el('div', 'name', el('span', 'face', el('i'), el('i')), el('span', '', a.name), el('span', '', time)), el('h1', '', title), el('div', 'where', where), el('div', 'using'), text && el('div', 'note', el('small', '', small2), el('p', '', text))].filter(Boolean));
+      el('div', 'name', el('span', 'face', el('i'), el('i')), el('span', '', a.name), el('span', '', time)), el('h1', '', title), el('div', 'where', where), el('div', 'using'), t.acts || (t.acts = el('div', 'acts')), text && el('div', 'note', el('small', '', small2), el('p', '', text)), t.pulse || (t.pulse = el('div', 'pulse', ...Array.from({ length: BARS }, () => el('u'))))].filter(Boolean));
     // Tools can change several times a second: each stays long enough to be read
     const tool = a.tool ? (a.head && a.head.title.endsWith(` ${a.tool.name}`) ? a.tool.text : `${a.tool.name}: ${a.tool.text.charAt(0).toLowerCase()}${a.tool.text.slice(1)}`) : '';
     if (tool !== t.tool && !(Date.now() - t.toolAt < TOOL_HOLD_MS)) { t.tool = tool; t.toolAt = Date.now(); t.fresh = true; }
@@ -62,7 +62,96 @@
     const line = t.querySelector('.using');
     if (line.textContent !== (t.tool || '')) { line.textContent = t.tool || ''; if (t.fresh) { line.classList.remove('new'); line.getBoundingClientRect(); line.classList.add('new'); } }
     t.fresh = false;
-    heading(t, title, small ? 30 : w > 560 ? 62 : 46, small ? h - 130 : h - 280);
+    heading(t, title, small ? 30 : w > 560 ? 58 : 40, small ? h - 130 : Math.min(h - 330, w > 560 ? 130 : 92));
+    t.classList.add('taps');
+    t.onclick = () => openAgent(a);
+    alive(t, a, small);
+  }
+
+  /* ---------- the signs of life on a tile ---------- */
+  const BARS = 40, BAR_MS = 15000, ACT_H = 46, SLEEPY_MS = 3 * 60000;
+  // "Gitea: reading pull request", "Read the project Personal API"
+  const did = (e) => { const s = el('span', ''); if (e.doing) s.append(`${e.what}: `, el('b', '', e.doing.charAt(0).toLowerCase() + e.doing.slice(1))); else { s.append(`${e.verb} ${e.what}`); if (e.title) s.append(' ', el('b', '', e.title)); } return s; };
+  const actRow = (e) => el('div', `act${e.change ? ' w' : ''}`, el('i'), did(e), el('em', ''));
+  function alive(t, a, small) {
+    // As many of the last actions as fit between the heading and the note: three, more in a very tall tile
+    let room = 0;
+    if (!small) {
+      // Measured without the list, and with fixed gaps where the layout would otherwise stretch
+      t.classList.add('measuring');
+      const used = [...t.children].reduce((n, c) => (c === t.acts || !c.offsetHeight ? n : n + c.offsetHeight + parseFloat(getComputedStyle(c).marginTop || 0)), 0);
+      room = t.h - used - 62;
+      t.classList.remove('measuring');
+    }
+    const fits = Math.max(0, Math.min(t.h > 600 ? 7 : 3, Math.floor(room / ACT_H)));
+    const newest = a.recent[0];
+    const have = new Map([...t.acts.children].map((r) => [Number(r.dataset.id), r]));
+    const rows = a.recent.slice(0, fits).map((e) => {
+      let r = have.get(e.id);
+      if (!r) { r = actRow(e); r.dataset.id = e.id; if (t.seen_id && e.id > t.seen_id) r.classList.add('in'); }
+      const ago_ = minutes(now() - e.at).replace('just now', 'now');
+      const em = r.querySelector('em'); if (em.textContent !== ago_) em.textContent = ago_;
+      return r;
+    });
+    if (rows.length !== t.acts.children.length || rows.some((r, i) => t.acts.children[i] !== r)) t.acts.replaceChildren(...rows);
+    t.acts.style.height = `${rows.length * ACT_H}px`;
+    // the line about the tool in use says the same as the list
+    t.querySelector('.using').hidden = rows.length > 0;
+    t.listed = rows.length > 0;
+    const face = t.querySelector('.face');
+    face.classList.toggle('sleepy', Boolean(newest) && now() - newest.at > SLEEPY_MS);
+    if (newest && t.seen_id && newest.id > t.seen_id) react(face, newest.change);
+    if (newest) t.seen_id = Math.max(t.seen_id || 0, newest.id);
+    t.key = a.key;
+    pulse(t);
+  }
+  // It looks around when it reads, and hops when it changed something
+  function react(face, change) {
+    if (change) { face.classList.remove('happy'); face.getBoundingClientRect(); face.classList.add('happy'); return; }
+    [['-4px', 0], ['4px', 220], ['-3px', 440], ['0px', 660]].forEach(([x, ms]) => setTimeout(() => face.querySelectorAll('i').forEach((i) => { i.style.translate = x; }), ms));
+  }
+  // The last ten minutes: a short bar for a read, a tall one for a change
+  function pulse(t) {
+    if (!t.pulse || !data) return;
+    const lane = data.lanes.find((l) => l.key === t.key);
+    const end = Math.ceil(now() / BAR_MS) * BAR_MS;
+    const kinds = new Array(BARS).fill('');
+    for (const d of (lane ? lane.dots : [])) { const i = BARS - 1 - Math.floor((end - d.at) / BAR_MS); if (i >= 0 && i < BARS && kinds[i] !== 'w') kinds[i] = d.change ? 'w' : 'r'; }
+    [...t.pulse.children].forEach((u, i) => { if (u.className !== kinds[i]) u.className = kinds[i]; });
+  }
+  setInterval(() => { for (const [id, t] of tiles) if (id.startsWith('a:')) pulse(t); }, BAR_MS);
+
+  /* ---------- one agent, opened by a tap ---------- */
+  let opened = null, closing = 0;
+  function closeAgent() { clearTimeout(closing); if (opened) { opened = null; draw(); } }
+  function stay() { clearTimeout(closing); closing = setTimeout(closeAgent, 60000); }
+  async function openAgent(a) {
+    const s = opened = { key: a.key, colour: a.colour, name: a.name, from: tiles.get(`a:${a.key}`), info: null };
+    stay(); draw();
+    await loadAgent(s);
+  }
+  async function loadAgent(s) {
+    try { const info = await call(`agent?key=${encodeURIComponent(s.key)}`); if (opened === s) { s.info = info; draw(); } } catch (e) { if (opened === s) closeAgent(); }
+  }
+  function drawAgent(s) {
+    const t = tile('one', 'agent one');
+    t.className = `tile agent one taps c${s.colour}`;
+    if (!s.placed && s.from) { place(t, parseFloat(s.from.style.left), parseFloat(s.from.style.top), s.from.w, s.from.h); t.getBoundingClientRect(); }
+    s.placed = true;
+    place(t, PAD, PAD, W - PAD * 2, H - PAD * 2);
+    t.onclick = (e) => { e.stopPropagation(); closeAgent(); };
+    const d = s.info;
+    fill(t, JSON.stringify([s.key, d && [d.wrote, d.events.map((e) => [e.id, minutes(now() - e.at)]), d.brief, d.since && minutes(now() - d.since)]]), () => {
+      const head = el('div', 'name', el('span', 'face', el('i'), el('i')), el('span', '', d && d.since ? `${s.name}, ${minutes(now() - d.since)} on this` : s.name), el('span', '', 'Close'));
+      if (!d) return [head];
+      const title = d.task ? d.task.title || 'Working on a task' : (d.head && d.head.title) || 'The last hour';
+      const where = d.task ? [d.task.project, `task #${d.task.id}`].filter(Boolean).join(', ') : (d.head && d.head.sub) || '';
+      const left = el('div', 'l', ...(d.brief ? [el('h2', '', 'The task'), el('div', 'brief-text', ...d.brief.split(/\n+/).filter(Boolean).map((p) => el('p', '', p)))] : []),
+        ...(d.wrote.length ? [el('h2', '', 'What it wrote'), ...d.wrote.map((n) => el('div', 'n', el('small', '', ago(n.at)), el('p', '', n.text)))] : []));
+      const right = el('div', 'r', el('h2', '', `The last hour: ${d.reads} read, ${d.changes} changed`), ...d.events.map((e) => { const r = actRow(e); r.querySelector('em').textContent = minutes(now() - e.at).replace('just now', 'now'); return r; }));
+      return [head, el('h1', '', title), el('div', 'where', where), el('div', `sides${left.children.length ? '' : ' alone'}`, ...(left.children.length ? [left, right] : [right]))];
+    });
+    if (d) heading(t, t.querySelector('h1').textContent, 46, 110);
   }
 
   /* ---------- approving, on a screen that may ---------- */
@@ -338,7 +427,8 @@
     const rest = !n && !ask && !show;
     const still = rest && !(data.day.last && now() - data.day.last < QUIET_MS);
     const lanes = (rest ? data.day.lanes : data.lanes).length;
-    const lineH = Math.min(H * (rest ? 0.26 : 0.38), 56 + Math.max(lanes, 2) * (rest ? 54 : 76));
+    // Beside working tiles the timeline is kept low, so that they have room for what was just done
+    const lineH = Math.min(H * (rest ? 0.26 : 0.34), 56 + Math.max(lanes, 2) * (rest ? 54 : n && !ask ? 58 : 76));
     const top = H - PAD * 2 - GAP - lineH;
     // Alone on the screen for hours, the clock wanders a little so that it does not burn in
     const step = Math.floor(Date.now() / 300000);
@@ -373,16 +463,28 @@
     } else if (tall) {
       const head = 170, feedH = Math.min(330, top * 0.3), mid = top - head - feedH - GAP * 2;
       clock(PAD, PAD, inner, head, false);
-      split(n, PAD, PAD + head + GAP, inner, mid).forEach((b, i) => agent(work[i], ...b, b[3] < 250));
-      list(n === 1 && !work[0].task ? work[0].recent : data.feed, PAD, PAD + head + mid + GAP * 2, inner, feedH, n === 1 && !work[0].task ? work[0].colour : null);
+      // Upright too: when the tiles can carry their own lists, they get the list's place
+      const full = split(n, PAD, PAD + head + GAP, inner, top - head - GAP);
+      const own = full.every((b) => b[3] >= 420);
+      (own ? full : split(n, PAD, PAD + head + GAP, inner, mid)).forEach((b, i) => agent(work[i], ...b, b[3] < 250));
+      if (!own) list(n === 1 && !work[0].task ? work[0].recent : data.feed, PAD, PAD + head + mid + GAP * 2, inner, feedH, n === 1 && !work[0].task ? work[0].colour : null);
     } else {
       const side = n === 1 ? inner * 0.42 : Math.max(292, inner * 0.24);
       const head = Math.min(200, top * 0.42);
-      split(n, PAD, PAD, inner - side - GAP, top).forEach((b, i) => agent(work[i], ...b, b[3] < 250));
-      clock(PAD + inner - side, PAD, side, head, false);
-      list(data.feed, PAD + inner - side, PAD + head + GAP, side, top - head - GAP);
+      // When every tile carries its own list, only the clock stays beside them
+      const narrow = Math.max(262, inner * 0.21);
+      const boxes = split(n, PAD, PAD, inner - narrow - GAP, top);
+      if (boxes.every((b) => b[3] >= 420)) {
+        boxes.forEach((b, i) => agent(work[i], ...b, false));
+        clock(PAD + inner - narrow, PAD, narrow, top, false);
+      } else {
+        split(n, PAD, PAD, inner - side - GAP, top).forEach((b, i) => agent(work[i], ...b, b[3] < 250));
+        clock(PAD + inner - side, PAD, side, head, false);
+        list(data.feed, PAD + inner - side, PAD + head + GAP, side, top - head - GAP);
+      }
     }
     if (over) drawSheet(sheet, [PAD, PAD, inner, H - PAD * 2]);
+    if (opened && !over) drawAgent(opened);
     timeline(PAD, still ? H + GAP : PAD + top + GAP, inner, lineH, rest, still);
     for (const [id, t] of tiles) if (!t.seen) { t.classList.add('hid'); if (id.startsWith('a:') && !data.lanes.some((l) => `a:${l.key}` === id)) { tiles.delete(id); setTimeout(() => t.remove(), 600); } }
   }
@@ -405,6 +507,7 @@
   function take(d) {
     data = d;
     // The hub has a newer page. Once per version, so that a stubborn cache cannot make it reload for ever
+    if (opened && (!data.lanes.some((l) => l.key === opened.key) || data.rev !== opened.rev)) { if (!data.lanes.some((l) => l.key === opened.key)) opened = null; else { opened.rev = data.rev; loadAgent(opened); } }
     if (data.version !== version && sessionStorage.getItem('loaded') !== data.version) { sessionStorage.setItem('loaded', data.version); stopped = true; location.reload(); return; }
     skew = data.now - Date.now(); failed = 0; message.hidden = true;
     if (sheet && ['load', 'read', 'pin'].includes(sheet.step)) {
