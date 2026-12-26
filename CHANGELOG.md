@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Live screens: a full-screen page (/live) for a display that stays on, showing which agents work on what, everything they read and change, and tasks that wait for approval. It opens with view-only links made in Settings, Live screens (migration 061), each with an end date and a choice of titles, agents' notes and personal things.
 - Activity: every row about a record links to its page with its current title, agent calls included (they only printed the slug or number). Deleted records stay plain text. An agent's edit of a paper file or a digest now records which paper or digest it was.
 - Featured: a tab on the Portfolio page to pick up to 12 entries and put them in order (migration 060). /portfolio/atit/full carries their ids as `featured`.
 - Awards: a tab on the Portfolio page with title, year, who gave it, kind, place, a linked project, paper or entry, and a photo or certificate (migration 059). Shown ones are in /portfolio/atit/full as `awards`, and one with a place puts the winner badge on its linked card. The portfolio agent tool has an awards action.

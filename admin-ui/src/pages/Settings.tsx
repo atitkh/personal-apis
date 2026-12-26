@@ -10,6 +10,7 @@ import { SettingsPublications } from './SettingsPublications';
 import { SettingsTailscale } from './SettingsTailscale';
 import { About, Account, Appearance, Shortcuts } from './SettingsMisc';
 import { SettingsSearch } from './SettingsSearch';
+import { SettingsLive } from './SettingsLive';
 import { SettingsWebhooks } from './SettingsWebhooks';
 import { OverleafToken } from './SettingsOverleaf';
 import { PapersGit } from './SettingsPapersGit';
@@ -37,6 +38,7 @@ const SECTIONS = [
   { id: 'appearance', label: 'Appearance' },
   { id: 'account', label: 'Account' },
   { id: 'search', label: 'Search' },
+  { id: 'live', label: 'Live screens' },
   { id: 'webhooks', label: 'Webhooks' },
   { id: 'shortcuts', label: 'Shortcuts' },
   { id: 'about', label: 'About' },
@@ -234,6 +236,7 @@ export function Settings() {
   if (active === 'appearance') body = <Appearance />;
   else if (active === 'account') body = <Account />;
   else if (active === 'search') body = <SettingsSearch />;
+  else if (active === 'live') body = <SettingsLive />;
   else if (active === 'webhooks') body = <SettingsWebhooks />;
   else if (active === 'shortcuts') body = <Shortcuts />;
   else if (active === 'about') body = <About />;

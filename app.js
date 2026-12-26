@@ -44,6 +44,9 @@ app.use(cors());
 // are per visitor and not one bucket shared by the whole internet.
 app.set('trust proxy', 'loopback, linklocal, uniquelocal');
 
+// The live screen asks every few seconds, so it comes before the shared limit and the request log; it has a limit of its own.
+app.use('/live', require('./routes/live'));
+
 // Rate limiting
 const rateLimitConfig = config.getRateLimitConfig();
 const limiter = rateLimit({

@@ -379,6 +379,11 @@
     "PUT /admin/api/assets/portfolio/:name",
     "PATCH /admin/api/assets/portfolio/:name",
     "DELETE /admin/api/assets/file",
+    "GET /admin/api/live-screens",
+    "POST /admin/api/live-screens",
+    "PATCH /admin/api/live-screens/:id",
+    "DELETE /admin/api/live-screens/:id",
+    "PUT /admin/api/live-agents",
     "USE /admin/api/ fn"
   ],
   "hub": [
