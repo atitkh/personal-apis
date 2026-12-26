@@ -231,6 +231,10 @@ test('deadlines: overdue and due soon, soonest first, four at most, no amounts o
     expect(c.more).toBe(1);
     expect(JSON.stringify(c)).not.toMatch(/ZZTOP9|4200|USD|far/);
     expect(on('Work')).toBeUndefined();
+    for (const days of [true, '30', 0, 1.5]) expect(() => shows.deadlinesCard(conn(), 'fern-bot', shows.request(conn(), 'fern-bot', {}), days)).toThrow(expect.objectContaining({ code: 'bad_request' }));
+    conn().prepare("UPDATE deadlines SET status = 'done'").run();
+    expect(on('Desk')).toBeUndefined();
+    expect(conn().prepare('SELECT COUNT(*) AS n FROM live_shows').get().n).toBe(0);
 });
 
 describe('over the wire', () => {

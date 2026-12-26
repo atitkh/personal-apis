@@ -183,7 +183,7 @@ function projectCard(db, keyName, req, id) {
 }
 
 function deadlinesCard(db, keyName, req, days = 30) {
-    const d = Number(days);
+    const d = typeof days === 'number' ? days : NaN;
     if (!Number.isInteger(d) || d < 1 || d > 365) throw bad('days is 1 to 365.');
     if (!cards.deadlines(db, d).rows.length) throw bad(`Nothing is due in the next ${d} days.`, 404, 'not_found');
     return put(db, keyName, req, { kind: 'deadlines', ref: d, personal: true });
@@ -209,6 +209,8 @@ function forScreen(db, screen, visible, now = Date.now()) {
             db.prepare('UPDATE live_shows SET seen_at = ? WHERE id = ?').run(r.seen_at, r.id);
         }
         const a = known.get(r.key_name);
+        // Paid, done or moved away since it was sent: there is nothing left to say
+        if (r.kind === 'deadlines' && !data.rows.length) { drop(db, r); return []; }
         return [{
             id: r.id, kind: r.kind, card: data, name: a.name, colour: a.colour, caption: r.caption, title: r.title, items: r.items ? JSON.parse(r.items) : null,
             at: Date.parse(r.created_at), until: r.seen_at ? Date.parse(r.seen_at) + r.minutes * 60000 : null, late: Boolean(r.seen_at) && Date.parse(r.seen_at) - Date.parse(r.created_at) > LATE_MS,
