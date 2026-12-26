@@ -18,6 +18,8 @@ const wardrobe = require('../services/wardrobe');
 const domains = require('../services/domains');
 const trips = require('../services/trips');
 const flights = require('../services/flights');
+const projects = require('../services/projects');
+const deadlines = require('../services/deadlines');
 
 const conn = () => db.get();
 const files = () => (fs.existsSync(path.join(DIR, 'shows')) ? fs.readdirSync(path.join(DIR, 'shows')) : []);
@@ -188,9 +190,51 @@ test('screen access alone shows nothing of the hub', async () => {
     allow(); desk();
     const def = registry.TOOLS.find((x) => x.domain === 'screens');
     const run = (action, args, scopes) => def.run(action, args, { db: conn(), key: { name: 'fern-bot', scopes } });
-    for (const [action, args] of [['outfit', { outfit_id: 1 }], ['trip', { trip_id: 1 }], ['flight', { flight_id: 1 }], ['asset', { group: 'wardrobe', file: 'x.webp' }]]) {
+    for (const [action, args] of [['project', { project: 'x' }], ['deadlines', {}], ['outfit', { outfit_id: 1 }], ['trip', { trip_id: 1 }], ['flight', { flight_id: 1 }], ['asset', { group: 'wardrobe', file: 'x.webp' }]]) {
         await expect(run(action, args, ['screens:read', 'screens:show'])).rejects.toMatchObject({ code: 'not_allowed' });
     }
+});
+
+const on = (name, more) => shows.forScreen(conn(), { ...screens.list(conn()).find((x) => x.name === name), ...more }, false)[0];
+
+test('a list is shown as written, ticked by sending it again, personal unless said otherwise', () => {
+    allow(); desk(); screens.create(conn(), { name: 'Work' });
+    const send = (input) => shows.list_(conn(), 'fern-bot', shows.request(conn(), 'fern-bot', input), input);
+    send({ title: 'Pack', items: ['Ferns', { text: 'Pots', done: true }] });
+    expect(on('Desk')).toMatchObject({ kind: 'list', title: 'Pack', items: [{ text: 'Ferns' }, { text: 'Pots', done: true }] });
+    expect(on('Work')).toBeUndefined();
+    send({ title: 'Steps', items: ['One'], personal: false });
+    expect(on('Work').title).toBe('Steps');
+    for (const bad of [{ items: ['x'] }, { title: 'x', items: [] }, { title: 'x', items: Array(11).fill('x') }, { title: 'x', items: [''] }, { title: 'x', items: 'x' }]) expect(() => send(bad)).toThrow(expect.objectContaining({ code: 'bad_request' }));
+});
+
+test('a project is work; its log goes only where what agents write does', () => {
+    allow(); screens.create(conn(), { name: 'Work' });
+    const p = projects.create(conn(), { title: 'Fern Engine', status: 'active', next_step: 'Water it' }, 'seed');
+    projects.logAdd(conn(), p.slug, { type: 'shipped', text: 'Roots done. Second sentence stays out.' }, 'seed');
+    shows.projectCard(conn(), 'fern-bot', shows.request(conn(), 'fern-bot', {}), p.id);
+    expect(on('Work').card).toMatchObject({ title: 'Fern Engine', status: 'active', next: 'Water it', log: [{ type: 'shipped', text: 'Roots done.' }] });
+    expect(on('Work', { notes: false }).card.log).toEqual([]);
+    expect(() => shows.projectCard(conn(), 'fern-bot', shows.request(conn(), 'fern-bot', {}), 999999)).toThrow();
+});
+
+test('deadlines: overdue and due soon, soonest first, four at most, no amounts or references', () => {
+    allow(); desk(); screens.create(conn(), { name: 'Work' });
+    const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+    const card = () => shows.deadlinesCard(conn(), 'fern-bot', shows.request(conn(), 'fern-bot', {}), 30);
+    conn().exec('DELETE FROM deadlines');
+    expect(card).toThrow(expect.objectContaining({ code: 'not_found' }));
+    for (const [n, title] of [[9, 'c'], [-3, 'late'], [5, 'b'], [20, 'd'], [25, 'e'], [90, 'far']]) deadlines.create(conn(), { title, kind: 'subscription', due_date: day(n), reference: 'ZZTOP9', amount_cents: 4200, currency: 'USD', cycle: 'monthly' }, 'seed');
+    card();
+    const c = on('Desk').card;
+    expect(c.rows.map((r) => r.title)).toEqual(['late', 'b', 'c', 'd']);
+    expect(c.more).toBe(1);
+    expect(JSON.stringify(c)).not.toMatch(/ZZTOP9|4200|USD|far/);
+    expect(on('Work')).toBeUndefined();
+    for (const days of [true, '30', 0, 1.5]) expect(() => shows.deadlinesCard(conn(), 'fern-bot', shows.request(conn(), 'fern-bot', {}), days)).toThrow(expect.objectContaining({ code: 'bad_request' }));
+    conn().prepare("UPDATE deadlines SET status = 'done'").run();
+    expect(on('Desk')).toBeUndefined();
+    expect(conn().prepare('SELECT COUNT(*) AS n FROM live_shows').get().n).toBe(0);
 });
 
 describe('over the wire', () => {
@@ -254,7 +298,7 @@ describe('over the wire', () => {
         const def = registry.TOOLS.find((t) => t.domain === 'screens');
         const actions = (scopes) => registry.visibleActions(conn(), def, { scopes });
         expect(actions(['screens:read'])).toEqual(['list']);
-        expect(actions(['screens:read', 'screens:show'])).toEqual(['list', 'outfit', 'trip', 'flight', 'asset', 'picture', 'clear']);
+        expect(actions(['screens:read', 'screens:show'])).toEqual(['list', 'outfit', 'trip', 'flight', 'note', 'project', 'deadlines', 'asset', 'picture', 'clear']);
         expect(actions(['screens:show', 'wardrobe:read'])).toEqual([]);
     });
 });

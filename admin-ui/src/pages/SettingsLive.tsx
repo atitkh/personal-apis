@@ -139,7 +139,7 @@ export function SettingsLive() {
         </Stack>
       </SectionCard>
       {agents.length > 0 && (
-        <SectionCard h="auto" title="Agents" description="What each agent is called on the live screens (empty keeps the name in grey), whether they show what it does, and whether it may put pictures, outfits, trips and flights on them. It also needs Show things access to Live screens on its key, and Live screens set to Read and write under Agents, Access. A task that waits for you shows either way.">
+        <SectionCard h="auto" title="Agents" description="What each agent is called on the live screens (empty keeps the name in grey), whether they show what it does, and whether it may put things on them (pictures, outfits, trips, flights, lists, projects, deadlines). It also needs Show things access to Live screens on its key, and Live screens set to Read and write under Agents, Access. A task that waits for you shows either way.">
           <Stack>{agents.map((a) => <AgentName key={a.key} agent={a} onSaved={reload} />)}</Stack>
         </SectionCard>
       )}

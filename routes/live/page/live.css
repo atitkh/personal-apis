@@ -81,6 +81,21 @@ button:focus-visible { outline: 3px solid #15130e; outline-offset: 3px; }
 .card.trip .its { font-size: 19px; margin-top: auto; } .card.trip .its div { display: flex; gap: 16px; align-items: baseline; } .card.trip .its span { width: 170px; flex: none; opacity: .65; font-size: 16.5px; } .card.trip .its b { font-weight: 550; overflow: hidden; text-overflow: ellipsis; } .card.trip .its em { margin-left: auto; font-style: normal; opacity: .6; font-size: 16.5px; }
 @media (max-width: 600px) { .card.trip .its span { width: 96px; } .card.trip .its em { display: none; } .end strong { font-size: 24px; } .fact { min-width: 0; padding: 9px 14px; } .fact b { font-size: 21px; } }
 
+/* A list, a project, deadlines */
+.card > h1 { margin: 16px 0 0; font-size: clamp(28px, 4vmax, 44px); -webkit-line-clamp: 2; } .card .foot { margin-top: auto; padding-top: 8px; font-size: 16px; opacity: .65; flex: none; }
+.lines { margin-top: 18px; display: grid; grid-template-columns: 1fr; column-gap: 34px; align-content: start; min-height: 0; overflow: hidden; } .lines.two { grid-template-columns: 1fr 1fr; }
+.lines .li { display: flex; gap: 14px; align-items: center; min-height: 52px; border-top: 1.5px solid #15130e1f; font-size: 21px; line-height: 1.2; padding: 5px 0; } .lines span { overflow-wrap: anywhere; }
+.lines .box { width: 24px; height: 24px; border-radius: 8px; border: 2.5px solid #15130e; flex: none; display: grid; place-content: center; } .lines .done .box { background: #15130e; } .lines .done .box::after { content: ''; width: 11px; height: 5px; border: solid #fff; border-width: 0 0 3px 3px; transform: translateY(-1px) rotate(-45deg); } .lines .done span { opacity: .45; text-decoration: line-through; }
+.lines .num { width: 24px; flex: none; font-weight: 600; opacity: .55; }
+.chips { display: flex; gap: 10px; margin-top: 16px; flex: none; flex-wrap: wrap; } .chip { background: #15130e14; border-radius: 99px; padding: 8px 18px; font-size: 17px; font-weight: 550; } .chip.first { background: #15130e; color: #fff; }
+.next { margin-top: 16px; background: #15130e14; border-radius: 22px; padding: 14px 20px; flex: none; } .next small { display: block; font-size: 14px; opacity: .6; } .next b { font-size: 23px; font-weight: 600; letter-spacing: -.01em; }
+.proj .log { margin-top: auto; min-height: 0; overflow: hidden; } .proj .log div { display: flex; gap: 16px; border-top: 1.5px solid #15130e1f; padding: 11px 0; font-size: 18px; } .proj .log em { font-style: normal; opacity: .55; width: 104px; flex: none; font-size: 16px; } .proj .log span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dl { margin: auto -10px 0; padding: 0 10px; min-height: 0; overflow: hidden; } .due { display: flex; align-items: center; gap: 22px; border-top: 1.5px solid #15130e1f; height: 74px; } .due:first-child { border: 0; }
+.due .n { width: 104px; flex: none; display: flex; align-items: baseline; gap: 6px; } .due .n b { font-size: 40px; font-weight: 600; letter-spacing: -.04em; } .due .n i { font-style: normal; font-size: 15px; opacity: .65; }
+.due .t { flex: 1; min-width: 0; font-size: 22px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .due .t small { display: block; font-size: 15.5px; font-weight: 450; opacity: .6; } .due .w { font-size: 17px; opacity: .65; white-space: nowrap; }
+.due.soon { background: #15130e; color: #fff; border: 0; border-radius: 22px; padding: 0 18px; margin: 0 -10px 6px; } .due.soon .n { color: #ffd34f; } .due.soon + .due:not(.soon) { border: 0; }
+@media (max-width: 600px) { .lines.two { grid-template-columns: 1fr; } .lines .li { min-height: 36px; font-size: 16px; } .due { height: 58px; gap: 12px; } .due .n { width: 70px; } .due .n b { font-size: 28px; } .due .t { font-size: 17px; } .due .w { display: none; } .proj .log em { width: 70px; font-size: 13px; } }
+
 /* What an agent shows */
 .shows { padding: 14px; gap: 14px; z-index: 2; } .shows .name { padding: 10px 14px 0; }
 .pic { flex: 1; min-height: 0; min-width: 0; border-radius: 22px; position: relative; overflow: hidden; background: #15130e; }

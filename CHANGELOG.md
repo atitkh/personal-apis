@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Agents can also show a short list or checklist, a project (status, next step, last log entries) and the coming deadlines on the live screens (migration 066).
 - Live screen: tiles no longer replay their last actions every minute, and an opened agent keeps its scroll position.
 - Live screen: a working tile shows its last actions, a face that reacts and a pulse of reads and changes; a tap opens it with the task, what the agent wrote and its past hour, within the screen's privacy switches.
 - Live screen: keeps the display awake properly (asks again when the system takes the lock back), and Settings says whether a screen that is on is managing to.
