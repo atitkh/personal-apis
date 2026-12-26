@@ -23,12 +23,66 @@
 
   /* ---------- tiles ---------- */
   const tiles = new Map();
+
+  /* ---------- movement ---------- */
+  // Each plays once, when something changes; nothing loops. A device that asks for less motion gets none.
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const EASE = 'cubic-bezier(.22, .9, .24, 1)';
+  const play = (e, frames, ms, delay = 0, more = {}) => (e && !calm.matches ? e.animate(frames, { duration: ms, delay, easing: EASE, fill: 'backwards', ...more }) : null);
+  const rise = (e, delay = 0, ms = 420) => play(e, [{ opacity: 0, translate: '0 18px' }, { opacity: 1, translate: '0 0' }], ms, delay);
+  // Words that changed: the old ones lift out where they were while the new ones settle in
+  function words_(t, selector, before) {
+    const now_ = t.querySelector(selector);
+    if (!before || !now_ || before.textContent === now_.textContent || calm.matches) return;
+    const ghost = before.cloneNode(true);
+    ghost.classList.add('ghost');
+    Object.assign(ghost.style, { left: `${before.at.left}px`, top: `${before.at.top}px`, width: `${before.at.width}px` });
+    t.append(ghost);
+    play(ghost, [{ opacity: 1, translate: '0 0' }, { opacity: 0, translate: '0 -16px' }], 240, 0, { fill: 'forwards' }).finished.then(() => ghost.remove(), () => ghost.remove());
+    rise(now_, 200);
+  }
+  const held = (t, selector) => { const e = t.querySelector(selector); if (e) e.at = { left: e.offsetLeft, top: e.offsetTop, width: e.offsetWidth }; return e; };
+  // While a tile changes size its words are already laid out for where it is going, so nothing re-wraps on the way
+  function settle(t, from, w) {
+    if (!from || Math.abs(from - w) < 40 || calm.matches || !/\b(agent|ask)\b/.test(t.className)) return;
+    const s = getComputedStyle(t);
+    t.style.setProperty('--inner', `${w - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)}px`);
+    t.classList.add('moving');
+    clearTimeout(t.settled);
+    t.settled = setTimeout(() => t.classList.remove('moving'), 1050);
+    for (const c of t.children) if (!c.classList.contains('ghost')) play(c, [{ opacity: .3 }, { opacity: 1 }], 800);
+  }
+  // A tick that draws itself
+  function tick() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 100 100');
+    svg.setAttribute('class', 'drawn');
+    for (const [tag, attrs, ms, delay] of [['circle', { cx: 50, cy: 50, r: 42 }, 650, 120], ['path', { d: 'M31 52l13 13 26-29' }, 420, 620]]) {
+      const e = document.createElementNS(ns, tag);
+      for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+      e.setAttribute('pathLength', '100');
+      svg.append(e);
+      play(e, [{ strokeDashoffset: 100 }, { strokeDashoffset: 0 }], ms, delay);
+    }
+    return svg;
+  }
+  // A task that was just finished is marked for a moment before its tile says so
+  function celebrate(t) {
+    if (calm.matches || t.classList.contains('small')) return;
+    const label = el('b', '', 'Task finished');
+    const over = el('div', 'cheer', tick(), label);
+    t.append(over);
+    rise(label, 800);
+    play(over, [{ opacity: 0 }, { opacity: 1 }], 260);
+    play(over, [{ opacity: 1 }, { opacity: 0 }], 450, 2500, { fill: 'forwards' }).finished.then(() => over.remove(), () => over.remove());
+  }
   function tile(id, cls) {
     let t = tiles.get(id);
     if (!t) { t = el('section', `tile hid ${cls}`); t.sig = ''; tiles.set(id, t); stage.append(t); t.getBoundingClientRect(); }
     return t;
   }
-  const place = (t, x, y, w, h, small) => { Object.assign(t.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` }); t.w = w; t.h = h; t.classList.remove('hid'); t.classList.toggle('small', Boolean(small)); t.seen = true; };
+  const place = (t, x, y, w, h, small) => { const from = t.classList.contains('hid') ? 0 : t.w; Object.assign(t.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` }); t.w = w; t.h = h; t.classList.remove('hid'); t.classList.toggle('small', Boolean(small)); t.seen = true; settle(t, from, w); };
   // Only rebuilt when its words change, so that nothing flickers and animations run on.
   const fill = (t, sig, make) => { if (t.sig !== sig) { t.sig = sig; t.replaceChildren(...make()); } };
 
@@ -46,6 +100,7 @@
 
   function agent(a, x, y, w, h, small, waiting) {
     const t = tile(`a:${a.key}`, `agent c${a.colour}`);
+    t.who = a.name;
     place(t, x, y, w, h, small);
     const title = a.task ? a.task.title || 'Working on a task' : a.head.title;
     const where = a.task ? a.task.project || '' : a.head.sub;
@@ -53,6 +108,9 @@
     const small2 = a.note ? ago(a.note.at) : 'so far';
     const text = a.note ? a.note.text : did ? `${did[0].toUpperCase()}${did.slice(1)}${a.areas > 1 ? `, in ${a.areas} parts of the hub` : ''}` : '';
     const time = waiting ? 'waiting' : minutes(now() - a.since);
+    const before = [held(t, 'h1'), held(t, '.note p')];
+    const done = t.hadTask && !a.task && /^Finished/.test(a.head.title);
+    t.hadTask = Boolean(a.task);
     // The minutes are written in place: rebuilding the tile for them would move everything in it
     fill(t, JSON.stringify([a.name, title, where, Boolean(text), text]), () => [
       el('div', 'name', el('span', 'face', el('i'), el('i')), el('span', '', a.name), el('span', '')), el('h1', '', title), el('div', 'where', where), el('div', 'using'), t.acts || (t.acts = el('div', 'acts')), text && el('div', 'note', el('small', ''), el('p', '', text)), t.pulse || (t.pulse = el('div', 'pulse', ...Array.from({ length: BARS }, () => el('u'))))].filter(Boolean));
@@ -68,6 +126,9 @@
     heading(t, title, small ? 30 : w > 560 ? 58 : 40, small ? h - 130 : Math.min(h - 330, w > 560 ? 130 : 92));
     t.classList.add('taps');
     t.onclick = () => openAgent(a);
+    words_(t, 'h1', before[0]);
+    words_(t, '.note p', before[1]);
+    if (done) celebrate(t);
     alive(t, a, small);
   }
 
@@ -84,7 +145,7 @@
     if (!small) {
       // Measured without the list, and with fixed gaps where the layout would otherwise stretch
       t.classList.add('measuring');
-      const used = [...t.children].reduce((n, c) => (c === t.acts || !c.offsetHeight ? n : n + c.offsetHeight + parseFloat(getComputedStyle(c).marginTop || 0)), 0);
+      const used = [...t.children].reduce((n, c) => (c === t.acts || !c.offsetHeight || c.matches('.ghost, .cheer') ? n : n + c.offsetHeight + parseFloat(getComputedStyle(c).marginTop || 0)), 0);
       room = t.h - used - 62;
       t.classList.remove('measuring');
     }
@@ -227,7 +288,7 @@
     fill(t, [s.step, title, task.rev, s.notice, s.pin.length, data.screen.locked, small].join('|'), () => {
       const notice = s.notice && el('div', 'say', s.notice);
       const back = (text) => button('plain', text, () => close(s));
-      if (s.step === 'done') return [el('div', 'tick-big'), el('h1', '', 'Approved'), el('div', 'where', title), el('div', 'note', el('p', '', `${task.by && task.by !== 'You' ? task.by : 'An agent'} can start.`))];
+      if (s.step === 'done') return [el('div', 'tick-big', tick()), el('h1', '', 'Approved'), el('div', 'where', title), el('div', 'note', el('p', '', `${task.by && task.by !== 'You' ? task.by : 'An agent'} can start.`))];
       if (s.step === 'gone') return [el('div', 'name', el('span', '', 'Not approved'), el('span')), el('h1', '', title), notice, el('div', 'buttons', button('no', 'Close', () => close(s)))];
       if (s.step === 'load') return [el('div', 'name', el('span', '', 'Waiting for you'), back('Close')), el('h1', '', title)];
       if (s.step === 'pin' || (s.step === 'send' && data.screen.pin)) {
@@ -317,6 +378,18 @@
       el('div', 't', d.title, el('small', '', d.kind.charAt(0).toUpperCase() + d.kind.slice(1))), el('div', 'w', day(d.date))));
     return el('div', 'card dues', el('h1', '', caption || (c.rows.some((d) => d.days_left < 0) ? 'Overdue and due soon' : `Due in the next ${c.days} days`)), el('div', 'dl', ...rows), ...(c.more ? [el('div', 'foot', `and ${c.more} more`)] : []));
   }
+  const MOVE = 'cubic-bezier(.65, 0, .2, 1)';
+  const rect = (e) => ({ left: e.style.left, top: e.style.top, width: e.style.width, height: e.style.height });
+  function enter(t) {
+    rise(t.querySelector('h1'), 380, 500);
+    t.querySelectorAll('.li, .due, .its > div, .log > div, .legs .end, .facts .fact, .next').forEach((row, i) => rise(row, 480 + i * 65));
+  }
+  // What is over goes back where it came from
+  function fold(t) {
+    const home = [...tiles.values()].find((x) => x !== t && x.who === t.who_ && !x.classList.contains('hid'));
+    if (home) play(t, [{ ...rect(t), opacity: 1 }, { opacity: 1, offset: .65 }, { ...rect(home), opacity: 0 }], 700, 0, { easing: MOVE });
+    t.showing = null;
+  }
   function drawShow(s, box) {
     const t = tile(`show`, 'agent shows');
     const full = big === s.id;
@@ -329,6 +402,12 @@
     const isCard = ['flight', 'trip', 'list', 'project', 'deadlines'].includes(s.kind);
     if (isCard) { t.classList.remove('taps'); t.onclick = null; }
     const image = isCard ? null : pictureOf(s);
+    const arriving = t.showing !== s.id;
+    // It comes out of the tile of the agent that sent it
+    const sender = arriving && [...tiles.values()].find((x) => x.who === s.name && !x.classList.contains('hid'));
+    if (sender && !calm.matches) play(t, [rect(sender), rect(t)], 750, 0, { easing: MOVE });
+    t.showing = s.id;
+    t.who_ = s.name;
     fill(t, [s.id, full, late, left, Boolean(image), wide, minutes(now() - s.at), JSON.stringify(s.card)].join('|'), () => {
       const head = el('div', 'name', el('span', 'face', el('i'), el('i')), el('span', '', `${s.name} ${late ? 'showed' : 'shows'} you`), el('span', '', minutes(now() - s.at)));
       const note = late && el('span', 'away', 'While this screen was off');
@@ -344,6 +423,7 @@
     });
     const h = t.querySelector('.txt h1');
     if (h) h.style.fontSize = `${Math.max(24, Math.min(40, box[2] / 20))}px`;
+    if (arriving) enter(t);
   }
 
   /* ---------- timeline ---------- */
@@ -524,7 +604,15 @@
     if (over) drawSheet(sheet, [PAD, PAD, inner, H - PAD * 2]);
     if (opened && !over) drawAgent(opened);
     timeline(PAD, still ? H + GAP : PAD + top + GAP, inner, lineH, rest, still);
-    for (const [id, t] of tiles) if (!t.seen) { t.classList.add('hid'); if (id.startsWith('a:') && !data.lanes.some((l) => `a:${l.key}` === id)) { tiles.delete(id); setTimeout(() => t.remove(), 600); } }
+    for (const [id, t] of tiles) {
+      if (t.seen) continue;
+      const shown = !t.classList.contains('hid');
+      if (shown && id === 'show' && !(data.shows || []).some((x) => x.id === t.showing)) fold(t);
+      // An agent that stopped slides away; one that is only covered for a while just fades
+      if (shown && id.startsWith('a:') && !data.working.some((w) => `a:${w.key}` === id)) play(t, [{ opacity: 1, translate: '0 0', scale: 1 }, { opacity: 0, translate: '-60px 0', scale: .9 }], 520, 0, { fill: 'none' });
+      t.classList.add('hid');
+      if (id.startsWith('a:') && !data.lanes.some((l) => `a:${l.key}` === id)) { tiles.delete(id); setTimeout(() => t.remove(), 600); }
+    }
   }
 
   // The design is 800 units on its short side; everything scales with the screen. It shifts a few pixels over time so that nothing burns in.
