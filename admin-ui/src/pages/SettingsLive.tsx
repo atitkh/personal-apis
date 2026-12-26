@@ -6,10 +6,13 @@ import { api, ApiError } from '../api';
 import { Actions, SectionCard } from '../components/ui';
 
 interface Show { titles: boolean; notes: boolean; personal: boolean }
-interface Screen extends Show { approve: boolean; pin: boolean; locked: boolean; id: number; name: string; created_at: string; expires_at: string | null; last_seen_at: string | null }
+interface Screen extends Show { awake: string | null; approve: boolean; pin: boolean; locked: boolean; id: number; name: string; created_at: string; expires_at: string | null; last_seen_at: string | null }
 interface Agent { key: string; name: string; label: string | null; shown: boolean; may_show: boolean }
 
 const LASTS = [{ value: '1', label: '1 day' }, { value: '30', label: '30 days' }, { value: '', label: 'Until I switch it off' }];
+const awakeText = (a: string) => (a === 'on' ? 'On now, and keeping its display awake.'
+  : a === 'unsupported' ? 'On now. Its browser cannot keep the display awake: set the device’s auto-lock to never.'
+    : `On now, but the device is not letting it keep the display awake${a.startsWith('refused:') ? ` (${a.slice(8)})` : ''}. Check low power mode and auto-lock.`);
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 function Shows({ value, onChange }: { value: Show; onChange: (v: Show) => void }) {
@@ -121,6 +124,7 @@ export function SettingsLive() {
                   <Text fw={600}>{s.name}</Text>
                   <Text size="sm" c={over ? 'red' : 'dimmed'}>{over ? `Ended ${when(s.expires_at!)}` : s.expires_at ? `Works until ${when(s.expires_at)}` : 'Works until you switch it off'} · {s.last_seen_at ? `Last seen ${when(s.last_seen_at)}` : 'Not opened yet'}</Text>
                   <Text size="sm" c="dimmed">Shows {shows(s)}.{s.approve && ` Can approve tasks, ${s.pin ? 'with a PIN' : 'without a PIN'}.`}</Text>
+                  {s.awake && <Text size="sm" c={s.awake === 'on' ? 'dimmed' : 'orange'}>{awakeText(s.awake)}</Text>}
                   {s.locked && <Text size="sm" c="red">Approving is locked after 5 wrong PINs.</Text>}
                   <Group gap="xs" mt={4}>
                     <Button size="xs" variant="default" onClick={() => setEditing(s)}>Edit</Button>

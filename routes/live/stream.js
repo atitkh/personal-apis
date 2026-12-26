@@ -23,7 +23,7 @@ function look() {
             const screen = screens.resolve(conn, c.token);
             if (!screen) { c.res.write(`${JSON.stringify({ ended: true })}\n`); end(c); continue; }
             const kept = feed.peek(conn, screen);
-            if (c.visible) shows.saw(screen.id);
+            if (c.visible) { shows.saw(screen.id); shows.woke(screen.id, c.awake); }
             const shown = shows.forScreen(conn, screen, c.visible);
             const may = `${screen.approve}${screen.pin}${screen.locked}${shown.map((s) => `,${s.id}:${s.until}`).join('')}`; // not in what is kept: that is shared by screens
             if (kept === c.sent && may === c.may) continue;
@@ -48,7 +48,7 @@ const handler = (version) => (req, res) => {
     // no-transform: compression would hold the lines back
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
     res.flushHeaders();
-    const c = { id: screen.id, token, res, version, sent: null, visible: req.get('x-live-visible') === '1' };
+    const c = { id: screen.id, token, res, version, sent: null, visible: req.get('x-live-visible') === '1', awake: req.get('x-live-awake') };
     open.add(c);
     res.on('close', () => open.delete(c));
     res.on('error', () => open.delete(c));

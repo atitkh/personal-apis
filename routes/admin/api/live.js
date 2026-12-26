@@ -1,5 +1,6 @@
 const screens = require('../../../services/liveScreens');
 const apiKeys = require('../../../services/apiKeys');
+const shows = require('../../../services/liveShows');
 const { HubError } = require('../../../services/errors');
 
 // Settings, Live screens. The token is in the answer of the POST and never again.
@@ -14,7 +15,7 @@ module.exports = (api, ctx) => {
     api.get('/live-screens', handle((req, res, conn) => {
         // An agent that was given the screens tool is listed before it ever does anything, so that it can be allowed
         screens.agentsFor(conn, apiKeys.list(conn).filter((k) => !k.revoked_at && apiKeys.hasScope(k.scopes, 'screens:show')).map((k) => k.name));
-        res.json({ screens: screens.list(conn), agents: screens.agents(conn) });
+        res.json({ screens: screens.list(conn).map((s) => ({ ...s, awake: shows.wakeOf(s.id) })), agents: screens.agents(conn) });
     }));
     api.post('/live-screens', handle((req, res, conn) => {
         const made = screens.create(conn, req.body);
