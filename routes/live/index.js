@@ -10,10 +10,11 @@ const db = require('../../db');
 const screens = require('../../services/liveScreens');
 const feed = require('../../services/liveFeed');
 const approvals = require('../../services/liveApprove');
+const shows = require('../../services/liveShows');
 const { HubError } = require('../../services/errors');
 const stream = require('./stream');
 
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 // The script and styles are asked for with their version: a proxy may tell browsers to keep them for hours. The data carries the version too,
 // so a screen that has been open for weeks loads the new page by itself.
 const PAGE = path.join(__dirname, 'page');
@@ -40,7 +41,9 @@ router.get('/data', (req, res) => {
         const conn = db.get();
         const screen = screens.resolve(conn, req.get('x-live-token'));
         if (!screen) return res.status(401).json({ error: 'This link has ended.' });
-        return res.json({ ...feed.current(conn, screen), version: VERSION });
+        const visible = req.get('x-live-visible') === '1';
+        if (visible) shows.saw(screen.id);
+        return res.json({ ...feed.current(conn, screen, Date.now(), visible), version: VERSION });
     } catch (err) {
         console.error('live data failed:', err.message);
         return res.status(503).json({ error: 'The hub is not ready.' });
@@ -62,6 +65,20 @@ const withScreen = (fn) => (req, res) => {
         return res.status(503).json({ error: 'The hub is not ready.' });
     }
 };
+// The picture of one thing that is shown, for a screen that may have it
+router.get('/show/:id', rateLimit({ windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false }), (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+        const conn = db.get();
+        const screen = screens.resolve(conn, req.get('x-live-token'));
+        if (!screen) return res.status(401).json({ error: 'This link has ended.' });
+        return res.type('image/webp').sendFile(shows.file(conn, screen, req.params.id), { cacheControl: false, lastModified: false });
+    } catch (err) {
+        if (err instanceof HubError) return res.status(err.status).json({ error: err.message, code: err.code });
+        console.error('live picture failed:', err.message);
+        return res.status(503).json({ error: 'The hub is not ready.' });
+    }
+});
 const few = rateLimit({ windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many requests.' } });
 router.get('/task/:id', few, withScreen((conn, screen, req) => approvals.read(conn, screen, req.params.id)));
 router.post('/task/:id/approve', few, express.json({ limit: '2kb' }), withScreen((conn, screen, req) => approvals.approve(conn, screen, req.params.id, req.body || {}, req.ip)));

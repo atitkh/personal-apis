@@ -166,6 +166,15 @@ export const CATALOGUE = [
         ],
     },
     {
+        domain: 'screens',
+        title: 'Live screens',
+        note: 'The displays that show the live screen. An agent also needs "May show things" in Settings, Live screens.',
+        scopes: [
+            { scope: 'screens:read', label: 'Read', text: 'See the screens\' names and whether each is on.' },
+            { scope: 'screens:show', label: 'Show things', text: 'Put a picture or an outfit on the screens, and take it down again.' },
+        ],
+    },
+    {
         domain: 'wardrobe',
         title: 'Wardrobe',
         note: 'The clothes Atit owns, his outfits and the days he wears them. Photos go only to keys with Read.',

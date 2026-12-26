@@ -120,7 +120,9 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'live_screen_created': return [who, ' made a link for the live screen ', strong(d.name || 'a screen'), d.approve ? `, which can approve tasks ${d.pin ? 'with a PIN' : 'without a PIN'}` : ''];
     case 'live_screen_updated': return [who, ' changed the live screen ', strong(d.name || 'a screen'), d.approve ? `, which can approve tasks ${d.pin ? 'with a PIN' : 'without a PIN'}` : ''];
     case 'live_screen_locked': return ['Approving is locked on the live screen ', strong(d.name || 'a screen'), ' after too many wrong PINs'];
-    case 'live_agent_updated': return [who, ' set ', strong(d.name || 'an agent'), d.shown ? ' to show on the live screens' : ' to stay off the live screens'];
+    case 'live_agent_updated': return [who, ' set ', strong(d.name || 'an agent'), d.may_show !== undefined ? (d.may_show ? ' to be allowed to show things on the live screens' : ' to not show things on the live screens') : d.shown ? ' to show on the live screens' : ' to stay off the live screens'];
+    case 'screen_shown': return [who, ' showed something on the live screens'];
+    case 'screen_cleared': return [who, ' took down what it showed on the live screens'];
     case 'live_screen_removed': return [who, ' switched off the live screen ', strong(d.name || 'a screen')];
     case 'setting_changed': return [who, ' changed the setting ', strong(SETTING_NAME[d.key] || d.key || 'a setting'), d.key === 'timezone' ? ` from ${d.from} to ${d.to}` : settingChange(d)];
     case 'flight_created': return [who, ' added the flight ', (d.item ? open(d.item) : strong(d.flight || 'a flight'))];

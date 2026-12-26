@@ -67,6 +67,16 @@ function issuePhoto(key, { item_id, remove_background, kind = 'wardrobe_photo', 
     return { token, expires };
 }
 
+// A link for one picture to show on the live screens (services/liveShows.js). `show` is what the agent asked for.
+function issueShow(key, show) {
+    purge();
+    if (pending.size >= PENDING_MAX) throw bad('busy', 'Too many unused upload links. Wait a few minutes.', 429);
+    const token = crypto.randomBytes(32).toString('base64url');
+    const expires = Date.now() + TTL_MS;
+    pending.set(hash(token), { kind: 'screen_picture', show, expires, key: { id: key.id, name: key.name } });
+    return { token, expires };
+}
+
 // Takes the link (it cannot be used again), or null.
 function consume(token) {
     purge();
@@ -109,4 +119,4 @@ async function store(cfg, base, grant, buf, author) {
     });
 }
 
-module.exports = { issue, issuePhoto, consume, currentKey, store, target, FILE_MAX, TTL_MS };
+module.exports = { issue, issuePhoto, issueShow, consume, currentKey, store, target, FILE_MAX, TTL_MS };

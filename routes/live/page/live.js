@@ -145,6 +145,59 @@
     if (/^\d$/.test(e.key)) digit(sheet, e.key); else if (e.key === 'Backspace') digit(sheet, '<'); else if (e.key === 'Escape' && sheet.step !== 'send') close(sheet);
   });
 
+  /* ---------- what an agent shows ---------- */
+  // Pictures are fetched with the token in a header, then shown from memory
+  const pictures = new Map(); // show id -> object address, or null while it is on the way
+  let big = null; // the show that fills the screen
+  function pictureOf(s) {
+    if (!pictures.has(s.id)) {
+      pictures.set(s.id, null);
+      fetch(`show/${s.id}`, { headers: { 'X-Live-Token': token }, cache: 'no-store', signal: AbortSignal.timeout(30000) })
+        .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+        .then((b) => { pictures.set(s.id, URL.createObjectURL(b)); draw(); })
+        .catch(() => setTimeout(() => { pictures.delete(s.id); draw(); }, 15000));
+    }
+    return pictures.get(s.id);
+  }
+  // What is showing now; pictures that are over are let go
+  function showing() {
+    const list = ((data && data.shows) || []).filter((s) => !s.until || s.until > now());
+    for (const [id, address] of pictures) if (!list.some((s) => s.id === id)) { if (address) URL.revokeObjectURL(address); pictures.delete(id); }
+    if (big && !list.some((s) => s.id === big)) big = null;
+    return list;
+  }
+  function picture(s) {
+    const address = pictureOf(s);
+    if (!address) return el('div', 'pic wait');
+    const img = el('img'); img.src = address; img.alt = s.caption || s.title || 'A picture';
+    return el('div', `pic ${s.kind}`, img);
+  }
+  function drawShow(s, box) {
+    const t = tile(`show`, 'agent shows');
+    const full = big === s.id;
+    t.className = `tile agent shows c${s.colour}${full ? ' full' : ''} taps`;
+    place(t, ...(full ? [0, 0, W, H] : box));
+    t.onclick = (e) => { e.stopPropagation(); big = full ? null : s.id; touched(); draw(); };
+    const late = s.late && now() - s.at > 60000;
+    const left = s.until ? Math.max(1, Math.ceil((s.until - now()) / 60000)) : null;
+    const wide = box[2] > box[3] * 1.15 && s.kind === 'outfit';
+    const image = pictureOf(s);
+    fill(t, [s.id, full, late, left, Boolean(image), wide, minutes(now() - s.at)].join('|'), () => {
+      const head = el('div', 'name', el('span', 'face', el('i'), el('i')), el('span', '', `${s.name} ${late ? 'showed' : 'shows'} you`), el('span', '', minutes(now() - s.at)));
+      const note = late && el('span', 'away', 'While this screen was off');
+      const pic = picture(s);
+      if (full) return [pic, el('div', 'bar2', el('span', 'face', el('i'), el('i')), el('span', '', s.caption || s.title || `${s.name} shows you`), el('em', '', 'Tap to close'))];
+      if (note) pic.append(note);
+      if (s.kind === 'outfit') {
+        const text = el('div', 'txt', el('h1', '', s.caption || s.title), s.caption && el('div', 'where', s.title), el('div', 'its', ...(s.items || []).map((i) => el('div', '', i))));
+        return [head, el('div', wide ? 'cols' : 'cols tall', pic, text)];
+      }
+      return [head, pic, el('div', 'cap', el('b', '', s.caption || ''), left && el('span', '', `${left} min, tap to enlarge`))];
+    });
+    const h = t.querySelector('.txt h1');
+    if (h) h.style.fontSize = `${Math.max(24, Math.min(40, box[2] / 20))}px`;
+  }
+
   /* ---------- timeline ---------- */
   let river = null, seenPoint = 0;
   function timeline(x, y, w, h, rest, gone) {
@@ -259,14 +312,23 @@
     const over = sheet && sheet.step !== 'done'; // the open task covers everything
     const ask = sheet ? sheet.need : data.needs.find((n) => n.fresh && now() - n.at < HOUR / 2 && !later.has(mark(n)));
     const work = data.working.slice(0, 6), n = work.length;
-    const rest = !n && !ask;
+    const shows = showing();
+    const show = !ask && shows[0]; // a task that waits for him goes first
+    const rest = !n && !ask && !show;
     const still = rest && !(data.day.last && now() - data.day.last < QUIET_MS);
     const lanes = (rest ? data.day.lanes : data.lanes).length;
     const lineH = Math.min(H * (rest ? 0.26 : 0.38), 56 + Math.max(lanes, 2) * (rest ? 54 : 76));
     const top = H - PAD * 2 - GAP - lineH;
     // Alone on the screen for hours, the clock wanders a little so that it does not burn in
     const step = Math.floor(Date.now() / 300000);
-    if (still) clock(PAD + [0, 24, 0, -24][step % 4], PAD + [-16, 0, 16, 0][step % 4], inner, H - PAD * 2, true, true);
+    if (show) {
+      const box = tall ? [PAD, PAD, inner, n ? top * 0.64 : top - 190] : [PAD, PAD, inner * 0.645, top];
+      drawShow(show, box);
+      const side = tall ? [PAD, PAD + box[3] + GAP, inner, top - box[3] - GAP] : [PAD + box[2] + GAP, PAD, inner - box[2] - GAP, top];
+      if (n && !tall) { const each = Math.min(n, 2); const clockH = n < 2 ? side[3] / 2 : 0; split(each, side[0], side[1], side[2], side[3] - (clockH ? clockH + GAP : 0)).forEach((b, i) => agent(work[i], ...b, true)); if (clockH) clock(side[0], side[1] + side[3] - clockH, side[2], clockH, false); }
+      else if (n) split(n, ...side).forEach((b, i) => agent(work[i], ...b, true));
+      else clock(...side, false);
+    } else if (still) clock(PAD + [0, 24, 0, -24][step % 4], PAD + [-16, 0, 16, 0][step % 4], inner, H - PAD * 2, true, true);
     else if (rest) clock(PAD, PAD, inner, top, true);
     else if (ask) {
       const waits = (a) => ask.by === a.name && (!a.task || a.task.id === ask.id);
@@ -333,6 +395,8 @@
     draw();
   }
 
+  // The hub is told whether the page is in front, so that agents know whether a screen is on
+  const visible = () => (document.visibilityState === 'visible' ? '1' : '0');
   // The hub sends what is new over one open connection. True when it worked for a while: then losing it is ordinary, and it connects again.
   let line = null;
   async function listen() {
@@ -342,7 +406,7 @@
     const alive = (ms) => { clearTimeout(watch); watch = setTimeout(() => stop.abort(), ms); };
     alive(10000);
     try {
-      const r = await fetch('stream', { headers: { 'X-Live-Token': token }, cache: 'no-store', signal: stop.signal });
+      const r = await fetch('stream', { headers: { 'X-Live-Token': token, 'X-Live-Visible': visible() }, cache: 'no-store', signal: stop.signal });
       if (r.status === 401) { ended(); return true; }
       if (!r.ok || !r.body) return false;
       const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -366,7 +430,7 @@
   }
   async function ask() {
     try {
-      const r = await fetch('data', { headers: { 'X-Live-Token': token }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      const r = await fetch('data', { headers: { 'X-Live-Token': token, 'X-Live-Visible': visible() }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
       if (r.status === 401) ended(); else if (!r.ok) throw new Error(String(r.status)); else take(await r.json());
     } catch (e) {
       failed++;
@@ -393,8 +457,9 @@
   /* ---------- a display that stays on ---------- */
   const awake = () => { if (navigator.wakeLock && document.visibilityState === 'visible') navigator.wakeLock.request('screen').catch(() => {}); };
   document.addEventListener('visibilitychange', awake);
+  document.addEventListener('visibilitychange', () => { if (line) line.abort(); }); // connect again, saying whether it is seen
   // After sleep the old connection is often dead without knowing it
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && data && now() - data.now > 25000 && line) line.abort(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && data && line) draw(); });
   addEventListener('online', () => { if (line) line.abort(); });
   document.addEventListener('click', () => { awake(); if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); });
   let idle = 0;
@@ -403,6 +468,8 @@
   addEventListener('resize', fit);
   addEventListener('hashchange', () => location.reload());
   setInterval(fit, 20000);
+  // A show ends on the dot
+  setInterval(() => { if (data && data.shows && data.shows.some((s) => s.until && s.until <= now())) { data.shows = data.shows.filter((s) => !s.until || s.until > now()); draw(); } }, 1000);
   setInterval(() => { for (const f of document.querySelectorAll('.face')) f.classList.toggle('look', Math.random() < 0.4); }, 3500);
   // A new version of the page is picked up at night, when nobody looks.
   setInterval(() => { if (data && !data.working.length && performance.now() > 20 * HOUR) location.reload(); }, HOUR / 2);

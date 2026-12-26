@@ -41,7 +41,7 @@ const caption = (d: Domain) => {
 // Fixed groups, so a row never moves when its state changes; unlisted domains go under Other.
 const GROUPS: [string, string[]][] = [
   ['Daily life', ['lifelog', 'digests', 'deadlines', 'preferences', 'places', 'flights', 'trips', 'wardrobe', 'vehicles']],
-  ['Work', ['projects', 'papers', 'machines', 'portfolio']],
+  ['Work', ['projects', 'papers', 'machines', 'portfolio', 'screens']],
   ['Knowledge', ['notes', 'entities', 'links']],
 ];
 const grouped = (domains: Domain[]) => {

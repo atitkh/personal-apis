@@ -9,6 +9,7 @@ const NAMES = {
     papers: { edit: 'paper_updated', note: 'paper_logged', sync: 'papers_synced', publish_now: 'paper_published' },
     paper_files: { edit: 'paper_file_edited', write: 'paper_file_written', move: 'paper_file_moved', delete: 'paper_file_deleted', restore: 'paper_file_restored' },
     preferences: { set: 'preference_set', unset: 'preference_unset' },
+    screens: { outfit: 'screen_shown', clear: 'screen_cleared' },
     wardrobe: { add: 'wardrobe_item_added', edit: 'wardrobe_item_updated', retire: 'wardrobe_item_retired', restore: 'wardrobe_item_restored', add_outfit: 'wardrobe_outfit_added', set_outfit_items: 'wardrobe_outfit_updated', arrange: 'wardrobe_outfit_updated', propose_outfit: 'wardrobe_proposal_filed', propose_change: 'wardrobe_proposal_filed', propose_item: 'wardrobe_proposal_filed', propose_outfit_change: 'wardrobe_proposal_filed', propose_status: 'wardrobe_proposal_filed', propose_delete: 'wardrobe_proposal_filed', propose_wear: 'wardrobe_proposal_filed', wear: 'wardrobe_worn' },
     vehicles: { add: 'vehicle_added', edit: 'vehicle_updated', log_odometer: 'vehicle_odometer_logged', log_fuel: 'vehicle_fuel_logged', log_service: 'vehicle_service_logged', propose_vehicle: 'vehicle_proposal_filed', propose_vehicle_change: 'vehicle_proposal_filed', propose_log_change: 'vehicle_proposal_filed', propose_log_delete: 'vehicle_proposal_filed' },
     agent_tasks: { add: 'agent_task_created', edit: 'agent_task_edited', claim: 'agent_task_claimed', note: 'agent_task_noted', handoff: 'agent_task_noted', block: 'agent_task_blocked', done: 'agent_task_done', release: 'agent_task_released' },
@@ -26,7 +27,7 @@ const NAMES = {
 
 // Identifier fields only. Anything else a write sends (text, body, brief, value) is left out on purpose.
 const FIELDS = ['id', 'slug', 'title', 'entry_id', 'status', 'path', 'commit', 'area', 'key'];
-const SKIP = new Set(['paper_files.upload_url', 'wardrobe.set_photo', 'vehicles.set_photo', 'vehicles.set_model']);
+const SKIP = new Set(['paper_files.upload_url', 'wardrobe.set_photo', 'screens.picture', 'vehicles.set_photo', 'vehicles.set_model']);
 
 function afterWrite({ db, key, def, action, args = {}, data, ip }) {
     if (!def || !def.actions || !def.actions[action] || !(def.actions[action].write || def.actions[action].audit)) return;
@@ -54,6 +55,7 @@ function afterWrite({ db, key, def, action, args = {}, data, ip }) {
         delete detail.title;
         for (const f of ['vehicle_id', 'kind']) { const v = data && data[f] != null ? data[f] : args[f]; if (v != null) detail[f] = v; }
     }
+    if (tool === 'screens') delete detail.title;
     if (tool === 'wardrobe') { // item and outfit names are text; a wear records which item or outfit was worn
         delete detail.title;
         for (const f of ['item_id', 'outfit_id']) { const v = data && data[f] != null ? data[f] : args[f]; if (v != null) detail[f] = v; }

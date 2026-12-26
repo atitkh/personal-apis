@@ -105,7 +105,7 @@ function resolve(db, token, now = Date.now()) {
 
 // "oauth: Claude" is Claude; a key named with words and hyphens reads as words.
 const plain = (key) => { const s = String(key).replace(/^oauth:\s*/i, '').replace(/[-_]+/g, ' ').trim() || 'Agent'; return s.charAt(0).toUpperCase() + s.slice(1); };
-const agents = (db) => db.prepare('SELECT * FROM live_agents ORDER BY rowid').all().map((r) => ({ key: r.key_name, name: r.label || plain(r.key_name), label: r.label, colour: r.colour, shown: r.shown === 1 }));
+const agents = (db) => db.prepare('SELECT * FROM live_agents ORDER BY rowid').all().map((r) => ({ key: r.key_name, name: r.label || plain(r.key_name), label: r.label, colour: r.colour, shown: r.shown === 1, may_show: r.may_show === 1 }));
 
 // Known agents by key name; one seen for the first time gets the colour used least.
 function agentsFor(db, keys) {
@@ -115,7 +115,7 @@ function agentsFor(db, keys) {
         const used = Array.from({ length: COLOURS }, (_, i) => [...known.values()].filter((a) => a.colour === i).length);
         const colour = used.indexOf(Math.min(...used));
         db.prepare('INSERT OR IGNORE INTO live_agents (key_name, colour) VALUES (?, ?)').run(key, colour);
-        known.set(key, { key, name: plain(key), label: null, colour, shown: true });
+        known.set(key, { key, name: plain(key), label: null, colour, shown: true, may_show: false });
     }
     return known;
 }
@@ -127,7 +127,8 @@ function setAgent(db, key, input = {}) {
     const label = input.label === undefined ? old.label : String(input.label == null ? '' : input.label).replace(/\s+/g, ' ').trim() || null;
     if (label && label.length > 24) throw bad('label', 'A name has at most 24 characters.');
     const shown = input.shown === undefined ? +old.shown : flag(input.shown, 'shown');
-    db.prepare('UPDATE live_agents SET label = ?, shown = ? WHERE key_name = ?').run(label, shown, old.key);
+    const may = input.may_show === undefined ? +old.may_show : flag(input.may_show, 'may_show');
+    db.prepare('UPDATE live_agents SET label = ?, shown = ?, may_show = ? WHERE key_name = ?').run(label, shown, may, old.key);
     return agents(db).find((a) => a.key === old.key);
 }
 

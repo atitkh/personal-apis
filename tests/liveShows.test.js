@@ -1,0 +1,154 @@
+// What agents put on the live screens (services/liveShows.js). Every name in this file is invented.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'shows-'));
+process.env.HUB_DB_FILE = path.join(DIR, 'hub.db');
+
+const express = require('express');
+const request = require('supertest');
+const sharp = require('sharp');
+const db = require('../db');
+const screens = require('../services/liveScreens');
+const shows = require('../services/liveShows');
+const uploadLinks = require('../services/uploadLinks');
+const apiKeys = require('../services/apiKeys');
+const registry = require('../services/mcp/registry');
+const wardrobe = require('../services/wardrobe');
+
+const conn = () => db.get();
+const files = () => (fs.existsSync(path.join(DIR, 'shows')) ? fs.readdirSync(path.join(DIR, 'shows')) : []);
+let png; let png2;
+beforeAll(async () => {
+    const make = (r) => sharp({ create: { width: 40, height: 20, channels: 3, background: { r, g: 10, b: 10 } } }).png().toBuffer();
+    [png, png2] = await Promise.all([make(10), make(200)]);
+});
+beforeEach(() => conn().exec('DELETE FROM live_shows; DELETE FROM live_screens; DELETE FROM live_agents;'));
+afterAll(() => { db.close(); fs.rmSync(DIR, { recursive: true, force: true }); });
+
+const allow = (key = 'fern-bot', more) => { screens.agentsFor(conn(), [key]); screens.setAgent(conn(), key, { may_show: true, ...more }); };
+const show = (more = {}, key = 'fern-bot', buf = png) => shows.picture(conn(), key, shows.request(conn(), key, more), buf);
+const desk = (more) => screens.create(conn(), { name: 'Desk', personal: true, ...more });
+const code = (c) => expect.objectContaining({ code: c });
+
+test('nothing is shown until the switch is on, and an agent that is hidden may not either', async () => {
+    desk();
+    expect(() => shows.request(conn(), 'fern-bot', {})).toThrow(code('not_allowed'));
+    allow();
+    await expect(show()).resolves.toMatchObject({ status: 'shown', now_on: [] });
+    const req = shows.request(conn(), 'fern-bot', {});
+    screens.setAgent(conn(), 'fern-bot', { may_show: false });
+    await expect(shows.picture(conn(), 'fern-bot', req, png)).rejects.toMatchObject({ code: 'not_allowed' });
+    expect(shows.forScreen(conn(), screens.list(conn())[0], true)).toEqual([]);
+    screens.setAgent(conn(), 'fern-bot', { may_show: true, shown: false });
+    expect(() => shows.request(conn(), 'fern-bot', {})).toThrow(code('not_allowed'));
+});
+
+test('one per agent; the old file goes with it; clear takes down only your own', async () => {
+    allow(); allow('moss-bot');
+    const s = desk();
+    await show({ caption: 'one' });
+    await show({ caption: 'other' }, 'moss-bot');
+    await show({ caption: 'two' }, 'fern-bot', png2);
+    expect(shows.forScreen(conn(), screens.list(conn())[0], false).map((x) => x.caption)).toEqual(['two', 'other']);
+    expect(files()).toHaveLength(2);
+    expect(shows.clear(conn(), 'fern-bot')).toEqual({ status: 'cleared' });
+    expect(shows.clear(conn(), 'fern-bot')).toEqual({ status: 'unchanged' });
+    expect(shows.forScreen(conn(), screens.list(conn())[0], false).map((x) => x.caption)).toEqual(['other']);
+    expect(files()).toHaveLength(1);
+    expect(s.id).toBeTruthy();
+});
+
+test('the minutes count from when a visible screen has it; unseen it waits 12 hours', async () => {
+    allow(); desk();
+    await show({ minutes: 2 });
+    const s = screens.list(conn())[0];
+    const t = Date.now();
+    expect(shows.forScreen(conn(), s, false, t + 3600000)[0]).toMatchObject({ until: null, late: false });
+    const seen = shows.forScreen(conn(), s, true, t + 3600000)[0];
+    expect(seen).toMatchObject({ until: t + 3600000 + 120000, late: true });
+    expect(shows.forScreen(conn(), s, true, t + 3600000 + 119000)).toHaveLength(1);
+    expect(shows.forScreen(conn(), s, true, t + 3600000 + 121000)).toEqual([]);
+    expect(files()).toEqual([]);
+    await show();
+    expect(shows.forScreen(conn(), s, false, t + shows.WAIT_MS + 60000)).toEqual([]);
+});
+
+test('personal things, titles off and a chosen screen', async () => {
+    allow();
+    const open = desk(); const work = screens.create(conn(), { name: 'Work' }); const bare = screens.create(conn(), { name: 'Bare', titles: false, personal: true });
+    const at = (s) => shows.forScreen(conn(), screens.list(conn()).find((x) => x.id === s.id), false).length;
+    await show();
+    expect([at(open), at(work), at(bare)]).toEqual([1, 0, 0]);
+    await show({ personal: false });
+    expect([at(open), at(work), at(bare)]).toEqual([1, 1, 0]);
+    await show({ personal: false, screen: 'work' });
+    expect([at(open), at(work)]).toEqual([0, 1]);
+    expect(() => shows.request(conn(), 'fern-bot', { screen: 'Nope' })).toThrow(code('not_found'));
+    for (const bad of [{ minutes: 0 }, { minutes: 31 }, { caption: 'x'.repeat(121) }]) expect(() => shows.request(conn(), 'fern-bot', bad)).toThrow();
+});
+
+test('an outfit is drawn by the hub and is personal', async () => {
+    allow();
+    const open = desk(); const work = screens.create(conn(), { name: 'Work' });
+    const coat = wardrobe.createItem(conn(), { name: 'Fern coat' }, 'seed');
+    const o = wardrobe.createOutfit(conn(), { name: 'Fern walk', items: [coat.id] }, 'seed');
+    await shows.outfit(conn(), 'fern-bot', shows.request(conn(), 'fern-bot', { personal: false }), o.id);
+    const list = screens.list(conn());
+    expect(shows.forScreen(conn(), list.find((x) => x.id === open.id), false)[0]).toMatchObject({ kind: 'outfit', title: 'Fern walk', items: ['Fern coat'] });
+    expect(shows.forScreen(conn(), list.find((x) => x.id === work.id), false)).toEqual([]);
+});
+
+test('not an image is refused and leaves nothing behind', async () => {
+    allow();
+    const before = files().length;
+    await expect(show({}, 'fern-bot', Buffer.from('<svg onload=1>'))).rejects.toMatchObject({ code: 'bad_request' });
+    expect(files()).toHaveLength(before);
+});
+
+describe('over the wire', () => {
+    const app = express().use('/live', require('../routes/live')).use('/hub/upload', require('../routes/hub/upload'));
+    const get = (s, url, visible) => request(app).get(url).set('X-Live-Token', s.token).set('X-Live-Visible', visible ? '1' : '0');
+
+    test('the screen gets the show and its picture; another screen and a dead link do not', async () => {
+        allow();
+        const open = desk(); const work = screens.create(conn(), { name: 'Work' });
+        const { id } = await show({ caption: 'A fern' });
+        expect((await get(open, '/live/data', false)).body.shows[0].until).toBeNull();
+        expect(shows.list(conn()).find((s) => s.name === 'Desk').on).toBe(false);
+        expect((await get(open, '/live/data', true)).body.shows[0]).toMatchObject({ id, caption: 'A fern', until: expect.any(Number) });
+        expect(shows.list(conn()).find((s) => s.name === 'Desk').on).toBe(true);
+        const pic = await get(open, `/live/show/${id}`).expect(200);
+        expect(pic.headers['content-type']).toBe('image/webp');
+        await get(work, `/live/show/${id}`).expect(404);
+        await request(app).get(`/live/show/${id}`).expect(401);
+        await get(open, '/live/show/999999').expect(404);
+        expect((await get(work, '/live/data', true)).body.shows).toEqual([]);
+    });
+
+    test('a picture arrives through a one-time link, only while the key and the switch allow it', async () => {
+        const key = apiKeys.create(conn(), { name: 'fern-bot', scopes: ['screens:read', 'screens:show'] });
+        desk();
+        const put = (token) => request(app).put('/hub/upload').set('X-Upload-Token', token).send(png);
+        allow();
+        const link = () => uploadLinks.issueShow(key, shows.request(conn(), 'fern-bot', {})).token;
+        const t = link();
+        expect((await put(t).expect(201)).body).toMatchObject({ status: 'shown' });
+        await put(t).expect(401);
+        const late = link();
+        screens.setAgent(conn(), 'fern-bot', { may_show: false });
+        await put(late).expect(403);
+        allow();
+        const gone = link();
+        apiKeys.revoke(conn(), key.id);
+        await put(gone).expect(403);
+    });
+
+    test('the tool is offered only to a key with screens access', () => {
+        const def = registry.TOOLS.find((t) => t.domain === 'screens');
+        const actions = (scopes) => registry.visibleActions(conn(), def, { scopes });
+        expect(actions(['screens:read'])).toEqual(['list']);
+        expect(actions(['screens:read', 'screens:show'])).toEqual(['list', 'outfit', 'picture', 'clear']);
+        expect(actions(['screens:show', 'wardrobe:read'])).toEqual([]);
+    });
+});

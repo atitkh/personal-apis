@@ -36,6 +36,7 @@ const SURFACES = {
 const EXEMPT = {
     links: { reason: 'it is the link store itself, not a set of records', lacks: ['links (services/links.js DESCRIBE)', 'search (services/search.js ADAPTERS)', 'semantic search (services/embeddings.js SOURCES)', 'switched-off notice (shell/DomainNotice.tsx)'] },
     portfolio: { reason: 'portfolio entries are a file, not database rows', lacks: ['graph "not linked yet" list (services/graph.js LISTERS)'] },
+    screens: { reason: 'displays, not a set of records', lacks: ['links (services/links.js DESCRIBE)', 'search (services/search.js ADAPTERS)', 'semantic search (services/embeddings.js SOURCES)', 'record link in the dashboard (shell/links.ts, components/notes.tsx)', 'graph colours and filters (pages/Graph.tsx DOMAINS)', 'graph "not linked yet" list (services/graph.js LISTERS)', 'switched-off notice (shell/DomainNotice.tsx)'] },
     agent_tasks: { reason: 'dashboard surfaces for agent tasks are not built yet (task list page only); their record link works', lacks: ['graph colours and filters (pages/Graph.tsx DOMAINS)', 'graph "not linked yet" list (services/graph.js LISTERS)', 'Agents > Access board (components/channels.tsx)', 'switched-off notice (shell/DomainNotice.tsx)'] },
 };
 
