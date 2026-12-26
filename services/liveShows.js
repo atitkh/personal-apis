@@ -92,15 +92,26 @@ const usable = (s, r) => s.titles && (s.personal || !r.personal) && (r.screen_id
 
 function put(db, keyName, req, content, buffer = null) {
     needAllowed(db, keyName); // the switch may have gone off since the request
+    // The chosen screen may have been removed since then
+    if (req.screen_id != null && !screens.list(db).some((s) => s.id === req.screen_id)) throw bad('That screen was removed.', 404, 'not_found');
     const name = buffer ? `${crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 16)}.webp` : null;
     if (name) {
         fs.mkdirSync(folder(db), { recursive: true });
         writeAtomic(path.join(folder(db), name), buffer);
     }
     const old = db.prepare('SELECT * FROM live_shows WHERE key_name = ?').get(keyName);
-    if (old) db.prepare('DELETE FROM live_shows WHERE id = ?').run(old.id);
-    const id = Number(db.prepare('INSERT INTO live_shows (key_name, kind, file, ref, caption, title, items, personal, minutes, screen_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    let id;
+    try {
+        // Together, so that a failure keeps the old one
+        id = db.transaction(() => {
+            if (old) db.prepare('DELETE FROM live_shows WHERE id = ?').run(old.id);
+            return Number(db.prepare('INSERT INTO live_shows (key_name, kind, file, ref, caption, title, items, personal, minutes, screen_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(keyName, content.kind, name, content.ref || null, req.caption, content.title || null, content.items ? JSON.stringify(content.items) : null, +content.personal, req.minutes, req.screen_id, new Date().toISOString()).lastInsertRowid);
+        })();
+    } catch (err) {
+        if (name) dropFile(db, name);
+        throw err;
+    }
     if (old) dropFile(db, old.file);
     const r = db.prepare('SELECT * FROM live_shows WHERE id = ?').get(id);
     const all = screens.list(db).filter((s) => !s.expires_at || Date.parse(s.expires_at) > Date.now());
@@ -115,6 +126,7 @@ function put(db, keyName, req, content, buffer = null) {
 }
 
 async function picture(db, keyName, req, buffer) {
+    needAllowed(db, keyName); // before any work on the file
     if (!Buffer.isBuffer(buffer) || !buffer.length) throw bad('Send an image file.');
     if (buffer.length > BYTES_MAX) throw bad('The picture is larger than 15 MB.', 413, 'too_large');
     let out;
@@ -124,9 +136,12 @@ async function picture(db, keyName, req, buffer) {
 
 // A picture the hub already stores (the Assets page): no upload. Only what is public in the portfolio counts as not personal.
 async function asset(db, keyName, req, group, name) {
-    const { file: from, mime } = require('./assets').open(db, group, name);
-    if (!/^image\/(png|jpeg|webp|gif)$/.test(mime)) throw bad('Only a picture can be shown.');
-    return picture(db, keyName, { ...req, personal: !/^portfolio/.test(group) }, fs.readFileSync(from));
+    const assets = require('./assets');
+    const { file: from, mime } = assets.open(db, group, name);
+    if (!/^image\/(png|jpeg|webp)$/.test(mime)) throw bad('Only a PNG, JPEG or WebP picture can be shown.');
+    // A portfolio file the public site does not serve (unpublished, unused) is as private as anything else
+    const open = /^portfolio/.test(group) && assets.list(db).some((a) => a.group === group && a.name === name && a.access === 'public');
+    return picture(db, keyName, { ...req, personal: !open }, fs.readFileSync(from));
 }
 
 async function outfit(db, keyName, req, outfitId) {
@@ -176,4 +191,4 @@ function file(db, screen, id, now = Date.now()) {
     return p;
 }
 
-module.exports = { sweep, start, request, picture, asset, outfit, card, put, clear, list, forScreen, file, saw, isOn, living, MINUTES, MINUTES_MAX, WAIT_MS };
+module.exports = { needAllowed, sweep, start, request, picture, asset, outfit, card, put, clear, list, forScreen, file, saw, isOn, living, MINUTES, MINUTES_MAX, WAIT_MS };

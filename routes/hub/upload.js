@@ -35,6 +35,8 @@ router.put('/', (req, res) => {
     const action = screen ? 'picture' : model ? 'set_model' : photo ? 'set_photo' : 'upload_url';
     const def = registry.TOOLS.find((t) => t.domain === (tool === 'paper_files' ? 'papers' : tool) && t.actions[action]);
     if (!key || !def || !registry.visibleActions(conn, def, key).includes(action)) return fail(res, 403, 'not_allowed', 'The key that asked for this link may no longer upload.');
+    // Switches off since the link was made: refuse before the file is read
+    if (screen) { try { liveShows.needAllowed(conn, key.name); } catch (e) { return fail(res, e.status || 403, e.code || 'not_allowed', e.message); } }
     raw(req, res, async (err) => {
         const log = (ok, error) => {
             try { audit.recordKey(db.get(), key, 'mcp_call', { key: key.name, tool, action: screen ? 'picture' : photo ? 'set_photo' : 'upload', ok, ...(error ? { error } : {}) }, req.ip); } catch (e) { console.error('upload audit failed:', e.message); }

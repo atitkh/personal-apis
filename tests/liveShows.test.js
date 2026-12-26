@@ -125,6 +125,37 @@ test('the sweep removes what is over and stray files, with no screen open', asyn
     expect(conn().prepare('SELECT COUNT(*) AS n FROM live_shows').get().n).toBe(0);
 });
 
+test('a portfolio file the public site does not serve counts as personal', async () => {
+    allow(); desk();
+    const work = screens.create(conn(), { name: 'Work' });
+    const assets = require('../services/assets');
+    const atWork = () => shows.forScreen(conn(), screens.list(conn()).find((x) => x.id === work.id), false).length;
+    const real = assets.list;
+    const real2 = assets.open;
+    const file = path.join(DIR, 'leaf.png');
+    fs.writeFileSync(file, png);
+    assets.open = () => ({ file, mime: 'image/png' });
+    try {
+        for (const [access, shown] of [['hidden', 0], ['public', 1]]) {
+            assets.list = () => [{ group: 'portfolio', name: 'leaf.png', access }];
+            await shows.asset(conn(), 'fern-bot', shows.request(conn(), 'fern-bot', {}), 'portfolio', 'leaf.png');
+            expect(atWork()).toBe(shown);
+        }
+    } finally { assets.list = real; assets.open = real2; }
+});
+
+test('a screen removed before the file arrives: nothing is left behind and the old show stays', async () => {
+    allow();
+    const s = desk(); const other = screens.create(conn(), { name: 'Work', personal: true });
+    await show({ caption: 'kept' });
+    const before = files();
+    const req = shows.request(conn(), 'fern-bot', { screen: 'Work' });
+    screens.remove(conn(), other.id);
+    await expect(shows.picture(conn(), 'fern-bot', req, png2)).rejects.toMatchObject({ code: 'not_found' });
+    expect(files()).toEqual(before);
+    expect(shows.forScreen(conn(), screens.list(conn()).find((x) => x.id === s.id), false)[0].caption).toBe('kept');
+});
+
 test('not an image is refused and leaves nothing behind', async () => {
     allow();
     const before = files().length;
@@ -194,7 +225,7 @@ describe('over the wire', () => {
         await put(t).expect(401);
         const late = link();
         screens.setAgent(conn(), 'fern-bot', { may_show: false });
-        await put(late).expect(403);
+        expect((await put(late).expect(403)).body.error).toBe('not_allowed');
         allow();
         const gone = link();
         apiKeys.revoke(conn(), key.id);
