@@ -114,6 +114,17 @@ test('a stored picture is shown without an upload, personal unless it is the por
     }
 });
 
+test('the sweep removes what is over and stray files, with no screen open', async () => {
+    allow(); desk();
+    await show({ minutes: 1 });
+    fs.writeFileSync(path.join(DIR, 'shows', '0123456789abcdef.webp'), 'left over');
+    shows.sweep(conn());
+    expect(files()).toHaveLength(1);
+    shows.sweep(conn(), Date.now() + shows.WAIT_MS + 1000);
+    expect(files()).toEqual([]);
+    expect(conn().prepare('SELECT COUNT(*) AS n FROM live_shows').get().n).toBe(0);
+});
+
 test('not an image is refused and leaves nothing behind', async () => {
     allow();
     const before = files().length;

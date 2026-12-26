@@ -264,6 +264,7 @@ if (!config.isTest()) {
         require('./services/papersGit').start(() => db.get());
         require('./services/papersOverleafAuto').start(() => db.get());
         require('./services/publications').start(() => db.get());
+        require('./services/liveShows').start(() => db.get());
     } catch (err) {
         console.error('Hub database failed to open:', err);
     }

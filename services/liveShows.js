@@ -50,6 +50,19 @@ function living(db, now = Date.now()) {
     return out;
 }
 
+// Removes finished shows and any file no show points at, also when no screen is open to notice
+function sweep(db, now = Date.now()) {
+    living(db, now);
+    if (db.memory || !fs.existsSync(folder(db))) return;
+    for (const f of fs.readdirSync(folder(db))) dropFile(db, f);
+}
+const SWEEP_MS = 10 * 60 * 1000;
+function start(getDb) {
+    const run = () => { try { sweep(getDb()); } catch (e) { console.error('show cleanup failed:', e.message); } };
+    run();
+    setInterval(run, SWEEP_MS).unref();
+}
+
 // May this agent show things? Answers with why not, in words for the agent.
 function needAllowed(db, keyName) {
     const a = screens.agentsFor(db, [keyName]).get(keyName);
@@ -163,4 +176,4 @@ function file(db, screen, id, now = Date.now()) {
     return p;
 }
 
-module.exports = { request, picture, asset, outfit, card, put, clear, list, forScreen, file, saw, isOn, living, MINUTES, MINUTES_MAX, WAIT_MS };
+module.exports = { sweep, start, request, picture, asset, outfit, card, put, clear, list, forScreen, file, saw, isOn, living, MINUTES, MINUTES_MAX, WAIT_MS };
