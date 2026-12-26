@@ -18,15 +18,20 @@ module.exports = {
     actions: {
         list: { scope: 'screens:read', describe: 'list: the screens, whether each is on right now and whether it shows personal things' },
         outfit: { scope: 'screens:show', audit: true, describe: 'outfit: show one of his outfits (outfit_id from the wardrobe tool); it counts as personal' },
+        asset: { scope: 'screens:show', audit: true, describe: 'asset: show a picture the hub already stores, without uploading (group = portfolio, wardrobe or vehicle-photos; file = its stored name, the last part of its address)' },
         picture: { scope: 'screens:show', audit: true, describe: 'picture: get a one-time link to upload a PNG, JPEG or WebP to show (15 MB at most); it is shown when the file arrives' },
         clear: { scope: 'screens:show', audit: true, describe: 'clear: take down what you showed (only your own)' },
     },
     input(z, actions) {
         const shape = {};
-        if (actions.some((a) => a === 'outfit' || a === 'picture')) {
+        if (actions.some((a) => ['outfit', 'asset', 'picture'].includes(a))) {
             shape.caption = z.string().max(120).optional().describe('one short line under it');
             shape.minutes = z.number().int().min(1).max(shows.MINUTES_MAX).optional().describe(`how long, counted from when a screen has it (default ${shows.MINUTES})`);
             shape.screen = z.string().max(60).optional().describe('a screen name from list; leave out for all of them');
+        }
+        if (actions.includes('asset')) {
+            shape.group = z.enum(['portfolio', 'portfolio-img', 'wardrobe', 'vehicle-photos']).optional().describe('asset: where the picture is kept');
+            shape.file = z.string().max(200).optional().describe('asset: its stored file name');
         }
         if (actions.includes('outfit')) shape.outfit_id = z.number().int().positive().optional().describe('outfit: the outfit');
         if (actions.includes('picture')) shape.personal = z.boolean().optional().describe('picture: false only when it holds nothing personal; otherwise it only reaches screens that allow personal things (default true)');
@@ -38,6 +43,10 @@ module.exports = {
         if (action === 'outfit') {
             if (!args.outfit_id) throw new ToolError('bad_request', 'outfit needs outfit_id (see the wardrobe tool).');
             return tidy(() => shows.outfit(db, key.name, shows.request(db, key.name, args), args.outfit_id));
+        }
+        if (action === 'asset') {
+            if (!args.group || !args.file) throw new ToolError('bad_request', 'asset needs group and file.');
+            return tidy(() => shows.asset(db, key.name, shows.request(db, key.name, args), args.group, args.file));
         }
         const req = await tidy(() => shows.request(db, key.name, args));
         const l = uploadLinks.issueShow(key, req);

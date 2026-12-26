@@ -99,6 +99,18 @@ test('an outfit is drawn by the hub and is personal', async () => {
     expect(shows.forScreen(conn(), list.find((x) => x.id === work.id), false)).toEqual([]);
 });
 
+test('a stored picture is shown without an upload, personal unless it is the portfolio\'s', async () => {
+    allow();
+    const work = screens.create(conn(), { name: 'Work' }); desk();
+    const coat = wardrobe.createItem(conn(), { name: 'Fern hat' }, 'seed');
+    const { name } = await require('../services/wardrobePhotos').store(conn(), coat.id, png, 'seed');
+    await shows.asset(conn(), 'fern-bot', shows.request(conn(), 'fern-bot', { personal: false }), 'wardrobe', name);
+    expect(shows.forScreen(conn(), screens.list(conn()).find((x) => x.id === work.id), false)).toEqual([]);
+    for (const [g, n] of [['wardrobe', '../../hub.db'], ['wardrobe', 'none.webp'], ['nothing', name]]) {
+        await expect(shows.asset(conn(), 'fern-bot', shows.request(conn(), 'fern-bot', {}), g, n)).rejects.toMatchObject({ code: 'not_found' });
+    }
+});
+
 test('not an image is refused and leaves nothing behind', async () => {
     allow();
     const before = files().length;
@@ -148,7 +160,7 @@ describe('over the wire', () => {
         const def = registry.TOOLS.find((t) => t.domain === 'screens');
         const actions = (scopes) => registry.visibleActions(conn(), def, { scopes });
         expect(actions(['screens:read'])).toEqual(['list']);
-        expect(actions(['screens:read', 'screens:show'])).toEqual(['list', 'outfit', 'picture', 'clear']);
+        expect(actions(['screens:read', 'screens:show'])).toEqual(['list', 'outfit', 'asset', 'picture', 'clear']);
         expect(actions(['screens:show', 'wardrobe:read'])).toEqual([]);
     });
 });

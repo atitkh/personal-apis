@@ -105,6 +105,13 @@ async function picture(db, keyName, req, buffer) {
     return put(db, keyName, req, { kind: 'picture', personal: req.personal }, out);
 }
 
+// A picture the hub already stores (the Assets page): no upload. Only what is public in the portfolio counts as not personal.
+async function asset(db, keyName, req, group, name) {
+    const { file: from, mime } = require('./assets').open(db, group, name);
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(mime)) throw bad('Only a picture can be shown.');
+    return picture(db, keyName, { ...req, personal: !/^portfolio/.test(group) }, fs.readFileSync(from));
+}
+
 async function outfit(db, keyName, req, outfitId) {
     const o = require('./wardrobe').getOutfit(db, outfitId);
     const { buffer } = await require('./wardrobeCollage').render(db, o.id, { width: 900 });
@@ -144,4 +151,4 @@ function file(db, screen, id, now = Date.now()) {
     return p;
 }
 
-module.exports = { request, picture, outfit, put, clear, list, forScreen, file, saw, isOn, living, MINUTES, MINUTES_MAX, WAIT_MS };
+module.exports = { request, picture, asset, outfit, put, clear, list, forScreen, file, saw, isOn, living, MINUTES, MINUTES_MAX, WAIT_MS };
