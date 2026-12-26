@@ -189,7 +189,7 @@ function peek(db, screen, now = Date.now()) {
     if (!kept || kept.stamp !== stamp || now - kept.at > CACHE_MS || now < kept.at) { kept = { stamp, at: now, data: build(db, screen, now) }; cache.set(kind, kept); }
     return kept;
 }
-const present = (kept, screen, now = Date.now()) => ({ ...kept.data, now, screen: { name: screen.name } });
+const present = (kept, screen, now = Date.now()) => ({ ...kept.data, now, screen: { name: screen.name, approve: screen.approve, pin: screen.pin, locked: screen.locked } });
 const current = (db, screen, now = Date.now()) => present(peek(db, screen, now), screen, now);
 
 module.exports = { build, current, peek, present, WINDOW_MS, WORKING_MS, FRESH_MS, PERSONAL };

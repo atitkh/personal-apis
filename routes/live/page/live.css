@@ -29,6 +29,22 @@ h1 { font-size: 44px; line-height: 1.05; letter-spacing: -.036em; font-weight: 6
 .note small { display: block; opacity: .62; font-size: 15px; margin-bottom: 4px; }
 .note p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .ask .note { font-size: 23px; } .ask .note small { font-size: 17px; }
+
+/* A waiting task, on a screen that may approve */
+.taps { cursor: pointer; } body.idle .taps { cursor: none; }
+.hint { align-self: flex-start; flex: none; margin-top: 22px; background: #15130e; color: #ffd34f; border-radius: 99px; padding: 15px 24px; font-size: 20px; font-weight: 550; }
+.sheet { --move: .55s cubic-bezier(.3, .8, .2, 1); z-index: 3; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; } button:active { scale: .97; }
+button:focus-visible { outline: 3px solid #15130e; outline-offset: 3px; }
+.plain { padding: 12px 18px; margin: -12px -18px; }
+.brief { flex: 1; min-height: 0; overflow-y: auto; margin-top: 24px; font-size: 24px; line-height: 1.5; color: #15130ed9; max-width: 1050px; overflow-wrap: anywhere; user-select: text; } .brief.more { -webkit-mask: linear-gradient(#000 calc(100% - 90px), #0003); mask: linear-gradient(#000 calc(100% - 90px), #0003); } .brief p + p { margin-top: 12px; } .brief .why { font-weight: 600; color: #15130e; }
+.buttons { display: flex; gap: 14px; margin-top: 20px; flex: none; align-items: center; } .sheet > .say + .buttons { margin-top: auto; }
+.buttons button { height: 84px; border-radius: 26px; font-size: 25px; font-weight: 600; letter-spacing: -.02em; flex: 1; } .buttons .yes { background: #15130e; color: #ffd34f; flex: 1.7; } .buttons .no { background: #15130e1f; } .hint-text { flex: 1.7; font-size: 20px; line-height: 1.35; }
+.say { margin-top: 16px; font-size: 21px; line-height: 1.4; font-weight: 550; flex: none; }
+.ask-pin { flex: 1; display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: space-between; gap: 40px 70px; } .ask-pin > :first-child { flex: 1 1 380px; } .ask-pin h1 { margin: 0; }
+.pins { display: flex; gap: 16px; margin: 26px 0 20px; } .pins i { width: 20px; height: 20px; border-radius: 50%; border: 3px solid #15130e; } .pins .on { background: #15130e; }
+.pad { display: grid; grid-template-columns: repeat(3, 112px); gap: 14px; } .pad button { height: 84px; border-radius: 26px; background: #15130e14; font-size: 34px; font-weight: 550; }
+.tick-big { width: 92px; height: 92px; border-radius: 50%; background: #15130e; display: grid; place-content: center; flex: none; } .tick-big::before { content: ''; width: 34px; height: 17px; border: solid #ffd34f; border-width: 0 0 6px 6px; border-radius: 3px; transform: translate(1px, -5px) rotate(-45deg); }
 .small .note, .small .where { display: none; }
 
 .clock .time { position: absolute; left: 28px; top: 24px; font-weight: 600; line-height: 1; letter-spacing: -.055em; font-variant-numeric: tabular-nums; white-space: nowrap; transition: font-size var(--move), left var(--move), top var(--move), translate var(--move); }

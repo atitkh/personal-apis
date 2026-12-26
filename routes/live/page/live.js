@@ -56,6 +56,85 @@
     heading(t, title, small ? 30 : w > 560 ? 62 : 46, small ? h - 130 : h - 250);
   }
 
+  /* ---------- approving, on a screen that may ---------- */
+  // sheet: the waiting task that is open over the screen. step: load, read, pin, send, done, or gone with a sentence.
+  let sheet = null, quiet = 0;
+  const later = new Set(); // "Not now", until the task changes
+  const mark = (n) => `${n.id}:${n.at}`;
+  const call = async (path, body) => {
+    const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'X-Live-Token': token, ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(15000) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(d.error || 'The hub does not answer. Try again.'), d);
+    return d;
+  };
+  const step = (s, change) => { if (sheet !== s) return; Object.assign(s, change); draw(); };
+  const close = (s) => { if (sheet === s) { sheet = null; draw(); } };
+  // A task left open goes away by itself
+  function touched() { clearTimeout(quiet); const s = sheet; quiet = setTimeout(() => { if (s && s.step !== 'send') close(s); }, 3 * 60000); }
+  async function openTask(n, notice = '') {
+    const yellow = tiles.get('ask');
+    const s = sheet = { need: n, step: 'load', pin: '', notice, from: yellow && !yellow.classList.contains('hid') && yellow.box };
+    touched(); draw();
+    try { const t = await call(`task/${n.id}`); step(s, { task: t, step: 'read' }); } catch (e) { step(s, { step: 'gone', notice: e.message }); }
+  }
+  async function send(s) {
+    if (s.step === 'send') return;
+    const pin = s.pin;
+    step(s, { step: 'send', notice: '' });
+    try {
+      await call(`task/${s.task.id}/approve`, { rev: s.task.rev, ...(pin && { pin }) });
+      step(s, { step: 'done', pin: '' });
+      setTimeout(() => close(s), 3500);
+    } catch (e) {
+      if (sheet !== s) return;
+      if (e.code === 'changed') openTask(s.need, 'It was changed just now. This is the new text.');
+      else if (e.code === 'wrong_pin') step(s, { step: 'pin', pin: '', notice: `That is not the PIN. ${many(e.left, 'try', 'tries')} left.` });
+      else if (e.code) step(s, { step: 'gone', pin: '', notice: e.message });
+      else step(s, { step: data.screen.pin ? 'pin' : 'read', pin: '', notice: 'The hub does not answer. Try again.' });
+    }
+  }
+  function digit(s, d) {
+    if (s.step !== 'pin') return;
+    touched();
+    step(s, { pin: d === '<' ? s.pin.slice(0, -1) : (s.pin + d).slice(0, 4), notice: '' });
+    if (s.pin.length === 4 && d !== '<') send(s);
+  }
+  const button = (cls, text, act) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', (e) => { e.stopPropagation(); act(); }); return b; };
+  function drawSheet(s, box) {
+    const t = tile('sheet', 'ask sheet');
+    if (t.classList.contains('hid') && s.from) { place(t, ...s.from); t.getBoundingClientRect(); } // it grows out of the yellow tile
+    place(t, ...box);
+    const task = s.task || {}, title = task.title || s.need.title;
+    const small = t.w < 700;
+    fill(t, [s.step, title, task.rev, s.notice, s.pin.length, data.screen.locked, small].join('|'), () => {
+      const notice = s.notice && el('div', 'say', s.notice);
+      const back = (text) => button('plain', text, () => close(s));
+      if (s.step === 'done') return [el('div', 'tick-big'), el('h1', '', 'Approved'), el('div', 'where', title), el('div', 'note', el('p', '', `${task.by && task.by !== 'You' ? task.by : 'An agent'} can start.`))];
+      if (s.step === 'gone') return [el('div', 'name', el('span', '', 'Not approved'), el('span')), el('h1', '', title), notice, el('div', 'buttons', button('no', 'Close', () => close(s)))];
+      if (s.step === 'load') return [el('div', 'name', el('span', '', 'Waiting for you'), back('Close')), el('h1', '', title)];
+      if (s.step === 'pin' || (s.step === 'send' && data.screen.pin)) {
+        const dots = el('div', 'pins', ...[0, 1, 2, 3].map((i) => el('i', i < s.pin.length || s.step === 'send' ? 'on' : '')));
+        const pad = el('div', 'pad', ...['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '<'].map((d) => { if (!d) return el('span'); const b = button('', d === '<' ? '⌫' : d, () => digit(s, d)); if (d === '<') b.setAttribute('aria-label', 'Delete'); return b; }));
+        return [el('div', 'name', el('span', '', 'Approve'), button('plain', 'Back', () => step(s, { step: 'read', pin: '', notice: '' }))), el('div', 'ask-pin', el('div', '', el('h1', '', title), dots, notice || el('div', 'where', 'The PIN of this screen')), pad)];
+      }
+      const blocked = task.kind === 'blocked';
+      const text = el('div', 'brief', ...(blocked && task.reason ? [el('p', 'why', task.reason)] : []), ...(task.brief || (blocked ? '' : 'No more text than the title.')).split(/\n+/).filter(Boolean).map((p) => el('p', '', p)));
+      const act = blocked ? [button('no', 'Close', () => close(s)), el('span', 'hint-text', 'It needs an answer: Agent tasks in the hub.')]
+        : [button('no', 'Not now', () => { later.add(mark(s.need)); close(s); }), data.screen.locked ? el('span', 'hint-text', 'Approving is locked on this screen. Unlock it in Settings, Live screens.') : button('yes', s.step === 'send' ? 'Approving' : 'Approve', () => { touched(); if (data.screen.pin) step(s, { step: 'pin', notice: '' }); else send(s); })];
+      return [el('div', 'name', el('span', '', blocked ? `${task.by || 'An agent'} is stuck` : `${task.by === 'You' ? 'You wrote this' : `${task.by || 'An agent'} wants to start this`}`), back('Close')), el('h1', '', title),
+        el('div', 'where', [task.project, task.machine && `on ${task.machine}`, `task #${task.id}`].filter(Boolean).join(', ')), notice, text, el('div', 'buttons', ...act)].filter(Boolean);
+    });
+    // A fade says that there is more text below
+    const brief = t.querySelector('.brief');
+    if (brief) { const more = () => brief.classList.toggle('more', brief.scrollHeight - brief.scrollTop - brief.clientHeight > 12); brief.onscroll = () => { more(); touched(); }; setTimeout(more, 650); }
+    if (s.step === 'done') heading(t, 'Approved', 74, 90);
+    else heading(t, title, small ? 40 : 58, s.step === 'pin' ? 180 : Math.min(190, t.h * 0.3));
+  }
+  addEventListener('keydown', (e) => {
+    if (!sheet) return;
+    if (/^\d$/.test(e.key)) digit(sheet, e.key); else if (e.key === 'Backspace') digit(sheet, '<'); else if (e.key === 'Escape' && sheet.step !== 'send') close(sheet);
+  });
+
   /* ---------- timeline ---------- */
   let river = null, seenPoint = 0;
   function timeline(x, y, w, h, rest, gone) {
@@ -130,6 +209,8 @@
     else parts.push(d.done ? `${many(d.done, 'task')} done today` : `${many(d.changes, 'change')} today`);
     if (waits) parts.push(el('br'), el('b', '', `${waits} waiting for you`));
     t.sum.replaceChildren(...parts);
+    t.classList.toggle('taps', Boolean(waits && data.screen.approve));
+    t.onclick = waits && data.screen.approve ? () => openTask(data.needs[0]) : null;
   }
   let seenRow = 0;
   function list(events, x, y, w, h, colour) {
@@ -164,27 +245,34 @@
     if (!data) return;
     for (const t of tiles.values()) t.seen = false;
     const tall = H > W, inner = W - PAD * 2;
-    const ask = data.needs.find((n) => n.fresh && now() - n.at < HOUR / 2);
+    const may = data.screen.approve;
+    const over = sheet && sheet.step !== 'done'; // the open task covers everything
+    const ask = sheet ? sheet.need : data.needs.find((n) => n.fresh && now() - n.at < HOUR / 2 && !later.has(mark(n)));
     const work = data.working.slice(0, 6), n = work.length;
     const rest = !n && !ask;
-    const quiet = rest && !(data.day.last && now() - data.day.last < QUIET_MS);
+    const still = rest && !(data.day.last && now() - data.day.last < QUIET_MS);
     const lanes = (rest ? data.day.lanes : data.lanes).length;
     const lineH = Math.min(H * (rest ? 0.26 : 0.38), 56 + Math.max(lanes, 2) * (rest ? 54 : 76));
     const top = H - PAD * 2 - GAP - lineH;
     // Alone on the screen for hours, the clock wanders a little so that it does not burn in
     const step = Math.floor(Date.now() / 300000);
-    if (quiet) clock(PAD + [0, 24, 0, -24][step % 4], PAD + [-16, 0, 16, 0][step % 4], inner, H - PAD * 2, true, true);
+    if (still) clock(PAD + [0, 24, 0, -24][step % 4], PAD + [-16, 0, 16, 0][step % 4], inner, H - PAD * 2, true, true);
     else if (rest) clock(PAD, PAD, inner, top, true);
     else if (ask) {
       const waits = (a) => ask.by === a.name && (!a.task || a.task.id === ask.id);
       const box = tall ? [PAD, PAD, inner, n ? top * 0.58 : top - 190] : [PAD, PAD, n ? inner * 0.65 : inner - 390, top];
+      if (sheet && !over) drawSheet(sheet, box); // approved: back to the size of the yellow tile
       const t = tile('ask', 'ask');
       place(t, ...box);
+      if (sheet) t.classList.add('hid');
+      t.classList.toggle('taps', Boolean(may));
+      t.onclick = may ? () => { openTask(ask); } : null;
+      t.box = box;
       const title = ask.title || 'A task needs you';
       const from = [ask.by, ask.project && `for ${ask.project}`].filter(Boolean).join(', ');
-      const text = ask.kind === 'blocked' ? ask.note || 'It is blocked. Look in Agent tasks' : 'Approve it in Agent tasks';
+      const text = ask.kind === 'blocked' ? ask.note || (may ? '' : 'It is blocked. Look in Agent tasks') : may ? '' : 'Approve it in Agent tasks';
       const more = data.needs.filter((x) => x.fresh).length - 1;
-      fill(t, [title, from, text, more, minutes(now() - ask.at)].join('|'), () => [el('div', 'name', el('span', '', `Waiting for you${more > 0 ? `, and ${more} more` : ''}`), el('span', '', minutes(now() - ask.at))), el('h1', '', title), el('div', 'note', el('small', '', from), el('p', '', text))]);
+      fill(t, [title, from, text, more, may, minutes(now() - ask.at)].join('|'), () => [el('div', 'name', el('span', '', `Waiting for you${more > 0 ? `, and ${more} more` : ''}`), el('span', '', minutes(now() - ask.at))), el('h1', '', title), el('div', 'note', el('small', '', from), text && el('p', '', text)), may && el('div', 'hint', ask.kind === 'blocked' ? 'Tap to read it' : 'Tap to read and approve')].filter(Boolean));
       heading(t, title, 74, box[3] - 220);
       const side = tall ? [PAD, PAD + box[3] + GAP, inner, top - box[3] - GAP] : [PAD + box[2] + GAP, PAD, inner - box[2] - GAP, top];
       if (n) split(n, ...side).forEach((b, i) => agent(work[i], ...b, true, waits(work[i])));
@@ -201,7 +289,8 @@
       clock(PAD + inner - side, PAD, side, head, false);
       list(data.feed, PAD + inner - side, PAD + head + GAP, side, top - head - GAP);
     }
-    timeline(PAD, quiet ? H + GAP : PAD + top + GAP, inner, lineH, rest, quiet);
+    if (over) drawSheet(sheet, [PAD, PAD, inner, H - PAD * 2]);
+    timeline(PAD, still ? H + GAP : PAD + top + GAP, inner, lineH, rest, still);
     for (const [id, t] of tiles) if (!t.seen) { t.classList.add('hid'); if (id.startsWith('a:') && !data.lanes.some((l) => `a:${l.key}` === id)) { tiles.delete(id); setTimeout(() => t.remove(), 600); } }
   }
 
@@ -219,12 +308,17 @@
   /* ---------- asking ---------- */
   function say(title, text, lost) { message.hidden = false; message.className = lost ? 'lost' : ''; message.replaceChildren(...(lost ? [title] : [el('b', '', title), text])); }
   // An ended link never works again, so there is nothing more to ask
-  function ended() { stopped = true; data = null; river = null; tiles.clear(); stage.replaceChildren(); say('This link has ended', 'Make a new one in the hub: Settings, Live screens.'); }
+  function ended() { stopped = true; data = null; sheet = null; river = null; tiles.clear(); stage.replaceChildren(); say('This link has ended', 'Make a new one in the hub: Settings, Live screens.'); }
   function take(d) {
     data = d;
     // The hub has a newer page. Once per version, so that a stubborn cache cannot make it reload for ever
     if (data.version !== version && sessionStorage.getItem('loaded') !== data.version) { sessionStorage.setItem('loaded', data.version); stopped = true; location.reload(); return; }
-    skew = data.now - Date.now(); failed = 0; message.hidden = true; draw();
+    skew = data.now - Date.now(); failed = 0; message.hidden = true;
+    if (sheet && ['read', 'pin'].includes(sheet.step)) {
+      const n = data.needs.find((x) => x.id === sheet.need.id);
+      if (!n || !data.screen.approve) sheet = null; else if (n.at !== sheet.need.at) { openTask(n, 'It was changed just now. This is the new text.'); return; }
+    }
+    draw();
   }
 
   // The hub sends what is new over one open connection. True when it worked for a while: then losing it is ordinary, and it connects again.
