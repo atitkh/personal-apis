@@ -31,10 +31,11 @@ h1 { font-size: 44px; line-height: 1.05; letter-spacing: -.036em; font-weight: 6
 .ask .note { font-size: 23px; } .ask .note small { font-size: 17px; }
 .small .note, .small .where { display: none; }
 
-.clock .time { position: absolute; left: 28px; top: 24px; font-weight: 600; line-height: 1; letter-spacing: -.055em; font-variant-numeric: tabular-nums; white-space: nowrap; transition: font-size var(--move); }
-.clock .sum { position: absolute; left: 30px; right: 20px; bottom: 24px; color: #a3a3a9; font-size: 17px; line-height: 1.4; }
+.clock .time { position: absolute; left: 28px; top: 24px; font-weight: 600; line-height: 1; letter-spacing: -.055em; font-variant-numeric: tabular-nums; white-space: nowrap; transition: font-size var(--move), left var(--move), top var(--move), translate var(--move); }
+.clock .sum { position: absolute; left: 30px; width: max-content; max-width: calc(100% - 50px); bottom: 24px; transition: left var(--move), bottom var(--move), translate var(--move); color: #a3a3a9; font-size: 17px; line-height: 1.4; }
 .clock .sum b { color: #ffd34f; font-weight: 550; }
 .clock.rest { background: transparent; } .clock.rest .sum { font-size: 26px; left: 42px; }
+.clock.quiet .time { left: 50%; top: 44%; translate: -50% -50%; } .clock.quiet .sum { left: 50%; bottom: 20%; translate: -50% 0; text-align: center; }
 
 .feed { padding: 14px 26px; justify-content: center; }
 .row { display: flex; gap: 13px; align-items: center; padding: 10px 0; font-size: 18.5px; border-top: 1px solid #ffffff12; white-space: nowrap; }
@@ -47,7 +48,7 @@ h1 { font-size: 44px; line-height: 1.05; letter-spacing: -.036em; font-weight: 6
 .dot { width: 13px; height: 13px; border-radius: 50%; flex: none; border: 2.5px solid var(--c); display: inline-block; } .dot.full { background: var(--c); }
 
 .time-line { padding: 0; background: #151517; color: #f1f0ec; }
-.time-line.rest { background: #111113; }
+.time-line.rest { background: #111113; } .time-line.gone { opacity: 0; }
 .river { position: absolute; inset: 0; transition: transform 1s linear; }
 .tick { position: absolute; top: 0; bottom: 0; width: 1px; background: #ffffff0d; font-size: 14px; color: #7b7b84; font-variant-numeric: tabular-nums; }
 .tick span { position: absolute; top: 13px; left: 9px; }

@@ -1,10 +1,11 @@
 // The live screen. It asks /live/data every few seconds and moves the same tiles between a few layouts:
 //   needs you  a fresh task waits for the admin: yellow over most of the screen, the agents small beside it
 //   working    the agents share the space; beside them the clock and the last things read and changed
-//   resting    nobody works: a large clock and what the day looked like
+//   resting    nobody works: a large clock and what the day looked like; after QUIET_MS without anything only the clock is left
 (() => {
   'use strict';
   const POLL_MS = 4000;
+  const QUIET_MS = 30 * 60000;
   const PAD = 20, GAP = 14, HOUR = 3600000;
   const token = location.hash.slice(1);
   const stage = document.getElementById('stage');
@@ -56,10 +57,11 @@
 
   /* ---------- timeline ---------- */
   let river = null, seenPoint = 0;
-  function timeline(x, y, w, h, rest) {
+  function timeline(x, y, w, h, rest, gone) {
     const t = tile('time', 'time-line');
     place(t, x, y, w, h);
     t.classList.toggle('rest', rest);
+    t.classList.toggle('gone', gone);
     const at = now();
     const from = rest ? data.day.start : at - HOUR;
     const nowX = Math.round(w - (w < 700 ? 40 : rest ? 60 : 158));
@@ -113,10 +115,11 @@
   }, 1000);
 
   /* ---------- clock and list ---------- */
-  function clock(x, y, w, h, rest) {
+  function clock(x, y, w, h, rest, quiet = false) {
     const t = tile('clock', 'clock dark');
     place(t, x, y, w, h);
     t.classList.toggle('rest', rest);
+    t.classList.toggle('quiet', quiet);
     if (!t.time) { t.time = el('div', 'time'); t.sum = el('div', 'sum'); t.append(t.time, t.sum); }
     t.time.textContent = clockText(now());
     t.time.style.fontSize = `${Math.min(rest ? 300 : 118, (w - 70) / 2.6, rest ? h * 0.62 : h * 0.5)}px`;
@@ -159,10 +162,14 @@
     const ask = data.needs.find((n) => n.fresh && now() - n.at < HOUR / 2);
     const work = data.working.slice(0, 6), n = work.length;
     const rest = !n && !ask;
+    const quiet = rest && !(data.day.last && now() - data.day.last < QUIET_MS);
     const lanes = (rest ? data.day.lanes : data.lanes).length;
     const lineH = Math.min(H * (rest ? 0.26 : 0.38), 56 + Math.max(lanes, 2) * (rest ? 54 : 76));
     const top = H - PAD * 2 - GAP - lineH;
-    if (rest) clock(PAD, PAD, inner, top, true);
+    // Alone on the screen for hours, the clock wanders a little so that it does not burn in
+    const step = Math.floor(Date.now() / 300000);
+    if (quiet) clock(PAD + [0, 24, 0, -24][step % 4], PAD + [-16, 0, 16, 0][step % 4], inner, H - PAD * 2, true, true);
+    else if (rest) clock(PAD, PAD, inner, top, true);
     else if (ask) {
       const waits = (a) => ask.by === a.name && (!a.task || a.task.id === ask.id);
       const box = tall ? [PAD, PAD, inner, n ? top * 0.58 : top - 190] : [PAD, PAD, n ? inner * 0.65 : inner - 390, top];
@@ -189,7 +196,7 @@
       clock(PAD + inner - side, PAD, side, head, false);
       list(data.feed, PAD + inner - side, PAD + head + GAP, side, top - head - GAP);
     }
-    timeline(PAD, PAD + top + GAP, inner, lineH, rest);
+    timeline(PAD, quiet ? H + GAP : PAD + top + GAP, inner, lineH, rest, quiet);
     for (const [id, t] of tiles) if (!t.seen) { t.classList.add('hid'); if (id.startsWith('a:') && !data.lanes.some((l) => `a:${l.key}` === id)) { tiles.delete(id); setTimeout(() => t.remove(), 600); } }
   }
 
