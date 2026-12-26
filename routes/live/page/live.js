@@ -83,7 +83,7 @@
     const yellow = tiles.get('ask');
     const s = sheet = { need: n, step: 'load', pin: '', notice, from: yellow && !yellow.classList.contains('hid') && yellow.box };
     touched(); draw();
-    try { const t = await call(`task/${n.id}`); step(s, { task: t, step: 'read' }); } catch (e) { step(s, { step: 'gone', notice: e.message }); }
+    try { const t = await call(`task/${n.id}`); step(s, { task: t, need: { ...s.need, at: t.at, title: t.title }, step: 'read' }); } catch (e) { step(s, { step: 'gone', notice: e.message }); }
   }
   async function send(s) {
     if (s.step === 'send') return;
@@ -127,6 +127,8 @@
       }
       const blocked = task.kind === 'blocked';
       const text = el('div', 'brief', ...(blocked && task.reason ? [el('p', 'why', task.reason)] : []), ...(task.brief || (blocked ? '' : 'No more text than the title.')).split(/\n+/).filter(Boolean).map((p) => el('p', '', p)));
+      const h = task.handoff;
+      if (h) text.append(el('p', 'why', `${h.by} worked on this before and left a note for the next agent:`), ...[['done', 'Done'], ['left', 'Still to do'], ['watch', 'Watch out'], ['branch', 'Branch']].filter(([k]) => h[k]).map(([k, label]) => el('p', '', `${label}: ${h[k]}`)));
       const act = blocked ? [button('no', 'Close', () => close(s)), el('span', 'hint-text', 'It needs an answer: Agent tasks in the hub.')]
         : [button('no', 'Not now', () => { later.add(mark(s.need)); close(s); }), data.screen.locked ? el('span', 'hint-text', 'Approving is locked on this screen. Unlock it in Settings, Live screens.') : button('yes', s.step === 'send' ? 'Approving' : 'Approve', () => { touched(); if (data.screen.pin) step(s, { step: 'pin', notice: '' }); else send(s); })];
       return [el('div', 'name', el('span', '', blocked ? `${task.by || 'An agent'} is stuck` : `${task.by === 'You' ? 'You wrote this' : `${task.by || 'An agent'} wants to start this`}`), back('Close')), el('h1', '', title),
@@ -322,9 +324,11 @@
     // The hub has a newer page. Once per version, so that a stubborn cache cannot make it reload for ever
     if (data.version !== version && sessionStorage.getItem('loaded') !== data.version) { sessionStorage.setItem('loaded', data.version); stopped = true; location.reload(); return; }
     skew = data.now - Date.now(); failed = 0; message.hidden = true;
-    if (sheet && ['read', 'pin'].includes(sheet.step)) {
+    if (sheet && ['load', 'read', 'pin'].includes(sheet.step)) {
       const n = data.needs.find((x) => x.id === sheet.need.id);
-      if (!n || !data.screen.approve) sheet = null; else if (n.at !== sheet.need.at) { openTask(n, 'It was changed just now. This is the new text.'); return; }
+      if (!n || !data.screen.approve) sheet = null;
+      else if (sheet.step === 'pin' && (!data.screen.pin || data.screen.locked)) Object.assign(sheet, { step: 'read', pin: '', notice: '' });
+      else if (sheet.step !== 'load' && n.at > sheet.need.at) { openTask(n, 'It was changed just now. This is the new text.'); return; }
     }
     draw();
   }

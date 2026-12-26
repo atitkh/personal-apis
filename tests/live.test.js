@@ -261,6 +261,23 @@ describe('approving from a screen', () => {
         for (const body of [{ rev }, {}, { rev: null }]) expect((await post(s, id, body).expect(409)).body.code).toBe('changed');
         expect(status(id)).toBe('proposed');
     });
+    test('the note of an earlier agent is shown, and is part of what is approved', async () => {
+        const s = desk(); const id = wait();
+        expect((await get(s, id)).body.handoff).toBeNull();
+        const bare = (await get(s, id)).body.rev;
+        conn().prepare('INSERT INTO agent_task_log (task_id, at, actor, status, text) VALUES (?, ?, ?, ?, ?)').run(id, iso(1), 'moss-bot', 'open', 'Handoff\nDone: the small ones\nWatch out: burn the big ones');
+        const t = (await get(s, id)).body;
+        expect(t.handoff).toMatchObject({ by: 'Moss bot', done: 'the small ones', watch: 'burn the big ones' });
+        expect((await post(s, id, { rev: bare }).expect(409)).body.code).toBe('changed');
+        await post(s, id, { rev: t.rev }).expect(200);
+    });
+    test('switching titles off takes approving away, also when they come back', () => {
+        const s = desk();
+        expect(screens.update(conn(), s.id, { titles: false, approve: true }).approve).toBe(false);
+        expect(screens.update(conn(), s.id, { titles: true }).approve).toBe(false);
+        const bare = desk({ titles: false });
+        expect(screens.update(conn(), bare.id, { titles: true }).approve).toBe(false);
+    });
     test('only waiting tasks can be read, and a blocked one not approved', async () => {
         const s = desk();
         const blocked = task('Which', 'blocked', 'fern-bot', 5, 'Which fern?');

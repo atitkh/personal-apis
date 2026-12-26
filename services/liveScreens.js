@@ -38,14 +38,14 @@ function pinHash(v) {
 }
 // Tries a PIN. A wrong one counts, a right one starts the count again; once locked, no PIN is right.
 function tryPin(db, id, pin) {
+    // Counted before it is looked at, in one step with the limit, so that tries sent at the same time all count
+    const counted = db.prepare('UPDATE live_screens SET pin_fails = pin_fails + 1 WHERE id = ? AND pin_fails < ?').run(id, PIN_TRIES).changes;
     const r = need(db, id);
-    if (r.pin_fails >= PIN_TRIES) return { ok: false, left: 0 };
-    // Counted before it is looked at, so that tries sent at the same time all count
-    db.prepare('UPDATE live_screens SET pin_fails = pin_fails + 1 WHERE id = ?').run(r.id);
+    if (!counted) return { ok: false, left: 0 };
     const [salt, want] = String(r.pin_hash || '').split(':');
     const ok = Boolean(want) && typeof pin === 'string' && /^\d{4}$/.test(pin) && crypto.timingSafeEqual(scrypt(pin, salt), Buffer.from(want, 'hex'));
     if (ok) db.prepare('UPDATE live_screens SET pin_fails = 0 WHERE id = ?').run(r.id);
-    return { ok, left: ok ? PIN_TRIES : Math.max(0, PIN_TRIES - r.pin_fails - 1) };
+    return { ok, left: ok ? PIN_TRIES : Math.max(0, PIN_TRIES - r.pin_fails) };
 }
 
 const list = (db) => db.prepare('SELECT * FROM live_screens ORDER BY id').all().map(shape);
@@ -63,6 +63,7 @@ function create(db, input = {}) {
     const on = { titles: true, notes: true, personal: false, approve: false };
     const pin = pinHash(input.pin === undefined ? null : input.pin);
     for (const k of Object.keys(FLAGS)) if (input[k] !== undefined) on[k] = flag(input[k], k) === 1;
+    if (!on.titles) on.approve = false;
     if (db.prepare('SELECT COUNT(*) AS n FROM live_screens').get().n >= SCREENS_MAX) throw new HubError(409, 'too_many', `There are ${SCREENS_MAX} screens already. Switch one off first.`);
     const token = PREFIX + crypto.randomBytes(24).toString('base64url');
     const now = new Date();
@@ -76,6 +77,8 @@ function update(db, id, input = {}) {
     const set = {};
     if (input.name !== undefined) set.name = cleanName(input.name);
     for (const [k, column] of Object.entries(FLAGS)) if (input[k] !== undefined) set[column] = flag(input[k], k);
+    // Titles off takes approving away for good: it must not come back by itself with the titles
+    if (set.show_titles === 0) set.can_approve = 0;
     if (input.pin !== undefined) { set.pin_hash = pinHash(input.pin); set.pin_fails = 0; }
     if (input.unlock !== undefined && flag(input.unlock, 'unlock')) set.pin_fails = 0;
     const columns = Object.keys(set);
