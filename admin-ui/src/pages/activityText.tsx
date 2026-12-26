@@ -117,8 +117,9 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'backup_run': return [who, ' made a backup'];
     case 'backup_failed': return [who, ` could not make a backup${d.message ? `: ${d.message}` : ''}`];
     case 'backup_verified': return [who, d.ok ? ' checked the newest backup: it is sound' : ' checked the newest backup: it has a problem'];
-    case 'live_screen_created': return [who, ' made a link for the live screen ', strong(d.name || 'a screen')];
-    case 'live_screen_updated': return [who, ' changed the live screen ', strong(d.name || 'a screen')];
+    case 'live_screen_created': return [who, ' made a link for the live screen ', strong(d.name || 'a screen'), d.approve ? `, which can approve tasks ${d.pin ? 'with a PIN' : 'without a PIN'}` : ''];
+    case 'live_screen_updated': return [who, ' changed the live screen ', strong(d.name || 'a screen'), d.approve ? `, which can approve tasks ${d.pin ? 'with a PIN' : 'without a PIN'}` : ''];
+    case 'live_screen_locked': return ['Approving is locked on the live screen ', strong(d.name || 'a screen'), ' after too many wrong PINs'];
     case 'live_agent_updated': return [who, ' set ', strong(d.name || 'an agent'), d.shown ? ' to show on the live screens' : ' to stay off the live screens'];
     case 'live_screen_removed': return [who, ' switched off the live screen ', strong(d.name || 'a screen')];
     case 'setting_changed': return [who, ' changed the setting ', strong(SETTING_NAME[d.key] || d.key || 'a setting'), d.key === 'timezone' ? ` from ${d.from} to ${d.to}` : settingChange(d)];
@@ -128,7 +129,7 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'project_created': return [who, ' added the project ', proj(d)];
     case 'project_updated': return [who, ' changed ', proj(d), d.published === 1 ? ' and published it' : d.published === 0 ? ' and took it off the site' : '', d.fields && d.fields.length ? `: ${d.fields.join(', ')}` : ''];
     case 'agent_task_created': return [who, ' added agent task ', taskRef(d)];
-    case 'agent_task_approved': return [who, ' approved agent task ', taskRef(d)];
+    case 'agent_task_approved': return [who, ' approved agent task ', taskRef(d), ...(d.screen ? [' on the live screen ', strong(d.screen)] : [])];
     case 'agent_task_cancelled': return [who, ' cancelled agent task ', taskRef(d)];
     case 'agent_task_claimed': return [who, ' claimed agent task ', taskRef(d)];
     case 'agent_task_noted': return [who, ' added a note to agent task ', taskRef(d)];

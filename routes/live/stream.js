@@ -22,10 +22,12 @@ function look() {
             const screen = screens.resolve(conn, c.token);
             if (!screen) { c.res.write(`${JSON.stringify({ ended: true })}\n`); end(c); continue; }
             const kept = feed.peek(conn, screen);
-            if (kept === c.sent) continue;
+            const may = `${screen.approve}${screen.pin}${screen.locked}`; // not in what is kept: that is shared by screens
+            if (kept === c.sent && may === c.may) continue;
             if (c.res.writableLength > BEHIND_MAX) { c.res.destroy(); end(c); continue; }
             c.res.write(`${JSON.stringify({ ...feed.present(kept, screen), version: c.version })}\n`);
             c.sent = kept;
+            c.may = may;
         } catch (err) {
             console.error('live stream failed:', err.message);
             end(c); // the page connects again

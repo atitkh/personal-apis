@@ -1,5 +1,5 @@
 // Live screens: view-only links for a display that stays on (routes/live). A link is a random token, kept hashed; it opens the live view and
-// nothing else. It expires on its date, and switching a screen off deletes its row, which ends the link at once.
+// nothing else, unless its screen may approve waiting tasks (services/liveApprove.js). It expires on its date, and switching a screen off deletes its row, which ends the link at once.
 const crypto = require('crypto');
 const { HubError } = require('./errors');
 
@@ -8,11 +8,14 @@ const DAYS_MAX = 366;
 const SCREENS_MAX = 20;
 const SEEN_EVERY_MS = 60 * 1000;
 const COLOURS = 6;
-const FLAGS = { titles: 'show_titles', notes: 'show_notes', personal: 'show_personal' };
+const PIN_TRIES = 5;
+const FLAGS = { titles: 'show_titles', notes: 'show_notes', personal: 'show_personal', approve: 'can_approve' };
 
 const hash = (t) => crypto.createHash('sha256').update(t).digest('hex');
 const bad = (field, message) => Object.assign(new HubError(400, 'bad_request', message), { field });
-const shape = (r) => ({ id: r.id, name: r.name, titles: r.show_titles === 1, notes: r.show_notes === 1, personal: r.show_personal === 1, created_at: r.created_at, expires_at: r.expires_at, last_seen_at: r.last_seen_at });
+const shape = (r) => ({ id: r.id, name: r.name, titles: r.show_titles === 1, notes: r.show_notes === 1, personal: r.show_personal === 1,
+    // Nobody can approve what they cannot read
+    approve: r.can_approve === 1 && r.show_titles === 1, pin: Boolean(r.pin_hash), locked: Boolean(r.pin_hash) && r.pin_fails >= PIN_TRIES, created_at: r.created_at, expires_at: r.expires_at, last_seen_at: r.last_seen_at });
 const expired = (r, now) => Boolean(r.expires_at) && Date.parse(r.expires_at) <= now;
 
 function cleanName(v) {
@@ -24,6 +27,26 @@ const flag = (v, name) => {
     if (typeof v !== 'boolean') throw bad(name, `${name} must be true or false.`);
     return v ? 1 : 0;
 };
+
+// The PIN: 4 numbers, or null for none
+const scrypt = (pin, salt) => crypto.scryptSync(pin, salt, 32);
+function pinHash(v) {
+    if (v === null) return null;
+    if (typeof v !== 'string' || !/^\d{4}$/.test(v)) throw bad('pin', 'A PIN is 4 numbers.');
+    const salt = crypto.randomBytes(16).toString('hex');
+    return `${salt}:${scrypt(v, salt).toString('hex')}`;
+}
+// Tries a PIN. A wrong one counts, a right one starts the count again; once locked, no PIN is right.
+function tryPin(db, id, pin) {
+    // Counted before it is looked at, in one step with the limit, so that tries sent at the same time all count
+    const counted = db.prepare('UPDATE live_screens SET pin_fails = pin_fails + 1 WHERE id = ? AND pin_fails < ?').run(id, PIN_TRIES).changes;
+    const r = need(db, id);
+    if (!counted) return { ok: false, left: 0 };
+    const [salt, want] = String(r.pin_hash || '').split(':');
+    const ok = Boolean(want) && typeof pin === 'string' && /^\d{4}$/.test(pin) && crypto.timingSafeEqual(scrypt(pin, salt), Buffer.from(want, 'hex'));
+    if (ok) db.prepare('UPDATE live_screens SET pin_fails = 0 WHERE id = ?').run(r.id);
+    return { ok, left: ok ? PIN_TRIES : Math.max(0, PIN_TRIES - r.pin_fails) };
+}
 
 const list = (db) => db.prepare('SELECT * FROM live_screens ORDER BY id').all().map(shape);
 function need(db, id) {
@@ -37,13 +60,15 @@ function create(db, input = {}) {
     const name = cleanName(input.name);
     const days = input.days == null ? null : Number(input.days);
     if (days !== null && (!Number.isInteger(days) || days < 1 || days > DAYS_MAX)) throw bad('days', `The link can last 1 to ${DAYS_MAX} days, or have no end.`);
-    const on = { titles: true, notes: true, personal: false };
+    const on = { titles: true, notes: true, personal: false, approve: false };
+    const pin = pinHash(input.pin === undefined ? null : input.pin);
     for (const k of Object.keys(FLAGS)) if (input[k] !== undefined) on[k] = flag(input[k], k) === 1;
+    if (!on.titles) on.approve = false;
     if (db.prepare('SELECT COUNT(*) AS n FROM live_screens').get().n >= SCREENS_MAX) throw new HubError(409, 'too_many', `There are ${SCREENS_MAX} screens already. Switch one off first.`);
     const token = PREFIX + crypto.randomBytes(24).toString('base64url');
     const now = new Date();
-    const id = Number(db.prepare('INSERT INTO live_screens (name, token_hash, show_titles, show_notes, show_personal, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(name, hash(token), +on.titles, +on.notes, +on.personal, now.toISOString(), days === null ? null : new Date(now.getTime() + days * 86400000).toISOString()).lastInsertRowid);
+    const id = Number(db.prepare('INSERT INTO live_screens (name, token_hash, show_titles, show_notes, show_personal, can_approve, pin_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(name, hash(token), +on.titles, +on.notes, +on.personal, +on.approve, pin, now.toISOString(), days === null ? null : new Date(now.getTime() + days * 86400000).toISOString()).lastInsertRowid);
     return { ...shape(need(db, id)), token };
 }
 
@@ -52,6 +77,10 @@ function update(db, id, input = {}) {
     const set = {};
     if (input.name !== undefined) set.name = cleanName(input.name);
     for (const [k, column] of Object.entries(FLAGS)) if (input[k] !== undefined) set[column] = flag(input[k], k);
+    // Titles off takes approving away for good: it must not come back by itself with the titles
+    if (set.show_titles === 0) set.can_approve = 0;
+    if (input.pin !== undefined) { set.pin_hash = pinHash(input.pin); set.pin_fails = 0; }
+    if (input.unlock !== undefined && flag(input.unlock, 'unlock')) set.pin_fails = 0;
     const columns = Object.keys(set);
     if (columns.length) db.prepare(`UPDATE live_screens SET ${columns.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(...Object.values(set), r.id);
     return shape(need(db, id));
@@ -102,4 +131,4 @@ function setAgent(db, key, input = {}) {
     return agents(db).find((a) => a.key === old.key);
 }
 
-module.exports = { list, create, update, remove, resolve, agents, agentsFor, setAgent, plain, COLOURS };
+module.exports = { list, create, update, remove, resolve, tryPin, agents, agentsFor, setAgent, plain, COLOURS };

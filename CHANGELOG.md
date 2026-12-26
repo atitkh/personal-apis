@@ -5,6 +5,8 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Live screens: the tile of an agent says which connected tool it uses at the moment (“Gitea: changing pull request”), also while it works on a task.
+- Live screens can approve waiting tasks, when their switch in Settings is on (migration 063, off for every existing link): tap the yellow tile, read the whole text, approve. A PIN is a choice per screen and locks after 5 wrong tries. A task that was edited since it was read is not approved, and Activity says which screen it came from.
 - Live screens update at once: the hub sends what is new over one open connection (/live/stream). A screen that cannot keep one open asks every 4 seconds, as before.
 - Live screens: an agent without a claimed task says what it is doing (“Working on …”, “Reading …”, “Working in Gitea”, “Finished: …”) instead of “Working across the hub”. Settings, Live screens can leave an agent out, and a connector can be marked personal (migration 062).
 - Live screens: a full-screen page (/live) for a display that stays on, showing which agents work on what, everything they read and change, and tasks that wait for approval. After 30 quiet minutes only the clock is left. It opens with view-only links made in Settings, Live screens (migration 061), each with an end date and a choice of titles, agents' notes and personal things.

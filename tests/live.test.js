@@ -175,10 +175,15 @@ describe('headline of an agent without a task', () => {
         reads(project.slug, 5); used('fernforge', 3);
         expect(head()).toEqual({ title: 'Working in Fern Forge', sub: '1 project, Fern Forge' });
         expect(see().feed[0]).toMatchObject({ verb: 'Used', what: 'Fern Forge', how: 'do' });
+        expect(see().working[0].tool).toBeNull(); // three minutes ago
+        used('fernforge', 0.2);
+        expect(see().working[0].tool).toEqual({ name: 'Fern Forge', text: 'Do' });
         const bare = see({ ...all, titles: false });
+        expect(bare.working[0].tool).toBeNull();
         expect(JSON.stringify(bare)).not.toMatch(/fern ?forge|"do"/i);
         expect(bare.working[0].head).toEqual({ title: 'Using a connected tool', sub: '1 project, a connected tool' });
         expect(bare.feed[0]).toMatchObject({ verb: 'Used', what: 'a connected tool', how: null });
+        conn().exec('DELETE FROM audit_log WHERE id = (SELECT MAX(id) FROM audit_log)');
         reads(project.slug, 1);
         expect(head().title).toBe('Reading Quillfern Tools');
         used('mosshome', 0.5);
@@ -186,6 +191,12 @@ describe('headline of an agent without a task', () => {
         expect(JSON.stringify(see({ ...all, personal: false }))).not.toMatch(/mosshome/i);
         conn().exec("DELETE FROM connectors WHERE name = 'fernforge'");
         expect(JSON.stringify(see({ ...all, personal: false }))).not.toMatch(/fernforge|Fern Forge/i);
+    });
+    test('a tool in words', () => {
+        connector('fernforge', 'Fern Forge', 0);
+        const now = (tool) => { conn().exec('DELETE FROM audit_log'); task('Sort the ferns', 'claimed', 'fern-bot', 5); call(0.1, 'fern-bot', tool, 'call', { connector: 'fernforge' }); return see().working[0].tool.text; };
+        expect(['fernforge_pull_request_write', 'fernforge_issue_read', 'fernforge_get_file_contents', 'fernforge_FernTurnOn', 'fernforge_run_script', 'fernforge_read'].map(now))
+            .toEqual(['Changing pull request', 'Reading issue', 'Reading file contents', 'Fern turn on', 'Running script', 'Reading']);
     });
     test('finished: said for three minutes, then it makes room; if it goes on, what it does next', () => {
         task('Sort the ferns', 'done', 'fern-bot', 2);
@@ -213,6 +224,97 @@ describe('headline of an agent without a task', () => {
     });
 });
 
+describe('approving from a screen', () => {
+    const app = express().use('/live', require('../routes/live'));
+    const status = (id) => conn().prepare('SELECT status FROM agent_tasks WHERE id = ?').get(id).status;
+    const rows = (action) => conn().prepare('SELECT actor, detail FROM audit_log WHERE action = ?').all(action).map((r) => ({ actor: r.actor, ...JSON.parse(r.detail) }));
+    const desk = (more) => screens.create(conn(), { name: 'Desk', approve: true, ...more });
+    const get = (s, id) => request(app).get(`/live/task/${id}`).set('X-Live-Token', s.token);
+    const post = (s, id, body) => request(app).post(`/live/task/${id}/approve`).set('X-Live-Token', s.token).send(body);
+    const wait = () => { const id = task('Sort the ferns', 'proposed', 'fern-bot', 5); conn().prepare("UPDATE agent_tasks SET brief = 'By size' WHERE id = ?").run(id); return id; };
+
+    test('reads the whole text, approves what was read, and says from where', async () => {
+        const s = desk(); const id = wait();
+        const t = (await get(s, id).expect(200)).body;
+        expect(t).toMatchObject({ kind: 'proposed', title: 'Sort the ferns', brief: 'By size', project: 'Quillfern Tools', by: 'Fern bot' });
+        await post(s, id, { rev: t.rev }).expect(200);
+        expect(status(id)).toBe('open');
+        expect(rows('agent_task_approved')).toEqual([{ actor: 'admin', id, status: 'open', screen: 'Desk' }]);
+        expect((await post(s, id, { rev: t.rev }).expect(404)).body.code).toBe('gone');
+    });
+    test('a screen without the switch, without titles, or that ended can do nothing', async () => {
+        const id = wait(); const rev = (await get(desk(), id)).body.rev;
+        for (const s of [screens.create(conn(), { name: 'Look' }), desk({ titles: false })]) {
+            await get(s, id).expect(403);
+            expect((await post(s, id, { rev }).expect(403)).body.code).toBe('view_only');
+        }
+        const gone = desk(); screens.remove(conn(), gone.id);
+        await get(gone, id).expect(401); await post(gone, id, { rev }).expect(401);
+        await request(app).post(`/live/task/${id}/approve`).send({ rev }).expect(401);
+        const s = desk(); screens.update(conn(), s.id, { approve: false });
+        await post(s, id, { rev }).expect(403);
+        expect(status(id)).toBe('proposed');
+    });
+    test('text that changed since it was read is not approved', async () => {
+        const s = desk(); const id = wait(); const { rev } = (await get(s, id)).body;
+        conn().prepare("UPDATE agent_tasks SET brief = 'Burn them' WHERE id = ?").run(id);
+        for (const body of [{ rev }, {}, { rev: null }]) expect((await post(s, id, body).expect(409)).body.code).toBe('changed');
+        expect(status(id)).toBe('proposed');
+    });
+    test('the note of an earlier agent is shown, and is part of what is approved', async () => {
+        const s = desk(); const id = wait();
+        expect((await get(s, id)).body.handoff).toBeNull();
+        const bare = (await get(s, id)).body.rev;
+        conn().prepare('INSERT INTO agent_task_log (task_id, at, actor, status, text) VALUES (?, ?, ?, ?, ?)').run(id, iso(1), 'moss-bot', 'open', 'Handoff\nDone: the small ones\nWatch out: burn the big ones');
+        const t = (await get(s, id)).body;
+        expect(t.handoff).toMatchObject({ by: 'Moss bot', done: 'the small ones', watch: 'burn the big ones' });
+        expect((await post(s, id, { rev: bare }).expect(409)).body.code).toBe('changed');
+        await post(s, id, { rev: t.rev }).expect(200);
+    });
+    test('switching titles off takes approving away, also when they come back', () => {
+        const s = desk();
+        expect(screens.update(conn(), s.id, { titles: false, approve: true }).approve).toBe(false);
+        expect(screens.update(conn(), s.id, { titles: true }).approve).toBe(false);
+        const bare = desk({ titles: false });
+        expect(screens.update(conn(), bare.id, { titles: true }).approve).toBe(false);
+    });
+    test('only waiting tasks can be read, and a blocked one not approved', async () => {
+        const s = desk();
+        const blocked = task('Which', 'blocked', 'fern-bot', 5, 'Which fern?');
+        const t = (await get(s, blocked).expect(200)).body;
+        expect(t).toMatchObject({ kind: 'blocked', reason: 'Which fern?' });
+        expect((await post(s, blocked, { rev: t.rev }).expect(409)).body.code).toBe('blocked');
+        for (const x of [task('Busy', 'claimed', 'fern-bot', 5), 999999, 'abc', '1e1']) await get(s, x).expect(404);
+        expect(status(blocked)).toBe('blocked');
+    });
+    test('PIN: wrong ones count and lock, a right one starts again, Settings unlocks', async () => {
+        const s = desk({ pin: '0427' }); const id = wait(); const { rev } = (await get(s, id)).body;
+        expect(JSON.stringify([conn().prepare('SELECT * FROM live_screens').all(), screens.list(conn())])).not.toContain('0427');
+        expect((await post(s, id, { rev }).expect(403)).body).toMatchObject({ code: 'wrong_pin', left: 4 });
+        for (const [pin, left] of [['1111', 3], [427, 2], [['0427'], 1]]) expect((await post(s, id, { rev, pin }).expect(403)).body.left).toBe(left);
+        await post(s, id, { rev, pin: '0427' }).expect(200);
+        const second = wait(); const again = (await get(s, second)).body.rev;
+        for (let i = 0; i < 4; i++) await post(s, second, { rev: again, pin: '9999' }).expect(403);
+        await post(s, second, { rev: again, pin: '9999' }).expect(423);
+        expect((await post(s, second, { rev: again, pin: '0427' }).expect(423)).body.code).toBe('locked');
+        expect(rows('live_screen_locked')).toEqual([{ actor: 'admin', id: s.id, name: 'Desk' }]);
+        expect(JSON.stringify(conn().prepare('SELECT * FROM audit_log').all())).not.toMatch(/0427|9999/);
+        expect(status(second)).toBe('proposed');
+        expect(screens.update(conn(), s.id, { unlock: true }).locked).toBe(false);
+        await post(s, second, { rev: again, pin: '0427' }).expect(200);
+    });
+    test('a PIN is 4 numbers; null takes it away', () => {
+        for (const pin of ['123', '12345', 'abcd', 1234, '']) expect(() => desk({ pin })).toThrow(expect.objectContaining({ status: 400, field: 'pin' }));
+        const s = desk({ pin: '0427' });
+        expect(screens.update(conn(), s.id, { name: 'Same' }).pin).toBe(true);
+        expect(screens.update(conn(), s.id, { pin: null }).pin).toBe(false);
+    });
+    test('broken JSON gets a short answer', async () => {
+        const r = await request(app).post('/live/task/1/approve').set('X-Live-Token', desk().token).set('Content-Type', 'application/json').send('{').expect(400);
+        expect(r.body).toEqual({ error: 'Bad request.' });
+    });
+});
+
 describe('route', () => {
     const app = express().use('/live', require('../routes/live'));
     test('data needs a live link; the page itself holds nothing', async () => {
@@ -221,7 +323,7 @@ describe('route', () => {
         await request(app).get(`/live/data?token=${s.token}`).expect(401);
         const r = await request(app).get('/live/data').set('X-Live-Token', s.token).expect(200);
         expect(r.headers['cache-control']).toBe('no-store');
-        expect(r.body.screen).toEqual({ name: 'Desk' });
+        expect(r.body.screen).toEqual({ name: 'Desk', approve: false, pin: false, locked: false });
         screens.remove(conn(), s.id);
         await request(app).get('/live/data').set('X-Live-Token', s.token).expect(401);
         const page = await request(app).get('/live/').expect(200);

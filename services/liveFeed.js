@@ -10,7 +10,7 @@
 //          An agent that is switched off is left out of everything, except that a task of its own that waits for the admin still shows.
 const { attach } = require('./activityItems');
 const screens = require('./liveScreens');
-const { headline, REC, ANY_TOOL } = require('./liveHeadline');
+const { headline, toolNow, REC, ANY_TOOL } = require('./liveHeadline');
 const { hubTz } = require('./lib/tz');
 
 const WINDOW_MS = 60 * 60 * 1000;
@@ -153,7 +153,7 @@ function build(db, screen, now = Date.now()) {
         const newest = wrote && !(note && Date.parse(note.at) >= wrote.at - 3000) ? { at: wrote.at, text: wrote.text } : note ? { at: Date.parse(note.at), text: clip(note.text, NOTE_MAX) } : null;
         return [{
             key: l.key, name: l.name, colour: l.colour, since: row ? Math.min(Date.parse(row.claimed_at), from) : from,
-            task: row ? taskShape(row, may) : null, head, note: newest,
+            task: row ? taskShape(row, may) : null, head, tool: finished ? null : toolNow(own, now), note: newest,
             reads: own.filter((e) => !e.change).length, changes: own.filter((e) => e.change).length, areas: new Set(own.map((e) => e.area)).size,
             recent: own.slice(-8).reverse(),
         }];
@@ -189,7 +189,7 @@ function peek(db, screen, now = Date.now()) {
     if (!kept || kept.stamp !== stamp || now - kept.at > CACHE_MS || now < kept.at) { kept = { stamp, at: now, data: build(db, screen, now) }; cache.set(kind, kept); }
     return kept;
 }
-const present = (kept, screen, now = Date.now()) => ({ ...kept.data, now, screen: { name: screen.name } });
+const present = (kept, screen, now = Date.now()) => ({ ...kept.data, now, screen: { name: screen.name, approve: screen.approve, pin: screen.pin, locked: screen.locked } });
 const current = (db, screen, now = Date.now()) => present(peek(db, screen, now), screen, now);
 
 module.exports = { build, current, peek, present, WINDOW_MS, WORKING_MS, FRESH_MS, PERSONAL };

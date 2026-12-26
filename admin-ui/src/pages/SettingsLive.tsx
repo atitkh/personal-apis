@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Checkbox, CopyButton, Group, Modal, Select, Skeleton, Stack, Switch, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Card, Checkbox, CopyButton, Group, Modal, PasswordInput, Select, Skeleton, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
@@ -6,7 +6,7 @@ import { api, ApiError } from '../api';
 import { Actions, SectionCard } from '../components/ui';
 
 interface Show { titles: boolean; notes: boolean; personal: boolean }
-interface Screen extends Show { id: number; name: string; created_at: string; expires_at: string | null; last_seen_at: string | null }
+interface Screen extends Show { approve: boolean; pin: boolean; locked: boolean; id: number; name: string; created_at: string; expires_at: string | null; last_seen_at: string | null }
 interface Agent { key: string; name: string; label: string | null; shown: boolean }
 
 const LASTS = [{ value: '1', label: '1 day' }, { value: '30', label: '30 days' }, { value: '', label: 'Until I switch it off' }];
@@ -26,14 +26,20 @@ function ScreenForm({ existing: s, onDone }: { existing: Screen | null; onDone: 
   const [name, setName] = useState(s?.name ?? '');
   const [days, setDays] = useState('30');
   const [show, setShow] = useState<Show>({ titles: s?.titles ?? true, notes: s?.notes ?? true, personal: s?.personal ?? false });
+  const [approve, setApprove] = useState(s?.approve ?? false);
+  const [usePin, setUsePin] = useState(s?.pin ?? true);
+  const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    const may = approve && show.titles;
+    if (may && usePin && !pin && !s?.pin) { setError({ message: 'Choose 4 numbers, or switch the PIN off.', field: 'pin' }); return; }
     setBusy(true);
     setError(null);
     try {
-      const body = { name: name.trim(), ...show, ...(!s && { days: days ? Number(days) : null }) };
+      // An empty PIN keeps the saved one
+      const body = { name: name.trim(), ...show, approve: may, ...(!may || !usePin ? { pin: null } : pin ? { pin } : {}), ...(!s && { days: days ? Number(days) : null }) };
       const r = await api<Screen & { token: string }>(s ? `/live-screens/${s.id}` : '/live-screens', { method: s ? 'PATCH' : 'POST', body: JSON.stringify(body) });
       onDone(s ? undefined : r);
     } catch (x) {
@@ -47,7 +53,15 @@ function ScreenForm({ existing: s, onDone }: { existing: Screen | null; onDone: 
         <TextInput label="Name" placeholder="Desk tablet" maxLength={60} autoComplete="off" value={name} onChange={(e) => setName(e.currentTarget.value)} error={error?.field === 'name' ? error.message : undefined} />
         {!s && <Select label="The link works for" allowDeselect={false} data={LASTS} value={days} onChange={(v) => setDays(v ?? '')} />}
         <Shows value={show} onChange={setShow} />
-        {error && error.field !== 'name' && <Alert color="red">{error.message}</Alert>}
+        <Checkbox label="Can approve tasks" description="The one thing a screen can change: a waiting task can be read there and approved with a tap. Needs titles. Leave it off on a screen that others can reach, or use a PIN." disabled={!show.titles} checked={approve && show.titles} onChange={(e) => setApprove(e.currentTarget.checked)} />
+        {approve && show.titles && (
+          <Stack gap="xs" pl="xl">
+            <Checkbox label="Ask for a PIN" checked={usePin} onChange={(e) => setUsePin(e.currentTarget.checked)} />
+            {usePin && <PasswordInput label="PIN" inputMode="numeric" maxLength={4} autoComplete="new-password" value={pin} onChange={(e) => setPin(e.currentTarget.value.replace(/\D/g, ''))} error={error?.field === 'pin' ? error.message : undefined}
+              placeholder={s?.pin ? 'Saved. Type to replace it.' : ''} description="4 numbers. After 5 wrong tries, approving is locked until you unlock it here." />}
+          </Stack>
+        )}
+        {error && !['name', 'pin'].includes(error.field ?? '') && <Alert color="red">{error.message}</Alert>}
         <Actions><Button type="submit" loading={busy}>{s ? 'Save' : 'Make the link'}</Button></Actions>
       </Stack>
     </form>
@@ -84,6 +98,10 @@ export function SettingsLive() {
     try { await api(`/live-screens/${s.id}`, { method: 'DELETE' }); notifications.show({ color: 'green', message: `${s.name} is switched off` }); } catch (e) { notifications.show({ color: 'red', message: (e as Error).message }); }
     reload();
   };
+  const unlock = async (s: Screen) => {
+    try { await api(`/live-screens/${s.id}`, { method: 'PATCH', body: JSON.stringify({ unlock: true }) }); notifications.show({ color: 'green', message: `${s.name} can approve again` }); } catch (e) { notifications.show({ color: 'red', message: (e as Error).message }); }
+    reload();
+  };
   if (query.isLoading) return <Skeleton h={300} />;
   if (!query.data) return <Alert color="red">{query.error?.message ?? 'Could not load the live screens.'}</Alert>;
   const { screens, agents } = query.data;
@@ -91,7 +109,7 @@ export function SettingsLive() {
   const shows = (s: Screen) => [s.titles ? 'titles' : 'no titles', s.titles && s.notes && 'agents’ notes', s.personal && 'personal things'].filter(Boolean).join(', ');
   return (
     <Stack>
-      <SectionCard h="auto" title="Live screens" description="A full-screen page for a tablet or monitor that stays on: what the agents are doing now, what they read and change, and what waits for you. Its link only shows this page. It is not a sign-in and can change nothing.">
+      <SectionCard h="auto" title="Live screens" description="A full-screen page for a tablet or monitor that stays on: what the agents are doing now, what they read and change, and what waits for you. Its link only shows this page and is not a sign-in. It can change nothing, unless you let a screen approve tasks.">
         <Stack>
           {!screens.length && <Text size="sm">No screens yet.</Text>}
           {screens.map((s) => {
@@ -101,9 +119,11 @@ export function SettingsLive() {
                 <Stack gap={4}>
                   <Text fw={600}>{s.name}</Text>
                   <Text size="sm" c={over ? 'red' : 'dimmed'}>{over ? `Ended ${when(s.expires_at!)}` : s.expires_at ? `Works until ${when(s.expires_at)}` : 'Works until you switch it off'} · {s.last_seen_at ? `Last seen ${when(s.last_seen_at)}` : 'Not opened yet'}</Text>
-                  <Text size="sm" c="dimmed">Shows {shows(s)}.</Text>
+                  <Text size="sm" c="dimmed">Shows {shows(s)}.{s.approve && ` Can approve tasks, ${s.pin ? 'with a PIN' : 'without a PIN'}.`}</Text>
+                  {s.locked && <Text size="sm" c="red">Approving is locked after 5 wrong PINs.</Text>}
                   <Group gap="xs" mt={4}>
                     <Button size="xs" variant="default" onClick={() => setEditing(s)}>Edit</Button>
+                    {s.locked && <Button size="xs" onClick={() => unlock(s)}>Unlock</Button>}
                     <Button size="xs" variant="subtle" color="red" onClick={() => setEnding(s)}>Switch off</Button>
                   </Group>
                 </Stack>

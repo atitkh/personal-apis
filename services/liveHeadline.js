@@ -63,4 +63,18 @@ function summary(own) {
     return upper([...parts, ...tools].join(', '));
 }
 
-module.exports = { headline, REC, ANY_TOOL };
+// "pull request write" -> "Changing pull request", "get file contents" -> "Reading file contents"
+const DOING = { read: 'Reading', get: 'Reading', fetch: 'Reading', view: 'Reading', list: 'Listing', search: 'Searching', find: 'Searching', write: 'Changing', update: 'Changing', edit: 'Changing', set: 'Changing', create: 'Adding', add: 'Adding', delete: 'Removing', remove: 'Removing', run: 'Running', render: 'Rendering', export: 'Exporting' };
+function doing(how) {
+    const words = how.split(' ');
+    if (words.length > 1 && DOING[words[words.length - 1]] && /^(read|write)$/.test(words[words.length - 1])) return `${DOING[words.pop()]} ${words.join(' ')}`;
+    if (DOING[words[0]]) return [DOING[words.shift()], ...words].join(' ');
+    return upper(how);
+}
+// The connected tool in use at this moment, for a line of its own on the tile. Nothing on a screen without titles: `how` is empty there.
+function toolNow(own, now) {
+    const e = [...own].reverse().find((x) => x.area === 'connector' && x.how);
+    return e && now - e.at <= TOOL_MS ? { name: e.what, text: doing(e.how) } : null;
+}
+
+module.exports = { toolNow, headline, REC, ANY_TOOL };
