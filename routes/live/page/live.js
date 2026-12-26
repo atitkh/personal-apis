@@ -1,0 +1,252 @@
+// The live screen. It asks /live/data every few seconds and moves the same tiles between a few layouts:
+//   needs you  a fresh task waits for the admin: yellow over most of the screen, the agents small beside it
+//   working    the agents share the space; beside them the clock and the last things read and changed
+//   resting    nobody works: a large clock and what the day looked like; after QUIET_MS without anything only the clock is left
+(() => {
+  'use strict';
+  const POLL_MS = 4000;
+  const QUIET_MS = 30 * 60000;
+  const PAD = 20, GAP = 14, HOUR = 3600000;
+  const token = location.hash.slice(1);
+  const stage = document.getElementById('stage');
+  const message = document.getElementById('message');
+  const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter((k) => k != null && k !== false)); return e; };
+  let data = null, skew = 0, failed = 0, stopped = false, W = 1280, H = 800;
+  const now = () => Date.now() + skew;
+  const minutes = (ms) => { const m = Math.floor(ms / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${Math.floor(m / 1440)} d`; };
+  const ago = (at) => { const s = minutes(now() - at); return s === 'just now' ? s : `${s} ago`; };
+  const many = (n, one, more) => `${n} ${n === 1 ? one : more || `${one}s`}`;
+  const clockText = (t) => new Intl.DateTimeFormat(navigator.language, { hour: 'numeric', minute: '2-digit', timeZone: data && data.tz }).format(t).replace(/\s?[AP]M/i, '');
+
+  /* ---------- tiles ---------- */
+  const tiles = new Map();
+  function tile(id, cls) {
+    let t = tiles.get(id);
+    if (!t) { t = el('section', `tile hid ${cls}`); t.sig = ''; tiles.set(id, t); stage.append(t); t.getBoundingClientRect(); }
+    return t;
+  }
+  const place = (t, x, y, w, h, small) => { Object.assign(t.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` }); t.w = w; t.h = h; t.classList.remove('hid'); t.classList.toggle('small', Boolean(small)); t.seen = true; };
+  // Only rebuilt when its words change, so that nothing flickers and animations run on.
+  const fill = (t, sig, make) => { if (t.sig !== sig) { t.sig = sig; t.replaceChildren(...make()); } };
+
+  // The largest size at which a heading fits its tile
+  function heading(t, text, max, room) {
+    const h = t.querySelector('h1');
+    const inner = t.w - (t.classList.contains('ask') ? 72 : 56);
+    let size = max, lines = 1;
+    for (; size > 22; size -= 2) { const perLine = inner / (size * 0.5); lines = Math.ceil(text.length / perLine * 1.12); const longest = Math.max(...text.split(' ').map((w) => w.length)); if (lines * size * 1.05 <= room && longest <= perLine) break; }
+    h.style.fontSize = `${size}px`;
+    h.style.webkitLineClamp = String(Math.max(1, Math.floor(room / (size * 1.05))));
+  }
+  const words = (e) => { const s = el('span', '', `${e.verb} ${e.what}`); if (e.title) s.append(' ', el('b', '', e.title)); return s; };
+  const row = (e, colour, fresh) => el('div', `row c${colour}${fresh ? ' new' : ''}`, el('i', `dot${e.change ? ' full' : ''}`), words(e), el('em', '', minutes(now() - e.at).replace('just now', 'now')));
+
+  function agent(a, x, y, w, h, small, waiting) {
+    const t = tile(`a:${a.key}`, `agent c${a.colour}`);
+    place(t, x, y, w, h, small);
+    const title = a.task ? a.task.title || 'Working on a task' : 'Working across the hub';
+    const where = a.task ? a.task.project || '' : 'No task claimed, going by what it touches';
+    const did = [a.reads && `read ${many(a.reads, 'thing')}`, a.changes && `changed ${a.changes}`].filter(Boolean).join(', ');
+    const small2 = a.note ? ago(a.note.at) : 'so far';
+    const text = a.note ? a.note.text : did ? `${did[0].toUpperCase()}${did.slice(1)}${a.areas > 1 ? `, in ${a.areas} parts of the hub` : ''}` : '';
+    const time = waiting ? 'waiting' : minutes(now() - a.since);
+    fill(t, [a.name, title, where, small2, text, time].join('|'), () => [
+      el('div', 'name', el('span', 'face', el('i'), el('i')), el('span', '', a.name), el('span', '', time)), el('h1', '', title), el('div', 'where', where), text && el('div', 'note', el('small', '', small2), el('p', '', text))].filter(Boolean));
+    heading(t, title, small ? 30 : w > 560 ? 62 : 46, small ? h - 130 : h - 250);
+  }
+
+  /* ---------- timeline ---------- */
+  let river = null, seenPoint = 0;
+  function timeline(x, y, w, h, rest, gone) {
+    const t = tile('time', 'time-line');
+    place(t, x, y, w, h);
+    t.classList.toggle('rest', rest);
+    t.classList.toggle('gone', gone);
+    const at = now();
+    const from = rest ? data.day.start : at - HOUR;
+    const nowX = Math.round(w - (w < 700 ? 40 : rest ? 60 : 158));
+    const k = (nowX - 118) / Math.max(rest ? at - from : HOUR, 60000); // pixels a millisecond
+    const all = rest ? data.day.lanes : data.lanes;
+    const lanes = all.slice(0, Math.max(1, Math.floor((h - 44) / (rest ? 50 : 62))));
+    const pitch = Math.min(rest ? 58 : 76, (h - 46) / Math.max(lanes.length, 1));
+    const top = (i) => 50 + i * pitch;
+    const X = (v) => (v - from) * k + 118;
+    const rv = el('div', 'river');
+    const step = rest ? 3 * HOUR : 600000;
+    const zero = rest ? data.day.start : 0; // whole hours of his day, or tens of minutes
+    for (let v = zero + Math.ceil((from - zero) / step) * step; v < at + (w - nowX) / k; v += step) if (X(v) > 100) { const tick = el('div', 'tick', X(v) < nowX - 76 && el('span', '', clockText(v))); tick.style.left = `${X(v)}px`; rv.append(tick); }
+    let newest = seenPoint;
+    lanes.forEach((l, i) => {
+      for (const b of l.bars) {
+        if (b.to < from) continue;
+        const left = Math.max(X(b.from), 40), right = b.on && !rest ? nowX : X(b.to);
+        const wide = Math.max(right - left, 12);
+        const bar = el('div', `bar c${l.colour}${b.on && !rest ? ' on' : ''}${wide < 90 || !b.title ? ' short' : ''}`, wide >= 90 && b.title ? b.title : '');
+        if (b.on && !rest) bar.dataset.on = left;
+        Object.assign(bar.style, { left: `${left}px`, width: `${wide}px`, top: `${top(i)}px`, height: `${Math.min(42, pitch - 20)}px`, lineHeight: `${Math.min(42, pitch - 20)}px` });
+        rv.append(bar);
+      }
+      // Points too close to tell apart are one; a change is never hidden behind a read.
+      let last = null;
+      for (const d of l.dots || []) {
+        const px = X(d.at) - 6;
+        if (last && px - last.px < 12) { if (d.change) last.e.classList.add('full'); last.id = d.id; if (d.id > seenPoint && seenPoint) last.e.classList.add('new'); newest = Math.max(newest, d.id); continue; }
+        const e = el('i', `point c${l.colour}${d.change ? ' full' : ''}${d.id > seenPoint && seenPoint ? ' new' : ''}`);
+        Object.assign(e.style, { left: `${px}px`, top: `${top(i) + Math.min(42, pitch - 20) + 5}px` });
+        rv.append(e);
+        last = { px, e };
+        newest = Math.max(newest, d.id);
+      }
+    });
+    seenPoint = Math.max(newest, 1);
+    const names = el('div', 'names', ...lanes.map((l, i) => { const s = el('span', '', l.name); s.style.top = `${top(i) + Math.min(42, pitch - 20) / 2 - 10}px`; return s; }));
+    const line = el('div', 'now');
+    line.style.left = `${nowX}px`;
+    const key = !rest && w >= 700 && el('div', 'key', el('span', '', el('i', 'dot'), 'read'), el('span', '', el('i', 'dot full'), 'changed'));
+    t.replaceChildren(...[rv, names, line, key].filter(Boolean));
+    river = { rv, k, at, rest };
+  }
+  // Between two answers the river moves on by itself.
+  setInterval(() => {
+    if (!river || river.rest) return;
+    const s = (now() - river.at) * river.k;
+    river.rv.style.transform = `translateX(${-s}px)`;
+    for (const b of river.rv.querySelectorAll('[data-on]')) b.style.width = `${Math.max(12, parseFloat(b.style.width) + river.k * 1000)}px`;
+  }, 1000);
+
+  /* ---------- clock and list ---------- */
+  function clock(x, y, w, h, rest, quiet = false) {
+    const t = tile('clock', 'clock dark');
+    place(t, x, y, w, h);
+    t.classList.toggle('rest', rest);
+    t.classList.toggle('quiet', quiet);
+    if (!t.time) { t.time = el('div', 'time'); t.sum = el('div', 'sum'); t.append(t.time, t.sum); }
+    t.time.textContent = clockText(now());
+    t.time.style.fontSize = `${Math.min(rest ? 300 : 118, (w - 70) / 2.6, rest ? h * 0.62 : h * 0.5)}px`;
+    const d = data.day, waits = data.needs.length;
+    const parts = [];
+    if (rest) parts.push('Everyone is resting.', ' ', d.done ? `${many(d.done, 'task')} done today` : d.changes ? `${many(d.changes, 'change')} today` : 'A quiet day so far', d.agents ? ` by ${many(d.agents, 'agent')}.` : '.', d.last ? ` Last activity ${ago(d.last)}.` : '');
+    else parts.push(d.done ? `${many(d.done, 'task')} done today` : `${many(d.changes, 'change')} today`);
+    if (waits) parts.push(el('br'), el('b', '', `${waits} waiting for you`));
+    t.sum.replaceChildren(...parts);
+  }
+  let seenRow = 0;
+  function list(events, x, y, w, h, colour) {
+    const t = tile('feed', 'feed dark');
+    place(t, x, y, w, h);
+    t.classList.toggle('narrow', w < 340);
+    const narrow = w < 340, fits = [];
+    let left = h - 28;
+    for (const e of events) { left -= narrow ? (e.text ? 78 : 58) : e.text ? 68 : 46; if (left < 0 && fits.length) break; fits.push(e); }
+    fill(t, JSON.stringify([w, fits.map((e) => [e.id, e.verb, e.what, e.title, e.text, minutes(now() - e.at)])]), () => fits.map((e) => {
+      const r = row(e, colour == null ? e.colour : colour, seenRow && e.id > seenRow);
+      if (!narrow && e.text) { r.classList.add('two'); r.querySelector('span').append(el('small', '', e.text)); }
+      if (narrow) { r.classList.add('two'); r.querySelector('em').remove(); const did = `${e.verb} ${e.what}`; r.querySelector('span').replaceChildren(el('b', '', e.title || did), el('small', '', e.text || [e.title && did, minutes(now() - e.at).replace('just now', 'now')].filter(Boolean).join(' · '))); if (e.text) r.classList.add('says'); }
+      return r;
+    }));
+    if (fits.length) seenRow = Math.max(seenRow, fits[0].id);
+  }
+
+  /* ---------- layouts ---------- */
+  // Splits a box among n tiles: beside each other, or in two rows when that would make them narrow.
+  function split(n, x, y, w, h) {
+    const cols = Math.min(n, Math.max(1, Math.floor((w + GAP) / (290 + GAP))));
+    const rows = Math.ceil(n / cols), out = [];
+    for (let i = 0; i < n; i++) {
+      const r = Math.floor(i / cols), inRow = r === rows - 1 ? n - r * cols : cols, c = i % cols;
+      const bw = (w - GAP * (inRow - 1)) / inRow, bh = (h - GAP * (rows - 1)) / rows;
+      out.push([x + c * (bw + GAP), y + r * (bh + GAP), bw, bh]);
+    }
+    return out;
+  }
+  function draw() {
+    if (!data) return;
+    for (const t of tiles.values()) t.seen = false;
+    const tall = H > W, inner = W - PAD * 2;
+    const ask = data.needs.find((n) => n.fresh && now() - n.at < HOUR / 2);
+    const work = data.working.slice(0, 6), n = work.length;
+    const rest = !n && !ask;
+    const quiet = rest && !(data.day.last && now() - data.day.last < QUIET_MS);
+    const lanes = (rest ? data.day.lanes : data.lanes).length;
+    const lineH = Math.min(H * (rest ? 0.26 : 0.38), 56 + Math.max(lanes, 2) * (rest ? 54 : 76));
+    const top = H - PAD * 2 - GAP - lineH;
+    // Alone on the screen for hours, the clock wanders a little so that it does not burn in
+    const step = Math.floor(Date.now() / 300000);
+    if (quiet) clock(PAD + [0, 24, 0, -24][step % 4], PAD + [-16, 0, 16, 0][step % 4], inner, H - PAD * 2, true, true);
+    else if (rest) clock(PAD, PAD, inner, top, true);
+    else if (ask) {
+      const waits = (a) => ask.by === a.name && (!a.task || a.task.id === ask.id);
+      const box = tall ? [PAD, PAD, inner, n ? top * 0.58 : top - 190] : [PAD, PAD, n ? inner * 0.65 : inner - 390, top];
+      const t = tile('ask', 'ask');
+      place(t, ...box);
+      const title = ask.title || 'A task needs you';
+      const from = [ask.by, ask.project && `for ${ask.project}`].filter(Boolean).join(', ');
+      const text = ask.kind === 'blocked' ? ask.note || 'It is blocked. Look in Agent tasks' : 'Approve it in Agent tasks';
+      const more = data.needs.filter((x) => x.fresh).length - 1;
+      fill(t, [title, from, text, more, minutes(now() - ask.at)].join('|'), () => [el('div', 'name', el('span', '', `Waiting for you${more > 0 ? `, and ${more} more` : ''}`), el('span', '', minutes(now() - ask.at))), el('h1', '', title), el('div', 'note', el('small', '', from), el('p', '', text))]);
+      heading(t, title, 74, box[3] - 220);
+      const side = tall ? [PAD, PAD + box[3] + GAP, inner, top - box[3] - GAP] : [PAD + box[2] + GAP, PAD, inner - box[2] - GAP, top];
+      if (n) split(n, ...side).forEach((b, i) => agent(work[i], ...b, true, waits(work[i])));
+      else clock(...side, false);
+    } else if (tall) {
+      const head = 170, feedH = Math.min(330, top * 0.3), mid = top - head - feedH - GAP * 2;
+      clock(PAD, PAD, inner, head, false);
+      split(n, PAD, PAD + head + GAP, inner, mid).forEach((b, i) => agent(work[i], ...b, b[3] < 250));
+      list(n === 1 && !work[0].task ? work[0].recent : data.feed, PAD, PAD + head + mid + GAP * 2, inner, feedH, n === 1 && !work[0].task ? work[0].colour : null);
+    } else {
+      const side = n === 1 ? inner * 0.42 : Math.max(292, inner * 0.24);
+      const head = Math.min(200, top * 0.42);
+      split(n, PAD, PAD, inner - side - GAP, top).forEach((b, i) => agent(work[i], ...b, b[3] < 250));
+      clock(PAD + inner - side, PAD, side, head, false);
+      list(data.feed, PAD + inner - side, PAD + head + GAP, side, top - head - GAP);
+    }
+    timeline(PAD, quiet ? H + GAP : PAD + top + GAP, inner, lineH, rest, quiet);
+    for (const [id, t] of tiles) if (!t.seen) { t.classList.add('hid'); if (id.startsWith('a:') && !data.lanes.some((l) => `a:${l.key}` === id)) { tiles.delete(id); setTimeout(() => t.remove(), 600); } }
+  }
+
+  // The design is 800 units on its short side; everything scales with the screen. It shifts a few pixels over time so that nothing burns in.
+  function fit() {
+    const w = innerWidth, h = innerHeight;
+    const u = w >= h ? Math.min(h / 800, w / 1100) : Math.min(w / (w < 600 ? 560 : 800), h / 1000);
+    W = w / u; H = h / u;
+    const m = Math.floor(Date.now() / 300000) % 4;
+    stage.style.width = `${W}px`; stage.style.height = `${H}px`;
+    stage.style.transform = `translate(${[0, 2, 2, 0][m]}px, ${[0, 0, 2, 2][m]}px) scale(${u})`;
+    draw();
+  }
+
+  /* ---------- asking ---------- */
+  function say(title, text, lost) { message.hidden = false; message.className = lost ? 'lost' : ''; message.replaceChildren(...(lost ? [title] : [el('b', '', title), text])); }
+  async function ask() {
+    if (stopped) return;
+    let wait = POLL_MS;
+    try {
+      const r = await fetch('data', { headers: { 'X-Live-Token': token }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      // An ended link never works again, so there is nothing more to ask
+      if (r.status === 401) { stopped = true; data = null; river = null; tiles.clear(); stage.replaceChildren(); say('This link has ended', 'Make a new one in the hub: Settings, Live screens.'); } else if (!r.ok) throw new Error(String(r.status));
+      else { data = await r.json(); skew = data.now - Date.now(); failed = 0; message.hidden = true; draw(); }
+    } catch (e) {
+      failed++;
+      if (failed > 2) say(data ? 'Reconnecting' : 'The hub does not answer', 'Trying again.', Boolean(data));
+      wait = Math.min(30000, POLL_MS * failed);
+    }
+    setTimeout(ask, wait);
+  }
+
+  /* ---------- a display that stays on ---------- */
+  const awake = () => { if (navigator.wakeLock && document.visibilityState === 'visible') navigator.wakeLock.request('screen').catch(() => {}); };
+  document.addEventListener('visibilitychange', awake);
+  document.addEventListener('click', () => { awake(); if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); });
+  let idle = 0;
+  const moved = () => { document.body.classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => document.body.classList.add('idle'), 3000); };
+  addEventListener('pointermove', moved);
+  addEventListener('resize', fit);
+  addEventListener('hashchange', () => location.reload());
+  setInterval(fit, 20000);
+  setInterval(() => { for (const f of document.querySelectorAll('.face')) f.classList.toggle('look', Math.random() < 0.4); }, 3500);
+  // A new version of the page is picked up at night, when nobody looks.
+  setInterval(() => { if (data && !data.working.length && performance.now() > 20 * HOUR) location.reload(); }, HOUR / 2);
+
+  moved(); awake(); fit();
+  if (token) ask(); else say('No link', 'Open the full address made in the hub: Settings, Live screens.');
+})();
