@@ -33,18 +33,19 @@
   // Words that changed: the old ones lift out where they were while the new ones settle in
   function words_(t, selector, before) {
     const now_ = t.querySelector(selector);
-    if (!before || !now_ || before.textContent === now_.textContent || calm.matches) return;
+    // Nothing to do when they were or are now not on show (a small tile has no note)
+    if (!before || !now_ || !before.at.width || !now_.offsetWidth || before.textContent === now_.textContent || calm.matches) return;
     const ghost = before.cloneNode(true);
     ghost.classList.add('ghost');
     Object.assign(ghost.style, { left: `${before.at.left}px`, top: `${before.at.top}px`, width: `${before.at.width}px` });
-    t.append(ghost);
+    now_.parentNode.append(ghost);
     play(ghost, [{ opacity: 1, translate: '0 0' }, { opacity: 0, translate: '0 -16px' }], 240, 0, { fill: 'forwards' }).finished.then(() => ghost.remove(), () => ghost.remove());
     rise(now_, 200);
   }
   const held = (t, selector) => { const e = t.querySelector(selector); if (e) e.at = { left: e.offsetLeft, top: e.offsetTop, width: e.offsetWidth }; return e; };
   // While a tile changes size its words are already laid out for where it is going, so nothing re-wraps on the way
   function settle(t, from, w) {
-    if (!from || Math.abs(from - w) < 40 || calm.matches || !/\b(agent|ask)\b/.test(t.className)) return;
+    if (!from || Math.abs(from - w) < 40 || calm.matches || !t.matches('.agent, .ask') || t.matches('.sheet, .one, .shows')) return;
     const s = getComputedStyle(t);
     t.style.setProperty('--inner', `${w - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)}px`);
     t.classList.add('moving');
@@ -84,7 +85,7 @@
   }
   const place = (t, x, y, w, h, small) => { const from = t.classList.contains('hid') ? 0 : t.w; Object.assign(t.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` }); t.w = w; t.h = h; t.classList.remove('hid'); t.classList.toggle('small', Boolean(small)); t.seen = true; settle(t, from, w); };
   // Only rebuilt when its words change, so that nothing flickers and animations run on.
-  const fill = (t, sig, make) => { if (t.sig !== sig) { t.sig = sig; t.replaceChildren(...make()); } };
+  const fill = (t, sig, make) => { if (t.sig !== sig) { t.sig = sig; t.replaceChildren(...make(), ...[...t.children].filter((c) => c.classList.contains('cheer'))); } };
 
   // The largest size at which a heading fits its tile
   function heading(t, text, max, room) {
@@ -101,6 +102,7 @@
   function agent(a, x, y, w, h, small, waiting) {
     const t = tile(`a:${a.key}`, `agent c${a.colour}`);
     t.who = a.name;
+    const before = [held(t, 'h1'), held(t, '.note p')];
     place(t, x, y, w, h, small);
     const title = a.task ? a.task.title || 'Working on a task' : a.head.title;
     const where = a.task ? a.task.project || '' : a.head.sub;
@@ -108,7 +110,6 @@
     const small2 = a.note ? ago(a.note.at) : 'so far';
     const text = a.note ? a.note.text : did ? `${did[0].toUpperCase()}${did.slice(1)}${a.areas > 1 ? `, in ${a.areas} parts of the hub` : ''}` : '';
     const time = waiting ? 'waiting' : minutes(now() - a.since);
-    const before = [held(t, 'h1'), held(t, '.note p')];
     const done = t.hadTask && !a.task && /^Finished/.test(a.head.title);
     t.hadTask = Boolean(a.task);
     // The minutes are written in place: rebuilding the tile for them would move everything in it
@@ -387,6 +388,7 @@
   // What is over goes back where it came from
   function fold(t) {
     const home = [...tiles.values()].find((x) => x !== t && x.who === t.who_ && !x.classList.contains('hid'));
+    t.getAnimations().forEach((a) => a.cancel());
     if (home) play(t, [{ ...rect(t), opacity: 1 }, { opacity: 1, offset: .65 }, { ...rect(home), opacity: 0 }], 700, 0, { easing: MOVE });
     t.showing = null;
   }
@@ -405,6 +407,7 @@
     const arriving = t.showing !== s.id;
     // It comes out of the tile of the agent that sent it
     const sender = arriving && [...tiles.values()].find((x) => x.who === s.name && !x.classList.contains('hid'));
+    if (arriving) t.getAnimations().forEach((a) => a.cancel()); // one that was still leaving or arriving
     if (sender && !calm.matches) play(t, [rect(sender), rect(t)], 750, 0, { easing: MOVE });
     t.showing = s.id;
     t.who_ = s.name;
