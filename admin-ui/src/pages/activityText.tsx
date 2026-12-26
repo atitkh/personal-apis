@@ -119,6 +119,7 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'backup_verified': return [who, d.ok ? ' checked the newest backup: it is sound' : ' checked the newest backup: it has a problem'];
     case 'live_screen_created': return [who, ' made a link for the live screen ', strong(d.name || 'a screen')];
     case 'live_screen_updated': return [who, ' changed the live screen ', strong(d.name || 'a screen')];
+    case 'live_agent_updated': return [who, ' set ', strong(d.name || 'an agent'), d.shown ? ' to show on the live screens' : ' to stay off the live screens'];
     case 'live_screen_removed': return [who, ' switched off the live screen ', strong(d.name || 'a screen')];
     case 'setting_changed': return [who, ' changed the setting ', strong(SETTING_NAME[d.key] || d.key || 'a setting'), d.key === 'timezone' ? ` from ${d.from} to ${d.to}` : settingChange(d)];
     case 'flight_created': return [who, ' added the flight ', (d.item ? open(d.item) : strong(d.flight || 'a flight'))];

@@ -26,5 +26,10 @@ module.exports = (api, ctx) => {
         audit.record(conn, 'admin', 'live_screen_removed', s, req.ip);
         res.json({ status: 'removed', ...s });
     }));
-    api.put('/live-agents', handle((req, res, conn) => res.json(screens.nameAgent(conn, (req.body || {}).key, (req.body || {}).label))));
+    api.put('/live-agents', handle((req, res, conn) => {
+        const { key, label, shown } = req.body || {};
+        const a = screens.setAgent(conn, key, { label, shown });
+        audit.record(conn, 'admin', 'live_agent_updated', { name: a.name, shown: a.shown }, req.ip);
+        res.json(a);
+    }));
 };

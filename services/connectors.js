@@ -87,7 +87,7 @@ const hasSecret = (db, id) => !!secrets.read(db, rowName(id));
 function shape(db, r) {
     const n = (sql) => db.prepare(sql).get(r.id).n;
     return {
-        id: r.id, name: r.name, title: r.title, prefix: r.prefix, url: r.url, auth_kind: r.auth_kind, auth_header: r.auth_header, mode: r.mode,
+        id: r.id, name: r.name, title: r.title, prefix: r.prefix, url: r.url, auth_kind: r.auth_kind, auth_header: r.auth_header, mode: r.mode, personal: r.personal === 1,
         scope: `mcp-${r.name}`, has_secret: hasSecret(db, r.id),
         last_status: r.last_status, last_error: r.last_error, last_checked_at: r.last_checked_at, last_call_at: r.last_call_at,
         tools: n('SELECT COUNT(*) AS n FROM connector_tools WHERE connector_id = ? AND gone_at IS NULL'),
@@ -154,7 +154,12 @@ function edit(db, id, input, actor) {
             url: given.url !== undefined ? cleanUrl(given.url) : r.url,
             auth_kind: given.auth_kind !== undefined ? oneOf(bad, given.auth_kind, 'auth_kind', AUTH) : r.auth_kind,
             prefix: given.prefix !== undefined ? cleanPrefix(given.prefix, r.name) : r.prefix,
+            personal: r.personal,
         };
+        if (given.personal !== undefined) {
+            if (typeof given.personal !== 'boolean') throw bad('bad_request', 'personal must be true or false.');
+            next.personal = given.personal ? 1 : 0;
+        }
         next.auth_header = next.auth_kind === 'header' ? cleanHeader(given.auth_header !== undefined ? given.auth_header : r.auth_header) : null;
         if (next.prefix !== r.prefix && db.prepare('SELECT 1 FROM connectors WHERE prefix = ? AND id <> ?').get(next.prefix, r.id)) throw bad('taken', 'A connector already uses that prefix.', 409);
         const secret = cleanSecret(given.secret);
@@ -162,8 +167,8 @@ function edit(db, id, input, actor) {
         if (next.auth_kind === 'none') secrets.clear(db, rowName(r.id));
         else if (secret) secrets.write(db, rowName(r.id), secret);
         else if (next.auth_kind !== r.auth_kind && !hasSecret(db, r.id)) throw bad('secret_required', 'Give the credential for this kind of sign-in.');
-        db.prepare('UPDATE connectors SET title = ?, url = ?, auth_kind = ?, auth_header = ?, prefix = ?, updated_at = ?, updated_by = ? WHERE id = ?')
-            .run(next.title, next.url, next.auth_kind, next.auth_header, next.prefix, stamp(), who(actor), r.id);
+        db.prepare('UPDATE connectors SET title = ?, url = ?, auth_kind = ?, auth_header = ?, prefix = ?, personal = ?, updated_at = ?, updated_by = ? WHERE id = ?')
+            .run(next.title, next.url, next.auth_kind, next.auth_header, next.prefix, next.personal, stamp(), who(actor), r.id);
         upstream.resetBreaker(r.id);
         return get(db, r.id);
     })();
