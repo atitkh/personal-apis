@@ -1,11 +1,14 @@
 // Audit log events as sentences. Ported from routes/admin/public/views/activity.js; keep the two in step until the old admin goes.
 import { Anchor, Code } from '@mantine/core';
 import { ReactNode } from 'react';
+import { recordPath } from '../shell/links';
 
 // The detail shape differs per action.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type D = any;
-export interface ActivityEvent { id: number; at: string; actor: string; action: string; detail: D }
+// The record a row is about, looked up by the server; missing when it was deleted or the row names none.
+export interface ActivityItem { domain: string; id: string; title: string; date?: string }
+export interface ActivityEvent { id: number; at: string; actor: string; action: string; detail: D; item?: ActivityItem; from?: ActivityItem | null; to?: ActivityItem | null }
 
 const MCP_LABEL: Record<string, string> = { off: 'Off', read: 'Read', write: 'Read and write' };
 const RULE_NAME: Record<string, string> = { street: 'street', zone: 'zone', radius: 'circle' };
@@ -41,25 +44,21 @@ const DOMAIN_TITLE: Record<string, string> = { digests: 'Digests', portfolio: 'P
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const strong = (text: ReactNode) => <strong>{text}</strong>;
-// Records written by an agent over MCP link to their list when a route exists.
-const itemRef = (d: D) => (d.id ? `item #${d.id}` : 'an item');
-const outfitRef = (d: D) => (d.id ? `outfit #${d.id}` : 'an outfit');
-// A wardrobe item links to its drawer; the audit names the item as id (edits) or item_id (photo, wear).
-const wardrobeItemRef = (d: D) => {
-  const id = d.id ?? d.item_id;
-  return id ? <Anchor href={`#/wardrobe/${id}`} size="sm">{`item #${id}`}</Anchor> : 'an item';
-};
-const taskRef = (d: D) => <Anchor href="#/agent-tasks" size="sm">{d.title ? String(d.title) : d.id ? `task #${d.id}` : 'a task'}</Anchor>;
-const slugRef = (slug?: string) => (slug ? <Anchor href={`#/papers/${slug}`} size="sm">{slug}</Anchor> : 'a paper');
-// A record as a link in the sentence: its title or slug when the row has one, else its number; plain words when it has neither.
-const rec = (route: string, key: unknown, d: D, noun: string) => (key != null && key !== ''
-  ? <Anchor href={`#/${route}/${key}`} size="sm">{String(d.title || d.name || d.slug || `${noun} #${key}`)}</Anchor>
-  : (d.title || d.name ? strong(String(d.title || d.name)) : `a ${noun}`));
-const proj = (d: D) => rec('projects', d.slug, d, 'project');
-const paper = (d: D) => rec('papers', d.slug, d, 'paper');
-const noteRef = (d: D) => (d.id ? <> <Anchor href={`#/notes/${d.id}`} size="sm">{d.title ? String(d.title) : `#${d.id}`}</Anchor></> : null);
-const machineRef = (d: D) => rec('machines', d.slug || d.id, d, 'machine');
-const entityRef = (d: D) => (d.id ? <> <Anchor href={`#/entities/${d.id}`} size="sm">{d.name ? String(d.name) : `#${d.id}`}</Anchor></> : null);
+const pathOf = (item: ActivityItem) => (item.domain === 'outfit' ? `/wardrobe/outfit/${item.id}` : recordPath(item.domain, item.id, item));
+const open = (item: ActivityItem) => <Anchor href={`#${pathOf(item)}`} inherit>{item.title}</Anchor>;
+// The record as a link with its current title. Without one: what the row itself says, else plain words.
+const ref = (d: D, words: string) => (d.item ? open(d.item) : d.title || d.name || d.slug ? strong(String(d.title || d.name || d.slug)) : words);
+const numbered = (d: D, noun: string, id: unknown) => (d.item ? open(d.item) : id ? `${noun} #${id}` : `an ${noun}`);
+const outfitRef = (d: D) => numbered(d, 'outfit', d.outfit_id ?? d.id);
+const wardrobeItemRef = (d: D) => numbered(d, 'item', d.item_id ?? d.id);
+const taskRef = (d: D) => (d.item || d.title ? ref(d, 'a task') : d.id ? `#${d.id}` : 'a task');
+const proj = (d: D) => ref(d, 'a project');
+const paper = (d: D) => ref(d, 'a paper');
+const machineRef = (d: D) => ref(d, 'a machine');
+const noteRef = (d: D) => (d.item || d.title ? <> {ref(d, '')}</> : null);
+const entityRef = (d: D) => (d.item || d.name ? <> {ref(d, '')}</> : null);
+// A change to a wardrobe suggestion names the piece it is about
+const about = (d: D) => (d.item ? <> for {open(d.item)}</> : null);
 const actorName = (actor: string) => (actor === 'admin' ? ADMIN_NAME : actor);
 const dayLabel = (day: string, opts: Intl.DateTimeFormatOptions) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, opts);
 const noteWhat = (d: D) => (d.kind && d.kind !== 'note' ? `a ${d.kind} note` : 'a note');
@@ -83,17 +82,17 @@ function keyChanges(d: D) {
 }
 function placeRef(d: D, { gone = false } = {}) {
   const label = d && d.label ? d.label : 'a place';
-  return d && d.id && !gone ? old(`Places`, label) : strong(label);
+  return d && d.item && !gone ? open(d.item) : strong(label);
 }
 const ruleWord = (d: D) => `a ${RULE_NAME[d.rule_type] || 'rule'}${RULE_NAME[d.rule_type] ? ' rule' : ''}`;
 function digestRef(d: D) {
   if (!d || !d.kind || !d.period) return 'a digest';
   const label = d.kind === 'daily' ? `the daily digest for ${dayLabel(d.period, { month: 'short', day: 'numeric' })}` : `the weekly review for ${d.period}`;
-  return old(`digests/${d.kind}/${d.period}`, label);
+  return d.item ? <Anchor href={`#${pathOf(d.item)}`} inherit>{label}</Anchor> : label;
 }
 
 export function sentence(e: ActivityEvent): ReactNode[] {
-    const d: D = e.detail || {};
+    const d: D = { ...e.detail, item: e.item };
     const who = strong(actorName(e.actor));
     switch (e.action) {
     case 'login': return [who, ' signed in'];
@@ -117,12 +116,14 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'backup_failed': return [who, ` could not make a backup${d.message ? `: ${d.message}` : ''}`];
     case 'backup_verified': return [who, d.ok ? ' checked the newest backup: it is sound' : ' checked the newest backup: it has a problem'];
     case 'setting_changed': return [who, ' changed the setting ', strong(SETTING_NAME[d.key] || d.key || 'a setting'), d.key === 'timezone' ? ` from ${d.from} to ${d.to}` : settingChange(d)];
-    case 'flight_created': return [who, ' added the flight ', strong(d.flight || 'a flight')];
-    case 'flight_updated': return [who, ' changed the flight ', strong(d.flight || 'a flight')];
-    case 'flight_restored': return [who, ' restored an older version of the flight ', strong(d.flight || 'a flight')];
+    case 'flight_created': return [who, ' added the flight ', (d.item ? open(d.item) : strong(d.flight || 'a flight'))];
+    case 'flight_updated': return [who, ' changed the flight ', (d.item ? open(d.item) : strong(d.flight || 'a flight'))];
+    case 'flight_restored': return [who, ' restored an older version of the flight ', (d.item ? open(d.item) : strong(d.flight || 'a flight'))];
     case 'project_created': return [who, ' added the project ', proj(d)];
     case 'project_updated': return [who, ' changed ', proj(d), d.published === 1 ? ' and published it' : d.published === 0 ? ' and took it off the site' : '', d.fields && d.fields.length ? `: ${d.fields.join(', ')}` : ''];
     case 'agent_task_created': return [who, ' added agent task ', taskRef(d)];
+    case 'agent_task_approved': return [who, ' approved agent task ', taskRef(d)];
+    case 'agent_task_cancelled': return [who, ' cancelled agent task ', taskRef(d)];
     case 'agent_task_claimed': return [who, ' claimed agent task ', taskRef(d)];
     case 'agent_task_noted': return [who, ' added a note to agent task ', taskRef(d)];
     case 'agent_task_blocked': return [who, ' blocked agent task ', taskRef(d)];
@@ -135,22 +136,22 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'wardrobe_item_restored': return [who, ' restored ', wardrobeItemRef(d), ' to the wardrobe'];
     case 'wardrobe_outfit_added': return [who, ' added ', outfitRef(d), ' to the wardrobe'];
     case 'wardrobe_outfit_updated': return [who, ' changed the items in ', outfitRef(d)];
-    case 'wardrobe_worn': return [who, ' logged a wear of ', d.outfit_id ? `outfit #${d.outfit_id}` : wardrobeItemRef({ id: d.item_id })];
-    case 'wardrobe_proposal_filed': return [who, ' suggested a change to the wardrobe (proposal #', String(d.id ?? ''), ')'];
-    case 'wardrobe_proposal_approved': return [who, ' approved wardrobe proposal #', String(d.id ?? '')];
-    case 'wardrobe_proposal_rejected': return [who, ' rejected wardrobe proposal #', String(d.id ?? '')];
+    case 'wardrobe_worn': return [who, ' logged a wear of ', d.outfit_id ? outfitRef(d) : wardrobeItemRef(d)];
+    case 'wardrobe_proposal_filed': return [who, ' suggested a wardrobe change', about(d), ` (proposal #${d.id ?? ''})`];
+    case 'wardrobe_proposal_approved': return [who, ` approved wardrobe proposal #${d.id ?? ''}`, about(d)];
+    case 'wardrobe_proposal_rejected': return [who, ` rejected wardrobe proposal #${d.id ?? ''}`, about(d)];
     case 'portfolio_media_stored': return [who, ' stored a portfolio file'];
     case 'portfolio_media_renamed': return [who, ' named a portfolio file'];
     case 'portfolio_media_replaced': return [who, ` replaced a portfolio file${d.projects ? ` used by ${d.projects} project${d.projects === 1 ? '' : 's'}` : ''}`];
     case 'portfolio_media_deleted': return [who, ' deleted an unused portfolio file'];
     case 'wardrobe_photo_stored': return [who, ' stored a photo for ', wardrobeItemRef(d)];
-    case 'wardrobe_photo_removed': return [who, ' removed the photo of ', itemRef(d)];
-    case 'paper_file_uploaded': return [who, ' uploaded ', d.path ? strong(d.path) : 'a file', ' to ', slugRef(d.slug)];
-    case 'paper_file_written': return [who, ' wrote ', d.path ? strong(d.path) : 'a file', ' in ', slugRef(d.slug)];
-    case 'paper_file_edited': return [who, ' edited ', d.path ? strong(d.path) : 'a file', ' in ', slugRef(d.slug)];
-    case 'paper_file_moved': return [who, ' moved ', d.path ? strong(d.path) : 'a file', ' in ', slugRef(d.slug)];
-    case 'paper_file_deleted': return [who, ' deleted ', d.path ? strong(d.path) : 'a file', ' in ', slugRef(d.slug)];
-    case 'paper_file_restored': return [who, ' restored ', d.path ? strong(d.path) : 'a file', ' in ', slugRef(d.slug)];
+    case 'wardrobe_photo_removed': return [who, ' removed the photo of ', wardrobeItemRef(d)];
+    case 'paper_file_uploaded': return [who, ' uploaded ', d.path ? strong(d.path) : 'a file', ' to ', paper(d)];
+    case 'paper_file_written': return [who, ' wrote ', d.path ? strong(d.path) : 'a file', ' in ', paper(d)];
+    case 'paper_file_edited': return [who, ' edited ', d.path ? strong(d.path) : 'a file', ' in ', paper(d)];
+    case 'paper_file_moved': return [who, ' moved ', d.path ? strong(d.path) : 'a file', ' in ', paper(d)];
+    case 'paper_file_deleted': return [who, ' deleted ', d.path ? strong(d.path) : 'a file', ' in ', paper(d)];
+    case 'paper_file_restored': return [who, ' restored ', d.path ? strong(d.path) : 'a file', ' in ', paper(d)];
     case 'paper_created': return [who, ' added the paper ', paper(d)];
     case 'paper_updated': return [who, ' changed ', paper(d), d.fields && d.fields.length ? `: ${d.fields.join(', ')}` : ''];
     case 'portfolio_featured_changed': return [who, ` changed the featured portfolio entries (${d.count})`];
@@ -166,32 +167,32 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'publication_approved': return [who, d.created ? ' added a paper from ORCID' : ' linked a paper to its ORCID work'];
     case 'publication_dismissed': return [who, ' dismissed a suggested publication'];
     case 'paper_logged': return [who, ' added a ', d.type || 'note', ' to the log of ', paper(d)];
-    case 'paper_restored': return [who, ' restored an earlier version of a paper'];
+    case 'paper_restored': return [who, ' restored an earlier version of ', paper(d)];
     case 'paper_deleted': return [who, ' deleted a paper record (the files stay in git)'];
-    case 'papers_doc_uploaded': return [who, d.replaced ? ' replaced a context document of a paper' : ' uploaded a context document to a paper'];
-    case 'papers_file_changed': return [who, ' changed a file in ', d.slug ? strong(d.slug) : 'a paper', d.op ? `: ${d.op}` : ''];
-    case 'papers_overleaf_auto_publish': return [who, ` published ${d.slug || 'a paper'} to Overleaf automatically`];
-    case 'papers_overleaf_auto_pull': return [who, ` pulled ${d.files || 0} file(s) for ${d.slug || 'a paper'} from Overleaf automatically`];
+    case 'papers_doc_uploaded': return [who, d.replaced ? ' replaced a context document of ' : ' uploaded a context document to ', paper(d)];
+    case 'papers_file_changed': return [who, ' changed a file in ', paper(d), d.op ? `: ${d.op}` : ''];
+    case 'papers_overleaf_auto_publish': return [who, ' published ', paper(d), ' to Overleaf automatically'];
+    case 'papers_overleaf_auto_pull': return [who, ` pulled ${d.files || 0} file(s) for `, paper(d), ' from Overleaf automatically'];
     case 'papers_synced': return [who, d.updated ? ' fetched new commits into the Papers-Hub clone' : ' checked the Papers-Hub clone against Gitea'];
     case 'machine_updated': return [who, ' changed ', machineRef(d), d.fields && d.fields.length ? `: ${d.fields.join(', ')}` : ''];
-    case 'machine_restored': return [who, ' restored an earlier version of a machine'];
+    case 'machine_restored': return [who, ' restored an earlier version of ', machineRef(d)];
     case 'project_logged': return [who, ' added a ', d.type || 'note', ' to the log of ', proj(d)];
-    case 'project_restored': return [who, ' restored an earlier version of a project'];
+    case 'project_restored': return [who, ' restored an earlier version of ', proj(d)];
     case 'project_category_created': return [who, ' added the project category ', strong(d.name || 'a category')];
     case 'project_category_renamed': return [who, ' renamed the project category ', strong(d.from || 'a category'), ' to ', strong(d.name || '?'), d.projects ? ` (${plural(d.projects, 'project')} follow)` : ''];
     case 'project_category_reordered': return [who, ' reordered the project categories'];
     case 'project_category_deleted': return [who, ' deleted the project category ', strong(d.name || 'a category')];
     case 'project_deleted': return [who, ` deleted a project${d.published ? ' that was published' : ''}`];
-    case 'project_refreshed': return [who, ' refreshed the Gitea activity of a project', d.failed ? ` (${plural(d.failed, 'repo')} failed)` : ''];
+    case 'project_refreshed': return [who, ' refreshed the Gitea activity of ', proj(d), d.failed ? ` (${plural(d.failed, 'repo')} failed)` : ''];
     case 'projects_refreshed': return [who, ` refreshed the Gitea activity of ${plural(d.projects || 0, 'project')}`, d.failed ? ` (${plural(d.failed, 'repo')} failed)` : ''];
     case 'projects_imported': return [who, ` imported ${plural(d.imported || 0, 'project')} from the portfolio file`];
-    case 'trip_created': return [who, ' added the trip ', strong(d.title || 'a trip')];
-    case 'trip_updated': return [who, ' changed the trip ', strong(d.title || 'a trip')];
-    case 'trip_restored': return [who, ' restored an older version of the trip ', strong(d.title || 'a trip')];
-    case 'trip_flight_linked': return [who, d.moved_from ? ' moved the flight ' : ' added the flight ', strong(d.flight || 'a flight'), ' to the trip ', strong(d.title || 'a trip')];
-    case 'trip_flight_unlinked': return [who, ' took the flight ', strong(d.flight || 'a flight'), ' off the trip ', strong(d.title || 'a trip')];
-    case 'link_created': return [who, ` linked ${d.from || 'a record'} to ${d.to || 'another'}${d.rel && d.rel !== 'related' ? ` (${d.rel})` : ''}`];
-    case 'link_removed': return [who, ` removed the link between ${d.from || 'two records'} and ${d.to || 'another'}`];
+    case 'trip_created': return [who, ' added the trip ', ref(d, 'a trip')];
+    case 'trip_updated': return [who, ' changed the trip ', ref(d, 'a trip')];
+    case 'trip_restored': return [who, ' restored an older version of the trip ', ref(d, 'a trip')];
+    case 'trip_flight_linked': return [who, d.moved_from ? ' moved the flight ' : ' added the flight ', strong(d.flight || 'a flight'), ' to the trip ', ref(d, 'a trip')];
+    case 'trip_flight_unlinked': return [who, ' took the flight ', strong(d.flight || 'a flight'), ' off the trip ', ref(d, 'a trip')];
+    case 'link_created': return [who, ' linked ', e.from ? open(e.from) : d.from || 'a record', ' to ', e.to ? open(e.to) : d.to || 'another', d.rel && d.rel !== 'related' ? ` (${d.rel})` : ''];
+    case 'link_removed': return [who, ' removed the link between ', e.from ? open(e.from) : d.from || 'two records', ' and ', e.to ? open(e.to) : d.to || 'another'];
     case 'search_settings_changed': return [who, ` changed the search settings${Array.isArray(d.fields) && d.fields.length ? ` (${d.fields.filter((f: string) => f !== 'api_key').join(', ')}${d.fields.includes('api_key') ? `${d.fields.length > 1 ? ', ' : ''}key` : ''})` : ''}`];
     case 'search_reindexed': return [who, ' rebuilt the search index'];
     case 'webhook_created': return [who, ' added the webhook ', strong(d.name || 'a webhook')];
@@ -199,46 +200,46 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'webhook_deleted': return [who, ' deleted the webhook ', strong(d.name || 'a webhook')];
     case 'webhook_tested': return [who, d.ok ? ' sent a test message to a webhook' : ' tried a test message to a webhook: it did not go through'];
     case 'webhook_run': return [who, ` checked a webhook (${d.new || 0} new, ${d.escalated || 0} more urgent, ${d.sent || 0} sent)`];
-    case 'preference_set': return [who, ' set the preference ', strong(prefName(d))];
-    case 'preference_updated': return [who, ' changed the preference ', strong(prefName(d))];
+    case 'preference_set': return [who, ' set the preference ', d.item ? <Anchor href={`#${pathOf(d.item)}`} inherit>{prefName(d)}</Anchor> : strong(prefName(d))];
+    case 'preference_updated': return [who, ' changed the preference ', d.item ? <Anchor href={`#${pathOf(d.item)}`} inherit>{prefName(d)}</Anchor> : strong(prefName(d))];
     case 'preference_unset': return [who, ' removed the preference ', strong(prefName(d))];
-    case 'preference_restored': return [who, ' restored an older version of the preference ', strong(prefName(d))];
+    case 'preference_restored': return [who, ' restored an older version of the preference ', d.item ? <Anchor href={`#${pathOf(d.item)}`} inherit>{prefName(d)}</Anchor> : strong(prefName(d))];
     case 'lifelog_pushed': return [who, ` pushed ${d.accepted || 0} lifelog observation${d.accepted === 1 ? '' : 's'}${d.sources && d.sources.length ? ` as ${d.sources.join(', ')}` : ''}${d.duplicates ? ` (${d.duplicates} already there)` : ''}${d.rejected ? ` (${d.rejected} refused)` : ''}`];
     case 'lifelog_observation_added': return [who, ' added a lifelog note'];
-    case 'lifelog_episode_created': return [who, ` added a lifelog episode${d.kind ? ` (${d.kind})` : ''}`];
-    case 'lifelog_episode_updated': return [who, ` changed a lifelog episode${d.kind ? ` (${d.kind})` : ''}`];
+    case 'lifelog_episode_created': return [who, ' added the lifelog episode ', ref(d, 'an episode'), d.kind ? ` (${d.kind})` : ''];
+    case 'lifelog_episode_updated': return [who, ' changed the lifelog episode ', ref(d, 'an episode'), d.kind ? ` (${d.kind})` : ''];
     case 'lifelog_episode_restored': return [who, ' restored an older version of a lifelog episode'];
     case 'lifelog_episode_linked': return [who, ` linked ${d.linked || 0} observation${d.linked === 1 ? '' : 's'} to a lifelog episode`];
     case 'lifelog_episode_unlinked': return [who, ` took ${d.unlinked || 0} observation${d.unlinked === 1 ? '' : 's'} off a lifelog episode`];
     case 'lifelog_cancelled_deleted': return [who, ` deleted ${d.episodes != null ? d.episodes : 'all'} cancelled lifelog episode${d.episodes === 1 ? '' : 's'} forever`];
     case 'lifelog_episode_deleted': return [who, ` deleted a lifelog episode${d.kind ? ` (${d.kind})` : ''} forever`];
     case 'lifelog_forgotten': return [who, ` forgot the lifelog from ${d.from || '?'} to ${d.to || '?'}${d.source ? ` for ${d.source}` : ''} (${d.observations || 0} observations, ${d.episodes || 0} episodes)`];
-    case 'deadline_created': return [who, ' added the deadline ', strong(d.title || 'a deadline')];
-    case 'deadline_updated': return [who, ' changed the deadline ', strong(d.title || 'a deadline')];
-    case 'deadline_done': return [who, ' marked the deadline ', strong(d.title || 'a deadline'), d.next_due ? ` done, next due ${d.next_due}` : ' done'];
-    case 'deadline_ended': return [who, ' ended the deadline ', strong(d.title || 'a deadline')];
-    case 'deadline_restored': return [who, ' restored an older version of the deadline ', strong(d.title || 'a deadline')];
+    case 'deadline_created': return [who, ' added the deadline ', ref(d, 'a deadline')];
+    case 'deadline_updated': return [who, ' changed the deadline ', ref(d, 'a deadline')];
+    case 'deadline_done': return [who, ' marked the deadline ', ref(d, 'a deadline'), d.next_due ? ` done, next due ${d.next_due}` : ' done'];
+    case 'deadline_ended': return [who, ' ended the deadline ', ref(d, 'a deadline')];
+    case 'deadline_restored': return [who, ' restored an older version of the deadline ', ref(d, 'a deadline')];
     case 'flight_deleted': return [who, ' deleted the flight ', strong(d.flight || 'a flight')];
     case 'trip_item_added': return [who, ' added ', strong(d.title || 'an item'), ' to a trip'];
     case 'trip_item_updated': return [who, ' changed the trip item ', strong(d.title || 'an item')];
     case 'trip_item_removed': return [who, ' removed the trip item ', strong(d.title || 'an item')];
-    case 'trip_suggestion_accepted': return [who, ' made the suggested trip ', strong(d.title || 'a trip'), ' a trip'];
-    case 'trip_suggestion_dismissed': return [who, ' dismissed the suggested trip ', strong(d.title || 'a trip')];
+    case 'trip_suggestion_accepted': return [who, ' made the suggested trip ', ref(d, 'a trip'), ' a trip'];
+    case 'trip_suggestion_dismissed': return [who, ' dismissed the suggested trip ', ref(d, 'a trip')];
     case 'trip_suggestions_restored': return [who, ' brought back ', `${d.restored || 0} dismissed trip suggestion${d.restored === 1 ? '' : 's'}`];
     case 'trip_deleted': return [who, ' deleted the trip ', strong(d.trip || 'a trip')];
     case 'flight_candidate_deleted': return d.count != null
         ? [who, ` deleted ${plural(d.count, 'dismissed found flight')}`]
         : [who, ' deleted the found flight ', strong(d.flight || 'a flight')];
-    case 'deadline_deleted': return [who, ' deleted the deadline ', strong(d.title || 'a deadline')];
+    case 'deadline_deleted': return [who, ' deleted the deadline ', ref(d, 'a deadline')];
     case 'note_created': return [who, ` wrote ${noteWhat(d)}`, noteRef(d)];
     case 'note_updated': return [who, ` changed ${noteWhat(d)}`, noteRef(d), d.fields && d.fields.length ? ` (${d.fields.join(', ')})` : ''];
-    case 'note_restored': return [who, ` restored an older version of ${noteWhat(d)}`];
+    case 'note_restored': return [who, ` restored an older version of ${noteWhat(d)}`, noteRef(d)];
     case 'note_trashed': return [who, ` moved ${noteWhat(d)} to the trash`];
     case 'note_untrashed': return [who, ` put ${noteWhat(d)} back from the trash`];
     case 'note_deleted': return [who, ` deleted ${noteWhat(d)}${d.links ? ` and ${d.links} link${d.links === 1 ? '' : 's'}` : ''}`];
     case 'entity_created': return [who, ` added ${entityWhat(d)}`, entityRef(d)];
     case 'entity_updated': return [who, ` changed ${entityWhat(d)}`, entityRef(d), d.fields && d.fields.length ? ` (${d.fields.join(', ')})` : ''];
-    case 'entity_restored': return [who, ` restored an older version of ${entityWhat(d)}`];
+    case 'entity_restored': return [who, ` restored an older version of ${entityWhat(d)}`, entityRef(d)];
     case 'entity_suggestion_filed': return [who, ` filed ${entityWhat(d)} for review`];
     case 'entity_suggestion_accepted': return [who, ` accepted a suggested ${d.kind || 'entity'}`];
     case 'entity_suggestion_dismissed': return [who, ' dismissed a suggested entity'];
@@ -256,7 +257,7 @@ export function sentence(e: ActivityEvent): ReactNode[] {
         : [who, ' deleted a spot from the places queue'];
     case 'flight_settings_changed': return [who, ' changed the flights settings'];
     case 'flight_candidate_filed': return [who, ' found the flight ', strong(d.flight || 'a flight'), ' for review'];
-    case 'flight_candidate_accepted': return [who, ' accepted the found flight ', strong(d.flight || 'a flight')];
+    case 'flight_candidate_accepted': return [who, ' accepted the found flight ', (d.item ? open(d.item) : strong(d.flight || 'a flight'))];
     case 'flight_candidate_dismissed': return [who, ' dismissed the found flight ', strong(d.flight || 'a flight')];
     case 'place_created': return [who, ' added the place ', placeRef(d)];
     case 'place_updated': return [who, ' changed ', placeRef(d)];
@@ -276,10 +277,10 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'connector_tool_disabled': return [who, ` switched off connector tool #${d.tool_id}`];
     case 'connector_removed': return [who, ' removed the connector ', strong(d.name || 'a connector')];
     case 'mcp_call': {
-      const ref = d.ref as Record<string, string | number> | undefined;
-      const on = ref ? ` on ${Object.entries(ref).map(([k, v]) => (k === 'slug' || k === 'paper' ? String(v) : `#${v}`)).join(' ')}` : '';
+      const named = d.ref as Record<string, string | number> | undefined;
+      const on = d.item ? <> on {open(d.item)}</> : named ? ` on ${Object.entries(named).map(([k, v]) => (k === 'slug' || k === 'paper' ? String(v) : `#${v}`)).join(' ')}` : '';
       return [strong(d.key || e.actor), ' called ', <Code>{`${d.tool || 'unknown'}${d.action ? `.${d.action}` : ''}`}</Code>, d.connector ? ` via connector ${d.connector}` : '', on, d.ok ? '' : ', which failed'];
     }
-    default: return [who, ` ${e.action.replace(/_/g, ' ')}`];
+    default: return [who, ` ${e.action.replace(/_/g, ' ')}`, d.item ? <>: {open(d.item)}</> : ''];
     }
 }

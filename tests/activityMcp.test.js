@@ -116,3 +116,14 @@ test('every agent write action has an audit name that some filter shows', () => 
     }
     expect(missing).toEqual([]);
 });
+
+test('a paper file edit records its paper, and a digest edit its period, never the text', () => {
+    const { afterWrite } = require('../services/mcpAudit');
+    const write = (tool, args, data) => afterWrite({ db: db.get(), key: { id: 1, name: 'writer' }, def: { tool, actions: { edit: { write: true } } }, action: 'edit', args, data, ip: null });
+    write('paper_files', { paper: paperSlug, path: 'paper/main.tex', replacements: [{ old: SECRET_TEXT, new: 'x' }] }, { status: 'edited' });
+    write('digests', { kind: 'daily', period: '2026-12-24', body: SECRET_TEXT }, { status: 'updated' });
+    const last = db.get().prepare('SELECT action, detail FROM audit_log ORDER BY id DESC LIMIT 2').all();
+    expect(JSON.parse(last[1].detail)).toMatchObject({ slug: paperSlug, path: 'paper/main.tex' });
+    expect(JSON.parse(last[0].detail)).toMatchObject({ kind: 'daily', period: '2026-12-24' });
+    expect(JSON.stringify(last)).not.toContain(SECRET_TEXT);
+});
