@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Live screen: tiles no longer replay their last actions every minute, and an opened agent keeps its scroll position.
 - Live screen: a working tile shows its last actions, a face that reacts and a pulse of reads and changes; a tap opens it with the task, what the agent wrote and its past hour, within the screen's privacy switches.
 - Live screen: keeps the display awake properly (asks again when the system takes the lock back), and Settings says whether a screen that is on is managing to.
 - Agents can show a picture, outfit, trip or flight on the live screens (MCP tool `screens`, migrations 064 and 065), when Live screens is Read and write under Agents, Access: 5 minutes by default, waiting up to 12 hours when no screen is on, tap to fill the screen. Needs the key's screens access and "May show things" per agent (off at first). Personal things only reach screens that allow them.

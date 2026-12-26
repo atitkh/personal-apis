@@ -53,8 +53,11 @@
     const small2 = a.note ? ago(a.note.at) : 'so far';
     const text = a.note ? a.note.text : did ? `${did[0].toUpperCase()}${did.slice(1)}${a.areas > 1 ? `, in ${a.areas} parts of the hub` : ''}` : '';
     const time = waiting ? 'waiting' : minutes(now() - a.since);
-    fill(t, [a.name, title, where, small2, text, time].join('|'), () => [
-      el('div', 'name', el('span', 'face', el('i'), el('i')), el('span', '', a.name), el('span', '', time)), el('h1', '', title), el('div', 'where', where), el('div', 'using'), t.acts || (t.acts = el('div', 'acts')), text && el('div', 'note', el('small', '', small2), el('p', '', text)), t.pulse || (t.pulse = el('div', 'pulse', ...Array.from({ length: BARS }, () => el('u'))))].filter(Boolean));
+    // The minutes are written in place: rebuilding the tile for them would move everything in it
+    fill(t, JSON.stringify([a.name, title, where, Boolean(text), text]), () => [
+      el('div', 'name', el('span', 'face', el('i'), el('i')), el('span', '', a.name), el('span', '')), el('h1', '', title), el('div', 'where', where), el('div', 'using'), t.acts || (t.acts = el('div', 'acts')), text && el('div', 'note', el('small', ''), el('p', '', text)), t.pulse || (t.pulse = el('div', 'pulse', ...Array.from({ length: BARS }, () => el('u'))))].filter(Boolean));
+    write(t.querySelector('.name > :last-child'), time);
+    write(t.querySelector('.note small'), small2);
     // Tools can change several times a second: each stays long enough to be read
     const tool = a.tool ? (a.head && a.head.title.endsWith(` ${a.tool.name}`) ? a.tool.text : `${a.tool.name}: ${a.tool.text.charAt(0).toLowerCase()}${a.tool.text.slice(1)}`) : '';
     if (tool !== t.tool && !(Date.now() - t.toolAt < TOOL_HOLD_MS)) { t.tool = tool; t.toolAt = Date.now(); t.fresh = true; }
@@ -72,6 +75,8 @@
   const BARS = 40, BAR_MS = 15000, ACT_H = 46, SLEEPY_MS = 3 * 60000;
   // "Gitea: reading pull request", "Read the project Personal API"
   const did = (e) => { const s = el('span', ''); if (e.doing) s.append(`${e.what}: `, el('b', '', e.doing.charAt(0).toLowerCase() + e.doing.slice(1))); else { s.append(`${e.verb} ${e.what}`); if (e.title) s.append(' ', el('b', '', e.title)); } return s; };
+  // Changes only when the words do
+  const write = (e, text) => { if (e && e.textContent !== text) e.textContent = text; };
   const actRow = (e) => el('div', `act${e.change ? ' w' : ''}`, el('i'), did(e), el('em', ''));
   function alive(t, a, small) {
     // As many of the last actions as fit between the heading and the note: three, more in a very tall tile
@@ -89,7 +94,7 @@
     const rows = a.recent.slice(0, fits).map((e) => {
       const said = JSON.stringify([e.verb, e.what, e.title, e.doing, e.change]);
       let r = have.get(e.id);
-      if (!r || r.dataset.said !== said) { r = actRow(e); r.dataset.id = e.id; r.dataset.said = said; if (t.seen_id && e.id > t.seen_id) r.classList.add('in'); }
+      if (!r || r.dataset.said !== said) { r = actRow(e); r.dataset.id = e.id; r.dataset.said = said; if (t.seen_id && e.id > t.seen_id) { r.classList.add('in'); r.addEventListener('animationend', () => r.classList.remove('in'), { once: true }); } }
       const ago_ = minutes(now() - e.at).replace('just now', 'now');
       const em = r.querySelector('em'); if (em.textContent !== ago_) em.textContent = ago_;
       return r;
@@ -154,6 +159,7 @@
     place(t, PAD, PAD, W - PAD * 2, H - PAD * 2);
     t.onclick = (e) => { e.stopPropagation(); closeAgent(); };
     const d = s.info;
+    const at = [...t.querySelectorAll('.sides, .sides > div')].map((e) => e.scrollTop); // a rebuild starts at the top
     fill(t, JSON.stringify([s.key, d, d && d.events.map((e) => minutes(now() - e.at)), d && d.wrote.map((n) => minutes(now() - n.at)), d && d.since && minutes(now() - d.since)]), () => {
       const head = el('div', 'name', el('span', 'face', el('i'), el('i')), el('span', '', d && d.since ? `${s.name}, ${minutes(now() - d.since)} on this` : s.name), el('span', '', 'Close'));
       if (!d) return [head];
@@ -165,6 +171,7 @@
       return [head, el('h1', '', title), el('div', 'where', where), el('div', `sides${left.children.length ? '' : ' alone'}`, ...(left.children.length ? [left, right] : [right]))];
     });
     if (d) heading(t, t.querySelector('h1').textContent, 46, 110);
+    for (const [i, e] of [...t.querySelectorAll('.sides, .sides > div')].entries()) { if (at[i]) e.scrollTop = at[i]; }
   }
 
   /* ---------- approving, on a screen that may ---------- */
