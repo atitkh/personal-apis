@@ -93,6 +93,20 @@ describe('feed', () => {
         task('New one', 'blocked', 'fern-bot', 5, 'Which fern?');
         expect(see().needs.map((n) => [n.title, n.fresh, n.note])).toEqual([['New one', true, 'Which fern?'], ['Old one', false, null]]);
     });
+    test('a task the admin wrote is from you, and makes no agent of the admin', () => {
+        task('Mine', 'proposed', 'admin', 5);
+        expect(see().needs[0].by).toBe('You');
+        expect(screens.agents(conn())).toEqual([]);
+    });
+    test('moving a name from one agent to another shows at once', () => {
+        call(1, 'fern-bot', 'projects', 'list'); call(1, 'moss-bot', 'projects', 'list');
+        const names = () => Object.fromEntries(feed.current(conn(), all, NOW).lanes.map((l) => [l.key, l.name]));
+        names();
+        screens.nameAgent(conn(), 'fern-bot', 'Leaf');
+        expect(names()).toEqual({ 'fern-bot': 'Leaf', 'moss-bot': 'Moss bot' });
+        screens.nameAgent(conn(), 'fern-bot', ''); screens.nameAgent(conn(), 'moss-bot', 'Leaf');
+        expect(names()).toEqual({ 'fern-bot': 'Fern bot', 'moss-bot': 'Leaf' });
+    });
     test('without personal things, nothing says which they were', () => {
         call(2, 'fern-bot', 'trips', 'get', { ref: { id: trip } });
         call(1, 'fern-bot', 'deadlines', 'list');
@@ -134,6 +148,10 @@ describe('route', () => {
         const page = await request(app).get('/live/').expect(200);
         expect(page.headers['content-security-policy']).toContain("default-src 'none'");
         expect(page.text).not.toMatch(/<script(?! src="live\.js")/);
+    });
+    test('the page script parses (it is served as it is, without a build)', () => {
+        const file = require('path').join(__dirname, '../routes/live/page/live.js');
+        expect(() => new (require('vm').Script)(require('fs').readFileSync(file, 'utf8'))).not.toThrow();
     });
     test('a link is not a key: it opens nothing else and only answers GET', async () => {
         const s = screens.create(conn(), { name: 'Desk' });

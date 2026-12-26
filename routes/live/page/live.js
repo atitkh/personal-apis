@@ -138,7 +138,7 @@
     const narrow = w < 340, fits = [];
     let left = h - 28;
     for (const e of events) { left -= narrow ? (e.text ? 78 : 58) : e.text ? 68 : 46; if (left < 0 && fits.length) break; fits.push(e); }
-    fill(t, fits.map((e) => `${e.id}${e.title}${minutes(now() - e.at)}`).join('|') + w, () => fits.map((e) => {
+    fill(t, JSON.stringify([w, fits.map((e) => [e.id, e.verb, e.what, e.title, e.text, minutes(now() - e.at)])]), () => fits.map((e) => {
       const r = row(e, colour == null ? e.colour : colour, seenRow && e.id > seenRow);
       if (!narrow && e.text) { r.classList.add('two'); r.querySelector('span').append(el('small', '', e.text)); }
       if (narrow) { r.classList.add('two'); r.querySelector('em').remove(); const did = `${e.verb} ${e.what}`; r.querySelector('span').replaceChildren(el('b', '', e.title || did), el('small', '', e.text || [e.title && did, minutes(now() - e.at).replace('just now', 'now')].filter(Boolean).join(' · '))); if (e.text) r.classList.add('says'); }
@@ -222,7 +222,8 @@
     let wait = POLL_MS;
     try {
       const r = await fetch('data', { headers: { 'X-Live-Token': token }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
-      if (r.status === 401) { data = null; river = null; tiles.clear(); stage.replaceChildren(); say('This link has ended', 'Make a new one in the hub: Settings, Live screens.'); wait = 60000; } else if (!r.ok) throw new Error(String(r.status));
+      // An ended link never works again, so there is nothing more to ask
+      if (r.status === 401) { stopped = true; data = null; river = null; tiles.clear(); stage.replaceChildren(); say('This link has ended', 'Make a new one in the hub: Settings, Live screens.'); } else if (!r.ok) throw new Error(String(r.status));
       else { data = await r.json(); skew = data.now - Date.now(); failed = 0; message.hidden = true; draw(); }
     } catch (e) {
       failed++;

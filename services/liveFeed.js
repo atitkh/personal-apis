@@ -146,7 +146,7 @@ function build(db, screen, now = Date.now()) {
         const at = Date.parse(r.updated_at);
         const by = r.status === 'blocked' ? r.claimed_by : r.created_by;
         const reason = r.status === 'blocked' && may.notes ? db.prepare(`SELECT text FROM agent_task_log WHERE task_id = ? AND status = 'blocked' AND text IS NOT NULL ORDER BY id DESC LIMIT 1`).get(r.id) : null;
-        return { ...taskShape(r, may), kind: r.status, by: by ? (known.get(by)?.name || screens.agentsFor(db, [by]).get(by).name) : null, at, fresh: now - at <= FRESH_MS, note: reason ? clip(reason.text, NOTE_MAX) : null };
+        return { ...taskShape(r, may), kind: r.status, by: !by ? null : by === 'admin' ? 'You' : known.get(by)?.name || screens.agentsFor(db, [by]).get(by).name, at, fresh: now - at <= FRESH_MS, note: reason ? clip(reason.text, NOTE_MAX) : null };
     });
 
     const inDay = today.filter((e) => e.at >= start);
@@ -164,7 +164,7 @@ function build(db, screen, now = Date.now()) {
 const CACHE_MS = 20 * 1000;
 const cache = new Map();
 function current(db, screen, now = Date.now()) {
-    const mark = db.prepare('SELECT (SELECT MAX(id) FROM audit_log) AS a, (SELECT MAX(id) FROM agent_task_log) AS l, (SELECT MAX(updated_at) FROM agent_tasks) AS t, (SELECT group_concat(label) FROM live_agents) AS n').get();
+    const mark = db.prepare('SELECT (SELECT MAX(id) FROM audit_log) AS a, (SELECT MAX(id) FROM agent_task_log) AS l, (SELECT MAX(updated_at) FROM agent_tasks) AS t, (SELECT json_group_array(json_array(key_name, label)) FROM live_agents) AS n').get();
     const kind = `${+screen.titles}${+screen.notes}${+screen.personal}`;
     const stamp = JSON.stringify(mark);
     let kept = cache.get(kind);
