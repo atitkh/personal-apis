@@ -8,6 +8,7 @@
   const QUIET_MS = 30 * 60000;
   const PAD = 20, GAP = 14, HOUR = 3600000;
   const token = location.hash.slice(1);
+  const version = new URL(document.currentScript.src).searchParams.get('v');
   const stage = document.getElementById('stage');
   const message = document.getElementById('message');
   const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter((k) => k != null && k !== false)); return e; };
@@ -38,14 +39,14 @@
     h.style.fontSize = `${size}px`;
     h.style.webkitLineClamp = String(Math.max(1, Math.floor(room / (size * 1.05))));
   }
-  const words = (e) => { const s = el('span', '', `${e.verb} ${e.what}`); if (e.title) s.append(' ', el('b', '', e.title)); return s; };
+  const words = (e) => { const s = el('span', '', `${e.verb} ${e.what}`); if (e.title) s.append(' ', el('b', '', e.title)); if (e.how) s.append(': ', el('b', '', e.how)); return s; };
   const row = (e, colour, fresh) => el('div', `row c${colour}${fresh ? ' new' : ''}`, el('i', `dot${e.change ? ' full' : ''}`), words(e), el('em', '', minutes(now() - e.at).replace('just now', 'now')));
 
   function agent(a, x, y, w, h, small, waiting) {
     const t = tile(`a:${a.key}`, `agent c${a.colour}`);
     place(t, x, y, w, h, small);
-    const title = a.task ? a.task.title || 'Working on a task' : 'Working across the hub';
-    const where = a.task ? a.task.project || '' : 'No task claimed, going by what it touches';
+    const title = a.task ? a.task.title || 'Working on a task' : a.head.title;
+    const where = a.task ? a.task.project || '' : a.head.sub;
     const did = [a.reads && `read ${many(a.reads, 'thing')}`, a.changes && `changed ${a.changes}`].filter(Boolean).join(', ');
     const small2 = a.note ? ago(a.note.at) : 'so far';
     const text = a.note ? a.note.text : did ? `${did[0].toUpperCase()}${did.slice(1)}${a.areas > 1 ? `, in ${a.areas} parts of the hub` : ''}` : '';
@@ -141,7 +142,7 @@
     fill(t, JSON.stringify([w, fits.map((e) => [e.id, e.verb, e.what, e.title, e.text, minutes(now() - e.at)])]), () => fits.map((e) => {
       const r = row(e, colour == null ? e.colour : colour, seenRow && e.id > seenRow);
       if (!narrow && e.text) { r.classList.add('two'); r.querySelector('span').append(el('small', '', e.text)); }
-      if (narrow) { r.classList.add('two'); r.querySelector('em').remove(); const did = `${e.verb} ${e.what}`; r.querySelector('span').replaceChildren(el('b', '', e.title || did), el('small', '', e.text || [e.title && did, minutes(now() - e.at).replace('just now', 'now')].filter(Boolean).join(' · '))); if (e.text) r.classList.add('says'); }
+      if (narrow) { r.classList.add('two'); r.querySelector('em').remove(); const did = `${e.verb} ${e.what}`; r.querySelector('span').replaceChildren(el('b', '', e.title || did), el('small', '', e.text || [e.title ? did : e.how, minutes(now() - e.at).replace('just now', 'now')].filter(Boolean).join(' · '))); if (e.text) r.classList.add('says'); }
       return r;
     }));
     if (fits.length) seenRow = Math.max(seenRow, fits[0].id);
@@ -224,7 +225,12 @@
       const r = await fetch('data', { headers: { 'X-Live-Token': token }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
       // An ended link never works again, so there is nothing more to ask
       if (r.status === 401) { stopped = true; data = null; river = null; tiles.clear(); stage.replaceChildren(); say('This link has ended', 'Make a new one in the hub: Settings, Live screens.'); } else if (!r.ok) throw new Error(String(r.status));
-      else { data = await r.json(); skew = data.now - Date.now(); failed = 0; message.hidden = true; draw(); }
+      else {
+        data = await r.json();
+        // The hub has a newer page. Once per version, so that a stubborn cache cannot make it reload for ever
+        if (data.version !== version && sessionStorage.getItem('loaded') !== data.version) { sessionStorage.setItem('loaded', data.version); location.reload(); return; }
+        skew = data.now - Date.now(); failed = 0; message.hidden = true; draw();
+      }
     } catch (e) {
       failed++;
       if (failed > 2) say(data ? 'Reconnecting' : 'The hub does not answer', 'Trying again.', Boolean(data));

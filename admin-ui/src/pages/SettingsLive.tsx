@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Checkbox, CopyButton, Group, Modal, Select, Skeleton, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Card, Checkbox, CopyButton, Group, Modal, Select, Skeleton, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
@@ -7,7 +7,7 @@ import { Actions, SectionCard } from '../components/ui';
 
 interface Show { titles: boolean; notes: boolean; personal: boolean }
 interface Screen extends Show { id: number; name: string; created_at: string; expires_at: string | null; last_seen_at: string | null }
-interface Agent { key: string; name: string; label: string | null }
+interface Agent { key: string; name: string; label: string | null; shown: boolean }
 
 const LASTS = [{ value: '1', label: '1 day' }, { value: '30', label: '30 days' }, { value: '', label: 'Until I switch it off' }];
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -56,15 +56,20 @@ function ScreenForm({ existing: s, onDone }: { existing: Screen | null; onDone: 
 
 function AgentName({ agent, onSaved }: { agent: Agent; onSaved: () => void }) {
   const [label, setLabel] = useState(agent.label ?? '');
-  const save = async () => {
-    if (label.trim() === (agent.label ?? '')) return;
+  const save = async (change: { label?: string; shown?: boolean }) => {
     try {
-      await api('/live-agents', { method: 'PUT', body: JSON.stringify({ key: agent.key, label: label.trim() }) });
-      notifications.show({ color: 'green', message: 'Name saved' });
+      await api('/live-agents', { method: 'PUT', body: JSON.stringify({ key: agent.key, ...change }) });
+      notifications.show({ color: 'green', message: change.shown === undefined ? 'Name saved' : change.shown ? `${agent.name} shows on the live screens` : `${agent.name} stays off the live screens` });
       onSaved();
     } catch (e) { notifications.show({ color: 'red', message: (e as Error).message }); }
   };
-  return <TextInput label={agent.key} placeholder={agent.name} maxLength={24} autoComplete="off" value={label} onChange={(e) => setLabel(e.currentTarget.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save(); }} />;
+  const saveName = () => { if (label.trim() !== (agent.label ?? '')) save({ label: label.trim() }); };
+  return (
+    <Group align="flex-end" wrap="nowrap">
+      <TextInput flex={1} label={agent.key} placeholder={agent.name} maxLength={24} autoComplete="off" value={label} onChange={(e) => setLabel(e.currentTarget.value)} onBlur={saveName} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+      <Switch mb={8} label="Show" aria-label={`Show ${agent.name}`} checked={agent.shown} onChange={(e) => save({ shown: e.currentTarget.checked })} />
+    </Group>
+  );
 }
 
 export function SettingsLive() {
@@ -109,7 +114,7 @@ export function SettingsLive() {
         </Stack>
       </SectionCard>
       {agents.length > 0 && (
-        <SectionCard h="auto" title="Agent names" description="What each agent is called on the live screens. Empty keeps the name in grey.">
+        <SectionCard h="auto" title="Agents" description="What each agent is called on the live screens (empty keeps the name in grey), and whether they show what it does. A task that waits for you shows either way.">
           <Stack>{agents.map((a) => <AgentName key={a.key} agent={a} onSaved={reload} />)}</Stack>
         </SectionCard>
       )}

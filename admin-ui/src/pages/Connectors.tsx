@@ -8,7 +8,7 @@ import { Ask, ConfirmModal, toast, useAct, when } from '../components/records';
 import { EmptyState, PageHeader } from '../components/ui';
 
 export interface Connector {
-  id: number; name: string; title: string | null; prefix: string; url: string; auth_kind: string; auth_header: string | null; mode: 'off' | 'read' | 'write';
+  id: number; name: string; title: string | null; prefix: string; url: string; auth_kind: string; auth_header: string | null; mode: 'off' | 'read' | 'write'; personal: boolean;
   scope: string; has_secret: boolean; last_status: string | null; last_error: string | null; last_checked_at: string | null; last_call_at: string | null;
   tools: number; exposed: number; changed: number;
 }
@@ -135,6 +135,8 @@ function ConnectorWindow({ id, onClose }: { id: number; onClose: () => void }) {
           {c.last_error && <Alert color="red" variant="light">{c.last_error}</Alert>}
           <SegmentedControl fullWidth data={MODES} value={c.mode} onChange={(m) => act(() => api(`/connectors/${id}/mode`, { method: 'POST', body: JSON.stringify({ mode: m }) }), 'Updated.').then(refresh)} />
           <Text size="xs" c="dimmed">Off hides every tool. Read only offers only the tools you marked read. {c.last_call_at ? `Last call ${when(c.last_call_at)}.` : 'No calls yet.'}</Text>
+          <Switch label="Personal" description="Live screens that leave out personal things show it as “something personal”." checked={c.personal}
+            onChange={(e) => act(() => api(`/connectors/${id}`, { method: 'PATCH', body: JSON.stringify({ personal: e.currentTarget.checked }) }), 'Updated.').then(refresh)} />
           <Group>
             <Button leftSection={<IconRefresh size={16} />} variant="light" onClick={() => run('discover', (r) => `${r.added.length} new, ${r.changed.length} changed, ${r.gone.length} gone.`)}>Discover tools</Button>
             <Button variant="default" onClick={() => run('test', (r) => (r.ok ? `Reachable, ${r.tools} tools.` : r.error))}>Test connection</Button>

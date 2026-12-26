@@ -102,9 +102,9 @@ describe('feed', () => {
         call(1, 'fern-bot', 'projects', 'list'); call(1, 'moss-bot', 'projects', 'list');
         const names = () => Object.fromEntries(feed.current(conn(), all, NOW).lanes.map((l) => [l.key, l.name]));
         names();
-        screens.nameAgent(conn(), 'fern-bot', 'Leaf');
+        screens.setAgent(conn(), 'fern-bot', { label: 'Leaf' });
         expect(names()).toEqual({ 'fern-bot': 'Leaf', 'moss-bot': 'Moss bot' });
-        screens.nameAgent(conn(), 'fern-bot', ''); screens.nameAgent(conn(), 'moss-bot', 'Leaf');
+        screens.setAgent(conn(), 'fern-bot', { label: '' }); screens.setAgent(conn(), 'moss-bot', { label: 'Leaf' });
         expect(names()).toEqual({ 'fern-bot': 'Fern bot', 'moss-bot': 'Leaf' });
     });
     test('without personal things, nothing says which they were', () => {
@@ -126,11 +126,90 @@ describe('feed', () => {
         call(1, 'fern-bot', 'projects', 'list'); call(1, 'moss-bot', 'projects', 'list');
         const first = see().lanes.map((l) => [l.key, l.colour]).sort();
         expect(new Set(first.map((x) => x[1])).size).toBe(2);
-        screens.nameAgent(conn(), 'fern-bot', 'Fern');
+        screens.setAgent(conn(), 'fern-bot', { label: 'Fern' });
         const again = see().lanes;
         expect(again.map((l) => [l.key, l.colour]).sort()).toEqual(first);
         expect(again.find((l) => l.key === 'fern-bot').name).toBe('Fern');
-        expect(() => screens.nameAgent(conn(), 'nobody', 'x')).toThrow(expect.objectContaining({ status: 404 }));
+        expect(() => screens.setAgent(conn(), 'nobody', { label: 'x' })).toThrow(expect.objectContaining({ status: 404 }));
+    });
+});
+
+describe('headline of an agent without a task', () => {
+    const head = (screen) => see(screen).working[0].head;
+    let moss;
+    const other = () => moss;
+    beforeAll(() => { moss = projects.create(conn(), { title: 'Mosswick', status: 'active' }, 'seed'); });
+    const reads = (slug, min) => call(min, 'fern-bot', 'projects', 'get', { ref: { slug } });
+    const connector = (name, title, personal) => conn().prepare("INSERT OR REPLACE INTO connectors (name, title, prefix, url, auth_kind, mode, personal, created_at, updated_at, updated_by) VALUES (?, ?, ?, 'https://x.invalid', 'none', 'write', ?, ?, ?, 'seed')").run(name, title, name, personal, iso(1), iso(1));
+    const used = (name, min) => call(min, 'fern-bot', `${name}_do`, 'call', { connector: name });
+
+    test('reading or working on one record', () => {
+        reads(project.slug, 5);
+        expect(head()).toEqual({ title: 'Reading Quillfern Tools', sub: '1 project' });
+        log(4, 'fern-bot', 'project_updated', { id: project.id, slug: project.slug, key_id: 1 });
+        expect(head().title).toBe('Working on Quillfern Tools');
+        expect(head({ ...all, titles: false }).title).toBe('Working on a project');
+    });
+    test('several of a kind, and a mix', () => {
+        reads(project.slug, 5); reads(other().slug, 4);
+        expect(head()).toEqual({ title: 'Going through 2 projects', sub: 'Mosswick, Quillfern Tools' });
+        expect(head({ ...all, titles: false })).toEqual({ title: 'Going through 2 projects', sub: '' });
+        call(3, 'fern-bot', 'trips', 'get', { ref: { id: trip } });
+        expect(head()).toEqual({ title: 'Fern valley, Mosswick and 1 more', sub: '2 projects, 1 trip' });
+        expect(JSON.stringify(head({ ...all, personal: false }))).not.toMatch(/Fern valley|trip/);
+        log(2.5, 'fern-bot', 'project_updated', { id: other().id, slug: other().slug, key_id: 1 });
+        reads(project.slug, 2.4); reads(project.slug, 2.3); reads(project.slug, 2.2);
+        expect(head()).toEqual({ title: 'Working on Mosswick', sub: '2 projects, 1 trip' });
+    });
+    test('searching, lists, and only personal things', () => {
+        call(5, 'fern-bot', 'hub_search', 'search');
+        expect(head().title).toBe('Looking something up');
+        call(4, 'fern-bot', 'wardrobe', 'list');
+        expect(head().title).toBe('Looking through the wardrobe');
+        conn().exec('DELETE FROM audit_log');
+        call(2, 'fern-bot', 'trips', 'get', { ref: { id: trip } });
+        expect(head({ ...all, personal: false })).toEqual({ title: 'On something personal', sub: 'Something personal' });
+    });
+    test('a connected tool it used last, by name only when the connector is not personal', () => {
+        connector('fernforge', 'Fern Forge', 0); connector('mosshome', 'mosshome', 1);
+        reads(project.slug, 5); used('fernforge', 3);
+        expect(head()).toEqual({ title: 'Working in Fern Forge', sub: '1 project, Fern Forge' });
+        expect(see().feed[0]).toMatchObject({ verb: 'Used', what: 'Fern Forge', how: 'do' });
+        const bare = see({ ...all, titles: false });
+        expect(JSON.stringify(bare)).not.toMatch(/fern ?forge|"do"/i);
+        expect(bare.working[0].head).toEqual({ title: 'Using a connected tool', sub: '1 project, a connected tool' });
+        expect(bare.feed[0]).toMatchObject({ verb: 'Used', what: 'a connected tool', how: null });
+        reads(project.slug, 1);
+        expect(head().title).toBe('Reading Quillfern Tools');
+        used('mosshome', 0.5);
+        expect(head().title).toBe('Working in Mosshome');
+        expect(JSON.stringify(see({ ...all, personal: false }))).not.toMatch(/mosshome/i);
+        conn().exec("DELETE FROM connectors WHERE name = 'fernforge'");
+        expect(JSON.stringify(see({ ...all, personal: false }))).not.toMatch(/fernforge|Fern Forge/i);
+    });
+    test('finished: said for three minutes, then it makes room; if it goes on, what it does next', () => {
+        task('Sort the ferns', 'done', 'fern-bot', 2);
+        log(2, 'fern-bot', 'agent_task_done', { id: 1, key_id: 1 });
+        reads(project.slug, 1.5);
+        expect(head()).toEqual({ title: 'Finished: Sort the ferns', sub: 'Quillfern Tools' });
+        expect(head({ ...all, titles: false })).toEqual({ title: 'Finished its task', sub: '' });
+        const later = feed.build(conn(), all, NOW + 2 * 60000);
+        expect(later.working).toEqual([]);
+        expect(later.lanes[0].bars[0].on).toBe(false);
+        reads(other().slug, 0.2);
+        expect(head().title).toBe('Reading Mosswick');
+    });
+    test('an agent that is switched off is nowhere, except for a task that waits', () => {
+        task('Which fern', 'proposed', 'fern-bot', 5);
+        task('Old work', 'done', 'fern-bot', 4);
+        reads(project.slug, 2); call(1, 'moss-bot', 'projects', 'list');
+        see();
+        expect(screens.setAgent(conn(), 'fern-bot', { shown: false })).toMatchObject({ shown: false, name: 'Fern bot' });
+        const r = see();
+        expect([r.working, r.lanes, r.feed, r.day.lanes].map((x) => x.map((y) => y.key))).toEqual([['moss-bot'], ['moss-bot'], ['moss-bot'], ['moss-bot']]);
+        expect(r.day).toMatchObject({ agents: 1, done: 0 });
+        expect(r.needs.map((n) => n.title)).toEqual(['Which fern']);
+        expect(() => screens.setAgent(conn(), 'fern-bot', { shown: 'no' })).toThrow(expect.objectContaining({ status: 400 }));
     });
 });
 
@@ -147,7 +226,13 @@ describe('route', () => {
         await request(app).get('/live/data').set('X-Live-Token', s.token).expect(401);
         const page = await request(app).get('/live/').expect(200);
         expect(page.headers['content-security-policy']).toContain("default-src 'none'");
-        expect(page.text).not.toMatch(/<script(?! src="live\.js")/);
+        expect(page.text).not.toMatch(/<script(?! src="live\.js\?v=)/);
+        const v = page.text.match(/live\.js\?v=([0-9a-f]{12})"/)[1];
+        expect(page.text).toContain(`live.css?v=${v}`);
+        expect(page.headers['cache-control']).toBe('no-cache');
+        expect(r.body.version).toBe(v);
+        await request(app).get(`/live/live.js?v=${v}`).expect(200);
+        await request(app).get('/live').expect(302).expect('Location', '/live/');
     });
     test('the page script parses (it is served as it is, without a build)', () => {
         const file = require('path').join(__dirname, '../routes/live/page/live.js');

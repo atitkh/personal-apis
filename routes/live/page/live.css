@@ -24,7 +24,7 @@ body.idle { cursor: none; }
 @keyframes blink { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(.1); } }
 
 h1 { font-size: 44px; line-height: 1.05; letter-spacing: -.036em; font-weight: 600; margin-top: 20px; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; flex: none; padding-bottom: .1em; transition: font-size var(--move); }
-.where { font-size: 18px; opacity: .68; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.where { font-size: 18px; line-height: 1.3; opacity: .68; margin-top: 6px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; flex: none; }
 .note { margin-top: auto; padding-top: 14px; font-size: 20px; line-height: 1.35; min-height: 0; transition: opacity .5s; }
 .note small { display: block; opacity: .62; font-size: 15px; margin-bottom: 4px; }
 .note p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
