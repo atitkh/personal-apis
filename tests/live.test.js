@@ -234,6 +234,58 @@ describe('route', () => {
         await request(app).get(`/live/live.js?v=${v}`).expect(200);
         await request(app).get('/live').expect(302).expect('Location', '/live/');
     });
+    describe('stream', () => {
+        const http = require('http');
+        const { closeStreams } = require('../routes/live');
+        const { count, PER_SCREEN_MAX } = require('../routes/live/stream');
+        let server;
+        beforeAll((done) => { server = express().use(require('compression')()).use('/live', require('../routes/live')).listen(0, done); });
+        afterAll((done) => { closeStreams(); server.close(done); });
+        const until = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 50)); expect(ok()).toBe(true); };
+        function listen(token) {
+            const s = { lines: [], closed: false, status: 0 };
+            s.req = http.get({ port: server.address().port, path: '/live/stream', headers: { 'X-Live-Token': token, 'Accept-Encoding': 'gzip' } }, (res) => {
+                Object.assign(s, { status: res.statusCode, headers: res.headers });
+                let rest = '';
+                res.on('data', (b) => { const l = (rest + b).split('\n'); rest = l.pop(); s.lines.push(...l.map((x) => JSON.parse(x))); });
+                res.on('close', () => { s.closed = true; });
+            }).on('error', () => { s.closed = true; });
+            return s;
+        }
+        test('sends at once, again when something happens, and not in between; switching off ends it', async () => {
+            const screen = screens.create(conn(), { name: 'Desk' });
+            const s = listen(screen.token);
+            await until(() => s.lines.length === 1);
+            expect(s.headers['content-encoding']).toBeUndefined();
+            expect(s.lines[0]).toMatchObject({ screen: { name: 'Desk' }, version: expect.any(String) });
+            await new Promise((r) => setTimeout(r, 1600));
+            expect(s.lines).toHaveLength(1);
+            conn().prepare('INSERT INTO audit_log (at, actor, action, detail) VALUES (?, ?, ?, ?)').run(new Date().toISOString(), 'fern-bot', 'mcp_call', JSON.stringify({ tool: 'projects', action: 'list', ok: true }));
+            await until(() => s.lines.length === 2);
+            expect(s.lines[1].feed[0].what).toBe('projects');
+            screens.remove(conn(), screen.id);
+            await until(() => s.closed);
+            expect(s.lines[2]).toEqual({ ended: true });
+            expect(count()).toBe(0);
+        });
+        test('needs a live link, has a limit per screen, and forgets a screen that leaves', async () => {
+            const bad = listen('live_nope');
+            await until(() => bad.status === 401);
+            const { token } = screens.create(conn(), { name: 'Desk' });
+            const many = Array.from({ length: PER_SCREEN_MAX }, () => listen(token));
+            await until(() => many.every((s) => s.lines.length));
+            const extra = http.get({ port: server.address().port, path: '/live/stream', headers: { 'X-Live-Token': token } });
+            expect(await new Promise((r) => extra.on('response', (res) => { res.resume(); r(res.statusCode); }))).toBe(429);
+            many.forEach((s) => s.req.destroy());
+            await until(() => count() === 0);
+        });
+        test('shutting down closes them', async () => {
+            const s = listen(screens.create(conn(), { name: 'Desk' }).token);
+            await until(() => s.lines.length === 1);
+            closeStreams();
+            await until(() => s.closed);
+        });
+    });
     test('the page script parses (it is served as it is, without a build)', () => {
         const file = require('path').join(__dirname, '../routes/live/page/live.js');
         expect(() => new (require('vm').Script)(require('fs').readFileSync(file, 'utf8'))).not.toThrow();

@@ -177,16 +177,19 @@ function build(db, screen, now = Date.now()) {
     };
 }
 
-// Every screen asks every few seconds, so an answer is kept while nothing was recorded, for at most CACHE_MS (the minutes on it move on).
+// Screens are looked after every second, so an answer is kept while nothing was recorded, for at most CACHE_MS (the minutes on it move on).
+// peek gives the kept answer itself: a different object means there is something new to send.
 const CACHE_MS = 20 * 1000;
 const cache = new Map();
-function current(db, screen, now = Date.now()) {
+function peek(db, screen, now = Date.now()) {
     const mark = db.prepare('SELECT (SELECT MAX(id) FROM audit_log) AS a, (SELECT MAX(id) FROM agent_task_log) AS l, (SELECT MAX(updated_at) FROM agent_tasks) AS t, (SELECT json_group_array(json_array(key_name, label, shown)) FROM live_agents) AS n, (SELECT json_group_array(json_array(name, title, personal)) FROM connectors) AS c').get();
     const kind = `${+screen.titles}${+screen.notes}${+screen.personal}`;
     const stamp = JSON.stringify(mark);
     let kept = cache.get(kind);
     if (!kept || kept.stamp !== stamp || now - kept.at > CACHE_MS || now < kept.at) { kept = { stamp, at: now, data: build(db, screen, now) }; cache.set(kind, kept); }
-    return { ...kept.data, now, screen: { name: screen.name } };
+    return kept;
 }
+const present = (kept, screen, now = Date.now()) => ({ ...kept.data, now, screen: { name: screen.name } });
+const current = (db, screen, now = Date.now()) => present(peek(db, screen, now), screen, now);
 
-module.exports = { build, current, WINDOW_MS, WORKING_MS, FRESH_MS, PERSONAL };
+module.exports = { build, current, peek, present, WINDOW_MS, WORKING_MS, FRESH_MS, PERSONAL };

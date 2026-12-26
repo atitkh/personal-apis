@@ -1,4 +1,4 @@
-// The live screen. It asks /live/data every few seconds and moves the same tiles between a few layouts:
+// The live screen. It listens to /live/stream (or asks /live/data every few seconds when it cannot) and moves the same tiles between a few layouts:
 //   needs you  a fresh task waits for the admin: yellow over most of the screen, the agents small beside it
 //   working    the agents share the space; beside them the clock and the last things read and changed
 //   resting    nobody works: a large clock and what the day looked like; after QUIET_MS without anything only the clock is left
@@ -218,30 +218,78 @@
 
   /* ---------- asking ---------- */
   function say(title, text, lost) { message.hidden = false; message.className = lost ? 'lost' : ''; message.replaceChildren(...(lost ? [title] : [el('b', '', title), text])); }
+  // An ended link never works again, so there is nothing more to ask
+  function ended() { stopped = true; data = null; river = null; tiles.clear(); stage.replaceChildren(); say('This link has ended', 'Make a new one in the hub: Settings, Live screens.'); }
+  function take(d) {
+    data = d;
+    // The hub has a newer page. Once per version, so that a stubborn cache cannot make it reload for ever
+    if (data.version !== version && sessionStorage.getItem('loaded') !== data.version) { sessionStorage.setItem('loaded', data.version); stopped = true; location.reload(); return; }
+    skew = data.now - Date.now(); failed = 0; message.hidden = true; draw();
+  }
+
+  // The hub sends what is new over one open connection. True when it worked for a while: then losing it is ordinary, and it connects again.
+  let line = null;
+  async function listen() {
+    const stop = line = new AbortController();
+    let heard = false, watch = 0;
+    // Something always comes within 20 seconds. Silence means that the connection is gone, or that a proxy holds it back.
+    const alive = (ms) => { clearTimeout(watch); watch = setTimeout(() => stop.abort(), ms); };
+    alive(10000);
+    try {
+      const r = await fetch('stream', { headers: { 'X-Live-Token': token }, cache: 'no-store', signal: stop.signal });
+      if (r.status === 401) { ended(); return true; }
+      if (!r.ok || !r.body) return false;
+      const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+      let rest = '';
+      while (!stopped) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const lines = (rest + value).split('\n');
+        rest = lines.pop();
+        // Only the newest matters
+        const last = lines.filter(Boolean).pop();
+        if (!last) continue;
+        const d = JSON.parse(last);
+        if (d.ended) { ended(); return true; }
+        heard = true;
+        alive(45000);
+        take(d);
+      }
+    } catch (e) { /* closed, or silent for too long */ } finally { clearTimeout(watch); stop.abort(); }
+    return heard;
+  }
   async function ask() {
-    if (stopped) return;
-    let wait = POLL_MS;
     try {
       const r = await fetch('data', { headers: { 'X-Live-Token': token }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
-      // An ended link never works again, so there is nothing more to ask
-      if (r.status === 401) { stopped = true; data = null; river = null; tiles.clear(); stage.replaceChildren(); say('This link has ended', 'Make a new one in the hub: Settings, Live screens.'); } else if (!r.ok) throw new Error(String(r.status));
-      else {
-        data = await r.json();
-        // The hub has a newer page. Once per version, so that a stubborn cache cannot make it reload for ever
-        if (data.version !== version && sessionStorage.getItem('loaded') !== data.version) { sessionStorage.setItem('loaded', data.version); location.reload(); return; }
-        skew = data.now - Date.now(); failed = 0; message.hidden = true; draw();
-      }
+      if (r.status === 401) ended(); else if (!r.ok) throw new Error(String(r.status)); else take(await r.json());
     } catch (e) {
       failed++;
       if (failed > 2) say(data ? 'Reconnecting' : 'The hub does not answer', 'Trying again.', Boolean(data));
-      wait = Math.min(30000, POLL_MS * failed);
     }
-    setTimeout(ask, wait);
+  }
+  const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+  // Listens; when that does not work it asks every few seconds, as a screen did before, and tries to listen again now and then.
+  async function follow() {
+    let misses = 0;
+    while (!stopped) {
+      if (await listen()) misses = 0; else misses++;
+      if (stopped) return;
+      const until = Date.now() + (misses < 3 ? 0 : 5 * 60000);
+      do {
+        const down = failed;
+        await ask();
+        if (down && !failed) { misses = 0; break; } // the hub is back
+        if (!stopped) await pause(Math.max(failed ? Math.min(30000, POLL_MS * failed) : 0, misses ? POLL_MS : 1000));
+      } while (!stopped && Date.now() < until);
+    }
   }
 
   /* ---------- a display that stays on ---------- */
   const awake = () => { if (navigator.wakeLock && document.visibilityState === 'visible') navigator.wakeLock.request('screen').catch(() => {}); };
   document.addEventListener('visibilitychange', awake);
+  // After sleep the old connection is often dead without knowing it
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && data && now() - data.now > 25000 && line) line.abort(); });
+  addEventListener('online', () => { if (line) line.abort(); });
   document.addEventListener('click', () => { awake(); if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); });
   let idle = 0;
   const moved = () => { document.body.classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => document.body.classList.add('idle'), 3000); };
@@ -254,5 +302,5 @@
   setInterval(() => { if (data && !data.working.length && performance.now() > 20 * HOUR) location.reload(); }, HOUR / 2);
 
   moved(); awake(); fit();
-  if (token) ask(); else say('No link', 'Open the full address made in the hub: Settings, Live screens.');
+  if (token) follow(); else say('No link', 'Open the full address made in the hub: Settings, Live screens.');
 })();
