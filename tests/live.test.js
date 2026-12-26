@@ -64,6 +64,15 @@ describe('feed', () => {
         expect(r.feed.map((e) => [e.verb, e.what, e.title, e.change])).toEqual([['Changed', 'the project', 'Quillfern Tools', true], ['Read', 'the project', 'Quillfern Tools', false]]);
         expect(r.lanes[0].bars[0]).toMatchObject({ on: true });
     });
+    test('a log entry shows what was written, unless notes are off', () => {
+        const entry = Number(conn().prepare("INSERT INTO project_log (project_id, at, type, text, actor, created_at) VALUES (?, ?, 'shipped', 'Ferns sort themselves', 'fern-bot', ?)").run(project.id, iso(1), iso(1)).lastInsertRowid);
+        task('Sort the ferns', 'claimed', 'fern-bot', 20, 'Half of them are sorted');
+        log(1, 'fern-bot', 'project_logged', { id: project.id, slug: project.slug, entry_id: entry, key_id: 1, via: 'mcp' });
+        const r = see();
+        expect(r.feed[0]).toMatchObject({ verb: 'Shipped in', title: 'Quillfern Tools', text: 'Ferns sort themselves' });
+        expect(r.working[0].note.text).toBe('Ferns sort themselves');
+        for (const off of [{ notes: false }, { titles: false }]) expect(JSON.stringify(see({ ...all, ...off }))).not.toMatch(/themselves|Half/);
+    });
     test('silent for a while: still working with a recent task, resting without one', () => {
         call(25, 'fern-bot', 'projects', 'list');
         expect(see().working).toHaveLength(0);

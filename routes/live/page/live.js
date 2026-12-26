@@ -134,10 +134,14 @@
   function list(events, x, y, w, h, colour) {
     const t = tile('feed', 'feed dark');
     place(t, x, y, w, h);
-    const fits = events.slice(0, Math.max(1, Math.floor((h - 28) / (w < 340 ? 58 : 46))));
+    t.classList.toggle('narrow', w < 340);
+    const narrow = w < 340, fits = [];
+    let left = h - 28;
+    for (const e of events) { left -= narrow ? (e.text ? 78 : 58) : e.text ? 68 : 46; if (left < 0 && fits.length) break; fits.push(e); }
     fill(t, fits.map((e) => `${e.id}${e.title}${minutes(now() - e.at)}`).join('|') + w, () => fits.map((e) => {
       const r = row(e, colour == null ? e.colour : colour, seenRow && e.id > seenRow);
-      if (w < 340) { r.classList.add('two'); r.querySelector('em').remove(); const did = `${e.verb} ${e.what}`; r.querySelector('span').replaceChildren(el('b', '', e.title || did), el('small', '', [e.title && did, minutes(now() - e.at).replace('just now', 'now')].filter(Boolean).join(' · '))); }
+      if (!narrow && e.text) { r.classList.add('two'); r.querySelector('span').append(el('small', '', e.text)); }
+      if (narrow) { r.classList.add('two'); r.querySelector('em').remove(); const did = `${e.verb} ${e.what}`; r.querySelector('span').replaceChildren(el('b', '', e.title || did), el('small', '', e.text || [e.title && did, minutes(now() - e.at).replace('just now', 'now')].filter(Boolean).join(' · '))); if (e.text) r.classList.add('says'); }
       return r;
     }));
     if (fits.length) seenRow = Math.max(seenRow, fits[0].id);

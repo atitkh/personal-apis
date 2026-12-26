@@ -42,6 +42,16 @@ function isWrite(d, db) {
     return Boolean(r) && r.access === 'write';
 }
 
+// What was written: the log entry of a project or paper, or the words that came with a step of a task.
+const LOG_VERB = { shipped: 'Shipped in', decision: 'Decided in', blocker: 'Stuck in', note: 'Noted in' };
+function writtenIn(db, e) {
+    const d = e.detail || {};
+    if (e.action === 'project_logged' || e.action === 'paper_logged') return db.prepare(`SELECT type, text FROM ${e.action === 'paper_logged' ? 'paper_log' : 'project_log'} WHERE id = ?`).get(d.entry_id ?? null) || null;
+    // The step is stored just before its audit row
+    if (/^agent_task_/.test(e.action) && d.id) return db.prepare('SELECT text FROM agent_task_log WHERE task_id = ? AND actor = ? AND text IS NOT NULL AND at BETWEEN ? AND ? ORDER BY id DESC LIMIT 1').get(d.id, e.actor, new Date(Date.parse(e.at) - 3000).toISOString(), e.at) || null;
+    return null;
+}
+
 // Rows -> events, oldest first, with everything the screen may not show already gone.
 function eventsOf(db, rows, may) {
     const out = [];
@@ -62,7 +72,9 @@ function eventsOf(db, rows, may) {
         let verb = change ? (VERBS.find(([re]) => re.test(e.action)) || [null, 'Changed'])[1] : 'Read';
         let what = item ? `the ${NOUN[domain] || 'record'}` : null;
         if (domain === 'connector') { verb = 'Used'; what = clip(d.connector, 30); } else if (domain === 'hub') { verb = /search/.test(d.tool || '') ? 'Searched' : change ? 'Changed' : 'Looked at'; what = 'the hub'; } else if (!item) { if (change) what = `a ${NOUN[domain] || 'record'}`; else { verb = 'Looked through'; what = PLURAL[domain] || 'the hub'; } } else if (!title) what = `a ${NOUN[domain] || 'record'}`;
-        out.push({ ...base, area: domain, verb, what, title });
+        const written = change && !d.connector ? writtenIn(db, e) : null;
+        if (written && LOG_VERB[written.type]) verb = LOG_VERB[written.type];
+        out.push({ ...base, area: domain, verb, what, title, text: written && may.notes ? clip(written.text, NOTE_MAX) : null });
     }
     return out.sort((a, b) => a.at - b.at || a.id - b.id);
 }
@@ -119,9 +131,12 @@ function build(db, screen, now = Date.now()) {
         const from = l.bars[l.bars.length - 1].from;
         const own = hour.filter((e) => e.key === l.key && e.at >= from);
         const note = row && may.notes && db.prepare('SELECT at, text FROM agent_task_log WHERE task_id = ? AND actor = ? AND text IS NOT NULL ORDER BY id DESC LIMIT 1').get(row.id, l.key);
+        // The newest thing it wrote, on its task or in the log of a project or paper
+        const wrote = [...own].reverse().find((e) => e.text);
+        const newest = wrote && !(note && Date.parse(note.at) >= wrote.at - 3000) ? { at: wrote.at, text: wrote.text } : note ? { at: Date.parse(note.at), text: clip(note.text, NOTE_MAX) } : null;
         return [{
             key: l.key, name: l.name, colour: l.colour, since: row ? Math.min(Date.parse(row.claimed_at), from) : from,
-            task: row ? taskShape(row, may) : null, note: note ? { at: Date.parse(note.at), text: clip(note.text, NOTE_MAX) } : null,
+            task: row ? taskShape(row, may) : null, note: newest,
             reads: own.filter((e) => !e.change).length, changes: own.filter((e) => e.change).length, areas: new Set(own.map((e) => e.area)).size,
             recent: own.slice(-8).reverse(),
         }];
