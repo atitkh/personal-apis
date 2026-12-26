@@ -2,6 +2,7 @@
 // everything the screen may not show is already gone; REC (which record it was) stays on the server.
 const REC = Symbol('record');
 
+const ANY_TOOL = 'a connected tool'; // what a tool is called on a screen without titles
 const LATEST = 12; // the headline is about the last things it did, not the whole hour
 const TOOL_MS = 60 * 1000; // a connected tool stays the headline this long after its last use, so that it does not flicker
 const COUNTS = { projects: ['project', 'projects'], papers: ['paper', 'papers'], machines: ['machine', 'machines'], agent_tasks: ['task', 'tasks'], portfolio: ['portfolio entry', 'portfolio entries'], deadlines: ['deadline', 'deadlines'], trips: ['trip', 'trips'], flights: ['flight', 'flights'], places: ['place', 'places'], lifelog: ['lifelog entry', 'lifelog entries'], preferences: ['preference', 'preferences'], wardrobe: ['wardrobe item', 'wardrobe items'], vehicles: ['vehicle', 'vehicles'], entities: ['person or thing', 'people and things'], notes: ['note', 'notes'], digests: ['digest', 'digests'] };
@@ -15,11 +16,12 @@ function headline(own) {
     const last = own[own.length - 1];
     const tool = [...own].reverse().find((e) => e.area === 'connector');
     const sub = summary(own);
-    if (tool && last.at - tool.at <= TOOL_MS) return { title: `Working in ${tool.what}`, sub: sub === tool.what ? '' : sub };
+    const using = tool && (tool.what === ANY_TOOL ? `Using ${ANY_TOOL}` : `Working in ${tool.what}`);
+    if (tool && last.at - tool.at <= TOOL_MS) return { title: using, sub: sub === upper(tool.what) ? '' : sub };
 
     const recent = own.slice(-LATEST).filter((e) => e.area !== 'connector');
     const seen = recent.filter((e) => e.area !== 'personal');
-    if (!seen.length) return { title: recent.length ? 'On something personal' : `Working in ${tool.what}`, sub };
+    if (!seen.length) return { title: recent.length ? 'On something personal' : using, sub };
 
     // The records it touched, the most important first: a change counts for more than a read, and the later one wins a draw
     const records = new Map();
@@ -61,4 +63,4 @@ function summary(own) {
     return upper([...parts, ...tools].join(', '));
 }
 
-module.exports = { headline, REC };
+module.exports = { headline, REC, ANY_TOOL };

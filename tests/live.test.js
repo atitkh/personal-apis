@@ -175,6 +175,10 @@ describe('headline of an agent without a task', () => {
         reads(project.slug, 5); used('fernforge', 3);
         expect(head()).toEqual({ title: 'Working in Fern Forge', sub: '1 project, Fern Forge' });
         expect(see().feed[0]).toMatchObject({ verb: 'Used', what: 'Fern Forge', how: 'do' });
+        const bare = see({ ...all, titles: false });
+        expect(JSON.stringify(bare)).not.toMatch(/fern ?forge|"do"/i);
+        expect(bare.working[0].head).toEqual({ title: 'Using a connected tool', sub: '1 project, a connected tool' });
+        expect(bare.feed[0]).toMatchObject({ verb: 'Used', what: 'a connected tool', how: null });
         reads(project.slug, 1);
         expect(head().title).toBe('Reading Quillfern Tools');
         used('mosshome', 0.5);

@@ -10,7 +10,7 @@
 //          An agent that is switched off is left out of everything, except that a task of its own that waits for the admin still shows.
 const { attach } = require('./activityItems');
 const screens = require('./liveScreens');
-const { headline, REC } = require('./liveHeadline');
+const { headline, REC, ANY_TOOL } = require('./liveHeadline');
 const { hubTz } = require('./lib/tz');
 
 const WINDOW_MS = 60 * 60 * 1000;
@@ -80,10 +80,10 @@ function eventsOf(db, rows, may) {
         const title = item && may.titles ? clip(item.title, 90) : null;
         let verb = change ? (VERBS.find(([re]) => re.test(e.action)) || [null, 'Changed'])[1] : 'Read';
         let what = item ? `the ${NOUN[domain] || 'record'}` : null;
-        if (domain === 'connector') { verb = 'Used'; what = clip((connector && connector.title && connector.title !== connector.name && connector.title) || screens.plain(d.connector), 30); } else if (domain === 'hub') { verb = /search/.test(d.tool || '') ? 'Searched' : change ? 'Changed' : 'Looked at'; what = 'the hub'; } else if (!item) { if (change) what = `a ${NOUN[domain] || 'record'}`; else { verb = 'Looked through'; what = PLURAL[domain] || 'the hub'; } } else if (!title) what = `a ${NOUN[domain] || 'record'}`;
+        if (domain === 'connector') { verb = 'Used'; what = !may.titles ? ANY_TOOL : clip((connector && connector.title && connector.title !== connector.name && connector.title) || screens.plain(d.connector), 30); } else if (domain === 'hub') { verb = /search/.test(d.tool || '') ? 'Searched' : change ? 'Changed' : 'Looked at'; what = 'the hub'; } else if (!item) { if (change) what = `a ${NOUN[domain] || 'record'}`; else { verb = 'Looked through'; what = PLURAL[domain] || 'the hub'; } } else if (!title) what = `a ${NOUN[domain] || 'record'}`;
         const written = change && !d.connector ? writtenIn(db, e) : null;
         if (written && LOG_VERB[written.type]) verb = LOG_VERB[written.type];
-        out.push({ ...base, area: domain, verb, what, title, text: written && may.notes ? clip(written.text, NOTE_MAX) : null, how: connector ? toolWords(d.tool, connector.prefix) : null, [REC]: item ? `${item.domain}:${item.id}` : null });
+        out.push({ ...base, area: domain, verb, what, title, text: written && may.notes ? clip(written.text, NOTE_MAX) : null, how: connector && may.titles ? toolWords(d.tool, connector.prefix) : null, [REC]: item ? `${item.domain}:${item.id}` : null });
     }
     return out.sort((a, b) => a.at - b.at || a.id - b.id);
 }
