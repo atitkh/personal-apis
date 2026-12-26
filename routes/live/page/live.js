@@ -8,6 +8,7 @@
   const QUIET_MS = 30 * 60000;
   const PAD = 20, GAP = 14, HOUR = 3600000;
   const token = location.hash.slice(1);
+  const version = new URL(document.currentScript.src).searchParams.get('v');
   const stage = document.getElementById('stage');
   const message = document.getElementById('message');
   const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter((k) => k != null && k !== false)); return e; };
@@ -224,7 +225,12 @@
       const r = await fetch('data', { headers: { 'X-Live-Token': token }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
       // An ended link never works again, so there is nothing more to ask
       if (r.status === 401) { stopped = true; data = null; river = null; tiles.clear(); stage.replaceChildren(); say('This link has ended', 'Make a new one in the hub: Settings, Live screens.'); } else if (!r.ok) throw new Error(String(r.status));
-      else { data = await r.json(); skew = data.now - Date.now(); failed = 0; message.hidden = true; draw(); }
+      else {
+        data = await r.json();
+        // The hub has a newer page. Once per version, so that a stubborn cache cannot make it reload for ever
+        if (data.version !== version && sessionStorage.getItem('loaded') !== data.version) { sessionStorage.setItem('loaded', data.version); location.reload(); return; }
+        skew = data.now - Date.now(); failed = 0; message.hidden = true; draw();
+      }
     } catch (e) {
       failed++;
       if (failed > 2) say(data ? 'Reconnecting' : 'The hub does not answer', 'Trying again.', Boolean(data));

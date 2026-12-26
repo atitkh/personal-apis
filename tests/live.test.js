@@ -222,7 +222,13 @@ describe('route', () => {
         await request(app).get('/live/data').set('X-Live-Token', s.token).expect(401);
         const page = await request(app).get('/live/').expect(200);
         expect(page.headers['content-security-policy']).toContain("default-src 'none'");
-        expect(page.text).not.toMatch(/<script(?! src="live\.js")/);
+        expect(page.text).not.toMatch(/<script(?! src="live\.js\?v=)/);
+        const v = page.text.match(/live\.js\?v=([0-9a-f]{12})"/)[1];
+        expect(page.text).toContain(`live.css?v=${v}`);
+        expect(page.headers['cache-control']).toBe('no-cache');
+        expect(r.body.version).toBe(v);
+        await request(app).get(`/live/live.js?v=${v}`).expect(200);
+        await request(app).get('/live').expect(302).expect('Location', '/live/');
     });
     test('the page script parses (it is served as it is, without a build)', () => {
         const file = require('path').join(__dirname, '../routes/live/page/live.js');
