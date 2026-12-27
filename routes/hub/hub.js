@@ -2,7 +2,9 @@
 // operator has switched off answers 503 even to a valid key. Not listed in /api, not public.
 const express = require('express');
 const db = require('../../db');
+const apiKeys = require('../../services/apiKeys');
 const digests = require('../../services/digests');
+const tz = require('../../services/lib/tz');
 const { hubHandle } = require('../lib/handle');
 const briefing = require('../../services/briefing');
 const search = require('../../services/search');
@@ -24,6 +26,19 @@ const read = [requireScope('digests:read'), requireDomain('digests')];
 const write = [requireScope('digests:api-write'), requireDomain('digests')];
 
 const handle = hubHandle;
+
+// The time zone he is in, for jobs that run on his clock (?date=YYYY-MM-DD: on that day). It hints at where he is, so it takes a key that may
+// read the lifelog or the trips anyway. Not in the activity log: jobs ask all day long.
+router.get('/timezone', requireKey(), handle((req, res, conn) => {
+    if (!['lifelog:read', 'trips:read'].some((s) => apiKeys.hasScope(req.apiKey.scopes, s))) {
+        return res.status(403).json({ error: 'Forbidden', message: 'This key lacks the "lifelog:read" or "trips:read" scope' });
+    }
+    const { date } = req.query;
+    if (date !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)))) {
+        return res.status(400).json({ error: 'bad_date', message: 'date must be a date like 2027-03-01.' });
+    }
+    return res.json({ timezone: date ? tz.zoneOn(conn, date) : tz.hubTz(conn), home: tz.homeTz(conn) });
+}));
 
 // Fixed words first, so "search" is never read as a kind.
 router.get('/digests', read, handle((req, res, conn) => {

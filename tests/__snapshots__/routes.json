@@ -392,6 +392,7 @@
     "USE /hub/ fn",
     "USE /hub/ jsonParser",
     "USE /hub/ fn",
+    "GET /hub/timezone",
     "GET /hub/digests",
     "GET /hub/digests/search",
     "GET /hub/digests/recent",
