@@ -59,10 +59,10 @@ export default function StatsMap({ data, running }: { data: MapData; running: st
         <Tooltip.Floating key={a.iata} label={`${a.iata}${a.city ? `, ${a.city}` : ''}: ${times(a.visits, 'visit')}`}>
           <g>
             <circle cx={a.x} cy={a.y} r={2.2 + Math.sqrt(a.visits)} fill="var(--mantine-color-text)" stroke="var(--app-surface)" strokeWidth={1.5} />
-            {drawn.label.has(a.iata) && <text x={a.x + 8} y={a.y - 7} fontSize={12} fontWeight={600} fill="var(--mantine-color-text)" stroke="var(--app-surface)" strokeWidth={4} paintOrder="stroke">{a.iata}</text>}
           </g>
         </Tooltip.Floating>
       ))}
+      {drawn.dots.filter((a) => drawn.label.has(a.iata)).map((a) => <text key={a.iata} x={a.x + 8} y={a.y - 7} fontSize={12} fontWeight={600} fill="var(--mantine-color-text)" stroke="var(--app-surface)" strokeWidth={4} paintOrder="stroke" pointerEvents="none">{a.iata}</text>)}
     </svg>
   );
 }
