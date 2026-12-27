@@ -37,7 +37,7 @@ router.get('/timezone', requireKey(), handle((req, res, conn) => {
     if (date !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)))) {
         return res.status(400).json({ error: 'bad_date', message: 'date must be a date like 2027-03-01.' });
     }
-    return res.json({ timezone: date ? tz.zoneOn(conn, date) : tz.hubTz(conn), home: tz.homeTz(conn) });
+    return res.json({ timezone: date ? tz.zoneOn(conn, date) : tz.hubTz(conn) });
 }));
 
 // Fixed words first, so "search" is never read as a kind.

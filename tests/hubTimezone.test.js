@@ -12,7 +12,7 @@ test('answers the zone, and leaves nothing in the activity log', async () => {
     const token = key(['lifelog:read']);
     const before = db.get().prepare('SELECT COUNT(*) AS n FROM audit_log').get().n;
     const r = await ask(token).expect(200);
-    expect(r.body).toEqual({ timezone: 'America/Chicago', home: 'America/Chicago' });
+    expect(r.body).toEqual({ timezone: 'America/Chicago' });
     await ask(token, '?date=2027-03-01').expect(200);
     await ask(token, '?date=soon').expect(400);
     expect(db.get().prepare('SELECT COUNT(*) AS n FROM audit_log').get().n).toBe(before);
