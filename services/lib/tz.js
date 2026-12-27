@@ -1,29 +1,41 @@
 // The hub's time zone, in one place. todayIn(tz, now) is a zone's calendar date as YYYY-MM-DD.
-//   homeTz(conn)      the zone picked in Settings (else DIGEST_TZ, else America/Chicago). For what is FILED by day: digests, lifelog, stats,
-//                     backups. Their days are written by the nightly job in the home zone and must not move with a trip.
-//   hubTz(conn, now)  where he is: the zone of the running trip (Settings, on by default), else home. For "today", days left and clocks.
+//   homeTz(conn)      the zone picked in Settings (else DIGEST_TZ, else America/Chicago). For the hub's own upkeep: backups, stats ranges,
+//                     the check that yesterday's digest arrived.
+//   hubTz(conn, now)  where he is (or was, at that moment): the zone of the running trip (Settings, on by default), else home. For "today",
+//                     days left, clocks, and the day a lifelog line belongs to.
 const settings = require('../settings');
 
 const homeTz = (conn) => (conn ? settings.get(conn, 'timezone') : (process.env.DIGEST_TZ || settings.FALLBACK_TZ));
 
 const LAYOVER_MS = 24 * 3600000;
 const DAY_MS = 86400000;
+const LATE_DAYS = 14; // a trip whose flight back is late is still looked at this long after its last day
 
-// { tz, trip } while a trip is running: the zone he last landed in, not counting a stop of less than a day. Null before the first landing,
-// after the trip's last day, and for a trip without flights (its zone is not known).
+// { tz, trip } while he is away on a trip: the zone he last landed in, not counting a stop of less than a day. Null before the first landing,
+// once he is back in the home zone, after the trip's last day (or its last landing, when a flight is late), and for a trip without flights.
 function tripZone(conn, now) {
     const at = now == null ? Date.now() : new Date(now).getTime();
     const near = (days) => new Date(at + days * DAY_MS).toISOString().slice(0, 10);
-    const rows = conn.prepare(`SELECT t.id, t.title, COALESCE(t.end_date, t.start_date) AS last_day, f.arr_tz,
+    const rows = conn.prepare(`SELECT t.id, t.title, COALESCE(t.end_date, t.start_date) AS last_day, f.arr_tz, f.sched_dep AS planned,
             COALESCE(f.actual_dep, f.est_dep, f.sched_dep) AS dep, COALESCE(f.actual_arr, f.est_arr, f.sched_arr) AS arr
         FROM trips t JOIN flights f ON f.trip_id = t.id
         WHERE COALESCE(t.status_override, '') != 'cancelled' AND f.status != 'cancelled'
-            AND COALESCE(t.start_date, t.end_date) <= ? AND COALESCE(t.end_date, t.start_date) >= ?`).all(near(1), near(-1))
+            AND COALESCE(t.start_date, t.end_date) <= ? AND COALESCE(t.end_date, t.start_date) >= ?
+        ORDER BY t.id, f.sched_dep`).all(near(1), near(-LATE_DAYS))
         .map((r) => ({ ...r, dep: Date.parse(r.dep), arr: Date.parse(r.arr) }));
-    const landed = rows.filter((r) => r.arr <= at).sort((a, b) => b.arr - a.arr);
-    const stop = landed.find((r) => !rows.some((n) => n.id === r.id && n.dep >= r.arr && n.dep - r.arr < LAYOVER_MS));
-    if (!stop || !settings.validTz(stop.arr_tz) || todayIn(stop.arr_tz, new Date(at)) > stop.last_day) return null;
-    return { tz: stop.arr_tz, trip: { id: stop.id, title: stop.title } };
+    const trips = new Map();
+    for (const r of rows) if (Number.isFinite(r.arr) && settings.validTz(r.arr_tz)) trips.set(r.id, [...(trips.get(r.id) || []), r]);
+    let best = null;
+    for (const legs of trips.values()) {
+        // In planned order, so a late first leg still counts as going on to the next one
+        const stop = legs.filter((r, i) => r.arr <= at && !(legs[i + 1] && legs[i + 1].dep - r.arr < LAYOVER_MS && legs[i + 1].arr > at)).pop();
+        if (!stop) continue;
+        const last = legs[legs.length - 1];
+        const landing = todayIn(last.arr_tz, new Date(last.arr));
+        if (todayIn(stop.arr_tz, new Date(at)) > (landing > stop.last_day ? landing : stop.last_day)) continue;
+        if (!best || stop.arr > best.arr) best = stop;
+    }
+    return best && best.arr_tz !== homeTz(conn) ? { tz: best.arr_tz, trip: { id: best.id, title: best.title } } : null;
 }
 
 function hubTz(conn, now) {
@@ -46,4 +58,10 @@ function stampIn(tz, now = new Date()) {
     return { date: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}${p.minute}` };
 }
 
-module.exports = { hubTz, homeTz, tripZone, todayIn, hourIn, stampIn };
+// The zone of a calendar date: today's is where he is now, another day's is where he was at noon UTC.
+const zoneOn = (conn, date, now = new Date()) => {
+    const tz = hubTz(conn, now);
+    return todayIn(tz, now) === date ? tz : hubTz(conn, new Date(`${date}T12:00:00Z`));
+};
+
+module.exports = { hubTz, homeTz, tripZone, zoneOn, todayIn, hourIn, stampIn };

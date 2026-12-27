@@ -269,7 +269,8 @@ function list(db, { kind, status, due_before: before, due_after: after, overdue,
     const lim = cleanLimit(limit, 50);
     const rows = db.prepare(`SELECT * FROM deadlines ${clause} ORDER BY due_date ASC, due_time IS NULL, due_time ASC, id ASC LIMIT @lim OFFSET @off`)
         .all({ ...args, lim, off });
-    return { total, offset: off, limit: lim, deadlines: rows.map((r) => shape(r, { reference, now, tz: hubTz(db, now) })) };
+    const tz = hubTz(db, now);
+    return { total, offset: off, limit: lim, deadlines: rows.map((r) => shape(r, { reference, now, tz })) };
 }
 
 // A revision (rev) shows the item as it was then. `reference` defaults to true: the full reader.
@@ -294,7 +295,8 @@ function upcoming(db, { days = 60, limit, reference = false, now = new Date() } 
     const last = addDays(today(now, hubTz(db, now)), horizon);
     const rows = db.prepare("SELECT * FROM deadlines WHERE status = 'active' AND due_date <= ? ORDER BY due_date ASC, due_time IS NULL, due_time ASC, id ASC LIMIT ?")
         .all(last, cleanLimit(limit, LIST_MAX));
-    return rows.map((r) => shape(r, { reference, now, tz: hubTz(db, now) }));
+    const tz = hubTz(db, now);
+    return rows.map((r) => shape(r, { reference, now, tz }));
 }
 
 // The overview tile: a plain total of items, whatever their status.

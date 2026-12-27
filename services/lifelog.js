@@ -24,7 +24,7 @@
 // PRIVACY: observation text, episode titles and detail never appear in audit rows, errors or stats. Error messages
 // name the field, never the value.
 const { HubError } = require('./errors');
-const { homeTz, todayIn } = require('./lib/tz');
+const { hubTz, zoneOn, todayIn } = require('./lib/tz');
 const validate = require('./lib/validate');
 const { needRow, commitRevision, findRevision } = require('./lib/revisions');
 const { limitOrDefault, clampOffset } = require('./lib/listing');
@@ -135,7 +135,7 @@ function cleanDate(v, name) {
     return String(v);
 }
 
-const localDate = (db, iso) => todayIn(homeTz(db), new Date(iso));
+const localDate = (db, iso) => todayIn(hubTz(db, iso), new Date(iso));
 
 // The UTC instant at which `date` (YYYY-MM-DD) starts in time zone tz.
 function startOfDay(date, tz) {
@@ -154,11 +154,11 @@ function startOfDay(date, tz) {
 
 // from / to as inclusive UTC ISO bounds. A bare date means that whole day in the hub zone.
 function bounds(db, from, to) {
-    const tz = homeTz(db);
     const one = (v, name, end) => {
         if (v == null || v === '') return null;
         if (DATE_RE.test(String(v))) {
             const d = cleanDate(v, name);
+            const tz = zoneOn(db, d);
             if (!end) return new Date(startOfDay(d, tz)).toISOString();
             const next = new Date(Date.parse(`${d}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
             return new Date(startOfDay(next, tz) - 1).toISOString();
@@ -499,7 +499,7 @@ function day(db, date) {
         .map((r) => ({ [col]: r.k || null, count: r.n }));
     return {
         date: d,
-        timezone: homeTz(db),
+        timezone: zoneOn(db, d),
         episodes: rows.map((r) => shapeEpisode(r, links.get(r.id) || 0)),
         observations: { count: span.n, first_at: span.first || null, last_at: span.last || null, by_source: by('source'), by_kind: by('kind') },
     };
