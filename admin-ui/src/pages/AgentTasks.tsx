@@ -47,8 +47,8 @@ const reviewWord = (p: PullRequest) => (!p.reviews ? 'Not reviewed' : p.new_comm
 function PrBadges({ pr }: { pr: PullRequest }) {
   return (
     <Group gap={6} mt={8}>
-      <Badge size="sm" variant="light" color={PR_COLOR[pr.state]} leftSection={<IconGitPullRequest size={12} />} tt="none">PR #{pr.number} {pr.state}</Badge>
-      {pr.state === 'open' && pr.reviews > 0 && <Badge size="sm" variant="light" color={pr.new_commits ? 'orange' : 'yellow'} tt="none">{reviewWord(pr)}</Badge>}
+      <Badge size="sm" variant="light" color={PR_COLOR[pr.state]} leftSection={<IconGitPullRequest size={12} />} tt="none">#{pr.number} {pr.state}</Badge>
+      {pr.state === 'open' && pr.reviews > 0 && <Badge size="sm" variant="light" color={pr.new_commits ? 'orange' : 'yellow'} tt="none">{pr.new_commits ? 'New commits' : 'Reviewed'}</Badge>}
     </Group>
   );
 }
@@ -187,7 +187,7 @@ export function AgentTasks() {
           {t.project_id != null && <Badge size="xs" variant="light" color="gray" leftSection={<IconFolder size={10} />} tt="none">{projectName(t.project_id)}</Badge>}
           {t.stale && <Badge size="xs" color="red" variant="filled" leftSection={<IconAlertTriangle size={10} />}>Stale</Badge>}
         </Group>
-        <Group justify="space-between" mt={8} gap="xs" wrap="nowrap">
+        <Group justify="space-between" mt={8} gap={4}>
           <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
             {(t.claimed_by || t.assignee) && (
               <Badge size="sm" variant="outline" color="gray" tt="none" leftSection={<IconRobot size={12} />}>{t.claimed_by || t.assignee}</Badge>
