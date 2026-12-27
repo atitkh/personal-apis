@@ -67,6 +67,21 @@ test('a first leg that lands after the next one was planned to leave is still a 
     expect(at('2027-03-02T10:35:00Z')).toBe(HOME);
 });
 
+test('the second stop on the way out is not the first one', () => {
+    conn.prepare('DELETE FROM flights').run();
+    flight(trip, 1, HOME, 'Europe/London', '2027-03-01T20:00:00.000Z', '2027-03-02T04:00:00.000Z');
+    flight(trip, 2, 'Europe/London', 'Asia/Qatar', '2027-03-02T08:00:00.000Z', '2027-03-02T14:00:00.000Z');
+    flight(trip, 3, 'Asia/Qatar', AWAY, '2027-03-02T18:00:00.000Z', '2027-03-02T22:00:00.000Z');
+    expect(at('2027-03-02T15:00:00Z')).toBe(HOME);
+    expect(at('2027-03-02T22:01:00Z')).toBe(AWAY);
+});
+
+test('a flight back that lands in the evening is still away until it lands', () => {
+    conn.prepare("UPDATE flights SET sched_dep = '2027-03-20T12:00:00.000Z', sched_arr = '2027-03-21T02:00:00.000Z' WHERE flight_number = '4'").run();
+    expect(at('2027-03-20T20:00:00Z')).toBe(AWAY);
+    expect(at('2027-03-21T02:01:00Z')).toBe(HOME);
+});
+
 test('the lifelog files a line under the day where he was', () => {
     const lifelog = require('../services/lifelog');
     const add = (start) => lifelog.createEpisode(conn, { kind: 'work', title: 'x', start_at: start }, 'test', { now: new Date(start) });

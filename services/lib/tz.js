@@ -16,7 +16,7 @@ const LATE_DAYS = 14; // a trip whose flight back is late is still looked at thi
 function tripZone(conn, now) {
     const at = now == null ? Date.now() : new Date(now).getTime();
     const near = (days) => new Date(at + days * DAY_MS).toISOString().slice(0, 10);
-    const rows = conn.prepare(`SELECT t.id, t.title, COALESCE(t.end_date, t.start_date) AS last_day, f.arr_tz, f.sched_dep AS planned,
+    const rows = conn.prepare(`SELECT t.id, t.title, COALESCE(t.end_date, t.start_date) AS last_day, f.arr_tz,
             COALESCE(f.actual_dep, f.est_dep, f.sched_dep) AS dep, COALESCE(f.actual_arr, f.est_arr, f.sched_arr) AS arr
         FROM trips t JOIN flights f ON f.trip_id = t.id
         WHERE COALESCE(t.status_override, '') != 'cancelled' AND f.status != 'cancelled'
@@ -27,12 +27,13 @@ function tripZone(conn, now) {
     for (const r of rows) if (Number.isFinite(r.arr) && settings.validTz(r.arr_tz)) trips.set(r.id, [...(trips.get(r.id) || []), r]);
     let best = null;
     for (const legs of trips.values()) {
-        // In planned order, so a late first leg still counts as going on to the next one
-        const stop = legs.filter((r, i) => r.arr <= at && !(legs[i + 1] && legs[i + 1].dep - r.arr < LAYOVER_MS && legs[i + 1].arr > at)).pop();
+        // In planned order, so a late first leg still counts as going on to the next one. A stop on the way is never where he is staying.
+        const stop = legs.filter((r, i) => r.arr <= at && !(legs[i + 1] && legs[i + 1].dep - r.arr < LAYOVER_MS)).pop();
         if (!stop) continue;
         const last = legs[legs.length - 1];
         const landing = todayIn(last.arr_tz, new Date(last.arr));
-        if (todayIn(stop.arr_tz, new Date(at)) > (landing > stop.last_day ? landing : stop.last_day)) continue;
+        // Not before the last landing: that date is read on another clock
+        if (at > last.arr && todayIn(stop.arr_tz, new Date(at)) > (landing > stop.last_day ? landing : stop.last_day)) continue;
         if (!best || stop.arr > best.arr) best = stop;
     }
     return best && best.arr_tz !== homeTz(conn) ? { tz: best.arr_tz, trip: { id: best.id, title: best.title } } : null;

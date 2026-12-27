@@ -97,7 +97,7 @@ function totals(conn) {
     };
 }
 
-function lifelog(conn, w, tz) {
+function lifelog(conn, w) {
     const eps = conn.prepare(`SELECT e.local_date, e.kind, e.start_at, e.end_at, COALESCE(p.label, e.place) AS place
         FROM lifelog_episodes e LEFT JOIN places p ON p.id = e.place_id
         WHERE e.status = 'active' AND e.local_date >= ? AND e.local_date <= ?`).all(w.from, w.to);
@@ -112,10 +112,13 @@ function lifelog(conn, w, tz) {
     const kinds = new Map();
     const places = new Map();
     const heat = Array.from({ length: 7 }, () => Array(24).fill(0));
-    // The clock where he was at that moment
+    // The clock where he was at that moment, looked up once an hour
     const formats = new Map();
+    const zones = new Map();
     const partsAt = (t) => {
-        const zone = hubTz(conn, t);
+        const hour = Math.floor(t.getTime() / 3600000);
+        if (!zones.has(hour)) zones.set(hour, hubTz(conn, t));
+        const zone = zones.get(hour);
         if (!formats.has(zone)) formats.set(zone, new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', hour: 'numeric', hourCycle: 'h23' }));
         return formats.get(zone).formatToParts(t);
     };
@@ -369,7 +372,7 @@ function agents(conn, w, tz) {
 // Each section: its function and the domains it needs (skipped, not failed, when they are all off).
 const SECTIONS = {
     totals: { needs: [], run: (c) => totals(c) },
-    lifelog: { needs: ['lifelog'], run: (c, w, tz) => lifelog(c, w, tz) },
+    lifelog: { needs: ['lifelog'], run: (c, w) => lifelog(c, w) },
     flights: { needs: ['flights'], run: (c) => flights(c) },
     trips: { needs: ['trips'], run: (c) => trips(c) },
     deadlines: { needs: ['deadlines'], run: (c, w, tz) => deadlines(c, w, tz) },
