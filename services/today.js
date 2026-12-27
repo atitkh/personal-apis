@@ -14,7 +14,7 @@ const LATEST = 6;
 const SOON_DAYS = 60;
 
 const dayDiff = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY_MS);
-const firstSentence = (s) => { const t = String(s || '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s/)[0]; return t.length > 180 ? `${t.slice(0, 179).trimEnd()}…` : t; };
+const firstSentence = (s) => { const t = String(s || '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s/)[0]; return t.length > 140 ? `${t.slice(0, 139).trimEnd()}…` : t; };
 
 // The running trip, else the next one that starts soon
 function trip(db, now) {
@@ -34,7 +34,7 @@ function trip(db, now) {
 function needs(db, now) {
     const prs = agentTasks.list(db, { to_merge: true, limit: 20 }, { now }).map((t) => ({
         id: `pr:${t.id}`, domain: 'agent_tasks', severity: 'attention', text: `PR #${t.pr.number}: ${t.title}`,
-        detail: !t.pr.reviews ? 'Not reviewed yet' : t.pr.new_commits ? 'New commits since the review' : 'Reviewed, ready to merge', url: t.pr.url,
+        detail: !t.pr.reviews ? 'Not reviewed yet' : t.pr.new_commits ? 'New commits since the review' : 'Reviewed', url: t.pr.url,
     }));
     const rest = briefing.collect(db, { days: 14, cap: Infinity, now }).attention.map((i) => ({ id: i.id, domain: i.domain, severity: i.severity, text: i.text }));
     return [...rest.filter((i) => i.severity === 'urgent'), ...prs, ...rest.filter((i) => i.severity !== 'urgent')];

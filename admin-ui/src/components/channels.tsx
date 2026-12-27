@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Group, Paper, SegmentedControl, Skeleton, Stack, Switch, Text } from '@mantine/core';
+import { Alert, Group, SegmentedControl, Skeleton, Stack, Switch, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { api } from '../api';
 import { ConfirmModal, type Ask } from './records';
-import { Link } from 'react-router-dom';
 import { SectionCard } from './ui';
 
 interface Domain { name: string; title: string; enabled: boolean; mcpMode: string; mcpTool?: string | boolean | null; confirmOff?: string }
