@@ -24,7 +24,7 @@
 // PRIVACY: observation text, episode titles and detail never appear in audit rows, errors or stats. Error messages
 // name the field, never the value.
 const { HubError } = require('./errors');
-const { hubTz, todayIn } = require('./lib/tz');
+const { homeTz, todayIn } = require('./lib/tz');
 const validate = require('./lib/validate');
 const { needRow, commitRevision, findRevision } = require('./lib/revisions');
 const { limitOrDefault, clampOffset } = require('./lib/listing');
@@ -135,7 +135,7 @@ function cleanDate(v, name) {
     return String(v);
 }
 
-const localDate = (db, iso) => todayIn(hubTz(db), new Date(iso));
+const localDate = (db, iso) => todayIn(homeTz(db), new Date(iso));
 
 // The UTC instant at which `date` (YYYY-MM-DD) starts in time zone tz.
 function startOfDay(date, tz) {
@@ -154,7 +154,7 @@ function startOfDay(date, tz) {
 
 // from / to as inclusive UTC ISO bounds. A bare date means that whole day in the hub zone.
 function bounds(db, from, to) {
-    const tz = hubTz(db);
+    const tz = homeTz(db);
     const one = (v, name, end) => {
         if (v == null || v === '') return null;
         if (DATE_RE.test(String(v))) {
@@ -499,7 +499,7 @@ function day(db, date) {
         .map((r) => ({ [col]: r.k || null, count: r.n }));
     return {
         date: d,
-        timezone: hubTz(db),
+        timezone: homeTz(db),
         episodes: rows.map((r) => shapeEpisode(r, links.get(r.id) || 0)),
         observations: { count: span.n, first_at: span.first || null, last_at: span.last || null, by_source: by('source'), by_kind: by('kind') },
     };

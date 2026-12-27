@@ -258,7 +258,7 @@ function list(db, { kind, status, due_before: before, due_after: after, overdue,
     if (st !== 'all') { where.push('status = @status'); args.status = oneOf(st, 'status', STATUSES); }
     if (before != null && before !== '') { where.push('due_date <= @before'); args.before = cleanDate(before, 'due_before'); }
     if (after != null && after !== '') { where.push('due_date >= @after'); args.after = cleanDate(after, 'due_after'); }
-    if (overdue === true || overdue === 'true' || overdue === '1') { where.push("status = 'active' AND due_date < @today"); args.today = today(now, hubTz(db)); }
+    if (overdue === true || overdue === 'true' || overdue === '1') { where.push("status = 'active' AND due_date < @today"); args.today = today(now, hubTz(db, now)); }
     if (typeof q === 'string' && q.trim()) {
         where.push("title LIKE @q ESCAPE '\\'");
         args.q = `%${q.trim().slice(0, 80).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -269,16 +269,16 @@ function list(db, { kind, status, due_before: before, due_after: after, overdue,
     const lim = cleanLimit(limit, 50);
     const rows = db.prepare(`SELECT * FROM deadlines ${clause} ORDER BY due_date ASC, due_time IS NULL, due_time ASC, id ASC LIMIT @lim OFFSET @off`)
         .all({ ...args, lim, off });
-    return { total, offset: off, limit: lim, deadlines: rows.map((r) => shape(r, { reference, now, tz: hubTz(db) })) };
+    return { total, offset: off, limit: lim, deadlines: rows.map((r) => shape(r, { reference, now, tz: hubTz(db, now) })) };
 }
 
 // A revision (rev) shows the item as it was then. `reference` defaults to true: the full reader.
 function get(db, id, { rev, reference = true, now = new Date() } = {}) {
     const row = need(db, id);
-    if (rev == null || rev === '' || Number(rev) === row.current_rev) return { ...shape(row, { reference, now, tz: hubTz(db) }), revisions: row.current_rev };
+    if (rev == null || rev === '' || Number(rev) === row.current_rev) return { ...shape(row, { reference, now, tz: hubTz(db, now) }), revisions: row.current_rev };
     const r = findRevision(db, REVISIONS, row.id, rev);
     if (!r) throw bad('no_revision', `Revision ${String(rev).slice(0, 10)} does not exist.`, 404);
-    return { ...shape({ ...row, ...JSON.parse(r.snapshot), current_rev: r.rev, updated_at: r.at, updated_by: r.actor }, { reference, now, tz: hubTz(db) }), revisions: row.current_rev };
+    return { ...shape({ ...row, ...JSON.parse(r.snapshot), current_rev: r.rev, updated_at: r.at, updated_by: r.actor }, { reference, now, tz: hubTz(db, now) }), revisions: row.current_rev };
 }
 
 // Newest first; what changed is read with get(id, { rev }). Revision rows carry no field values.
@@ -291,10 +291,10 @@ function history(db, id) {
 // Active items that are overdue or due within `days` days (default 60), soonest first.
 function upcoming(db, { days = 60, limit, reference = false, now = new Date() } = {}) {
     const horizon = Math.min(Math.max(Number.isFinite(Number(days)) ? Math.trunc(Number(days)) : 60, 0), 3650);
-    const last = addDays(today(now, hubTz(db)), horizon);
+    const last = addDays(today(now, hubTz(db, now)), horizon);
     const rows = db.prepare("SELECT * FROM deadlines WHERE status = 'active' AND due_date <= ? ORDER BY due_date ASC, due_time IS NULL, due_time ASC, id ASC LIMIT ?")
         .all(last, cleanLimit(limit, LIST_MAX));
-    return rows.map((r) => shape(r, { reference, now, tz: hubTz(db) }));
+    return rows.map((r) => shape(r, { reference, now, tz: hubTz(db, now) }));
 }
 
 // The overview tile: a plain total of items, whatever their status.
@@ -357,7 +357,7 @@ function done(db, id, actor, { now = new Date() } = {}) {
             db.prepare("UPDATE deadlines SET status = 'done', done_at = ? WHERE id = ?").run(at, row.id);
             return { status: 'done', id: row.id, title: row.title, rev: commit(db, row.id, { source: 'done', actor, note: 'Done' }), fields: ['status'] };
         }
-        const next = rollDate(row.due_date, row.repeat_kind, row.repeat_n, today(now, hubTz(db)));
+        const next = rollDate(row.due_date, row.repeat_kind, row.repeat_n, today(now, hubTz(db, now)));
         const gap = row.cancel_by ? dayDiff(row.due_date, row.cancel_by) : null;
         db.prepare('UPDATE deadlines SET due_date = ?, cancel_by = ?, done_at = ? WHERE id = ?')
             .run(next, gap == null ? null : addDays(next, gap), at, row.id);

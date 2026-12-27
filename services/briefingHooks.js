@@ -25,7 +25,7 @@ function flights(db, { now, days }) {
             text: `${plural(found, 'found flight')} ${found === 1 ? 'waits' : 'wait'} for review`,
         });
     }
-    const todayLocal = today(now, hubTz(db));
+    const todayLocal = today(now, hubTz(db, now));
     const nowMs = now.getTime();
     // Airport-local dates drive the wording; the horizon counts calendar days from today in the briefing's zone.
     for (const f of svc.upcoming(db, { now, limit: 50 })) {
@@ -123,7 +123,7 @@ function trips(db, { now, days }) {
     const svc = require('./trips');
     const attention = [];
     const upcoming = [];
-    const todayLocal = today(now, hubTz(db));
+    const todayLocal = today(now, hubTz(db, now));
     const rows = db.prepare(`SELECT * FROM trips WHERE COALESCE(start_date, end_date) IS NOT NULL
         AND (status_override IS NULL OR status_override != 'cancelled') ORDER BY COALESCE(start_date, end_date), id`).all();
     const pending = db.prepare(`SELECT id, title, due_date FROM deadlines WHERE trip_id = ? AND status = 'active' ORDER BY due_date, id`);
@@ -212,7 +212,7 @@ const PAPER_HORIZON = 30;
 function papers(db, { now }) {
     const attention = [];
     const upcoming = [];
-    const todayLocal = today(now, hubTz(db));
+    const todayLocal = today(now, hubTz(db, now));
     const rows = db.prepare("SELECT slug, title, deadline FROM papers WHERE status IN ('idea', 'drafting', 'revision') AND deadline IS NOT NULL ORDER BY deadline, slug").all();
     for (const r of rows) {
         const left = dayDiff(todayLocal, r.deadline);

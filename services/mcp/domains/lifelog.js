@@ -7,7 +7,7 @@
 // contain anything, so results are marked as data and every text is clipped. Structured `data` and dedupe keys are
 // left out. The audit row (mcp_call) never holds arguments or results.
 const lifelog = require('../../lifelog');
-const { hubTz, todayIn } = require('../../lib/tz');
+const { homeTz, todayIn } = require('../../lib/tz');
 const { ToolError, clip } = require('../util');
 
 const LIST_MAX = 50;
@@ -115,7 +115,7 @@ module.exports = {
     run(action, args, { db, key }) {
         switch (action) {
         case 'day': {
-            const d = lifelog.day(db, args.date || todayIn(hubTz(db)));
+            const d = lifelog.day(db, args.date || todayIn(homeTz(db)));
             return { ...d, episodes: d.episodes.map(episode) };
         }
         case 'episodes': {

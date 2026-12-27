@@ -157,7 +157,7 @@ const commit = (db, id, meta) => commitRevision(db, REVISIONS, id, meta, fieldsO
 
 // Today's date in the hub time zone, as YYYY-MM-DD.
 function localDate(db, now) {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: hubTz(db), year: 'numeric', month: '2-digit', day: '2-digit' })
+    return new Intl.DateTimeFormat('en-CA', { timeZone: hubTz(db, now), year: 'numeric', month: '2-digit', day: '2-digit' })
         .format(now ? new Date(now) : new Date());
 }
 

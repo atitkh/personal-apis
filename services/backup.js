@@ -18,7 +18,7 @@ const path = require('path');
 const db = require('../db');
 const settings = require('./settings');
 const audit = require('./audit');
-const { hubTz, stampIn } = require('./lib/tz');
+const { homeTz, stampIn } = require('./lib/tz');
 
 const KEEP = 7;
 const FILE_RE = /^hub-(\d{4}-\d{2}-\d{2})(?:-(\d{4}))?\.db$/;
@@ -63,11 +63,11 @@ function config(conn) {
             everyHours: settings.get(conn, 'backup.every_hours'),
             keep: settings.get(conn, 'backup.keep'),
             verifyAfter: settings.get(conn, 'backup.verify_after'),
-            tz: hubTz(conn),
+            tz: homeTz(conn),
         };
         c.dirIsDefault = isDefaultDir(conn, c.dir);
     } catch (e) {
-        c = { enabled: true, dir: settings.defaultBackupDir(conn), everyHours: 24, keep: KEEP, verifyAfter: true, tz: hubTz(null), dirIsDefault: true };
+        c = { enabled: true, dir: settings.defaultBackupDir(conn), everyHours: 24, keep: KEEP, verifyAfter: true, tz: homeTz(null), dirIsDefault: true };
     }
     return c;
 }

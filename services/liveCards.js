@@ -52,7 +52,7 @@ function project(db, id, now, { notes = true } = {}) {
 // What is overdue or due within `days`, soonest first. No amounts, references or notes.
 const SHOWN = 4;
 function deadlines(db, days, now = new Date()) {
-    const today = new Intl.DateTimeFormat('en-CA', { timeZone: hubTz(db), year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: hubTz(db, now), year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
     const rows = db.prepare("SELECT title, kind, due_date FROM deadlines WHERE status = 'active' AND due_date IS NOT NULL ORDER BY due_date, id").all()
         .map((d) => ({ title: clip(d.title, 70), kind: d.kind, date: d.due_date.slice(0, 10), days_left: Math.round((Date.parse(d.due_date.slice(0, 10)) - Date.parse(today)) / 86400000) }))
         .filter((d) => d.days_left <= days);

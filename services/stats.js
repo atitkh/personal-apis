@@ -4,7 +4,7 @@
 const domains = require('./domains');
 const apiKeys = require('./apiKeys');
 const audit = require('./audit');
-const { hubTz, todayIn } = require('./lib/tz');
+const { homeTz, todayIn } = require('./lib/tz');
 
 const RANGES = { 30: 30, 90: 90, 365: 365, all: null };
 const ALL_CAP_DAYS = 3660; // "all" still stops at about ten years back
@@ -391,7 +391,7 @@ function earliest(conn) {
 function collect(conn, { range = '90', now = new Date(), only } = {}) {
     const r = cleanRange(range);
     if (!r) throw Object.assign(new Error('range must be one of 30, 90, 365, all.'), { status: 400 });
-    const tz = hubTz(conn);
+    const tz = homeTz(conn);
     const today = todayIn(tz, now);
     const w = windowFor(r, today, r === 'all' ? earliest(conn) : null);
     const sections = {};

@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- "Today" follows the running trip: deadlines, trips, the briefing, vehicles, wardrobe and the Live screen use the zone of the last place landed (Settings, Time zone, Follow my trips; on by default). Digests, the lifelog, stats and backups keep the home zone.
 - Agent tasks show their pull request, found in the project's Gitea repo by the task's result branch: a To merge column, the state and review on the card and in the task, and agents can claim a finished task again while its pull request is open (migration 067).
 - Live screen: changed words cross-fade, shown cards grow out of their agent's tile and fold back, rows come in one by one, a finished task and an approval draw a tick, and text no longer re-wraps while tiles resize.
 - Agents can also show a short list or checklist, a project (status, next step, last log entries) and the coming deadlines on the live screens (migration 066).

@@ -7,6 +7,7 @@ const overleafToken = require('../../../services/overleafToken');
 const papersGit = require('../../../services/papersGit');
 const papersGitToken = require('../../../services/papersGitToken');
 const papersOverleaf = require('../../../services/papersOverleaf');
+const { tripZone } = require('../../../services/lib/tz');
 const fs = require('fs');
 const path = require('path');
 
@@ -20,6 +21,7 @@ const shape = (conn) => {
     const { values, defaults, custom } = settings.all(conn);
     const pick = (v) => ({
         timezone: v.timezone,
+        timezone_follow_trips: v['timezone.follow_trips'],
         backup: Object.fromEntries(BACKUP_KEYS.map((k) => [k, v[`backup.${k}`]])),
         papers: Object.fromEntries(PAPERS_KEYS.map((k) => [k, v[`papers.${k}`]])),
         gitea: Object.fromEntries(GITEA_KEYS.map((k) => [k, v[`gitea_${k}`]])),
@@ -27,7 +29,7 @@ const shape = (conn) => {
         publications: Object.fromEntries(PUB_KEYS.map((k) => [k, v[`publications.${k}`]])),
     });
     // gitea_token_set: only whether GITEA_ACCESS_TOKEN is set in the environment, never the token.
-    return { settings: pick(values), defaults: pick(defaults), custom, status: backup.status(conn), gitea_token_set: require('../../../services/adapters/gitea').configured() };
+    return { settings: pick(values), defaults: pick(defaults), custom, trip_zone: tripZone(conn), status: backup.status(conn), gitea_token_set: require('../../../services/adapters/gitea').configured() };
 };
 
 // { timezone, backup: {..} } -> [[key, value], ...]; unknown keys are a 400.
@@ -36,6 +38,7 @@ function flatten(body) {
     const out = [];
     for (const [k, v] of Object.entries(body)) {
         if (k === 'timezone') out.push(['timezone', v]);
+        else if (k === 'timezone_follow_trips') out.push(['timezone.follow_trips', v]);
         else if (k === 'backup' && v && typeof v === 'object' && !Array.isArray(v)) {
             for (const [bk, bv] of Object.entries(v)) {
                 if (!BACKUP_KEYS.includes(bk)) throw new settings.SettingError(`Unknown backup setting ${String(bk).slice(0, 40)}.`, `backup.${bk}`);
