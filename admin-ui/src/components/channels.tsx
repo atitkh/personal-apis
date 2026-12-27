@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Group, Paper, SegmentedControl, Skeleton, Stack, Switch, Text } from '@mantine/core';
+import { Alert, Group, SegmentedControl, Skeleton, Stack, Switch, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { api } from '../api';
 import { ConfirmModal, type Ask } from './records';
-import { Link } from 'react-router-dom';
 import { SectionCard } from './ui';
 
 interface Domain { name: string; title: string; enabled: boolean; mcpMode: string; mcpTool?: string | boolean | null; confirmOff?: string }
@@ -58,22 +57,6 @@ const HUES: Record<string, string> = { digests: 'amber', portfolio: 'cobalt', fl
 const reach = (d: Domain) => (!d.enabled ? 'off' : !d.mcpTool ? 'none' : d.mcpMode);
 
 const useDomains = () => useQuery({ queryKey: ['domains'], queryFn: () => api<{ domains: Domain[] }>('/domains'), refetchInterval: 60_000, refetchOnWindowFocus: true });
-
-// The one-line summary on the Overview.
-export function AccessSummary() {
-  const q = useDomains();
-  const all = q.data?.domains || [];
-  const on = all.filter((d) => d.enabled).length;
-  const writable = all.filter((d) => reach(d) === 'write').length;
-  return (
-    <Paper withBorder p="sm">
-      <Group justify="space-between" gap="sm">
-        <Text size="sm" c={q.error ? 'red' : undefined}>{q.error ? q.error.message : q.data ? `${on} of ${all.length} domains on, ${writable} writable by agents` : 'Loading domain access'}</Text>
-        <Button component={Link} to="/agents?tab=access" variant="default" size="xs">Manage access</Button>
-      </Group>
-    </Paper>
-  );
-}
 
 // The power switch and agent access of every domain: a cable from its data to the agents.
 interface Conn { id: number; name: string; title: string | null; mode: 'off' | 'read' | 'write'; tools: number; exposed: number }
