@@ -22,7 +22,7 @@ test('work is counted by project and day, with the rest together', () => {
     const now = new Date();
     for (let i = 0; i < 6; i++) {
         const p = projects.create(conn, { title: `Project ${i}` }, 'admin');
-        for (let n = 0; n <= 6 - i; n++) conn.prepare("INSERT INTO project_log (project_id, at, type, text, actor) VALUES (?, ?, 'shipped', 'It works. More words.', 'x')").run(p.id, now.toISOString());
+        for (let n = 0; n <= 6 - i; n++) conn.prepare("INSERT INTO project_log (project_id, at, type, text, actor, created_at) VALUES (?, ?, 'shipped', 'It works. More words.', 'x', ?)").run(p.id, now.toISOString(), now.toISOString());
     }
     const r = today.collect(conn, { now });
     expect(r.work.projects.map((p) => p.n)).toEqual([7, 6, 5, 4]);

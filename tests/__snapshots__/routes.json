@@ -12,6 +12,7 @@
     "POST /admin/api/logout",
     "USE /admin/api/ fn",
     "GET /admin/api/overview",
+    "GET /admin/api/today",
     "GET /admin/api/briefing",
     "GET /admin/api/badges",
     "GET /admin/api/series",
