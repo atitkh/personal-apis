@@ -4,7 +4,8 @@ import { api } from '../api';
 import { useDirtyGuard } from './dirty';
 import { EntityKind, EntityPicker, SuggestInput } from './pickers';
 
-export interface Field { name: string; label: string; type?: 'date' | 'datetime-local' | 'password' | 'textarea' | 'select' | 'airport' | 'entity' | 'place'; kinds?: EntityKind[]; options?: [string, string][]; help?: string; required?: boolean; wide?: boolean }
+export interface Field { name: string; label: string; type?: 'date' | 'datetime-local' | 'password' | 'textarea' | 'select' | 'airport' | 'entity' | 'place' | 'zone'; kinds?: EntityKind[]; options?: [string, string][]; help?: string; required?: boolean; wide?: boolean }
+const ZONES: string[] = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? [];
 interface Airport { iata: string; name: string; city?: string | null; country?: string | null }
 
 // Airport code box: after a short pause it asks the airport search and offers code, name and city.
@@ -22,6 +23,28 @@ export function AirportInput({ value, onChange, ...rest }: { value: string; onCh
     <Autocomplete {...rest} value={value} onChange={(v) => onChange(v.toUpperCase())} autoComplete="off" filter={({ options }) => options}
       data={found.map((a) => ({ value: a.iata, label: a.iata }))}
       renderOption={({ option }) => { const a = by.get(option.value); return <div><b>{option.value}</b> {a?.name}<div style={{ fontSize: 12, opacity: 0.7 }}>{[a?.city, a?.country].filter(Boolean).join(', ')}</div></div>; }} />
+  );
+}
+
+// Time zone box that offers the zones of the destination typed in the same form. Picking one is up to the person.
+function ZoneInput({ value, onChange, destination, ...rest }: { value: string; onChange: (v: string) => void; destination: string; label?: string; description?: string; required?: boolean }) {
+  const [found, setFound] = useState<{ timezone: string; country: string }[]>([]);
+  useEffect(() => {
+    if (!destination.trim()) { setFound([]); return; }
+    let live = true;
+    const t = setTimeout(() => { api<{ zones: { timezone: string; country: string }[] }>(`/trips/zones?destination=${encodeURIComponent(destination.trim())}`).then((r) => { if (live) setFound(r.zones); }).catch(() => { if (live) setFound([]); }); }, 300);
+    return () => { live = false; clearTimeout(t); };
+  }, [destination]);
+  const offer = found.filter((z) => z.timezone !== value);
+  return (
+    <div>
+      <Autocomplete {...rest} value={value} onChange={onChange} data={ZONES} limit={50} autoComplete="off" placeholder="America/New_York" />
+      {!value && offer.length > 0 && (
+        <Group gap={6} mt={6}>
+          {offer.map((z) => <Button key={`${z.timezone}${z.country}`} size="compact-xs" variant="light" onClick={() => onChange(z.timezone)}>{z.timezone}{offer.length > 1 ? ` (${z.country})` : ''}</Button>)}
+        </Group>
+      )}
+    </div>
   );
 }
 
@@ -57,6 +80,7 @@ export function RecordForm({ fields, initial, submit, onSave }: { fields: Field[
             const input = f.type === 'entity'
               ? <EntityPicker kinds={f.kinds ?? ['person']} label={f.label} description={f.help} value={common.value} onChange={change} onCreated={() => setRelink((old) => [...old, f.name])} />
               : f.type === 'place' ? <SuggestInput field="places" {...common} onChange={change} />
+              : f.type === 'zone' ? <ZoneInput {...common} onChange={change} destination={values.destination ?? ''} />
               : f.type === 'airport'
               ? <AirportInput {...common} onChange={change} />
               : f.type === 'select'

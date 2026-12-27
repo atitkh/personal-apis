@@ -25,6 +25,7 @@
 // never. Error messages never echo a submitted value beyond a short id.
 const { HubError } = require('./errors');
 const { hubTz, todayIn } = require('./lib/tz');
+const { validTz } = require('./settings');
 const validate = require('./lib/validate');
 const { needRow, commitRevision, findRevision } = require('./lib/revisions');
 const { limitOrDefault, clampOffset } = require('./lib/listing');
@@ -34,7 +35,7 @@ const { toId } = validate;
 const KINDS = ['leisure', 'conference', 'research', 'family', 'work', 'other'];
 const PHASES = ['upcoming', 'ongoing', 'past', 'cancelled'];
 const OVERRIDES = ['cancelled'];
-const FIELDS = ['title', 'destination', 'kind', 'start_date', 'end_date', 'notes', 'status_override'];
+const FIELDS = ['title', 'destination', 'kind', 'start_date', 'end_date', 'notes', 'status_override', 'timezone'];
 // The fields the flights trip routes (/hub/flights/trips, the flights MCP action) have always taken.
 const LEGACY_FIELDS = ['title', 'start_date', 'end_date', 'notes'];
 const MAX_NOTES = 2000;
@@ -89,7 +90,9 @@ function build(input, current = {}) {
         end_date: cleanDate(pick('end_date'), 'end_date'),
         notes: text(pick('notes'), 'notes', MAX_NOTES),
         status_override: null,
+        timezone: text(pick('timezone'), 'timezone', 60),
     };
+    if (t.timezone && !validTz(t.timezone)) throw bad('bad_timezone', 'timezone must be a time zone name such as America/New_York.');
     if (!t.title) throw bad('bad_request', 'title is required.');
     const kind = pick('kind');
     t.kind = oneOf(kind == null || kind === '' ? 'other' : kind, 'kind', KINDS);
@@ -163,6 +166,7 @@ function shape(row, today, facts, items = 0) {
         end_date: row.end_date || null,
         notes: row.notes || null,
         status_override: row.status_override || null,
+        timezone: row.timezone || null,
         ...timing(row, today),
         flight_count: facts ? facts.flight_count : 0,
         route: facts ? facts.route : [],
@@ -173,6 +177,15 @@ function shape(row, today, facts, items = 0) {
         updated_at: row.updated_at,
         updated_by: row.updated_by,
     };
+}
+
+// Time zones a destination could be in, from the airports of a city of that name: "Las Vegas" is in Nevada and in New Mexico, so there can be
+// several, the likeliest (most airports) first. For a person to pick from, never applied by itself.
+function zonesFor(db, destination) {
+    const city = String(destination || '').split(',')[0].trim();
+    if (!city || city.length > 120) return [];
+    return db.prepare('SELECT tz, country, COUNT(*) AS airports FROM airports WHERE city = ? COLLATE NOCASE AND tz IS NOT NULL GROUP BY tz, country ORDER BY airports DESC, tz LIMIT 5').all(city)
+        .map(({ tz, country }) => ({ timezone: tz, country }));
 }
 
 /* ---------- reads ---------- */
@@ -414,7 +427,7 @@ function listLegacy(db) {
 
 module.exports = {
     TripError, KINDS, PHASES, FIELDS, LEGACY_FIELDS, LIST_MAX,
-    build, need, exists, timing, shape, dayDiff, cleanDate,
+    build, need, exists, zonesFor, timing, shape, dayDiff, cleanDate,
     list, get, upcoming, history, stats, create, update, restore, auditDetail,
     linkFlight, unlinkFlight,
     removalPreview, remove, removedAuditDetail,

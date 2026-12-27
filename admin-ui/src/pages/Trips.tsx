@@ -12,7 +12,7 @@ import { EmptyState, PageHeader, StatCard } from '../components/ui';
 import { Flight, flightName } from './Flights';
 
 interface Trip {
-  id: number; title: string; destination?: string | null; kind: string; phase: string; start_date?: string | null; end_date?: string | null; notes?: string | null;
+  id: number; title: string; destination?: string | null; kind: string; phase: string; start_date?: string | null; end_date?: string | null; notes?: string | null; timezone?: string | null;
   flight_count?: number; item_count?: number; route?: string[]; days_to_start?: number | null; days_left?: number | null; rev?: number; history?: Revision[];
 }
 interface Item { id: number; kind: string; title: string; start_date?: string | null; end_date?: string | null; place?: string | null; notes?: string | null; reference?: string | null }
@@ -22,7 +22,7 @@ const KINDS: [string, string][] = [['leisure', 'Leisure'], ['conference', 'Confe
 const ITEM_KINDS: [string, string][] = [['stay', 'Stay'], ['ground', 'Ground travel'], ['activity', 'Activity'], ['booking', 'Booking'], ['other', 'Other']];
 const DATES: Field[] = [{ name: 'start_date', label: 'Start date', type: 'date' }, { name: 'end_date', label: 'End date', type: 'date' }];
 const FIELDS: Field[] = [{ name: 'title', label: 'Title', required: true, wide: true }, { name: 'destination', label: 'Destination' },
-  { name: 'kind', label: 'Kind', type: 'select', options: KINDS }, ...DATES, { name: 'notes', label: 'Notes', type: 'textarea' }];
+  { name: 'kind', label: 'Kind', type: 'select', options: KINDS }, { name: 'timezone', label: 'Time zone', type: 'zone', help: 'Only used when the trip has no flights. With flights, the landings decide.' }, ...DATES, { name: 'notes', label: 'Notes', type: 'textarea' }];
 const ITEM_FIELDS: Field[] = [{ name: 'kind', label: 'Kind', type: 'select', options: ITEM_KINDS }, { name: 'title', label: 'Title', required: true }, ...DATES,
   { name: 'place', label: 'Place' }, { name: 'reference', label: 'Reference', type: 'password' }, { name: 'notes', label: 'Notes', type: 'textarea' }];
 const TABS = [['upcoming', 'Upcoming'], ['past', 'Past'], ['cancelled', 'Cancelled']];

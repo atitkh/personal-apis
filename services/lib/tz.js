@@ -11,12 +11,13 @@ const LAYOVER_MS = 24 * 3600000;
 const DAY_MS = 86400000;
 const LATE_DAYS = 14; // a trip whose flight back is late is still looked at this long after its last day
 
-// { tz, trip } while he is away on a trip: the zone he last landed in, not counting a stop of less than a day. Null before the first landing,
-// once he is back in the home zone, after the trip's last day (or its last landing, when a flight is late), and for a trip without flights.
+// { tz, trip } while he is away on a trip: the zone he last landed in, not counting a stop of less than a day on the way to somewhere else.
+// Null before the first landing, once he is back in the home zone, and after the trip's last day (or its last landing, when a flight is late).
+// A trip without flights uses its own time zone field from its first day to its last; without one it is not followed.
 function tripZone(conn, now) {
     const at = now == null ? Date.now() : new Date(now).getTime();
     const near = (days) => new Date(at + days * DAY_MS).toISOString().slice(0, 10);
-    const rows = conn.prepare(`SELECT t.id, t.title, COALESCE(t.end_date, t.start_date) AS last_day, f.arr_tz,
+    const rows = conn.prepare(`SELECT t.id, t.title, COALESCE(t.end_date, t.start_date) AS last_day, f.arr_tz, f.origin_iata, f.dest_iata,
             COALESCE(f.actual_dep, f.est_dep, f.sched_dep) AS dep, COALESCE(f.actual_arr, f.est_arr, f.sched_arr) AS arr
         FROM trips t JOIN flights f ON f.trip_id = t.id
         WHERE COALESCE(t.status_override, '') != 'cancelled' AND f.status != 'cancelled'
@@ -28,13 +29,24 @@ function tripZone(conn, now) {
     let best = null;
     for (const legs of trips.values()) {
         // In planned order, so a late first leg still counts as going on to the next one. A stop on the way is never where he is staying.
-        const stop = legs.filter((r, i) => r.arr <= at && !(legs[i + 1] && legs[i + 1].dep - r.arr < LAYOVER_MS)).pop();
+        // Going straight back to where he came from makes it a short visit, not a stop.
+        const onward = (r, next) => next && next.dep - r.arr < LAYOVER_MS && next.dest_iata !== r.origin_iata;
+        const stop = legs.filter((r, i) => r.arr <= at && !onward(r, legs[i + 1])).pop();
         if (!stop) continue;
         const last = legs[legs.length - 1];
         const landing = todayIn(last.arr_tz, new Date(last.arr));
         // Not before the last landing: that date is read on another clock
         if (at > last.arr && todayIn(stop.arr_tz, new Date(at)) > (landing > stop.last_day ? landing : stop.last_day)) continue;
         if (!best || stop.arr > best.arr) best = stop;
+    }
+    const driven = conn.prepare(`SELECT id, title, timezone, COALESCE(start_date, end_date) AS first_day, COALESCE(end_date, start_date) AS last_day FROM trips t
+        WHERE timezone IS NOT NULL AND COALESCE(status_override, '') != 'cancelled' AND COALESCE(start_date, end_date) <= ? AND COALESCE(end_date, start_date) >= ?
+            AND NOT EXISTS (SELECT 1 FROM flights f WHERE f.trip_id = t.id AND f.status != 'cancelled')`).all(near(1), near(-1));
+    for (const t of driven) {
+        if (!settings.validTz(t.timezone)) continue;
+        const today = todayIn(t.timezone, new Date(at));
+        const arr = Date.parse(t.first_day);
+        if (today >= t.first_day && today <= t.last_day && (!best || arr > best.arr)) best = { id: t.id, title: t.title, arr_tz: t.timezone, arr };
     }
     return best && best.arr_tz !== homeTz(conn) ? { tz: best.arr_tz, trip: { id: best.id, title: best.title } } : null;
 }

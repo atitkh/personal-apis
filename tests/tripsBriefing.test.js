@@ -72,7 +72,7 @@ describe('trips briefing hook', () => {
         expect(byId(r, `trips:${ids.lisbon}:deadline-${ids.dAfter}`)).toBeUndefined();
         expect(byId(r, `trips:${ids.lisbon}:deadline-${ids.dDone}`)).toBeUndefined();
         expect(all(r).filter((i) => i.id.startsWith(`trips:${ids.far}:deadline-`))).toEqual([]);
-        expect(r.attention.every((i) => i.id.includes(':deadline-'))).toBe(true);
+        expect(r.attention.every((i) => /:(deadline-|no-zone$)/.test(i.id))).toBe(true);
     });
 
     test('cancelled, past and undated trips give nothing', () => {

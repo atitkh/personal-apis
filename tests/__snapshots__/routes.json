@@ -176,6 +176,7 @@
     "POST /admin/api/trips/suggestions/accept",
     "POST /admin/api/trips/suggestions/dismiss",
     "POST /admin/api/trips/suggestions/restore-dismissed",
+    "GET /admin/api/trips/zones",
     "POST /admin/api/trips",
     "GET /admin/api/trips/:id",
     "PATCH /admin/api/trips/:id",

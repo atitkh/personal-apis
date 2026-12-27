@@ -127,12 +127,18 @@ function trips(db, { now, days }) {
     const rows = db.prepare(`SELECT * FROM trips WHERE COALESCE(start_date, end_date) IS NOT NULL
         AND (status_override IS NULL OR status_override != 'cancelled') ORDER BY COALESCE(start_date, end_date), id`).all();
     const pending = db.prepare(`SELECT id, title, due_date FROM deadlines WHERE trip_id = ? AND status = 'active' ORDER BY due_date, id`);
+    const flown = db.prepare("SELECT 1 FROM flights WHERE trip_id = ? AND status != 'cancelled' LIMIT 1");
     for (const r of rows) {
         const t = svc.timing(r, todayLocal);
         const start = r.start_date || r.end_date;
         const end = r.end_date || r.start_date;
         const name = r.destination || r.title;
         const ref = { domain: 'trips', id: r.id };
+        // Without flights or a zone the hub cannot tell which clock he is on there
+        const soon = t.phase === 'ongoing' || (t.phase === 'upcoming' && t.days_to_start <= TRIP_DEADLINE_DAYS);
+        if (soon && !r.timezone && !flown.get(r.id)) {
+            attention.push({ id: `trips:${r.id}:no-zone`, severity: 'attention', text: `${name} trip has no flights: set its time zone`, date: start, ref });
+        }
         if (t.phase === 'ongoing') {
             const total = dayDiff(start, end) + 1;
             const day = dayDiff(start, todayLocal) + 1;
