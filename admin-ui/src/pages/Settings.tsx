@@ -17,11 +17,13 @@ import { PapersGit } from './SettingsPapersGit';
 
 interface SettingsValues {
   timezone: string;
+  timezone_follow_trips: boolean;
   backup: { enabled: boolean; dir: string | null; every_hours: number; keep: number; verify_after: boolean };
   papers: { dir: string | null; overleaf_pull_minutes: number; overleaf_autopublish_minutes?: number };
   gitea: { base_url: string | null; public_url: string | null; refresh_hours: number };
 }
 interface SettingsData {
+  trip_zone: { tz: string; trip: { id: number; title: string } } | null;
   settings: SettingsValues;
   defaults: SettingsValues;
   status: { dir: string | null; dirIsDefault: boolean };
@@ -95,10 +97,13 @@ function TimeZone({ data }: { data: SettingsData }) {
     if (await save({ timezone: v })) setDraft(null);
   };
   return (
-    <Section title="Time zone" onSubmit={submit} note={'The hub decides what "today" is in this zone: deadlines (days left, overdue), the briefing, and the check that yesterday\'s digest arrived.'}>
+    <Section title="Time zone" onSubmit={submit} note={'The hub decides what "today" is in this zone: deadlines, trips, the briefing and the Live screen clock.'}>
       <Autocomplete label="Hub time zone" data={ZONES} limit={50} value={value} onChange={(v) => { setDraft(v); setError(null); }} error={error?.message}
         description={`Default is ${data.defaults.timezone}. Pick from the list or type a name.`} />
       {zoneOk(value.trim()) && <Text size="sm" c="dimmed">Now there: {nowIn(value.trim())}.</Text>}
+      <Switch label="Follow my trips" checked={data.settings.timezone_follow_trips} disabled={saving} onChange={(e) => save({ timezone_follow_trips: e.currentTarget.checked })}
+        description="On a trip, use the zone of the last place you landed until you are back. The lifelog and the daily digest follow too. Stats ranges and backups keep the zone above." />
+      {data.settings.timezone_follow_trips && data.trip_zone && <Text size="sm">Following {data.trip_zone.trip.title}: {data.trip_zone.tz}, {nowIn(data.trip_zone.tz)}.</Text>}
       <Actions><Button type="submit" loading={saving}>Save time zone</Button></Actions>
     </Section>
   );

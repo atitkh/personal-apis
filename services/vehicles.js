@@ -54,7 +54,7 @@ function cleanDate(v, name) {
 
 // The day something happened: today when left out, never in the future.
 function pastDate(db, v, now) {
-    const today = todayIn(hubTz(db), now ? new Date(now) : new Date());
+    const today = todayIn(hubTz(db, now), now ? new Date(now) : new Date());
     const d = cleanDate(v, 'date') || today;
     if (d > today) throw bad('bad_date', 'date cannot be in the future.', 400, { field: 'date' });
     return d;
@@ -313,7 +313,7 @@ function mpgSegments(fills) {
 // The latest record of each category that says when it is next due, with what is left.
 function upcoming(db, vehicleId, { now } = {}) {
     const vehicle = need(db, vehicleId);
-    const today = todayIn(hubTz(db), now ? new Date(now) : new Date());
+    const today = todayIn(hubTz(db, now), now ? new Date(now) : new Date());
     const odometer = currentOdometer(db, vehicle.id);
     const latest = new Map();
     for (const r of db.prepare('SELECT * FROM vehicle_service WHERE vehicle_id = ? AND deleted_at IS NULL ORDER BY date DESC, id DESC').all(vehicle.id)) {

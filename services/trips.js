@@ -188,7 +188,7 @@ function cleanYear(v) {
 function list(db, { phase, year, limit, offset, now = new Date() } = {}) {
     const ph = phase == null || phase === '' || phase === 'all' ? null : oneOf(phase, 'phase', PHASES);
     const y = cleanYear(year);
-    const today = todayIn(hubTz(db), now);
+    const today = todayIn(hubTz(db, now), now);
     const soonest = ph === 'upcoming' || ph === 'ongoing';
     let rows = db.prepare(`SELECT * FROM trips ORDER BY COALESCE(start_date, end_date) IS NULL, COALESCE(start_date, end_date) ${soonest ? 'ASC' : 'DESC'}, id ${soonest ? 'ASC' : 'DESC'}`).all();
     if (y) rows = rows.filter((r) => (r.start_date || r.end_date) && (r.start_date || r.end_date) <= `${y}-12-31` && (r.end_date || r.start_date) >= `${y}-01-01`);
@@ -221,7 +221,7 @@ function deadlinesOf(db, id, today) {
 // reference: true puts the items' references in (the caller decides who may ask); otherwise has_reference only.
 function get(db, id, { rev, now = new Date(), reference = false } = {}) {
     const row = need(db, id);
-    const today = todayIn(hubTz(db), now);
+    const today = todayIn(hubTz(db, now), now);
     let base = row;
     if (rev != null && rev !== '' && Number(rev) !== row.current_rev) {
         const r = findRevision(db, REVISIONS, row.id, rev);
@@ -243,7 +243,7 @@ function get(db, id, { rev, now = new Date(), reference = false } = {}) {
 function upcoming(db, { days, limit, now = new Date() } = {}) {
     const d = days == null || days === '' ? 60 : Number(days);
     if (!Number.isInteger(d) || d < 1 || d > 365) throw bad('bad_days', 'days must be a whole number from 1 to 365.');
-    const today = todayIn(hubTz(db), now);
+    const today = todayIn(hubTz(db, now), now);
     const rows = db.prepare('SELECT * FROM trips WHERE COALESCE(start_date, end_date) IS NOT NULL ORDER BY COALESCE(start_date, end_date), id').all()
         .filter((r) => {
             const t = timing(r, today);

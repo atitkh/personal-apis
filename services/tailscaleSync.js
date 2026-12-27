@@ -22,7 +22,7 @@ const settings = require('./settings');
 const entities = require('./entities');
 const machines = require('./machines');
 const audit = require('./audit');
-const { hubTz, todayIn } = require('./lib/tz');
+const { homeTz, todayIn } = require('./lib/tz');
 
 const TICK_MS = 60 * 1000;
 const DAY_MS = 86400000;
@@ -390,7 +390,7 @@ function detail(conn, machineId) {
 function offlineItems(conn, now = new Date()) {
     const cfg = config(conn);
     if (!cfg.alertHours || syncRow(conn).state !== 'available') return [];
-    const tz = hubTz(conn);
+    const tz = homeTz(conn);
     const rows = conn.prepare(`SELECT s.machine_id, s.last_seen, m.name FROM machine_status s JOIN machines m ON m.id = s.machine_id
         WHERE m.kind = 'device' AND s.online = 0 AND s.last_seen IS NOT NULL ORDER BY s.last_seen, s.machine_id`).all();
     if (!rows.length) return [];

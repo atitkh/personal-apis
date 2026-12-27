@@ -8,7 +8,7 @@ const agents = require('./mcp/agents');
 const places = require('./places');
 const flights = require('./flights');
 const { readJson } = require('../routes/portfolio/freshJson');
-const { hubTz, todayIn, hourIn } = require('./lib/tz');
+const { homeTz, todayIn, hourIn } = require('./lib/tz');
 
 const ATIT_DIR = path.join(__dirname, '..', 'routes', 'portfolio', 'atit');
 
@@ -68,7 +68,7 @@ function portfolio() {
 // The nightly job runs at 11 PM Central, so from 6 AM on, yesterday's daily digest should exist. Only
 // warns once the domain is on and at least one daily digest has ever arrived.
 function digestWatch(conn, now = new Date()) {
-    const tz = hubTz(conn);
+    const tz = homeTz(conn);
     const hour = hourIn(tz, now);
     const day = (d) => todayIn(tz, d);
     const enabled = domains.isEnabled(conn, 'digests');
@@ -86,7 +86,7 @@ function digestWatch(conn, now = new Date()) {
 }
 
 // Which of the last `days` days (ending yesterday, today is still being lived) have a daily digest.
-function digestCoverage(conn, now = new Date(), tz = hubTz(conn), days = 30) {
+function digestCoverage(conn, now = new Date(), tz = homeTz(conn), days = 30) {
     const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: tz });
     const list = [];
     for (let i = days; i >= 1; i--) list.push(fmt.format(new Date(now.getTime() - i * 24 * 3600 * 1000)));
@@ -147,7 +147,7 @@ function overview(conn = db.get()) {
 }
 
 // Agent calls per local day for the last `days` days, today included, split by tool, for the activity strip.
-function series(conn, { days = 14, now = new Date(), tz = hubTz(conn) } = {}) {
+function series(conn, { days = 14, now = new Date(), tz = homeTz(conn) } = {}) {
     const n = Math.min(Math.max(Math.trunc(Number(days)) || 14, 1), 90);
     const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: tz });
     const list = [];

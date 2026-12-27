@@ -4,7 +4,7 @@
 const domains = require('./domains');
 const apiKeys = require('./apiKeys');
 const audit = require('./audit');
-const { hubTz, todayIn } = require('./lib/tz');
+const { homeTz, hubTz, todayIn } = require('./lib/tz');
 
 const RANGES = { 30: 30, 90: 90, 365: 365, all: null };
 const ALL_CAP_DAYS = 3660; // "all" still stops at about ten years back
@@ -97,7 +97,7 @@ function totals(conn) {
     };
 }
 
-function lifelog(conn, w, tz) {
+function lifelog(conn, w) {
     const eps = conn.prepare(`SELECT e.local_date, e.kind, e.start_at, e.end_at, COALESCE(p.label, e.place) AS place
         FROM lifelog_episodes e LEFT JOIN places p ON p.id = e.place_id
         WHERE e.status = 'active' AND e.local_date >= ? AND e.local_date <= ?`).all(w.from, w.to);
@@ -112,7 +112,16 @@ function lifelog(conn, w, tz) {
     const kinds = new Map();
     const places = new Map();
     const heat = Array.from({ length: 7 }, () => Array(24).fill(0));
-    const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', hour: 'numeric', hourCycle: 'h23' });
+    // The clock where he was at that moment, looked up once an hour
+    const formats = new Map();
+    const zones = new Map();
+    const partsAt = (t) => {
+        const hour = Math.floor(t.getTime() / 3600000);
+        if (!zones.has(hour)) zones.set(hour, hubTz(conn, t));
+        const zone = zones.get(hour);
+        if (!formats.has(zone)) formats.set(zone, new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', hour: 'numeric', hourCycle: 'h23' }));
+        return formats.get(zone).formatToParts(t);
+    };
     const WD = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
     for (const r of eps) {
         const key = `${bucketOf(w.bucket, r.local_date)}\u0000${r.kind}`;
@@ -129,7 +138,7 @@ function lifelog(conn, w, tz) {
         }
         const t = new Date(r.start_at);
         if (!Number.isNaN(t.getTime())) {
-            const got = Object.fromEntries(parts.formatToParts(t).map((x) => [x.type, x.value]));
+            const got = Object.fromEntries(partsAt(t).map((x) => [x.type, x.value]));
             const wd = WD[got.weekday];
             const hr = Number(got.hour) % 24;
             if (wd !== undefined && Number.isInteger(hr)) heat[wd][hr] += 1;
@@ -363,7 +372,7 @@ function agents(conn, w, tz) {
 // Each section: its function and the domains it needs (skipped, not failed, when they are all off).
 const SECTIONS = {
     totals: { needs: [], run: (c) => totals(c) },
-    lifelog: { needs: ['lifelog'], run: (c, w, tz) => lifelog(c, w, tz) },
+    lifelog: { needs: ['lifelog'], run: (c, w) => lifelog(c, w) },
     flights: { needs: ['flights'], run: (c) => flights(c) },
     trips: { needs: ['trips'], run: (c) => trips(c) },
     deadlines: { needs: ['deadlines'], run: (c, w, tz) => deadlines(c, w, tz) },
@@ -391,7 +400,7 @@ function earliest(conn) {
 function collect(conn, { range = '90', now = new Date(), only } = {}) {
     const r = cleanRange(range);
     if (!r) throw Object.assign(new Error('range must be one of 30, 90, 365, all.'), { status: 400 });
-    const tz = hubTz(conn);
+    const tz = homeTz(conn);
     const today = todayIn(tz, now);
     const w = windowFor(r, today, r === 'all' ? earliest(conn) : null);
     const sections = {};

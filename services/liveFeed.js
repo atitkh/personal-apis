@@ -115,7 +115,7 @@ const read = (db, since) => db.prepare('SELECT id, at, actor, action, detail FRO
     .map((r) => { let detail = null; try { detail = r.detail ? JSON.parse(r.detail) : null; } catch (err) { detail = null; } return { ...r, detail }; });
 
 function dayStart(db, now) {
-    const tz = hubTz(db);
+    const tz = hubTz(db, now);
     const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(now).map((x) => [x.type, Number(x.value)]));
     return { tz, start: now - ((p.hour * 60 + p.minute) * 60 + p.second) * 1000 };
 }
