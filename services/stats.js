@@ -183,7 +183,7 @@ function flights(conn) {
 
 // All-time per year (by start date); cancelled trips are left out.
 function trips(conn) {
-    const rows = conn.prepare(`SELECT kind, start_date, end_date FROM trips
+    const rows = conn.prepare(`SELECT id, title, kind, start_date, end_date FROM trips
         WHERE start_date IS NOT NULL AND (status_override IS NULL OR status_override != 'cancelled')`).all();
     const years = new Map();
     const kinds = new Map();
@@ -202,6 +202,55 @@ function trips(conn) {
         cancelled,
         per_year: [...years.values()].sort((a, b) => (a.year < b.year ? -1 : 1)),
         by_kind: [...kinds.entries()].map(([kind, n]) => ({ kind, trips: n })).sort((a, b) => b.trips - a.trips),
+        list: rows.map((r) => ({ id: r.id, title: r.title, kind: r.kind || 'other', start: r.start_date, end: r.end_date || r.start_date })).sort((a, b) => (a.start < b.start ? -1 : 1)),
+        // The routes of the trip that is running now, for the map: "DFW-HKG", ends in alphabetical order like the map's own
+        running: conn.prepare(`SELECT f.origin_iata AS a, f.dest_iata AS b FROM flights f JOIN trips t ON t.id = f.trip_id
+            WHERE f.status != 'cancelled' AND COALESCE(t.status_override, '') != 'cancelled' AND t.start_date <= ? AND COALESCE(t.end_date, t.start_date) >= ?`)
+            .all(...Array(2).fill(todayIn(hubTz(conn)))).map((f) => [f.a, f.b].sort().join('-')),
+    };
+}
+
+// What the project logs say: entries by type against the period before, by project and by week.
+const LOG_TYPES = ['shipped', 'decision', 'blocker'];
+const GRID_PROJECTS = 10;
+function work(conn, w, tz) {
+    const day = (at) => todayIn(tz, new Date(at));
+    const before = RANGES[w.range] ? addDays(w.from, -w.days) : null;
+    const rows = conn.prepare('SELECT p.slug, p.title, l.at, l.type FROM project_log l JOIN projects p ON p.id = l.project_id WHERE l.at >= ? ORDER BY l.at')
+        .all(new Date(toMs(before || w.from) - DAY).toISOString()).map((r) => ({ ...r, day: day(r.at) })).filter((r) => r.day <= w.to);
+    const now = rows.filter((r) => r.day >= w.from);
+    const count = (list) => ({ ...Object.fromEntries(LOG_TYPES.map((t) => [t, list.filter((r) => r.type === t).length])), entries: list.length, projects: new Set(list.map((r) => r.slug)).size });
+    // A comparison only when the logs reach back over the whole period before
+    const first = conn.prepare('SELECT MIN(at) AS at FROM project_log').get().at;
+    const previous = before && first && day(first) <= before ? count(rows.filter((r) => r.day >= before && r.day < w.from)) : null;
+    const labels = bucketList(w.bucket, w.from, w.to);
+    const index = new Map(labels.map((l, i) => [l, i]));
+    const projects = new Map();
+    for (const r of now) {
+        const p = projects.get(r.slug) || { slug: r.slug, title: r.title, total: 0, values: labels.map(() => 0) };
+        p.total += 1;
+        p.values[index.get(bucketOf(w.bucket, r.day))] += 1;
+        projects.set(r.slug, p);
+    }
+    const ranked = [...projects.values()].sort((a, b) => b.total - a.total || (a.title < b.title ? -1 : 1));
+    const step = w.bucket === 'month' ? 'month' : 'week';
+    const weeks = bucketList(step, w.from, w.to);
+    const at = new Map(weeks.map((l, i) => [l, i]));
+    const series = LOG_TYPES.map((name) => ({ name, values: weeks.map(() => 0) }));
+    for (const r of now) {
+        const s = series[LOG_TYPES.indexOf(r.type)];
+        if (s) s.values[at.get(bucketOf(step, r.day))] += 1;
+    }
+    const papers = conn.prepare("SELECT slug, title, status, deadline FROM papers ORDER BY CASE status WHEN 'revision' THEN 0 WHEN 'submitted' THEN 1 WHEN 'accepted' THEN 2 ELSE 3 END, title").all();
+    return {
+        bucket: w.bucket, count: count(now), previous, all_projects: conn.prepare('SELECT COUNT(*) AS n FROM projects').get().n,
+        tasks_done: new Set(conn.prepare("SELECT task_id, at FROM agent_task_log WHERE status = 'done'").all().filter((r) => { const d = day(r.at); return d >= w.from && d <= w.to; }).map((r) => r.task_id)).size,
+        grid: { labels, projects: ranked.slice(0, GRID_PROJECTS), more: Math.max(0, ranked.length - GRID_PROJECTS) },
+        by_type: { bucket: step, labels: weeks, series },
+        papers: domains.isEnabled(conn, 'papers') ? {
+            total: papers.length, by_status: Object.fromEntries([...new Set(papers.map((p) => p.status))].map((s) => [s, papers.filter((p) => p.status === s).length])),
+            current: papers.filter((p) => ['drafting', 'submitted', 'revision', 'accepted'].includes(p.status)).slice(0, 6),
+        } : null,
     };
 }
 
@@ -375,6 +424,7 @@ const SECTIONS = {
     lifelog: { needs: ['lifelog'], run: (c, w) => lifelog(c, w) },
     flights: { needs: ['flights'], run: (c) => flights(c) },
     trips: { needs: ['trips'], run: (c) => trips(c) },
+    work: { needs: ['projects'], run: (c, w, tz) => work(c, w, tz) },
     deadlines: { needs: ['deadlines'], run: (c, w, tz) => deadlines(c, w, tz) },
     digests: { needs: ['digests'], run: (c, w) => digests(c, w) },
     graph: { needs: ['entities', 'links', 'notes'], run: (c, w) => graph(c, w) },
@@ -386,6 +436,7 @@ const SECTIONS = {
 function earliest(conn) {
     const q = (sql) => { try { return conn.prepare(sql).get().d || null; } catch (e) { return null; } };
     const list = [
+        q('SELECT substr(MIN(at), 1, 10) AS d FROM project_log'),
         q('SELECT MIN(local_date) AS d FROM lifelog_episodes'),
         q('SELECT MIN(local_date) AS d FROM lifelog_observations'),
         q("SELECT MIN(period) AS d FROM digests WHERE kind = 'daily'"),
