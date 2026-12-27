@@ -70,13 +70,14 @@ async function sync(db, { ids, full = false, now = new Date(), ...io } = {}) {
     if (!gitea.configured(opts.env) || !opts.baseUrl) return { found: 0 };
     let found = 0;
     for (const [fullName, repo] of wanted(db, { ids, since: new Date(now.getTime() - (full ? OLD_MS : NEW_MS)).toISOString() })) {
-        const list = await gitea.listPulls(repo.owner, repo.name, opts);
-        if (!list.ok) continue;
+        // A pull request already known is asked for by its number; the list is only for finding new ones
+        const search = repo.tasks.some((t) => !t.number);
+        const list = search ? await gitea.listPulls(repo.owner, repo.name, opts) : { ok: true, pulls: [] };
         const read = new Map(); // one pull request may serve several tasks
         for (const t of repo.tasks) {
             // A merged branch is gone, but the pull request still says its name in the label
-            const mine = list.pulls.filter((p) => (t.number ? p.number === t.number : (p.head?.label === t.branch || p.head?.ref === t.branch) && Date.parse(p.created_at) >= t.after));
-            const hit = mine.sort((a, b) => b.number - a.number)[0];
+            const mine = list.ok ? list.pulls.filter((p) => (p.head?.label === t.branch || p.head?.ref === t.branch) && Date.parse(p.created_at) >= t.after) : [];
+            const hit = t.number ? { number: t.number } : mine.sort((a, b) => b.number - a.number)[0];
             if (!hit) continue;
             if (!read.has(hit.number)) read.set(hit.number, await gitea.fetchPull(repo.owner, repo.name, hit.number, opts));
             const more = read.get(hit.number);

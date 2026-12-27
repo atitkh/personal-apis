@@ -226,7 +226,8 @@ function claim(db, id, caller, { now } = {}) {
                 db.prepare("UPDATE agent_tasks SET status = 'claimed', updated_at = ? WHERE id = ? AND status = 'blocked' AND claimed_by = ?")
                     .run(at, id, c.name);
                 addLog(db, id, at, c.name, 'claimed', null);
-            } else if (row.status === 'done' && taskPrs.of(db, id)?.state === 'open' && (row.assignee == null || row.assignee === c.name)) {
+            } else if (row.status === 'done' && taskPrs.of(db, id)?.state === 'open') {
+                if (row.assignee != null && row.assignee !== c.name) throw forbidden('not_assignee', 'This task is assigned to someone else.');
                 // Its pull request is still open, so there can be a review to answer. The task was approved already.
                 db.prepare("UPDATE agent_tasks SET status = 'claimed', claimed_by = ?, claimed_at = ?, updated_at = ? WHERE id = ? AND status = 'done'").run(c.name, at, at, id);
                 addLog(db, id, at, c.name, 'claimed', 'Back on it while the pull request is open.');
@@ -298,8 +299,11 @@ function done(db, id, { text, result_branch, result_commit } = {}, caller, { now
     // Only what is given: finishing again after a review keeps the branch
     const extra = Object.fromEntries(Object.entries({ result_branch: cleanRef(result_branch, 'result_branch'), result_commit: cleanRef(result_commit, 'result_commit') }).filter(([, v]) => v != null));
     db.transaction(() => {
-        needClaimer(load(db, id), c);
+        const row = load(db, id);
+        needClaimer(row, c);
         move(db, id, c, { from: ['claimed'], to: 'done', at: stamp(now), text: note, extra });
+        // Finished on another branch: the old pull request is no longer this task's
+        if (extra.result_branch && extra.result_branch !== row.result_branch) db.prepare('DELETE FROM task_prs WHERE task_id = ?').run(id);
     })();
     return get(db, id, { now });
 }

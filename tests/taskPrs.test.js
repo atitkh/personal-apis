@@ -74,6 +74,32 @@ test('no calls for the default branch, and an older pull request of the same nam
     expect(tasks.get(conn, id).pr).toBeNull();
 });
 
+test('a known pull request is read by its number, without the list', async () => {
+    const id = finished();
+    await sync();
+    pulls = [pr({ state: 'closed', merged: true })];
+    calls = [];
+    await sync();
+    expect(calls.some((u) => u.includes('?state=all'))).toBe(false);
+    expect(tasks.get(conn, id).pr).toMatchObject({ state: 'merged', head: 'index-notes' });
+});
+
+test('finishing again on another branch drops the old pull request', async () => {
+    const id = finished();
+    await sync();
+    tasks.claim(conn, id, BUILDER, { now: T0 });
+    tasks.done(conn, id, { text: 'moved', result_branch: 'index-notes-2' }, BUILDER, { now: T0 });
+    expect(tasks.get(conn, id).pr).toBeNull();
+    expect(tasks.list(conn, { to_merge: true })).toEqual([]);
+});
+
+test('another agent is told an assigned task is not theirs', async () => {
+    const id = finished();
+    conn.prepare('UPDATE agent_tasks SET assignee = ? WHERE id = ?').run(BUILDER.name, id);
+    await sync();
+    expect(() => tasks.claim(conn, id, OTHER)).toThrow('assigned to someone else');
+});
+
 test('a finished task can be claimed again only while its pull request is open', async () => {
     const id = finished();
     expect(() => tasks.claim(conn, id, OTHER)).toThrow();
