@@ -2,11 +2,13 @@
 const stats = require('../../../services/adminStats');
 const briefing = require('../../../services/briefing');
 const statsPage = require('../../../services/stats');
+const today = require('../../../services/today');
 
 module.exports = (api, ctx) => {
     const { db } = ctx;
 
     api.get('/overview', (req, res) => res.json(stats.overview()));
+    api.get('/today', (req, res) => res.json(today.collect(db.get())));
     // The Today card: every domain (the admin sees them all), `days` clamped 1..90.
     api.get('/briefing', (req, res) => res.json(briefing.collect(db.get(), { days: req.query.days })));
 
