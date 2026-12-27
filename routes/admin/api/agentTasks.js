@@ -1,4 +1,5 @@
 const agentTasks = require('../../../services/agentTasks');
+const taskPrs = require('../../../services/taskPrs');
 const { adminHandler } = require('../../lib/handle');
 const { adminChanged } = require('../../lib/changed');
 
@@ -29,7 +30,10 @@ module.exports = (api) => {
     }));
 
     api.get('/agent-tasks/:id', handler((req, res, conn) => {
-        res.json(agentTasks.get(conn, taskId(req)));
+        const task = agentTasks.get(conn, taskId(req));
+        // Looking at a task asks Gitea again, for the next look; the answer does not wait
+        if (task.pr ? task.pr.state === 'open' : task.result_branch) taskPrs.refresh(conn, task.id);
+        res.json(task);
     }));
 
     api.post('/agent-tasks/:id/approve', handler((req, res, conn) => {

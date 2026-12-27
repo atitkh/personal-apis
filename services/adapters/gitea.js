@@ -1,5 +1,5 @@
 // Gitea (read-only): the activity of one repo and a list of the repos the token can see, for services/projectsGitea.js.
-// Uses only GET /api/v1 calls (repos, commits, branches, releases, tags, repos/search). Not a flight source, so it is not in
+// Uses only GET /api/v1 calls (repos, commits, branches, releases, tags, pulls and their reviews, repos/search). Not a flight source, so it is not in
 // adapters/index.js.
 //
 // Env: GITEA_ACCESS_TOKEN, read at call time and sent only as the Authorization header of the request. It is never stored,
@@ -127,6 +127,34 @@ async function fetchRepo(owner, name, { fetch = globalThis.fetch, baseUrl, env =
     }
 }
 
+// The pull requests of a repo, newest activity first (two pages at most).
+async function listPulls(owner, name, { fetch = globalThis.fetch, baseUrl, env = process.env, timeoutMs = TIMEOUT_MS } = {}) {
+    const token = tokenOf(env);
+    if (!token || !baseUrl) return { ok: false, pulls: [], error: 'not_configured' };
+    const base = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/pulls`;
+    const pulls = [];
+    for (let page = 1; page <= 2; page++) {
+        const res = await call(`${base}?state=all&sort=recentupdate&limit=${SEARCH_PAGE}&page=${page}`, { fetch, baseUrl, token, timeoutMs });
+        if (!res.ok || !Array.isArray(res.body)) return { ok: false, pulls, error: res.error || 'bad_response' };
+        pulls.push(...res.body.filter((p) => p && Number.isInteger(p.number)));
+        if (res.body.length < SEARCH_PAGE) break;
+    }
+    return { ok: true, pulls, error: null };
+}
+
+// One pull request with its size, and its reviews.
+async function fetchPull(owner, name, number, { fetch = globalThis.fetch, baseUrl, env = process.env, timeoutMs = TIMEOUT_MS } = {}) {
+    const token = tokenOf(env);
+    if (!token || !baseUrl) return { ok: false, error: 'not_configured' };
+    const base = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/pulls/${Number(number)}`;
+    const o = { fetch, baseUrl, token, timeoutMs };
+    const one = await call(base, o);
+    if (!one.ok || !one.body) return { ok: false, error: one.error || 'bad_response' };
+    const reviews = await call(`${base}/reviews?limit=${SEARCH_PAGE}`, o);
+    if (!reviews.ok) return { ok: false, error: reviews.error };
+    return { ok: true, pull: one.body, reviews: Array.isArray(reviews.body) ? reviews.body : [], error: null };
+}
+
 // Every repo the token can see (up to SEARCH_PAGES * SEARCH_PAGE), most recently updated first.
 async function listRepos({ fetch = globalThis.fetch, baseUrl, env = process.env, timeoutMs = TIMEOUT_MS } = {}) {
     const token = tokenOf(env);
@@ -158,7 +186,7 @@ async function listRepos({ fetch = globalThis.fetch, baseUrl, env = process.env,
 }
 
 module.exports = {
-    id: 'gitea', label: 'Gitea', keyEnv: KEY_ENV, configured, fetchRepo, listRepos,
+    id: 'gitea', label: 'Gitea', keyEnv: KEY_ENV, configured, fetchRepo, listRepos, listPulls, fetchPull,
     // For tests.
     mapCommit, TIMEOUT_MS,
 };
