@@ -13,6 +13,7 @@
 //   only the admin may set an assignee. Only the claimer (or the admin) may note, block, finish or release.
 //   A claim is one UPDATE with a WHERE: open, and assignee null or equal to the caller.
 const { HubError } = require('./errors');
+const taskPrs = require('./taskPrs');
 
 const STATUSES = ['proposed', 'open', 'claimed', 'blocked', 'done', 'cancelled'];
 const STALE_MS = 3 * 24 * 60 * 60 * 1000;
@@ -118,7 +119,7 @@ function create(db, input = {}, caller, { now } = {}) {
 function get(db, id, { now } = {}) {
     const row = load(db, id);
     const log = db.prepare('SELECT id, at, actor, status, text FROM agent_task_log WHERE task_id = ? ORDER BY id').all(id);
-    return { ...shape(row, now ? new Date(now) : new Date()), log, handoff: latestHandoff(log) };
+    return { ...shape(row, now ? new Date(now) : new Date()), log, handoff: latestHandoff(log), pr: taskPrs.of(db, row.id) };
 }
 
 // A handoff: what an agent leaves when it stops (done, left, branch, watch out for). Stored as a note whose text starts with HANDOFF_HEAD,
@@ -158,9 +159,11 @@ function list(db, filter = {}, { now } = {}) {
         where.push("status = 'claimed' AND updated_at < ?");
         vals.push(new Date(clock.getTime() - STALE_MS).toISOString());
     }
+    // Finished, and its pull request still waits to be merged
+    if (filter.to_merge === true) where.push("status = 'done' AND EXISTS (SELECT 1 FROM task_prs x WHERE x.task_id = agent_tasks.id AND x.state = 'open')");
     const limit = Math.min(Math.max(Number(filter.limit) || 50, 1), LIST_MAX);
     const sql = `SELECT * FROM agent_tasks ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`;
-    return db.prepare(sql).all(...vals, limit).map((row) => shape(row, clock));
+    return taskPrs.attach(db, db.prepare(sql).all(...vals, limit).map((row) => shape(row, clock)));
 }
 
 // Admin: a proposal becomes open.
@@ -223,6 +226,10 @@ function claim(db, id, caller, { now } = {}) {
                 db.prepare("UPDATE agent_tasks SET status = 'claimed', updated_at = ? WHERE id = ? AND status = 'blocked' AND claimed_by = ?")
                     .run(at, id, c.name);
                 addLog(db, id, at, c.name, 'claimed', null);
+            } else if (row.status === 'done' && taskPrs.of(db, id)?.state === 'open' && (row.assignee == null || row.assignee === c.name)) {
+                // Its pull request is still open, so there can be a review to answer. The task was approved already.
+                db.prepare("UPDATE agent_tasks SET status = 'claimed', claimed_by = ?, claimed_at = ?, updated_at = ? WHERE id = ? AND status = 'done'").run(c.name, at, at, id);
+                addLog(db, id, at, c.name, 'claimed', 'Back on it while the pull request is open.');
             } else if (row.status !== 'open') {
                 throw conflict('not_claimable', `A task that is ${row.status} cannot be claimed.`);
             } else {
@@ -288,10 +295,8 @@ function block(db, id, text, caller, { now } = {}) {
 function done(db, id, { text, result_branch, result_commit } = {}, caller, { now } = {}) {
     const c = needCaller(caller);
     const note = cleanText(text, { name: 'text', max: TEXT_MAX, required: true });
-    const extra = {
-        result_branch: cleanRef(result_branch, 'result_branch'),
-        result_commit: cleanRef(result_commit, 'result_commit'),
-    };
+    // Only what is given: finishing again after a review keeps the branch
+    const extra = Object.fromEntries(Object.entries({ result_branch: cleanRef(result_branch, 'result_branch'), result_commit: cleanRef(result_commit, 'result_commit') }).filter(([, v]) => v != null));
     db.transaction(() => {
         needClaimer(load(db, id), c);
         move(db, id, c, { from: ['claimed'], to: 'done', at: stamp(now), text: note, extra });
