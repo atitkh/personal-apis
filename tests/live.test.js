@@ -364,7 +364,14 @@ describe('route', () => {
         expect(r.body.screen).toEqual({ name: 'Desk', sees: '110', approve: false, pin: false, locked: false });
         screens.remove(conn(), s.id);
         await request(app).get('/live/data').set('X-Live-Token', s.token).expect(401);
-        const page = await request(app).get('/live/').expect(200);
+        // The page that stays open, and the screen it holds in a frame
+        const shell = await request(app).get('/live/').expect(200);
+        expect(shell.text).toMatch(/shell\.js\?v=[0-9a-f]{12}"/);
+        expect(shell.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+        expect(shell.headers['x-frame-options']).toBe('DENY');
+        const page = await request(app).get('/live/screen.html').expect(200);
+        expect(page.headers['x-frame-options']).toBe('SAMEORIGIN');
+        expect(page.headers['content-security-policy']).toContain("frame-ancestors 'self'");
         expect(page.headers['content-security-policy']).toContain("default-src 'none'");
         expect(page.text).not.toMatch(/<script(?! src="live\.js\?v=)/);
         const v = page.text.match(/live\.js\?v=([0-9a-f]{12})"/)[1];
@@ -427,8 +434,15 @@ describe('route', () => {
         });
     });
     test('the page script parses (it is served as it is, without a build)', () => {
-        const file = require('path').join(__dirname, '../routes/live/page/live.js');
-        expect(() => new (require('vm').Script)(require('fs').readFileSync(file, 'utf8'))).not.toThrow();
+        for (const name of ['live.js', 'shell.js']) {
+            const file = require('path').join(__dirname, '../routes/live/page', name);
+            expect(() => new (require('vm').Script)(require('fs').readFileSync(file, 'utf8'))).not.toThrow();
+        }
+    });
+    test('only the screen in the frame reloads itself; the page that keeps the display on never does', () => {
+        const read = (f) => require('fs').readFileSync(require('path').join(__dirname, '../routes/live/page', f), 'utf8');
+        expect(read('shell.js')).not.toMatch(/location\.(reload|replace|assign|href)/);
+        expect(read('live.js')).not.toContain('wakeLock');
     });
     test('a link is not a key: it opens nothing else and only answers GET', async () => {
         const s = screens.create(conn(), { name: 'Desk' });
