@@ -210,6 +210,57 @@ describe('headline of an agent without a task', () => {
         reads(other().slug, 0.2);
         expect(head().title).toBe('Reading Mosswick');
     });
+    test('things: one row for what was touched, with who is on it, and nothing that tells which record it is', () => {
+        reads(project.slug, 5); reads(project.slug, 1); call(2, 'moss-bot', 'projects', 'get', { ref: { slug: project.slug } });
+        call(0.5, 'fern-bot', 'trips', 'get', { ref: { id: trip } });
+        const [first, second] = see().things;
+        expect(first).toMatchObject({ name: 'Quillfern Tools', together: true, agents: [{ name: 'Fern bot' }, { name: 'Moss bot' }] });
+        expect(second).toMatchObject({ name: 'Fern valley', together: false, change: false });
+        const bare = see({ ...all, titles: false, personal: false }).things;
+        expect(bare.map((t) => t.name).sort()).toEqual(['A project', 'Something personal']);
+        expect(JSON.stringify(bare)).not.toMatch(/quillfern|fern valley|projects:|trips:/i);
+        expect(bare.every((t) => /^[0-9a-f]{10}$/.test(t.id))).toBe(true);
+        expect(see().lanes.find((l) => l.key === 'fern-bot').dots.map((d) => d.thing)).toEqual([0, 0, 1]);
+    });
+    test('picking up what another just changed is said as such, and for sure only with a handoff', () => {
+        log(6, 'fern-bot', 'project_updated', { id: project.id, slug: project.slug, key_id: 1, via: 'mcp' });
+        call(1, 'moss-bot', 'projects', 'get', { ref: { slug: project.slug } });
+        expect(see().things[0].pass).toMatchObject({ certain: false, from: { name: 'Fern bot' }, to: { name: 'Moss bot' } });
+        expect(see().working.find((w) => w.key === 'moss-bot').picked).toBe('Fern bot');
+        call(70, 'moss-bot', 'projects', 'get', { ref: { slug: project.slug } }); // it had been there before
+        expect(see().things[0].pass).toBeNull();
+        conn().exec('DELETE FROM audit_log');
+        const id = task('Sort the ferns', 'claimed', 'fern-bot', 90, 'Handoff\nDone: half');
+        conn().prepare("INSERT INTO agent_task_log (task_id, at, actor, status) VALUES (?, ?, 'moss-bot', 'claimed')").run(id, iso(1));
+        log(1, 'moss-bot', 'agent_task_claimed', { id, key_id: 1, via: 'mcp' });
+        see(); reads(project.slug, 50);
+        expect(see().things.find((t) => t.name === 'Sort the ferns').pass).toMatchObject({ certain: true, from: { name: 'Fern bot' }, to: { name: 'Moss bot' } });
+    });
+    test('with a task it stays 45 minutes after its last sign; without one, ten', () => {
+        task('Sort the ferns', 'claimed', 'fern-bot', 50);
+        reads(project.slug, 44);
+        expect(see().working[0].last).toBe(Date.parse(iso(44)));
+        expect(feed.build(conn(), all, NOW + 2 * 60000).working).toEqual([]);
+        reads(other().slug, 11);
+        conn().exec("UPDATE agent_tasks SET status = 'open'");
+        expect(see().working).toEqual([]);
+    });
+    test('a finished task says what it took and what it came to', () => {
+        const id = task('Sort the ferns', 'done', 'fern-bot', 1);
+        conn().prepare("INSERT INTO agent_task_log (task_id, at, actor, status) VALUES (?, ?, 'fern-bot', 'claimed')").run(id, iso(8));
+        [9, 6, 4].forEach((m) => reads(project.slug, m));
+        log(3, 'fern-bot', 'project_updated', { id: project.id, slug: project.slug, key_id: 1, via: 'mcp' });
+        expect(see().working[0].done).toMatchObject({ title: 'Sort the ferns', took: 7 * 60000, reads: 2, changes: 1 });
+        expect(see({ ...all, titles: false }).working[0].done.title).toBeNull();
+    });
+    test('the day in blocks: changes by project and by whom, nameless where names are off', () => {
+        const id = task('Sort the ferns', 'done', 'fern-bot', 2);
+        log(3, 'fern-bot', 'project_updated', { id: project.id, slug: project.slug, key_id: 1, via: 'mcp' });
+        log(2, 'moss-bot', 'agent_task_noted', { id, key_id: 1, via: 'mcp' });
+        log(1, 'admin', 'project_updated', { id: project.id, slug: project.slug });
+        expect(see().day.blocks).toEqual([{ name: 'Quillfern Tools', changes: 2, done: 1, by: [expect.objectContaining({ name: 'Fern bot', n: 1 }), expect.objectContaining({ name: 'Moss bot', n: 1 })] }]);
+        expect(JSON.stringify(see({ ...all, titles: false }).day.blocks)).not.toMatch(/quillfern/i);
+    });
     test('an agent that is switched off is nowhere, except for a task that waits', () => {
         task('Which fern', 'proposed', 'fern-bot', 5);
         task('Old work', 'done', 'fern-bot', 4);
