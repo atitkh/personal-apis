@@ -161,6 +161,85 @@ function lifelog(conn, w) {
     };
 }
 
+// Hours of the day, from the lifelog. Time counts once per kind: two projects at once are not two hours an hour, and breaks between stretches
+// of work are not work. Different kinds may overlap (work during a class) and are each counted.
+const HOUR_KINDS = ['work', 'meeting', 'class', 'drive'];
+const GLANCE_WEEKS = 13;
+function union(list) {
+    const out = [];
+    for (const [a, b] of [...list].sort((x, y) => x[0] - y[0])) {
+        const last = out[out.length - 1];
+        if (last && a <= last[1]) last[1] = Math.max(last[1], b); else out.push([a, b]);
+    }
+    return out;
+}
+
+function life(conn, w) {
+    const { spans } = require('./lifelog');
+    const before = RANGES[w.range] ? addDays(w.from, -w.days) : null;
+    const step = w.bucket === 'month' ? 'month' : 'week';
+    const first = step === 'month' ? `${monthOf(w.from)}-01` : weekOf(w.from);
+    const eps = conn.prepare(`SELECT e.local_date AS day, e.kind, e.start_at, e.end_at, e.detail, COALESCE(p.label, e.place) AS place
+        FROM lifelog_episodes e LEFT JOIN places p ON p.id = e.place_id
+        WHERE e.status = 'active' AND e.local_date >= ? AND e.local_date <= ?`).all(before && before < first ? before : first, w.to);
+    // One list per day and kind, without overlaps
+    const lists = new Map();
+    for (const e of eps) {
+        if (!HOUR_KINDS.includes(e.kind)) continue;
+        const key = `${e.day} ${e.kind}`;
+        lists.set(key, [...(lists.get(key) || []), ...spans(e)]);
+    }
+    const days = [...lists].map(([key, list]) => ({ day: key.slice(0, 10), kind: key.slice(11), spans: union(list) }))
+        .map((d) => ({ ...d, minutes: d.spans.reduce((s, [a, b]) => s + (b - a) / 60000, 0) }));
+    const inRange = (d) => d.day >= w.from;
+    const figures = (list, episodes) => Object.fromEntries(HOUR_KINDS.map((k) => [k, {
+        minutes: Math.round(list.filter((d) => d.kind === k).reduce((s, d) => s + d.minutes, 0)), count: episodes.filter((e) => e.kind === k).length,
+        days: list.filter((d) => d.kind === k && d.minutes > 0).length,
+    }]));
+    const oldest = conn.prepare("SELECT MIN(local_date) AS d FROM lifelog_episodes WHERE status = 'active'").get().d;
+    const wasIn = (d) => d.day >= before && d.day < w.from;
+    const labels = bucketList(step, w.from, w.to);
+    const at = new Map(labels.map((l, i) => [l, i]));
+    const series = HOUR_KINDS.map((name) => ({ name, values: labels.map(() => 0) }));
+    for (const d of days) { const i = at.get(bucketOf(step, d.day)); if (i !== undefined) series[HOUR_KINDS.indexOf(d.kind)].values[i] += d.minutes; }
+    // Whole weeks, Monday to Sunday: at most the last quarter of a year, and none from before the lifelog began
+    const glance = new Map();
+    const from = [weekOf(w.from), addDays(weekOf(w.to), -7 * (GLANCE_WEEKS - 1)), oldest && oldest <= w.to ? weekOf(oldest) : ''].sort().pop();
+    for (let d = from; d <= w.to; d = addDays(d, 1)) glance.set(d, { day: d, minutes: {} });
+    for (const d of days) if (glance.has(d.day)) glance.get(d.day).minutes[d.kind] = Math.round(d.minutes);
+    // Minutes active in each hour of the week, on the clock where he was
+    const heat = Array.from({ length: 7 }, () => Array(24).fill(0));
+    const zones = new Map();
+    const clock = (ms) => {
+        const hour = Math.floor(ms / 3600000);
+        if (!zones.has(hour)) zones.set(hour, hubTz(conn, new Date(ms)));
+        const zone = zones.get(hour);
+        const p = new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(ms));
+        const get = (t) => p.find((x) => x.type === t).value;
+        return { wd: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(get('weekday')), hour: Number(get('hour')) % 24, minute: Number(get('minute')) };
+    };
+    const active = new Map();
+    for (const d of days.filter(inRange)) active.set(d.day, [...(active.get(d.day) || []), ...d.spans]);
+    for (const [a, b] of union([...active.values()].flat())) {
+        for (let t = a; t < b;) {
+            const c = clock(t);
+            const next = Math.min(b, t + (60 - c.minute) * 60000);
+            heat[c.wd][c.hour] += (next - t) / 60000;
+            t = next;
+        }
+    }
+    const places = new Map();
+    for (const e of eps.filter((x) => x.kind === 'stay' && x.place && x.day >= w.from)) places.set(e.place, [...(places.get(e.place) || []), ...spans(e)]);
+    return {
+        days: w.days, count: figures(days.filter(inRange), eps.filter(inRange)),
+        previous: before && oldest && oldest <= before ? figures(days.filter(wasIn), eps.filter(wasIn)) : null,
+        hours: { bucket: step, labels, series: series.map((s) => ({ ...s, values: s.values.map(Math.round) })) },
+        glance: [...glance.values()], heat: heat.map((r) => r.map(Math.round)),
+        places: [...places].map(([place, list]) => ({ place, minutes: Math.round(union(list).reduce((s, [a, b]) => s + (b - a) / 60000, 0)) })).filter((p) => p.minutes)
+            .sort((a, b) => b.minutes - a.minutes).slice(0, 7),
+    };
+}
+
 // All-time, from flights.stats (the Passport numbers), so the page and the Passport agree.
 function flights(conn) {
     const s = require('./flights').stats(conn);
@@ -425,6 +504,7 @@ function agents(conn, w, tz) {
 const SECTIONS = {
     totals: { needs: [], run: (c) => totals(c) },
     lifelog: { needs: ['lifelog'], run: (c, w) => lifelog(c, w) },
+    life: { needs: ['lifelog'], run: (c, w) => life(c, w) },
     flights: { needs: ['flights'], run: (c) => flights(c) },
     trips: { needs: ['trips'], run: (c, w, tz, now) => trips(c, now) },
     work: { needs: ['projects'], run: (c, w, tz) => work(c, w, tz) },

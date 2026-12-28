@@ -653,7 +653,27 @@ const removedAuditDetail = (r) => ({ id: r.id, kind: r.kind, ...r.counts });
 const removedCancelledAuditDetail = (r) => ({ ...r.counts });
 const forgetAuditDetail = (r) => ({ from: r.from, to: r.to, ...(r.source ? { source: r.source } : {}), ...r.counts });
 
+// The times an episode really covers, as [start, end] in ms. A work episode runs from the day's first activity to its last, and lists the
+// stretches between in its detail ("3 stretches: 09:10-11:40, 13:05-15:00, 20:00-20:10", the clock where he was; scripts outside the hub file
+// it so). The first one begins when the episode does, so the others follow from it without knowing the zone. No end: nothing.
+function spans(ep) {
+    const start = Date.parse(ep.start_at);
+    const end = Date.parse(ep.end_at);
+    if (!(end > start)) return [];
+    const list = /\bstretch(?:es)?: ((?:\d{2}:\d{2}-\d{2}:\d{2}(?:, )?)+)/.exec(ep.detail || '');
+    if (!list) return [[start, end]];
+    const DAY = 1440;
+    const mins = [...list[1].matchAll(/(\d{2}):(\d{2})-(\d{2}):(\d{2})/g)].map((m) => [m[1] * 60 + +m[2], m[3] * 60 + +m[4]]);
+    const zero = mins[0][0];
+    return mins.map(([a, b]) => {
+        const from = (a - zero + DAY) % DAY;
+        const long = (b - a + DAY) % DAY;
+        return [start + from * 60000, Math.min(start + (from + long) * 60000, end)];
+    }).filter(([a, b]) => b > a);
+}
+
 module.exports = {
+    spans,
     LifelogError, MAX_BATCH, LIST_MAX, FIELDS, STATUSES,
     push, addObservation, listObservations,
     listEpisodes, getEpisode, history, createEpisode, updateEpisode, restoreEpisode, link, unlink,

@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { IconActivity, IconCalendarDue, IconNotebook, IconRobot, IconTopologyStar3 } from '@tabler/icons-react';
+import { IconNotebook, IconRobot, IconTopologyStar3 } from '@tabler/icons-react';
 import { Alert, Anchor, Group, ScrollArea, SegmentedControl, SimpleGrid, Skeleton, Stack, Tabs, Text, Tooltip } from '@mantine/core';
 import { BarChart, DonutChart, LineChart } from '@mantine/charts';
 import { api } from '../api';
 import { PageHeader, SectionCard, StatCard } from '../components/ui';
 import { recordPath } from '../shell/links';
+import { LifeStats, StatsLife } from './StatsLife';
 import { StatsTravel, TripStats } from './StatsTravel';
 import { StatsWork, WorkStats } from './StatsWork';
 
@@ -18,6 +19,7 @@ interface Sections {
   flights?: Off & { flights: number; distance_km: number; hours: number; cancelled: number; airports: number; countries: number; airlines: number; per_year: { year: string; flights: number; distance_km: number }[]; top_airports: { iata: string; city?: string; visits: number }[]; top_airlines: { iata: string; name?: string; flights: number }[] };
   trips?: Off & { trips: number; per_year: { year: string; trips: number; nights: number }[]; by_kind: { kind: string; trips: number }[] } & TripStats;
   work?: Off & WorkStats;
+  life?: Off & LifeStats;
   deadlines?: Off & { active: number; by_window: { urgent: number; attention: number; later: number; done: number }; by_kind: { kind: string; active: number }[]; cost: { currencies: string[]; items: number; total_cents: Record<string, number>; months: { month: string; cents: Record<string, number> }[] } };
   digests?: Off & { days: { day: string; chars: number | null }[]; present: number; total: number; avg_chars: number };
   graph?: Off & { entities_by_kind?: { kind: string; entities: number }[]; links_by_rel?: { rel: string; links: number }[]; growth: Series & { bucket: string }; top_connected?: { domain: string; id: string | number; title: string; degree: number; date?: string }[] };
@@ -29,23 +31,13 @@ interface Data { from?: string; to?: string; bucket: string; sections: Sections 
 const RANGES: [string, string][] = [['30', '30 days'], ['90', '90 days'], ['365', '1 year'], ['all', 'All time']];
 const COLORS = ['brand.5', 'teal.5', 'grape.5', 'orange.5', 'cyan.5', 'pink.5', 'lime.6', 'gray.5'];
 const color = (i: number) => COLORS[i % COLORS.length];
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const num = (n?: number) => Number(n || 0).toLocaleString();
 const sum = (a: number[]) => a.reduce((s, v) => s + (v || 0), 0);
 const plural = (n: number, one: string, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
-const hourText = (h: number) => `${String(h).padStart(2, '0')}:00`;
-const busiest = (values: number[][]) => {
-  let best = [0, 0, 0];
-  values.forEach((row, r) => row.forEach((n, c) => { if (n > best[2]) best = [r, c, n]; }));
-  return best[2] ? `Busiest: ${WEEKDAYS[best[0]]} around ${hourText(best[1])}.` : '';
-};
 const noon = (day: string) => new Date(`${day}T12:00:00`);
 const dayText = (day: string) => noon(day).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 const monthText = (m: string) => noon(`${m.slice(0, 7)}-01`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
 const bucketText = (bucket: string) => (l: string) => (bucket === 'month' ? monthText(l) : bucket === 'week' ? `Week of ${dayText(l)}` : dayText(l));
-const money = (cents: number, cur: string) => {
-  try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: cur }).format(cents / 100); } catch { return `${(cents / 100).toFixed(2)} ${cur}`; }
-};
 const none = (text: string) => <Text size="sm" c="dimmed">{text}</Text>;
 const ok = <T extends Off>(x: T | undefined): x is T => !!x && !x.skipped && !x.error;
 
@@ -64,11 +56,6 @@ function Section<T extends Off>({ sec, title, takeaway, children }: { sec: T | u
 
 function Bars({ items, format = num, unit }: { items: { label: string; value: number }[]; format?: (v: number) => string; unit: string }) {
   return <BarChart h={Math.max(120, items.length * 30)} data={items} dataKey="label" orientation="vertical" series={[{ name: 'value', label: unit, color: 'brand.5' }]} valueFormatter={format} yAxisProps={{ width: 110 }} gridAxis="none" />;
-}
-
-function Stacked({ s, labelText, format = num }: { s: { labels: string[]; series: { name: string; values: number[] }[] }; labelText: (l: string) => string; format?: (v: number) => string }) {
-  const data = s.labels.map((l, i) => ({ label: labelText(l), ...Object.fromEntries(s.series.map((x) => [x.name, x.values[i] || 0])) }));
-  return <BarChart h={220} data={data} dataKey="label" type="stacked" withLegend valueFormatter={format} series={s.series.map((x, i) => ({ name: x.name, color: color(i) }))} />;
 }
 
 function Lines({ s, labelText, values }: { s: Series; labelText: (l: string) => string; values: 'values' | 'cumulative' }) {
@@ -111,46 +98,6 @@ function digestGrid(days: { day: string; chars: number | null }[]) {
   days.forEach((d, i) => { values[(lead + i) % 7][Math.floor((lead + i) / 7)] = d.chars ?? 0; });
   const dayAt = (r: number, c: number) => { const d = noon(first); d.setDate(d.getDate() + c * 7 + r - lead); return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }); };
   return <Heat rows={['Mon', '', 'Wed', '', 'Fri', '', 'Sun']} values={values} title={(r, c, v) => `${dayAt(r, c)}: ${v ? `${num(v)} characters` : 'no digest'}`} />;
-}
-
-function Life({ data, range }: { data: Data; range: string }) {
-  const s = data.sections || {};
-  const bt = bucketText(data.bucket);
-  const words = range === 'all' ? 'in all' : `in the last ${RANGES.find(([id]) => id === range)![1]}`;
-  const { lifelog: l, deadlines: d } = s;
-  return (
-    <Stack gap="md">
-      <SimpleGrid cols={{ base: 1, xs: 2 }}>
-        <StatCard icon={IconActivity} label="Lifelog episodes" value={ok(l) ? num(l.episodes) : '—'} detail={ok(l) ? `${num(l.observations)} observations, ${words}` : 'Lifelog off'} />
-        <StatCard icon={IconCalendarDue} label="Deadlines" value={ok(d) ? num(d.active) : '—'} detail={ok(d) ? `${d.by_window.urgent} urgent, ${d.by_window.attention} soon` : 'Deadlines off'} />
-      </SimpleGrid>
-      <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <Section sec={l} title="Lifelog episodes" takeaway={(x) => x.episodes > 0 && x.kinds[0] && `${plural(x.episodes, 'episode')} ${words}; mostly ${x.kinds[0].kind} (${Math.round((x.kinds[0].episodes / x.episodes) * 100)}%).`}>{(x) => (x.episodes ? <Stacked s={x.episodes_by_kind} labelText={bt} /> : none(`No episodes ${words}.`))}</Section>
-        <Section sec={l} title="When things happen" takeaway={(x) => busiest(x.heatmap.values)}>{(x) => (x.episodes ? <Heat rows={WEEKDAYS} values={x.heatmap.values} title={(r, c, n) => `${WEEKDAYS[r]} ${String(c).padStart(2, '0')}:00: ${n} episodes`} /> : none('Nothing logged in this range.'))}</Section>
-        <Section sec={l} title="Where time goes" takeaway={(x) => x.top_places.length > 0 && `Most time at ${x.top_places[0].place}.`}>{(x) => (x.top_places.length ? (
-          <Stack gap="xs">
-            <Bars unit="Minutes (or episodes)" items={x.top_places.map((p) => ({ label: p.place, value: p.minutes || p.episodes }))} />
-            <Text size="xs" c="dimmed">By kind: {x.kinds.slice(0, 8).map((k) => `${k.kind} ${k.episodes}`).join(' · ')}</Text>
-          </Stack>
-        ) : none('No places on episodes in this range.'))}</Section>
-        <Section sec={d} title="Recurring costs, next 12 months" takeaway={({ cost: c }) => c.currencies.length > 0 && `${c.currencies.map((cur) => money(c.total_cents[cur], cur)).join(' + ')} over 12 months (about ${c.currencies.map((cur) => money(c.total_cents[cur] / 12, cur)).join(' + ')} a month) from ${plural(c.items, 'item')}.`}>{({ cost: c }) => (c.currencies.length ? (
-          <Stack gap="xs">
-            {c.currencies.map((cur) => (
-              <div key={cur}>
-                <Text size="xs" c="dimmed">{cur}: {money(c.total_cents[cur], cur)} over 12 months, about {money(c.total_cents[cur] / 12, cur)} a month</Text>
-                <Bars unit={cur} format={(v) => money(v, cur)} items={c.months.map((m) => ({ label: monthText(m.month), value: m.cents[cur] || 0 }))} />
-              </div>
-            ))}
-          </Stack>
-        ) : none('No recurring costs.'))}</Section>
-        <Section sec={d} title="Deadlines" takeaway={(x) => x.active > 0 && `${x.by_window.urgent} urgent, ${x.by_window.attention} need attention, ${x.by_window.later} later; ${x.by_window.done} done.`}>{(x) => (x.active ? (
-          <Stack gap="xs">
-            <Donut items={x.by_kind.map((k) => ({ name: k.kind, value: k.active }))} />
-          </Stack>
-        ) : none('No active deadlines.'))}</Section>
-      </SimpleGrid>
-    </Stack>
-  );
 }
 
 // The hub itself: what it holds, how it is linked and who uses it
@@ -227,7 +174,7 @@ export function Stats() {
       {q.isLoading && <Skeleton h={400} />}
       {q.data && (tab === 'travel' ? <StatsTravel trips={q.data.sections.trips} />
         : tab === 'work' ? <StatsWork work={q.data.sections.work} days={range === 'all' ? 'all time' : RANGES.find(([id]) => id === range)![1]} />
-        : tab === 'hub' ? <Hub data={q.data} range={range} /> : <Life data={q.data} range={range} />)}
+        : tab === 'hub' ? <Hub data={q.data} range={range} /> : <StatsLife life={q.data.sections.life} costs={ok(q.data.sections.deadlines) ? q.data.sections.deadlines.cost : undefined} days={range === 'all' ? 'all time' : RANGES.find(([id]) => id === range)![1]} />)}
     </Stack>
   );
 }
