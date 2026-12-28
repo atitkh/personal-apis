@@ -126,7 +126,7 @@
     const line = t.querySelector('.using');
     if (line.textContent !== (t.tool || '')) { line.textContent = t.tool || ''; if (t.fresh) { line.classList.remove('new'); line.getBoundingClientRect(); line.classList.add('new'); } }
     t.fresh = false;
-    heading(t, title, small ? 30 : w > 560 ? 58 : 40, small ? h - 130 : Math.min(h - 330, w > 560 ? 130 : 92));
+    heading(t, title, small ? 30 : w > 560 ? 58 : 40, small ? h - 130 : Math.max(48, Math.min(h - 330, w > 560 ? 130 : 92)));
     t.classList.add('taps');
     t.onclick = () => openAgent(a);
     words_(t, 'h1', before[0]);
@@ -150,7 +150,7 @@
       t.classList.add('measuring');
       const used = () => [...t.children].reduce((n, c) => (c === t.acts || !c.offsetHeight || c.matches('.ghost, .cheer') ? n : n + c.offsetHeight + parseFloat(getComputedStyle(c).marginTop || 0)), 0);
       // A low tile gives up what matters least, one thing at a time, so that nothing runs into something else (live.css, data-tight)
-      for (let tight = 0; tight <= TIGHTEST; tight++) { t.dataset.tight = tight; room = t.h - used() - 62; if (room >= -10) break; }
+      for (let tight = 0; tight <= TIGHTEST; tight++) { t.dataset.tight = tight; room = t.h - used() - 62; if (room >= -6) break; }
       t.classList.remove('measuring');
     }
     const fits = Math.max(0, Math.min(t.h > 600 ? 7 : 3, Math.floor(room / ACT_H)));

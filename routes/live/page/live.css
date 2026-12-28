@@ -54,7 +54,7 @@ button:focus-visible { outline: 3px solid #15130e; outline-offset: 3px; }
 
 /* Signs of life */
 .acts { margin-top: auto; flex: none; overflow: hidden; } .acts + .note { margin-top: 12px; }
-.measuring .acts { display: none; } .measuring .note, .measuring .pulse { margin-top: 12px !important; }
+.measuring .acts { display: none; } .measuring .note { flex: none; } .measuring .note, .measuring .pulse { margin-top: 12px !important; }
 .act { display: flex; align-items: center; gap: 13px; height: 46px; border-top: 1.5px solid #15130e1c; font-size: 19px; white-space: nowrap; transition: opacity .5s; flex: none; }
 .act:first-child { border-top: 0; } .act span { overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; } .act b { font-weight: 600; } .act em { font-style: normal; font-size: 15px; opacity: .6; }
 .act i { width: 12px; height: 12px; border-radius: 50%; border: 2.5px solid #15130e; flex: none; } .act.w i { background: #15130e; }
@@ -65,7 +65,8 @@ button:focus-visible { outline: 3px solid #15130e; outline-offset: 3px; }
 .acts:not(:empty) ~ .note { margin-top: 12px; }
 .face.happy { animation: hop .55s; } @keyframes hop { 30% { transform: translateY(-9px) scale(1.12); } 60% { transform: translateY(2px); } }
 .face.sleepy i { height: 4px; animation: none; }
-/* A low tile (live.js, alive): first one line of the note, then no strip, no second line, no note */
+/* A low tile (live.js, alive): first one line of the note and no room kept for a tool, then no strip, no second line, no note */
+.agent:not([data-tight="0"]) .using:empty { display: none; }
 .agent:not(.small):is([data-tight="1"], [data-tight="2"], [data-tight="3"]) .note p { -webkit-line-clamp: 1; }
 .agent:not(.small):is([data-tight="2"], [data-tight="3"], [data-tight="4"]) .pulse, .agent:not(.small):is([data-tight="3"], [data-tight="4"]) .where, .agent:not(.small)[data-tight="4"] .note { display: none; }
 .small .acts, .small .pulse { display: none; } .using[hidden] { display: none; }
