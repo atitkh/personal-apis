@@ -18,7 +18,7 @@
 const crypto = require('crypto');
 const { attach } = require('./activityItems');
 const screens = require('./liveScreens');
-const { headline, toolNow, doing, REC, ANY_TOOL } = require('./liveHeadline');
+const { headline, toolNow, doing, REC, THING, ANY_TOOL } = require('./liveHeadline');
 const { hubTz, todayIn, startOfDay } = require('./lib/tz');
 
 const WINDOW_MS = 60 * 60 * 1000;
@@ -75,7 +75,6 @@ const toolWords = (tool, prefix) => clip(String(tool || '').replace(new RegExp(`
 // The same thing gets the same id until the hub restarts, and the id says nothing about which record it is
 const SALT = crypto.randomBytes(16);
 const opaque = (s) => crypto.createHmac('sha256', SALT).update(s).digest('hex').slice(0, 10);
-const THING = Symbol('thing');
 const ABOUT = Symbol('about'); // the project { id, title } of what a connected tool was used on, or {}
 const upper = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 

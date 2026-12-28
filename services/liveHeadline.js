@@ -1,6 +1,9 @@
 // What an agent without a claimed task is doing, in a few words, for the live screens. Works on the events of services/liveFeed.js, from which
 // everything the screen may not show is already gone; REC (which record it was) stays on the server.
 const REC = Symbol('record');
+const THING = Symbol('thing'); // the same for everything that can be touched, connected tools included
+// What a call was about: a record, or the named item of a connected tool (a pull request)
+const itemOf = (e) => e[REC] || (e.area === 'connector' && !e.tool && e.title ? e[THING] : null);
 
 const ANY_TOOL = 'a connected tool'; // what a tool is called on a screen without titles
 const LATEST = 12; // the headline is about the last things it did, not the whole hour
@@ -14,12 +17,13 @@ const upper = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 // own: the events of this stretch of work, oldest first, at least one.
 function headline(own) {
     const last = own[own.length - 1];
-    const tool = [...own].reverse().find((e) => e.area === 'connector');
+    const tool = [...own].reverse().find((e) => e.area === 'connector' && !itemOf(e));
+    const named = own.slice(-LATEST).some((e) => e.area === 'connector' && itemOf(e)); // says more than the name of the tool
     const sub = summary(own);
     const using = tool && (tool.what === ANY_TOOL ? `Using ${ANY_TOOL}` : `Working in ${tool.what}`);
-    if (tool && last.at - tool.at <= TOOL_MS) return { title: using, sub: sub === upper(tool.what) ? '' : sub };
+    if (tool && !named && last.at - tool.at <= TOOL_MS) return { title: using, sub: sub === upper(tool.what) ? '' : sub };
 
-    const recent = own.slice(-LATEST).filter((e) => e.area !== 'connector');
+    const recent = own.slice(-LATEST).filter((e) => e.area !== 'connector' || itemOf(e));
     const seen = recent.filter((e) => e.area !== 'personal');
     if (!seen.length) return { title: recent.length ? 'On something personal' : using, sub };
 
@@ -27,10 +31,11 @@ function headline(own) {
     const records = new Map();
     let weight = 0;
     seen.forEach((e, i) => {
-        if (!e[REC]) return;
-        const r = records.get(e[REC]) || { area: e.area, weight: 0, change: false };
+        const item = itemOf(e);
+        if (!item) return;
+        const r = records.get(item) || { area: e.area, weight: 0, change: false };
         Object.assign(r, { title: e.title, last: i, weight: r.weight + (e.change ? 3 : 1), change: r.change || e.change });
-        records.set(e[REC], r);
+        records.set(item, r);
         weight += e.change ? 3 : 1;
     });
     const top = [...records.values()].sort((a, b) => b.weight - a.weight || b.last - a.last);
@@ -77,4 +82,4 @@ function toolNow(own, now) {
     return e && now - e.at <= TOOL_MS ? { name: e.what, text: doing(e.how) } : null;
 }
 
-module.exports = { doing, toolNow, headline, REC, ANY_TOOL };
+module.exports = { doing, toolNow, headline, REC, THING, ANY_TOOL };

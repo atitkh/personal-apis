@@ -356,6 +356,19 @@ describe('headline of an agent without a task', () => {
         expect(JSON.stringify(see({ ...all, personal: false }))).not.toMatch(/mosswick|sam\/|PR #|fern forge/i);
         repo(project.id, null); repo(other().id, null);
     });
+    test('the headline names what a connected tool was used on, and the tool only when that is not known', () => {
+        connector('fernforge', 'Fern Forge', 0);
+        conn().prepare("UPDATE connectors SET item_inputs = ? WHERE name = 'fernforge'").run(JSON.stringify({ place: ['owner', 'repo'], numbers: [{ input: 'pull_number', label: 'PR' }] }));
+        conn().prepare('UPDATE projects SET repos = ? WHERE id = ?').run(JSON.stringify([{ url: 'https://x.invalid/sam/ferns', host: 'gitea', owner: 'sam', name: 'ferns' }]), project.id);
+        const forge = (min, ref) => call(min, 'fern-bot', 'fernforge_read', 'call', { connector: 'fernforge', ref });
+        forge(3, { place: 'sam/ferns', number: 7, input: 'pull_number' }); forge(2, { place: 'sam/ferns', number: 7, input: 'pull_number' }); forge(1);
+        expect(head()).toEqual({ title: 'Reading PR #7, Quillfern Tools', sub: 'Fern Forge' });
+        expect(head({ ...all, titles: false }).title).toBe('Using a connected tool');
+        conn().exec('DELETE FROM audit_log');
+        forge(2, { place: 'sam/ferns' }); reads(project.slug, 1); // the repo and the project are one thing
+        expect(head().title).toBe('Reading Quillfern Tools');
+        conn().prepare("UPDATE projects SET repos = '[]' WHERE id = ?").run(project.id);
+    });
     test('with a task, what belongs to another project is marked, from the claim on and only when it is known', () => {
         const id = task('Sort the ferns', 'claimed', 'fern-bot', 6);
         const far = other();
