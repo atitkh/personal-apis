@@ -267,6 +267,44 @@ describe('headline of an agent without a task', () => {
         expect(see().day.blocks).toEqual([{ name: 'Quillfern Tools', changes: 2, done: 1, by: [expect.objectContaining({ name: 'Fern bot', n: 1 }), expect.objectContaining({ name: 'Moss bot', n: 1 })] }]);
         expect(JSON.stringify(see({ ...all, titles: false }).day.blocks)).not.toMatch(/quillfern/i);
     });
+    test('tools are not work: no thing, no block, no height on the path', () => {
+        connector('fernforge', 'Fern Forge', 0);
+        reads(project.slug, 5); call(4, 'fern-bot', 'projects', 'list'); call(3, 'fern-bot', 'hub_search', 'search');
+        call(2, 'fern-bot', 'fernforge_pull_request_write', 'call', { connector: 'fernforge' });
+        conn().prepare("UPDATE connectors SET personal = 1").run();
+        for (const screen of [all, { ...all, personal: false }, { ...all, titles: false, personal: false }]) {
+            const s = see(screen);
+            expect(s.things).toHaveLength(1);
+            expect(s.day.blocks).toEqual([]);
+            expect(s.lanes[0].dots.map((d) => [d.thing, Boolean(d.tool)])).toEqual([[0, false], [undefined, true], [undefined, true], [undefined, true]]);
+            expect(s.working[0].recent.map((e) => Boolean(e.tool))).toEqual([true, true, true, false]);
+        }
+    });
+    test('a paper is part of the task when it is linked to its project', () => {
+        const paper = (slug) => Number(conn().prepare("INSERT INTO papers (slug, title, status, created_at, updated_at, updated_by) VALUES (?, ?, 'drafting', ?, ?, 'seed')").run(slug, slug, iso(1), iso(1)).lastInsertRowid);
+        conn().prepare('INSERT INTO paper_projects (paper_id, project_id) VALUES (?, ?)').run(paper('fern-paper'), project.id);
+        paper('moss-paper');
+        task('Sort the ferns', 'claimed', 'fern-bot', 6);
+        ['fern-paper', 'moss-paper'].forEach((slug, i) => call(4 - i, 'fern-bot', 'papers', 'get', { ref: { slug } }));
+        expect(see().lanes[0].dots.map((d) => Boolean(d.aside))).toEqual([false, true]);
+    });
+    test('with a task, what belongs to another project is marked, from the claim on and only when it is known', () => {
+        const id = task('Sort the ferns', 'claimed', 'fern-bot', 6);
+        const far = other();
+        const same = task('Water the ferns', 'open', 'moss-bot', 60);
+        reads(far.slug, 8); reads(project.slug, 5); reads(far.slug, 4); // the first one was before the claim
+        call(3, 'fern-bot', 'trips', 'get', { ref: { id: trip } });
+        log(2, 'fern-bot', 'agent_task_noted', { id: same, key_id: 1, via: 'mcp' });
+        const marks = (s) => s.lanes[0].dots.map((d) => Boolean(d.aside));
+        expect(see().lanes[0].home).toBe(true);
+        expect(marks(see())).toEqual([false, false, true, false, false]);
+        expect(see().working[0].recent.map((e) => Boolean(e.aside))).toEqual([false, false, true, false, false]);
+        expect(feed.detail(conn(), all, 'fern-bot', NOW).events.map((e) => Boolean(e.aside))).toEqual([false, false, true, false, false]);
+        expect(JSON.stringify(see({ ...all, titles: false, personal: false }))).not.toMatch(/quillfern|mosswick|project_id/i);
+        conn().prepare('UPDATE agent_tasks SET project_id = NULL WHERE id = ?').run(id);
+        expect(see().lanes[0].home).toBeUndefined();
+        expect(marks(see())).toEqual([false, false, false, false, false]);
+    });
     test('an agent that is switched off is nowhere, except for a task that waits', () => {
         task('Which fern', 'proposed', 'fern-bot', 5);
         task('Old work', 'done', 'fern-bot', 4);
