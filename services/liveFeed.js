@@ -18,7 +18,7 @@ const crypto = require('crypto');
 const { attach } = require('./activityItems');
 const screens = require('./liveScreens');
 const { headline, toolNow, doing, REC, ANY_TOOL } = require('./liveHeadline');
-const { hubTz } = require('./lib/tz');
+const { hubTz, todayIn, startOfDay } = require('./lib/tz');
 
 const WINDOW_MS = 60 * 60 * 1000;
 const WORKING_MS = 10 * 60 * 1000;
@@ -161,7 +161,7 @@ function thingsOf(db, hour, who, now, before) {
         a.last = e.at;
         if (e.change) a.changed = e.at;
         t.agents.set(e.key, a);
-        Object.assign(t, { area: e.area, name: e.title || (e.area === 'personal' ? 'Something personal' : upper(e.what)), at: e.at, verb: e.verb, change: e.change });
+        Object.assign(t, { area: e.area, record: Boolean(e[REC]), name: e.title || (e.area === 'personal' ? 'Something personal' : upper(e.what)), at: e.at, verb: e.verb, change: e.change });
         things.set(e[THING], t);
     }
     return [...things.values()].map((t) => {
@@ -169,17 +169,21 @@ function thingsOf(db, hour, who, now, before) {
         const [to, mine] = on[0];
         const from = on.slice(1).find(([, a]) => a.changed && a.changed <= mine.first && mine.first - a.changed <= WORKING_MS);
         let pass = null;
-        if (from && now - mine.first <= PASS_MS && !known.has(`${to} ${t.thing}`)) pass = { from: from[0], to, at: mine.first, certain: false };
+        // Only on one real record: a whole tool, a list or "something personal" may be two unrelated things
+        if (t.record && from && now - mine.first <= PASS_MS && !known.has(`${to} ${t.thing}`)) pass = { from: from[0], to, at: mine.first, certain: false };
         // On a task the hub knows for sure: the last agent left a handoff, and this one claimed it
         if (t.area === 'agent_tasks' && /^\w+:\d+$/.test(t.thing)) {
             const id = Number(t.thing.split(':')[1]);
-            const claim = db.prepare("SELECT id, at, actor FROM agent_task_log WHERE task_id = ? AND status = 'claimed' AND at >= ? ORDER BY id DESC LIMIT 1").get(id, new Date(now - PASS_MS).toISOString());
-            const left = claim && db.prepare("SELECT actor FROM agent_task_log WHERE task_id = ? AND id < ? AND actor != ? AND text LIKE 'Handoff%' ORDER BY id DESC LIMIT 1").get(id, claim.id, claim.actor);
-            if (left && who(left.actor, true) && who(claim.actor, true)) pass = { from: left.actor, to: claim.actor, at: Date.parse(claim.at), certain: true };
+            // The claim itself is on the task: a note writes a log row with the status 'claimed' too
+            const claim = db.prepare("SELECT claimed_by AS actor, claimed_at AS at FROM agent_tasks WHERE id = ? AND status = 'claimed' AND claimed_by != 'admin' AND claimed_at >= ?").get(id, new Date(now - PASS_MS).toISOString());
+            const left = claim && db.prepare("SELECT id, actor FROM agent_task_log WHERE task_id = ? AND at <= ? AND text LIKE 'Handoff' || char(10) || '%' ORDER BY id DESC LIMIT 1").get(id, claim.at);
+            // Somebody had it in between: then it was not passed from one to the other
+            const between = left && db.prepare("SELECT 1 FROM agent_task_log WHERE task_id = ? AND id > ? AND at < ? AND status = 'claimed' AND actor NOT IN (?, 'admin')").get(id, left.id, claim.at, left.actor);
+            if (left && left.actor !== claim.actor && !between && who(left.actor, true) && who(claim.actor, true)) pass = { from: left.actor, to: claim.actor, at: Date.parse(claim.at), certain: true };
         }
         const near = on.filter(([, a]) => now - a.last <= WORKING_MS);
         return {
-            id: opaque(t.thing), name: t.name, verb: t.verb, change: t.change, at: t.at, together: on.filter(([, a]) => now - a.last <= TOGETHER_MS).length > 1,
+            id: opaque(t.thing), name: t.name, verb: t.verb, change: t.change, at: t.at, together: t.record && on.filter(([, a]) => now - a.last <= TOGETHER_MS).length > 1,
             agents: (near.length ? near : on.slice(0, 1)).slice(0, 3).map(([key]) => ({ key, ...who(key) })).sort((a, b) => a.colour - b.colour), // fixed places: two agents taking turns do not swap faces
             pass: pass && { at: pass.at, certain: pass.certain, from: { key: pass.from, ...who(pass.from) }, to: { key: pass.to, ...who(pass.to) } },
         };
@@ -196,7 +200,7 @@ function blocksOf(db, inDay, who, may, since) {
         let name;
         if (e.area === 'personal') name = 'Something personal';
         else if (!may.titles) name = upper(ofTask ? PLURAL.projects : PLURAL[e.area] || e.what);
-        else name = ofTask ? clip(ofTask.title, 60) : (['projects', 'papers'].includes(e.area) && e.title) || upper(e.area === 'connector' ? e.what : PLURAL[e.area] || e.what);
+        else name = ofTask ? clip(ofTask.title, 60) : (['projects', 'papers'].includes(e.area) && e.title && clip(e.title, 60)) || upper(e.area === 'connector' ? e.what : PLURAL[e.area] || e.what);
         const b = blocks.get(name) || { name, changes: 0, done: 0, by: new Map() };
         b.changes += 1;
         b.by.set(e.key, (b.by.get(e.key) || 0) + 1);
@@ -218,8 +222,7 @@ const read = (db, since) => db.prepare('SELECT id, at, actor, action, detail FRO
 
 function dayStart(db, now) {
     const tz = hubTz(db, now);
-    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(now).map((x) => [x.type, Number(x.value)]));
-    return { tz, start: now - ((p.hour * 60 + p.minute) * 60 + p.second) * 1000 };
+    return { tz, start: startOfDay(todayIn(tz, new Date(now)), tz) };
 }
 
 function build(db, screen, now = Date.now()) {
@@ -265,7 +268,8 @@ function build(db, screen, now = Date.now()) {
             l.home = true;
             l.dots = l.dots.map((d) => (aside.has(d.id) ? { ...d, aside: true } : d));
         }
-        const during = began ? own.filter((e) => e.at >= Date.parse(began)) : own;
+        // All of it, pauses too; one that began before what was read here has no counts
+        const during = !began ? own : Date.parse(began) >= Math.min(start, now - WINDOW_MS) ? today.filter((e) => e.key === l.key && e.at >= Date.parse(began)) : null;
         const from_ = things.find((t) => t.pass && t.pass.to.key === l.key);
         // The newest thing it wrote, on its task or in the log of a project or paper
         const wrote = [...own].reverse().find((e) => e.text);
@@ -274,7 +278,7 @@ function build(db, screen, now = Date.now()) {
             key: l.key, name: l.name, colour: l.colour, since: row ? Math.min(Date.parse(row.claimed_at), from) : from,
             task: row ? taskShape(row, may) : null, head, tool: finished ? null : toolNow(own, now), note: newest,
             last: Math.max(l.last, row ? Date.parse(row.updated_at) : 0), picked: from_ ? from_.pass.from.name : null,
-            done: finished ? { title: may.titles ? clip(done.title, 110) : null, at: Date.parse(done.at), took: began ? Math.max(0, Date.parse(done.at) - Date.parse(began)) : null, reads: during.filter((e) => !e.change).length, changes: during.filter((e) => e.change).length } : null,
+            done: finished ? { title: may.titles ? clip(done.title, 110) : null, at: Date.parse(done.at), took: began ? Math.max(0, Date.parse(done.at) - Date.parse(began)) : null, reads: during && during.filter((e) => !e.change).length, changes: during && during.filter((e) => e.change).length } : null,
             reads: own.filter((e) => !e.change).length, changes: own.filter((e) => e.change).length, areas: new Set(own.map((e) => e.area)).size,
             recent: own.slice(-8).reverse(),
         }];
