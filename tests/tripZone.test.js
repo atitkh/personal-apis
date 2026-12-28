@@ -105,6 +105,25 @@ test('there and back within a day is a visit', () => {
     expect(at('2027-03-06T15:01:00Z')).toBe(HOME);
 });
 
+test('a short visit with connections, or back to another airport of the city, is still a visit', () => {
+    conn.prepare('DELETE FROM flights').run();
+    const leg = (n, a, b, tz, dep, arr) => flight(trip, n, HOME, tz, dep, arr, { origin_iata: a, dest_iata: b });
+    leg(1, 'DFW', 'ORD', HOME, '2027-03-05T12:00:00.000Z', '2027-03-05T14:00:00.000Z');
+    leg(2, 'ORD', 'BOS', 'America/New_York', '2027-03-05T15:00:00.000Z', '2027-03-05T18:00:00.000Z');
+    leg(3, 'BOS', 'CLT', 'America/New_York', '2027-03-06T12:00:00.000Z', '2027-03-06T14:00:00.000Z');
+    leg(4, 'CLT', 'DAL', HOME, '2027-03-06T15:00:00.000Z', '2027-03-06T18:00:00.000Z');
+    expect(at('2027-03-05T14:30:00Z')).toBe(HOME);
+    expect(at('2027-03-06T02:00:00Z')).toBe('America/New_York');
+    expect(at('2027-03-06T18:01:00Z')).toBe(HOME);
+});
+
+test('a drive that starts the day after a late landing is the newer trip', () => {
+    conn.prepare('DELETE FROM flights').run();
+    flight(trip, 1, HOME, AWAY, '2027-03-09T20:00:00.000Z', '2027-03-10T06:30:00.000Z');
+    insert('trips', { title: 'Drive', start_date: '2027-03-10', end_date: '2027-03-12', kind: 'leisure', timezone: 'America/Los_Angeles' });
+    expect(at('2027-03-10T20:00:00Z')).toBe('America/Los_Angeles');
+});
+
 test('zones are offered from the city, and a soon trip without flights or a zone waits for him', () => {
     const trips = require('../services/trips');
     expect(trips.zonesFor(conn, 'Atlanta, USA').map((z) => z.timezone)).toEqual(['America/New_York']);

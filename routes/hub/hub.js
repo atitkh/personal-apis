@@ -4,6 +4,7 @@ const express = require('express');
 const db = require('../../db');
 const apiKeys = require('../../services/apiKeys');
 const digests = require('../../services/digests');
+const domains = require('../../services/domains');
 const tz = require('../../services/lib/tz');
 const { hubHandle } = require('../lib/handle');
 const briefing = require('../../services/briefing');
@@ -29,13 +30,17 @@ const handle = hubHandle;
 
 // The time zone he is in, for jobs that run on his clock (?date=YYYY-MM-DD: on that day). It hints at where he is, so it takes a key that may
 // read the lifelog or the trips anyway. Not in the activity log: jobs ask all day long.
+const realDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
 router.get('/timezone', requireKey(), handle((req, res, conn) => {
-    if (!['lifelog:read', 'trips:read'].some((s) => apiKeys.hasScope(req.apiKey.scopes, s))) {
-        return res.status(403).json({ error: 'Forbidden', message: 'This key lacks the "lifelog:read" or "trips:read" scope' });
-    }
+    const may = ['lifelog', 'trips'].filter((d) => apiKeys.hasScope(req.apiKey.scopes, `${d}:read`));
+    if (!may.length) return res.status(403).json({ error: 'Forbidden', message: 'This key lacks the "lifelog:read" or "trips:read" scope' });
+    const on = may.filter((d) => domains.isEnabled(conn, d));
+    if (!on.length) return res.status(503).json({ error: 'domain_disabled', message: `The ${may[0]} domain is switched off.` });
     const { date } = req.query;
-    if (date !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)))) {
-        return res.status(400).json({ error: 'bad_date', message: 'date must be a date like 2027-03-01.' });
+    if (date !== undefined && !realDate(String(date))) return res.status(400).json({ error: 'bad_date', message: 'date must be a date like 2027-03-01.' });
+    // Where he will be is known from the trips only
+    if (date && date > tz.todayIn(tz.hubTz(conn)) && !on.includes('trips')) {
+        return res.status(403).json({ error: 'Forbidden', message: 'A date in the future needs the "trips:read" scope' });
     }
     return res.json({ timezone: date ? tz.zoneOn(conn, date) : tz.hubTz(conn) });
 }));
