@@ -369,7 +369,9 @@ describe('route', () => {
         expect(shell.text).toMatch(/shell\.js\?v=[0-9a-f]{12}"/);
         expect(shell.headers['content-security-policy']).toContain("frame-ancestors 'none'");
         expect(shell.headers['x-frame-options']).toBe('DENY');
+        expect(shell.headers['content-security-policy']).toContain("frame-src 'self'");
         const page = await request(app).get('/live/screen.html').expect(200);
+        expect(page.headers['content-security-policy']).not.toContain('frame-src');
         expect(page.headers['x-frame-options']).toBe('SAMEORIGIN');
         expect(page.headers['content-security-policy']).toContain("frame-ancestors 'self'");
         expect(page.headers['content-security-policy']).toContain("default-src 'none'");

@@ -10,7 +10,7 @@
   const PAD = 20, GAP = 14, HOUR = 3600000;
   const shell = parent !== window && parent.liveShell;
   if (!shell) { location.replace(`./${location.hash}`); return; } // opened by itself
-  const token = location.hash.slice(1);
+  const token = shell.token ? shell.token() : location.hash.slice(1); // an outer page from before `token` puts it in this address
   let wake = 'asking';
   const version = new URL(document.currentScript.src).searchParams.get('v');
   const stage = document.getElementById('stage');

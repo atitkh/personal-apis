@@ -14,7 +14,7 @@ const shows = require('../../services/liveShows');
 const { HubError } = require('../../services/errors');
 const stream = require('./stream');
 
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data: blob:; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 // The script and styles are asked for with their version: a proxy may tell browsers to keep them for hours. The data carries the version too,
 // so a screen that has been open for weeks loads the new page by itself.
 const PAGE = path.join(__dirname, 'page');
@@ -102,6 +102,7 @@ router.post('/task/:id/approve', few, express.json({ limit: '2kb' }), withScreen
 
 router.get(['/', '/index.html'], (req, res) => {
     if (req.path === '/' && !req.originalUrl.split('?')[0].endsWith('/')) return res.redirect(`${req.baseUrl}/`); // its files are asked for relative to /live/
+    res.setHeader('Content-Security-Policy', `${CSP}; frame-src 'self'`); // the one page that holds a frame
     return res.set('Cache-Control', 'no-cache').type('html').send(SHELL);
 });
 // Only our own page may hold it in a frame
