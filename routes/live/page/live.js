@@ -249,14 +249,18 @@
   // A finished task: what it came to, for the few minutes its tile stays
   function finished(t, a, short) {
     const d = a.done, title = d.title || 'A task';
-    const facts = [d.took != null && [minutes(d.took).replace('just now', '1 min'), 'it took'], [d.changes, 'changed'], [d.reads, 'read']].filter(Boolean);
+    const facts = [d.took != null && [minutes(d.took).replace('just now', '1 min'), 'it took'], d.changes != null && [d.changes, 'changed'], d.reads != null && [d.reads, 'read']].filter(Boolean);
+    const said = facts.map(([n, w]) => (w === 'it took' ? n : `${n} ${w}`)).join(', ');
     const first = t.sig && !t.sig.startsWith('done');
     t.ended = d.at + 1000;
-    fill(t, `done${JSON.stringify([a.name, d, short])}`, () => [
+    // The counts are written in place: a new tile for them would draw the tick again
+    fill(t, `done${JSON.stringify([a.name, d.title, d.at, d.took, facts.length, short])}`, () => [
       el('div', 'name', el('span', 'face glad', el('i'), el('i')), el('span', '', a.name), el('span', '', clockText(d.at))),
       el('div', 'did', tick(), el('b', '', 'Done')), el('h1', '', title),
-      short ? el('div', 'sums', facts.map(([n, w]) => (w === 'it took' ? n : `${n} ${w}`)).join(', ')) : el('div', 'sums', ...facts.map(([n, w]) => el('div', '', el('b', '', String(n)), el('span', '', w)))),
+      short ? el('div', 'sums', said) : el('div', 'sums', ...facts.map(([n, w]) => el('div', '', el('b', '', String(n)), el('span', '', w)))),
       !short && t.path.box].filter(Boolean));
+    const sums = t.querySelector('.sums');
+    if (short) write(sums, said); else facts.forEach(([n], i) => write(sums.children[i].firstChild, String(n)));
     heading(t, title, short ? 26 : 32, short ? 58 : 72);
     t.path.face.classList.add('ticked');
     path(t);
@@ -563,9 +567,12 @@
   }, 1000);
 
   /* ---------- clock and list ---------- */
+  // How many things fit: beside the clock in a wide tile, under it in a narrow one. listH is the height that so many need.
+  const listFits = (w, h) => Math.max(0, w > 560 ? Math.floor((h - 24) / 74) : Math.floor((h - 178) / 74));
+  const listH = (w, rows) => (w > 560 ? 28 + rows * 76 : 182 + rows * 74);
   function clock(x, y, w, h, rest, quiet = false, story = false) {
     const t = tile('clock', 'clock dark');
-    const n = rest || w < 240 ? 0 : Math.min(4, data.things.length, w > 560 ? Math.floor((h - 24) / 74) : Math.floor((h - 178) / 74));
+    const n = rest || w < 240 ? 0 : Math.min(4, data.things.length, listFits(w, h));
     place(t, x, y, w, h);
     t.classList.toggle('rest', rest);
     t.classList.toggle('quiet', quiet);
@@ -604,13 +611,13 @@
     const list = data.things.slice(0, n), was = new Map([...rows].map(([id, r]) => [id, r.offsetTop]));
     // A row with a face on its way takes more room, so the last one waits
     const moving = list.findIndex((x) => x.pass && now() - x.pass.at < PASS_SHOWN_MS);
-    if (moving >= 0 && list.length === n && n > 2) list.pop();
+    if (moving >= 0 && list.length === n && n > 2) list.splice(moving === list.length - 1 ? -2 : -1, 1);
     for (const [id, r] of rows) if (!list.some((x) => x.id === id)) { r.remove(); rows.delete(id); }
     list.forEach((x, i) => {
       let r = rows.get(x.id);
       const isNew = !r;
       if (!r) { r = el('div', 'thing'); r.sig = ''; rows.set(x.id, r); }
-      const passing = i === moving || (x.pass && now() - x.pass.at < PASS_SHOWN_MS);
+      const passing = Boolean(x.pass) && now() - x.pass.at < PASS_SHOWN_MS;
       const sig = JSON.stringify([x.name, x.agents, passing && x.pass]);
       if (r.sig !== sig) {
         r.sig = sig;
@@ -712,7 +719,8 @@
       if (n) split(n, ...side).forEach((b, i) => agent(work[i], ...b, true, waits(work[i])));
       else clock(...side, false);
     } else if (tall) {
-      const rows = Math.min(3, Math.max(1, data.things.length)), head = Math.max(170, 28 + rows * 76);
+      // On a narrow screen the list stands under the clock and may not take the room of the agents
+      const rows = Math.min(3, data.things.length, inner > 560 ? 3 : listFits(inner, top * 0.42)), head = rows ? Math.max(170, listH(inner, rows)) : 170;
       clock(PAD, PAD, inner, head, false);
       split(n, PAD, PAD + head + GAP, inner, top - head - GAP).forEach((b, i) => agent(work[i], ...b, b[3] < 200));
     } else {
