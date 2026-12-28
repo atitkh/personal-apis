@@ -8,7 +8,7 @@ import { recordPath } from '../shell/links';
 type D = any;
 // The record a row is about, looked up by the server; missing when it was deleted or the row names none.
 export interface ActivityItem { domain: string; id: string; title: string; date?: string }
-export interface ActivityEvent { id: number; at: string; actor: string; action: string; detail: D; item?: ActivityItem; from?: ActivityItem | null; to?: ActivityItem | null }
+export interface ActivityEvent { id: number; at: string; actor: string; action: string; detail: D; item?: ActivityItem; about?: { title: string }; from?: ActivityItem | null; to?: ActivityItem | null }
 
 const MCP_LABEL: Record<string, string> = { off: 'Off', read: 'Read', write: 'Read and write' };
 const RULE_NAME: Record<string, string> = { street: 'street', zone: 'zone', radius: 'circle' };
@@ -287,7 +287,7 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'connector_removed': return [who, ' removed the connector ', strong(d.name || 'a connector')];
     case 'mcp_call': {
       const named = d.ref as Record<string, string | number> | undefined;
-      const on = d.item ? <> on {open(d.item)}</> : named ? ` on ${Object.entries(named).map(([k, v]) => (k === 'slug' || k === 'paper' ? String(v) : `#${v}`)).join(' ')}` : '';
+      const on = d.item ? <> on {open(d.item)}</> : e.about ? ` on ${e.about.title}` : named ? ` on ${Object.entries(named).map(([k, v]) => (k === 'slug' || k === 'paper' ? String(v) : `#${v}`)).join(' ')}` : '';
       return [strong(d.key || e.actor), ' called ', <Code>{`${d.tool || 'unknown'}${d.action ? `.${d.action}` : ''}`}</Code>, d.connector ? ` via connector ${d.connector}` : '', on, d.ok ? '' : ', which failed'];
     }
     default: return [who, ` ${e.action.replace(/_/g, ' ')}`, d.item ? <>: {open(d.item)}</> : ''];

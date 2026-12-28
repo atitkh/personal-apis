@@ -3,7 +3,8 @@
 // WHAT PASSES THROUGH UNCHANGED: the tool's description, its input schema, the arguments, and the result content (text and
 // images, isError). WHAT THE HUB ADDS: the name prefix, an access check on every list and every call, the upstream's own credential
 // (the app's token never goes upstream), one extra text block saying the result is data from another server, size limits, and the
-// activity record that /hub/mcp already writes for every call (tool name and outcome, never arguments or results).
+// activity record that /hub/mcp already writes for every call (tool name, outcome, and the item when the owner chose the inputs that name it;
+// no other argument and no result).
 // A tool is offered to a key only when: the connector is not off, the tool is approved, enabled and unchanged, the key holds
 // mcp-<name>:read, and for a write tool the connector is in write mode and the key holds mcp-<name>:agent-write.
 const z = require('zod');
@@ -102,7 +103,7 @@ function register(server, { conn, key, report, fail, taken }) {
 const prefixes = (conn) => connectors.list(conn).map((c) => `${c.prefix}_`);
 // The same with each connector's plain name, longest prefix first, so the activity log can say which connector a call went through.
 const connectorPairs = (conn) => connectors.list(conn)
-    .map((c) => ({ prefix: `${c.prefix}_`, name: c.name }))
+    .map((c) => ({ prefix: `${c.prefix}_`, name: c.name, inputs: c.item_inputs }))
     .sort((a, b) => b.prefix.length - a.prefix.length);
 
 module.exports = { register, visible, mayUse, schemaFor, wrap, prefixes, connectorPairs, TEXT_MAX };

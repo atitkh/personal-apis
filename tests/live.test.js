@@ -336,6 +336,26 @@ describe('headline of an agent without a task', () => {
         ['fern-paper', 'moss-paper'].forEach((slug, i) => call(4 - i, 'fern-bot', 'papers', 'get', { ref: { slug } }));
         expect(see().lanes[0].dots.map((d) => Boolean(d.aside))).toEqual([false, true]);
     });
+    test('a connected tool that names its item is work on that item, nameless where names or personal things are off', () => {
+        connector('fernforge', 'Fern Forge', 0);
+        conn().prepare("UPDATE connectors SET item_inputs = ? WHERE name = 'fernforge'").run(JSON.stringify({ place: ['owner', 'repo'], numbers: [{ input: 'pull_number', label: 'PR' }] }));
+        const repo = (id, name) => conn().prepare('UPDATE projects SET repos = ? WHERE id = ?').run(JSON.stringify(name ? [{ url: `https://x.invalid/sam/${name}`, host: 'gitea', owner: 'sam', name }] : []), id);
+        repo(project.id, 'ferns'); repo(other().id, 'moss');
+        const forge = (min, what, ref) => call(min, 'fern-bot', `fernforge_${what}`, 'call', { connector: 'fernforge', ref });
+        const pr = { number: 7, input: 'pull_number' };
+        conn().prepare("INSERT OR IGNORE INTO connector_tools (connector_id, name, input_schema, def_hash, access, seen_at) SELECT id, 'pr_write', '{}', 'h', 'write', 'x' FROM connectors WHERE name = 'fernforge'").run();
+        task('Sort the ferns', 'claimed', 'fern-bot', 9);
+        reads(project.slug, 8); forge(7, 'list', { place: 'sam/ferns' }); forge(6, 'pr_write', { place: 'sam/ferns', ...pr }); forge(5, 'read', { place: 'sam/moss', ...pr }); forge(4, 'read', { place: 'sam/unknown' }); forge(3, 'read');
+        const s = see();
+        expect(s.things.map((t) => [t.name, t.change])).toEqual([['sam/unknown', false], ['PR #7, Mosswick', false], ['PR #7, Quillfern Tools', true], ['Quillfern Tools', false]]);
+        expect(s.working[0].recent.map((e) => [Boolean(e.tool), Boolean(e.aside), e.via])).toEqual([[true, false, null], [false, false, 'Fern Forge'], [false, true, 'Fern Forge'], [false, false, 'Fern Forge'], [false, false, 'Fern Forge'], [false, false, null]]);
+        expect(s.day.blocks).toMatchObject([{ name: 'Quillfern Tools', changes: 1 }]);
+        const bare = JSON.stringify(see({ ...all, titles: false }));
+        expect(bare).not.toMatch(/quillfern|mosswick|sam\/|PR #|fern forge/i);
+        conn().prepare('UPDATE connectors SET personal = 1').run();
+        expect(JSON.stringify(see({ ...all, personal: false }))).not.toMatch(/mosswick|sam\/|PR #|fern forge/i);
+        repo(project.id, null); repo(other().id, null);
+    });
     test('with a task, what belongs to another project is marked, from the claim on and only when it is known', () => {
         const id = task('Sort the ferns', 'claimed', 'fern-bot', 6);
         const far = other();

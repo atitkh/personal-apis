@@ -122,3 +122,16 @@ test('the input schema keeps keys it does not list', () => {
     expect(s.parse({ a: 'x', extra: 1 })).toEqual({ a: 'x', extra: 1 });
     expect(relay.schemaFor({ type: 'string' })).toBeNull();
 });
+
+test('with chosen inputs the log keeps only those, and a call without them still works', async () => {
+    const last = () => JSON.parse(db.get().prepare("SELECT detail FROM audit_log WHERE action = 'mcp_call' ORDER BY id DESC LIMIT 1").get().detail);
+    connectors.edit(db.get(), cid, { item_inputs: { place: ['text'], numbers: [{ input: 'times', label: 'Round' }] } }, 'test');
+    expect((await call('reader', 'fake_echo', { text: 'fern', times: 2 })).content[0].text).toBe('fernfern');
+    expect(last()).toMatchObject({ ok: true, connector: 'fake', ref: { place: 'fern', number: 2, input: 'times' } });
+    expect((await call('reader', 'fake_echo', { text: 'a private sentence' })).content[0].text).toBe('a private sentence');
+    expect(last().ref).toBeUndefined();
+    expect(JSON.stringify(last())).not.toContain('private');
+    connectors.edit(db.get(), cid, { item_inputs: null }, 'test');
+    await call('reader', 'fake_echo', { text: 'fern' });
+    expect(last().ref).toBeUndefined();
+});

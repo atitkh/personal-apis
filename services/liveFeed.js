@@ -8,6 +8,7 @@
 // THINGS   what the agents touched in the last hour, one row each, with who is on it. A thing goes by an opaque id, never by its record.
 // TOOLS    a call that names no record (a search, a list, a connected tool) is a tool in use, not work on something: it is said, but it is no thing,
 //          no block of the day and no height on the path. What it was for is not known, so it is never guessed.
+//          A connected tool whose call named its item (services/connectors.js, item_inputs) is work on that item.
 // ASIDE    something of another project than the claimed task's, since it was claimed. Only for what has a project (projects, tasks, papers).
 // PASSED   one agent goes on with what another just changed (`certain`: with the hub's handoff, on the task itself).
 // NEEDS    tasks that wait for the admin (proposed, blocked). `fresh` for the first FRESH_MS: only those take over the screen.
@@ -75,6 +76,7 @@ const toolWords = (tool, prefix) => clip(String(tool || '').replace(new RegExp(`
 const SALT = crypto.randomBytes(16);
 const opaque = (s) => crypto.createHmac('sha256', SALT).update(s).digest('hex').slice(0, 10);
 const THING = Symbol('thing');
+const ABOUT = Symbol('about'); // the project { id, title } of what a connected tool was used on, or {}
 const upper = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 // Rows -> events, oldest first, with everything the screen may not show already gone.
@@ -89,21 +91,22 @@ function eventsOf(db, rows, may) {
         if (/^(login|logout|key_|oauth_|backup_|webhook_|setting|domain_|connector_|live_|search_)/.test(e.action)) continue;
         const change = !call || isWrite(d, db);
         if (call && change && !d.connector) continue; // its own row says which record it was
-        const item = e.item || (e.action === 'link_created' ? e.from : null);
+        const about = (d.connector && e.about) || null;
+        const item = d.connector ? null : e.item || (e.action === 'link_created' ? e.from : null);
         const domain = call && d.connector ? 'connector' : item ? domainOfItem(item) : call ? DOMAIN_OF_TOOL[d.tool] || d.tool : (DOMAIN_OF_ACTION.find(([re]) => re.test(e.action)) || [])[1] || 'hub';
         const connector = domain === 'connector' ? connectors.get(d.connector) : null;
         const hidden = (PERSONAL.has(domain) || (domain === 'connector' && !(connector && connector.personal === 0))) && !may.personal; // one that is gone: unknown, so personal
         const base = { id: e.id, at: Date.parse(e.at), key: admin ? 'admin' : e.actor, change };
-        const tool = !item && (!change || domain === 'connector' || NO_THING.has(domain));
+        const tool = !item && !about && (!change || domain === 'connector' || NO_THING.has(domain));
         if (hidden) { out.push({ ...base, area: 'personal', verb: change ? 'Changed' : 'Read', what: 'something personal', tool, [THING]: 'personal' }); continue; }
-        const title = item && may.titles ? clip(item.title, 90) : null;
+        const title = (item || about) && may.titles ? clip((item || about).title, 90) : null;
         let verb = change ? (VERBS.find(([re]) => re.test(e.action)) || [null, 'Changed'])[1] : 'Read';
         let what = item ? `the ${NOUN[domain] || 'record'}` : null;
-        if (domain === 'connector') { verb = 'Used'; what = !may.titles ? ANY_TOOL : clip((connector && connector.title && connector.title !== connector.name && connector.title) || screens.plain(d.connector), 30); } else if (domain === 'hub') { verb = /search/.test(d.tool || '') ? 'Searched' : change ? 'Changed' : 'Looked at'; what = 'the hub'; } else if (!item) { if (change) what = `a ${NOUN[domain] || 'record'}`; else { verb = 'Looked through'; what = PLURAL[domain] || 'the hub'; } } else if (!title) what = `a ${NOUN[domain] || 'record'}`;
+        if (domain === 'connector') { if (!title) verb = 'Used'; what = !may.titles ? ANY_TOOL : clip((connector && connector.title && connector.title !== connector.name && connector.title) || screens.plain(d.connector), 30); } else if (domain === 'hub') { verb = /search/.test(d.tool || '') ? 'Searched' : change ? 'Changed' : 'Looked at'; what = 'the hub'; } else if (!item) { if (change) what = `a ${NOUN[domain] || 'record'}`; else { verb = 'Looked through'; what = PLURAL[domain] || 'the hub'; } } else if (!title) what = `a ${NOUN[domain] || 'record'}`;
         if (domain === 'screens' && change) what = 'something on the screens';
         const written = change && !d.connector ? writtenIn(db, e) : null;
         if (written && LOG_VERB[written.type]) verb = LOG_VERB[written.type];
-        out.push({ ...base, area: domain, tool, verb, what, title, text: written && may.notes ? clip(written.text, NOTE_MAX) : null, how: connector && may.titles ? toolWords(d.tool, connector.prefix) : null, doing: connector && may.titles ? doing(toolWords(d.tool, connector.prefix) || 'tool') : null, [REC]: item ? `${item.domain}:${item.id}` : null, [THING]: item ? `${item.domain}:${item.id}` : `${domain}:${domain === 'connector' ? d.connector : ''}` });
+        out.push({ ...base, area: domain, tool, verb, what, title, text: written && may.notes ? clip(written.text, NOTE_MAX) : null, how: connector && may.titles ? toolWords(d.tool, connector.prefix) : null, via: title && about ? what : null, doing: connector && may.titles && !about ? doing(toolWords(d.tool, connector.prefix) || 'tool') : null, [REC]: item ? `${item.domain}:${item.id}` : null, [ABOUT]: about ? about.project || {} : null, [THING]: item ? `${item.domain}:${item.id}` : about ? (about.project && !about.number ? `projects:${about.project.slug}` : `about:${about.key}`) : `${domain}:${domain === 'connector' ? d.connector : ''}` });
     }
     return out.sort((a, b) => a.at - b.at || a.id - b.id);
 }
@@ -122,6 +125,7 @@ function markAside(db, events, job) {
         return false; // it has no project of its own: not known, so not said
     };
     for (const e of events) {
+        if (e.at >= job.from && e[ABOUT] && e[ABOUT].id && e[ABOUT].id !== job.project) e.aside = true;
         if (!e[REC] || e.at < job.from) continue;
         if (!other.has(e[REC])) other.set(e[REC], of(e[REC]));
         if (other.get(e[REC])) e.aside = true;
@@ -161,7 +165,7 @@ function thingsOf(db, hour, who, now, before) {
         a.last = e.at;
         if (e.change) a.changed = e.at;
         t.agents.set(e.key, a);
-        Object.assign(t, { area: e.area, record: Boolean(e[REC]), name: e.title || (e.area === 'personal' ? 'Something personal' : upper(e.what)), at: e.at, verb: e.verb, change: e.change });
+        Object.assign(t, { area: e.area, record: Boolean(e[REC] || e[ABOUT]), name: e.title || (e.area === 'personal' ? 'Something personal' : upper(e.what)), at: e.at, verb: e.verb, change: e.change });
         things.set(e[THING], t);
     }
     return [...things.values()].map((t) => {
@@ -196,7 +200,8 @@ function blocksOf(db, inDay, who, may, since) {
     const project = db.prepare('SELECT p.title FROM agent_tasks t JOIN projects p ON p.id = t.project_id WHERE t.id = ?');
     for (const e of inDay) {
         if (!e.change || e.key === 'admin' || e.tool || NO_THING.has(e.area)) continue;
-        const ofTask = e.area === 'agent_tasks' && /^\w+:\d+$/.test(e[THING] || '') ? project.get(Number(e[THING].split(':')[1])) : null;
+        if (e[ABOUT] && !e[ABOUT].id) continue; // work somewhere the hub has no project for
+        const ofTask = e[ABOUT] || (e.area === 'agent_tasks' && /^\w+:\d+$/.test(e[THING] || '') ? project.get(Number(e[THING].split(':')[1])) : null);
         let name;
         if (e.area === 'personal') name = 'Something personal';
         else if (!may.titles) name = upper(ofTask ? PLURAL.projects : PLURAL[e.area] || e.what);

@@ -6,6 +6,7 @@ const rateLimit = require('express-rate-limit');
 const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
 const db = require('../../db');
 const audit = require('../../services/audit');
+const { itemOf } = require('../../services/connectors');
 const relay = require('../../services/mcp/relay');
 const registry = require('../../services/mcp/registry');
 const { requireMcpKey } = require('../../middleware/apiKey');
@@ -39,7 +40,7 @@ function refOf(args) {
 }
 
 // The tools/call messages in a request body (one message, or a batch).
-// relayPairs: [{prefix, name}] from relay.connectorPairs, longest prefix first.
+// relayPairs: [{prefix, name, inputs}] from relay.connectorPairs, longest prefix first.
 function toolCalls(body, relayPairs = []) {
     const messages = Array.isArray(body) ? body : [body];
     return messages
@@ -48,12 +49,12 @@ function toolCalls(body, relayPairs = []) {
             const name = m.params && m.params.name;
             const pair = typeof name === 'string' ? relayPairs.find((p) => name.startsWith(p.prefix)) : null;
             const relayed = !!pair;
-            // A relayed call is logged by tool name, connector name and outcome only: no action word, no record ids.
+            // A relayed call is logged by tool name, connector name, outcome, and the item named by the inputs the owner chose for that connector.
             return {
                 id: String(m.id),
                 tool: toolWord(name),
                 action: relayed ? null : word(m.params && m.params.arguments && m.params.arguments.action),
-                ref: relayed ? null : refOf(m.params && m.params.arguments),
+                ref: relayed ? itemOf(pair.inputs, m.params && m.params.arguments) : refOf(m.params && m.params.arguments),
                 connector: relayed && connectorName(pair.name) ? pair.name : null,
             };
         });

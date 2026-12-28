@@ -135,13 +135,13 @@
   /* ---------- the signs of life on a tile ---------- */
   const ACT_H = 46, SLEEPY_MS = 3 * 60000, QUIET_AFTER_MS = 10 * 60000, TIGHTEST = 4;
   // "Gitea: reading pull request", "Read the project Personal API"
-  const did = (e) => { const s = el('span', ''); if (e.doing) s.append(`${e.what}: ${e.doing.charAt(0).toLowerCase()}${e.doing.slice(1)}`); else { s.append(`${e.verb} ${e.what}`); if (e.title) s.append(' ', el('b', '', e.title)); } return s; };
+  const did = (e) => { const s = el('span', ''); if (e.doing) s.append(`${e.what}: ${e.doing.charAt(0).toLowerCase()}${e.doing.slice(1)}`); else { s.append(`${e.verb} ${e.what}`); if (e.title) s.append(' ', el('b', '', e.title)); } if (e.via) s.replaceChildren(`${e.verb} `, el('b', '', e.title), ` in ${e.via}`); return s; };
   // Changes only when the words do
   const write = (e, text) => { if (e && e.textContent !== text) e.textContent = text; };
   // On a tile only what was done and to what: "Changed Day Tracker"
   const did2 = (e) => (e.doing || !e.title ? did(e) : el('span', '', `${e.verb.replace(/ (in|on)$/, '')} `, el('b', '', e.title)));
   // A tool in use is lighter, with a bar for its dot; what belongs to another project than the task says so
-  const actRow = (e, short) => el('div', `act${e.tool ? ' tool' : e.change ? ' w' : ''}`, ...[el('i'), short ? did2(e) : did(e), e.aside && el('u', '', 'not the task'), el('em', '')].filter(Boolean));
+  const actRow = (e, short) => el('div', `act${e.tool ? ' tool' : e.change ? ' w' : ''}`, ...[el('i'), short ? did2(e) : did(e), e.aside ? el('u', '', 'not the task') : short && e.via && el('small', '', e.via), el('em', '')].filter(Boolean));
   function alive(t, a, small) {
     path(t); // it has its height from here on
     // As many of the last actions as fit between the heading and the note: three, more in a very tall tile
@@ -160,7 +160,7 @@
     const newest = a.recent[0];
     const have = new Map([...t.acts.children].map((r) => [Number(r.dataset.id), r]));
     const rows = a.recent.slice(0, fits).map((e) => {
-      const said = JSON.stringify([e.verb, e.what, e.title, e.doing, e.change, e.tool, e.aside, low]);
+      const said = JSON.stringify([e.verb, e.what, e.title, e.doing, e.change, e.tool, e.aside, e.via, low]);
       let r = have.get(e.id);
       if (!r || r.dataset.said !== said) { r = actRow(e, true); r.dataset.id = e.id; r.dataset.said = said; if (t.seen_id && e.id > t.seen_id) { r.classList.add('in'); r.addEventListener('animationend', () => r.classList.remove('in'), { once: true }); } }
       const ago_ = minutes(now() - e.at).replace('just now', 'now');

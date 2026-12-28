@@ -112,3 +112,31 @@ test('calling a tool passes the result through, image and error included', async
     expect((await upstream.callTool(row, secret, 'chart', {})).content.map((x) => x.type)).toEqual(['text', 'image']);
     expect(await upstream.callTool(row, secret, 'boom', {})).toMatchObject({ isError: true });
 });
+
+test('the inputs that name an item: checked, kept, cleared, and read from a call without ever failing', () => {
+    const c = make();
+    const set = (item_inputs) => connectors.edit(conn, c.id, { item_inputs }, 'tester').item_inputs;
+    const inputs = { place: ['owner', 'repo'], numbers: [{ input: 'pull_number', label: 'PR' }, { input: 'issue_number', label: 'Issue' }] };
+    expect(connectors.get(conn, c.id).item_inputs).toBeNull();
+    expect(set(inputs)).toEqual(inputs);
+    expect(connectors.edit(conn, c.id, { title: 'Ferns' }, 'tester').item_inputs).toEqual(inputs);
+    for (const wrong of ['owner', [], { place: ['a b'] }, { place: ['a', 'b', 'c', 'd'] }, { place: ['a', 'a'] }, { numbers: [{ input: 'n', label: 'N' }] }, { place: ['a'], numbers: [{ input: 'n' }] }, { place: ['a'], numbers: [{ input: 'n', label: '<b>' }] }]) expect(code(() => set(wrong))).toBe('bad_item_inputs');
+    const of = (args) => connectors.itemOf(inputs, args);
+    expect(of({ owner: 'sam', repo: 'ferns', pull_number: 7, body: 'secret words' })).toEqual({ place: 'sam/ferns', number: 7, input: 'pull_number' });
+    expect(of({ owner: 'sam', repo: 'ferns' })).toEqual({ place: 'sam/ferns' });
+    expect(of({ owner: 'sam', repo: 'ferns', pull_number: '7; drop' })).toEqual({ place: 'sam/ferns' });
+    for (const args of [null, 'x', {}, { owner: 'sam' }, { owner: 'sam', repository: 'ferns' }, { owner: 'sam', repo: 'a b' }, { owner: 'sam', repo: '../x' }, { owner: { a: 1 }, repo: 'ferns' }, { owner: 'sam', repo: 'x'.repeat(101) }]) expect(of(args)).toBeNull();
+    expect(connectors.itemOf(null, { owner: 'sam', repo: 'ferns' })).toBeNull();
+    expect(set({ place: [], numbers: [] })).toBeNull();
+});
+
+test('a changed tool says which of the chosen inputs it lost', () => {
+    const c = make();
+    connectors.edit(conn, c.id, { item_inputs: { place: ['owner'], numbers: [{ input: 'pull_number', label: 'PR' }] } }, 'tester');
+    const def = (keys) => JSON.stringify({ type: 'object', properties: Object.fromEntries(keys.map((k) => [k, {}])) });
+    const id = Number(conn.prepare("INSERT INTO connector_tools (connector_id, name, input_schema, def_hash, approved_hash, approved_def, access, enabled, changed, seen_at) VALUES (?, 'read', ?, 'b', 'a', ?, 'read', 1, 1, 'x')")
+        .run(c.id, def(['owner', 'index']), JSON.stringify({ description: null, input_schema: JSON.parse(def(['owner', 'pull_number'])) })).lastInsertRowid);
+    expect(connectors.tools(conn, c.id)[0].lost_inputs).toEqual(['pull_number']);
+    connectors.approveTool(conn, id, { access: 'read' });
+    expect(connectors.tools(conn, c.id)[0].lost_inputs).toEqual([]);
+});
