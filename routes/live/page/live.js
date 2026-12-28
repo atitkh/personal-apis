@@ -70,16 +70,6 @@
     }
     return svg;
   }
-  // A task that was just finished is marked for a moment before its tile says so
-  function celebrate(t) {
-    if (calm.matches || t.classList.contains('small')) return;
-    const label = el('b', '', 'Task finished');
-    const over = el('div', 'cheer', tick(), label);
-    t.append(over);
-    rise(label, 800);
-    play(over, [{ opacity: 0 }, { opacity: 1 }], 260);
-    play(over, [{ opacity: 1 }, { opacity: 0 }], 450, 2500, { fill: 'forwards' }).finished.then(() => over.remove(), () => over.remove());
-  }
   function tile(id, cls) {
     let t = tiles.get(id);
     if (!t) { t = el('section', `tile hid ${cls}`); t.sig = ''; tiles.set(id, t); stage.append(t); t.getBoundingClientRect(); }
@@ -87,7 +77,7 @@
   }
   const place = (t, x, y, w, h, small) => { const from = t.classList.contains('hid') ? 0 : t.w; Object.assign(t.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` }); t.w = w; t.h = h; t.classList.remove('hid'); t.classList.toggle('small', Boolean(small)); t.seen = true; settle(t, from, w); };
   // Only rebuilt when its words change, so that nothing flickers and animations run on.
-  const fill = (t, sig, make) => { if (t.sig !== sig) { t.sig = sig; t.replaceChildren(...make(), ...[...t.children].filter((c) => c.classList.contains('cheer'))); } };
+  const fill = (t, sig, make) => { if (t.sig !== sig) { t.sig = sig; t.replaceChildren(...make()); } };
 
   // The largest size at which a heading fits its tile
   function heading(t, text, max, room) {
@@ -98,25 +88,34 @@
     h.style.fontSize = `${size}px`;
     h.style.webkitLineClamp = String(Math.max(1, Math.floor(room / (size * 1.05))));
   }
-  const words = (e) => { const s = el('span', '', `${e.verb} ${e.what}`); if (e.title) s.append(' ', el('b', '', e.title)); if (e.how) s.append(': ', el('b', '', e.how)); return s; };
-  const row = (e, colour, fresh) => el('div', `row c${colour}${fresh ? ' new' : ''}`, el('i', `dot${e.change ? ' full' : ''}`), words(e), el('em', '', minutes(now() - e.at).replace('just now', 'now')));
-
   function agent(a, x, y, w, h, small, waiting) {
     const t = tile(`a:${a.key}`, `agent c${a.colour}`);
     t.who = a.name;
     const before = [held(t, 'h1'), held(t, '.note p')];
     place(t, x, y, w, h, small);
     const title = a.task ? a.task.title || 'Working on a task' : a.head.title;
-    const where = a.task ? a.task.project || '' : a.head.sub;
+    const where = a.picked ? `picked up from ${a.picked}` : a.task ? a.task.project || '' : a.head.sub;
     const did = [a.reads && `read ${many(a.reads, 'thing')}`, a.changes && `changed ${a.changes}`].filter(Boolean).join(', ');
     const small2 = a.note ? ago(a.note.at) : 'so far';
     const text = a.note ? a.note.text : did ? `${did[0].toUpperCase()}${did.slice(1)}${a.areas > 1 ? `, in ${a.areas} parts of the hub` : ''}` : '';
-    const time = waiting ? 'waiting' : minutes(now() - a.since);
-    const done = t.hadTask && !a.task && /^Finished/.test(a.head.title);
-    t.hadTask = Boolean(a.task);
+    const quiet = Boolean(a.task) && !waiting && now() - a.last > QUIET_AFTER_MS;
+    const time = waiting ? 'waiting' : quiet ? `quiet for ${minutes(now() - a.last)}` : minutes(now() - a.since);
+    const low = !small && h < 330, wide = w > 560;
+    t.classList.toggle('quiet', quiet);
+    t.classList.toggle('low', low);
+    t.classList.toggle('wide', wide);
+    t.classList.toggle('done', Boolean(a.done));
+    t.classList.add('taps');
+    t.onclick = () => openAgent(a);
+    t.key = a.key;
+    if (!t.path) t.path = walk();
+    if (a.done) return finished(t, a, small || low);
+    t.ended = 0;
+    t.path.face.classList.remove('ticked');
+    t.path.face.classList.toggle('sleepy', quiet);
     // The minutes are written in place: rebuilding the tile for them would move everything in it
     fill(t, JSON.stringify([a.name, title, where, Boolean(text), text]), () => [
-      el('div', 'name', el('span', 'face', el('i'), el('i')), el('span', '', a.name), el('span', '')), el('h1', '', title), el('div', 'where', where), el('div', 'using'), t.acts || (t.acts = el('div', 'acts')), text && el('div', 'note', el('small', ''), el('p', '', text)), t.pulse || (t.pulse = el('div', 'pulse', ...Array.from({ length: BARS }, () => el('u'))))].filter(Boolean));
+      el('div', 'name', el('span', 'face', el('i'), el('i')), el('span', '', a.name), el('span', '')), el('h1', '', title), el('div', 'where', where), el('div', 'using'), t.acts || (t.acts = el('div', 'acts')), text && el('div', 'note', el('small', ''), el('p', '', text)), t.path.box].filter(Boolean));
     write(t.querySelector('.name > :last-child'), time);
     write(t.querySelector('.note small'), small2);
     // Tools can change several times a second: each stays long enough to be read
@@ -126,70 +125,147 @@
     const line = t.querySelector('.using');
     if (line.textContent !== (t.tool || '')) { line.textContent = t.tool || ''; if (t.fresh) { line.classList.remove('new'); line.getBoundingClientRect(); line.classList.add('new'); } }
     t.fresh = false;
-    heading(t, title, small ? 30 : w > 560 ? 58 : 40, small ? h - 130 : Math.min(h - 330, w > 560 ? 130 : 92));
-    t.classList.add('taps');
-    t.onclick = () => openAgent(a);
+    if (low) heading(t, title, wide ? 36 : 28, wide ? 40 : 60);
+    else heading(t, title, small ? 30 : wide ? 58 : 40, small ? h - 130 : Math.max(48, Math.min(h - 330, wide ? 130 : 92)));
     words_(t, 'h1', before[0]);
     words_(t, '.note p', before[1]);
-    if (done) celebrate(t);
     alive(t, a, small);
   }
 
   /* ---------- the signs of life on a tile ---------- */
-  const BARS = 40, BAR_MS = 15000, ACT_H = 46, SLEEPY_MS = 3 * 60000;
+  const ACT_H = 46, SLEEPY_MS = 3 * 60000, QUIET_AFTER_MS = 10 * 60000, TIGHTEST = 4;
   // "Gitea: reading pull request", "Read the project Personal API"
   const did = (e) => { const s = el('span', ''); if (e.doing) s.append(`${e.what}: `, el('b', '', e.doing.charAt(0).toLowerCase() + e.doing.slice(1))); else { s.append(`${e.verb} ${e.what}`); if (e.title) s.append(' ', el('b', '', e.title)); } return s; };
   // Changes only when the words do
   const write = (e, text) => { if (e && e.textContent !== text) e.textContent = text; };
-  const actRow = (e) => el('div', `act${e.change ? ' w' : ''}`, el('i'), did(e), el('em', ''));
+  // In a low tile only what was done and to what: "Changed Day Tracker"
+  const did2 = (e) => (e.doing || !e.title ? did(e) : el('span', '', `${e.verb.replace(/ (in|on)$/, '')} `, el('b', '', e.title)));
+  const actRow = (e, short) => el('div', `act${e.change ? ' w' : ''}`, el('i'), short ? did2(e) : did(e), el('em', ''));
   function alive(t, a, small) {
+    path(t); // it has its height from here on
     // As many of the last actions as fit between the heading and the note: three, more in a very tall tile
     let room = 0;
-    if (!small) {
+    if (!small && !t.classList.contains('low')) {
       // Measured without the list, and with fixed gaps where the layout would otherwise stretch
       t.classList.add('measuring');
-      const used = [...t.children].reduce((n, c) => (c === t.acts || !c.offsetHeight || c.matches('.ghost, .cheer') ? n : n + c.offsetHeight + parseFloat(getComputedStyle(c).marginTop || 0)), 0);
-      room = t.h - used - 62;
+      const used = () => [...t.children].reduce((n, c) => (c === t.acts || !c.offsetHeight || c.matches('.ghost') ? n : n + c.offsetHeight + parseFloat(getComputedStyle(c).marginTop || 0)), 0);
+      // A low tile gives up what matters least, one thing at a time, so that nothing runs into something else (live.css, data-tight)
+      for (let tight = 0; tight <= TIGHTEST; tight++) { t.dataset.tight = tight; room = t.h - used() - 64; if (room >= -14) break; }
       t.classList.remove('measuring');
     }
-    const fits = Math.max(0, Math.min(t.h > 600 ? 7 : 3, Math.floor(room / ACT_H)));
+    const low = t.classList.contains('low');
+    const fits = low ? 1 : Math.max(0, Math.min(t.h > 600 ? 7 : 3, Math.floor(room / ACT_H)));
+    const rowH = low ? 30 : ACT_H;
     const newest = a.recent[0];
     const have = new Map([...t.acts.children].map((r) => [Number(r.dataset.id), r]));
     const rows = a.recent.slice(0, fits).map((e) => {
-      const said = JSON.stringify([e.verb, e.what, e.title, e.doing, e.change]);
+      const said = JSON.stringify([e.verb, e.what, e.title, e.doing, e.change, low]);
       let r = have.get(e.id);
-      if (!r || r.dataset.said !== said) { r = actRow(e); r.dataset.id = e.id; r.dataset.said = said; if (t.seen_id && e.id > t.seen_id) { r.classList.add('in'); r.addEventListener('animationend', () => r.classList.remove('in'), { once: true }); } }
+      if (!r || r.dataset.said !== said) { r = actRow(e, low); r.dataset.id = e.id; r.dataset.said = said; if (t.seen_id && e.id > t.seen_id) { r.classList.add('in'); r.addEventListener('animationend', () => r.classList.remove('in'), { once: true }); } }
       const ago_ = minutes(now() - e.at).replace('just now', 'now');
       const em = r.querySelector('em'); if (em.textContent !== ago_) em.textContent = ago_;
       return r;
     });
     if (rows.length !== t.acts.children.length || rows.some((r, i) => t.acts.children[i] !== r)) t.acts.replaceChildren(...rows);
-    t.acts.style.height = `${rows.length * ACT_H}px`;
+    t.acts.style.height = `${rows.length * rowH}px`;
+    const note = t.querySelector('.note');
+    if (note) note.style.top = low ? `${t.acts.offsetTop}px` : '';
     // the line about the tool in use says the same as the list
     t.querySelector('.using').hidden = rows.length > 0;
-    t.listed = rows.length > 0;
     const face = t.querySelector('.face');
     face.classList.toggle('sleepy', Boolean(newest) && now() - newest.at > SLEEPY_MS);
-    if (newest && t.seen_id && newest.id > t.seen_id) react(face, newest.change);
+    if (newest && t.seen_id && newest.id > t.seen_id) { react(face, newest.change); react(t.path.face, newest.change); }
     if (newest) t.seen_id = Math.max(t.seen_id || 0, newest.id);
-    t.key = a.key;
-    pulse(t);
+    path(t);
   }
   // It looks around when it reads, and hops when it changed something
   function react(face, change) {
     if (change) { face.classList.remove('happy'); face.getBoundingClientRect(); face.classList.add('happy'); return; }
     [['-4px', 0], ['4px', 220], ['-3px', 440], ['0px', 660]].forEach(([x, ms]) => setTimeout(() => face.querySelectorAll('i').forEach((i) => { i.style.translate = x; }), ms));
   }
-  // The last ten minutes: a short bar for a read, a tall one for a change
-  function pulse(t) {
-    if (!t.pulse || !data) return;
-    const lane = data.lanes.find((l) => l.key === t.key);
-    const end = Math.ceil(now() / BAR_MS) * BAR_MS;
-    const kinds = new Array(BARS).fill('');
-    for (const d of (lane ? lane.dots : [])) { const i = BARS - 1 - Math.floor((end - d.at) / BAR_MS); if (i >= 0 && i < BARS && kinds[i] !== 'w') kinds[i] = d.change ? 'w' : 'r'; }
-    [...t.pulse.children].forEach((u, i) => { if (u.className !== kinds[i]) u.className = kinds[i]; });
+
+  // Once: a class left behind would play again whenever the tile around it is rebuilt
+  stage.addEventListener('animationend', (e) => e.target.classList.remove('happy', 'new'));
+
+  /* ---------- the path ---------- */
+  // The last ten minutes of an agent as a line it walks: time goes to the right, another thing is another height, a dot is something it did
+  // (filled: a change), dots without a line are quiet time. It stands at the end, which is now.
+  const PATH_MS = 10 * 60000, SLOT = 18, PAUSE_MS = 2 * 60000, SVG = 'http://www.w3.org/2000/svg';
+  const svg = (tag, attrs) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+  function walk() {
+    const lines = svg('svg', {});
+    const face = el('span', 'face walker', el('i'), el('i'));
+    return { box: el('div', 'path', lines, face), lines, face, newest: 0 };
   }
-  setInterval(() => { for (const [id, t] of tiles) if (id.startsWith('a:')) pulse(t); }, BAR_MS);
+  function path(t) {
+    if (!data || !t.path || !t.path.box.isConnected) return;
+    const lane = data.lanes.find((l) => l.key === t.key);
+    const flat = t.classList.contains('low') || t.classList.contains('small');
+    const width = t.w - 56, levels = flat ? 2 : 3, gap = flat ? 21 : 19, R = 18;
+    const end = width - R, x0 = 8, k = (end - x0) / PATH_MS, at = t.ended || now(), from = at - PATH_MS;
+    // What is close together in time is one dot; the slots stand still in time, so the dots glide instead of jumping
+    const slot = SLOT / k, dots = [];
+    // A dot keeps the height it got: worked out afresh, the whole line would jump whenever its oldest dot leaves
+    if (t.path.levels !== levels) { t.path.levels = levels; t.path.heights = new Map(); }
+    const heights = new Map();
+    let level = 0, thing = null;
+    for (const d of (lane ? lane.dots : [])) {
+      if (d.at < from || d.at > at) continue;
+      if (t.path.heights.has(d.id)) level = t.path.heights.get(d.id);
+      else if (thing !== null && d.thing !== thing) { const next = d.thing % levels; level = next === level ? (level + 1) % levels : next; } else if (thing === null) level = d.thing % levels;
+      thing = d.thing;
+      heights.set(d.id, level);
+      const n = Math.floor(d.at / slot), last = dots[dots.length - 1];
+      if (last && last.n === n) { last.level = level; last.change = last.change || d.change; last.id = d.id; } else dots.push({ n, at: d.at, level, change: d.change, id: d.id });
+    }
+    t.path.heights = heights;
+    const y = (l) => R + l * gap;
+    for (const d of dots) { d.x = Math.max(x0, Math.min(x0 + ((d.n + 0.5) * slot - from) * k, end - R - 9)); d.y = y(d.level); }
+    // The last one stands right before the face; one that would touch it gives way
+    while (dots.length > 1 && dots[dots.length - 1].x - dots[dots.length - 2].x < 15) { const [a, b] = dots.slice(-2); b.change = a.change || b.change; dots.splice(-2, 1); }
+    // Drawn again only when something would look different: a second drawing would take a new dot's entrance away
+    const sig = JSON.stringify([width, levels, dots.map((d) => [Math.round(d.x * 2), d.level, d.change])]);
+    const last = dots[dots.length - 1], seen = t.path.newest;
+    if (last) t.path.newest = Math.max(seen, last.id);
+    if (sig === t.path.sig) return;
+    t.path.sig = sig;
+    const parts = [];
+    const line = (d, quiet, faint) => parts.push(svg('path', { d, class: `${quiet ? 'quiet' : ''}${faint ? ' faint' : ''}` }));
+    const endY = last ? last.y : t.path.y || R;
+    if (!last) line(`M${x0} ${endY}H${end - R}`, true);
+    else {
+      if (dots[0].x > 34) line(`M${x0} ${dots[0].y}H${dots[0].x - 16}`, true, true);
+      for (let i = 1; i < dots.length; i++) { const [a, b] = [dots[i - 1], dots[i]], m = (a.x + b.x) / 2; line(a.y === b.y ? `M${a.x} ${a.y}H${b.x}` : `M${a.x} ${a.y}C${m} ${a.y} ${m} ${b.y} ${b.x} ${b.y}`, b.at - a.at > PAUSE_MS); }
+      line(`M${last.x} ${last.y}H${end}`, end - last.x > 48);
+    }
+    for (const d of dots) parts.push(svg('circle', { cx: d.x, cy: d.y, r: 7, class: `${d.change ? 'full' : ''}${seen && d.id > seen ? ' new' : ''}` }));
+    t.path.y = endY;
+    t.path.box.style.height = `${R * 2 + (levels - 1) * gap}px`;
+    t.path.lines.replaceChildren(...parts);
+    Object.assign(t.path.face.style, { left: `${end - R}px`, top: `${endY - R}px` });
+  }
+  setInterval(() => { for (const [id, t] of tiles) if (id.startsWith('a:') && !t.classList.contains('hid')) path(t); }, 5000);
+
+  // A finished task: what it came to, for the few minutes its tile stays
+  function finished(t, a, short) {
+    const d = a.done, title = d.title || 'A task';
+    const facts = [d.took != null && [minutes(d.took).replace('just now', '1 min'), 'it took'], d.changes != null && [d.changes, 'changed'], d.reads != null && [d.reads, 'read']].filter(Boolean);
+    const said = facts.map(([n, w]) => (w === 'it took' ? n : `${n} ${w}`)).join(', ');
+    const first = t.sig && !t.sig.startsWith('done');
+    t.ended = d.at + 1000;
+    // The counts are written in place: a new tile for them would draw the tick again
+    fill(t, `done${JSON.stringify([a.name, d.title, d.at, d.took, facts.length, short])}`, () => [
+      el('div', 'name', el('span', 'face glad', el('i'), el('i')), el('span', '', a.name), el('span', '', clockText(d.at))),
+      el('div', 'did', tick(), el('b', '', 'Done')), el('h1', '', title),
+      short ? el('div', 'sums', said) : el('div', 'sums', ...facts.map(([n, w]) => el('div', '', el('b', '', String(n)), el('span', '', w)))),
+      !short && t.path.box].filter(Boolean));
+    const sums = t.querySelector('.sums');
+    if (short) write(sums, said); else facts.forEach(([n], i) => write(sums.children[i].firstChild, String(n)));
+    heading(t, title, short ? 26 : 32, short ? 58 : 72);
+    t.path.face.classList.add('ticked');
+    path(t);
+    if (first) t.querySelectorAll('.did b, h1, .sums').forEach((e, i) => rise(e, 200 + i * 120));
+  }
 
   /* ---------- one agent, opened by a tap ---------- */
   let opened = null, closing = 0;
@@ -491,38 +567,93 @@
   }, 1000);
 
   /* ---------- clock and list ---------- */
-  function clock(x, y, w, h, rest, quiet = false) {
+  // How many things fit: beside the clock in a wide tile, under it in a narrow one. listH is the height that so many need.
+  const listFits = (w, h) => Math.max(0, w > 560 ? Math.floor((h - 24) / 74) : Math.floor((h - 178) / 74));
+  const listH = (w, rows) => (w > 560 ? 28 + rows * 76 : 182 + rows * 74);
+  function clock(x, y, w, h, rest, quiet = false, story = false) {
     const t = tile('clock', 'clock dark');
+    const n = rest || w < 240 ? 0 : Math.min(4, data.things.length, listFits(w, h));
     place(t, x, y, w, h);
     t.classList.toggle('rest', rest);
     t.classList.toggle('quiet', quiet);
-    if (!t.time) { t.time = el('div', 'time'); t.sum = el('div', 'sum'); t.append(t.time, t.sum); }
+    t.classList.toggle('story', story);
+    t.classList.toggle('listed', n > 0);
+    t.classList.toggle('beside', n > 0 && w > 560);
+    if (!t.time) { t.time = el('div', 'time'); t.sum = el('div', 'sum'); t.list = el('div', 'things'); t.append(t.time, t.sum, t.list); }
     t.time.textContent = clockText(now());
-    t.time.style.fontSize = `${Math.min(rest ? 300 : 118, (w - 70) / 2.6, rest ? h * 0.62 : h * 0.5)}px`;
+    const size = Math.min(rest ? 300 : 118, ((n && w > 560 ? w * 0.42 : w) - 70) / 2.6, rest ? h * 0.62 : n && w <= 560 ? 92 : h * 0.5);
+    t.time.style.fontSize = `${size}px`;
+    t.sum.style.top = n ? `${28 + size + 12}px` : '';
     const d = data.day, waits = data.needs.length;
     const parts = [];
-    if (rest) parts.push('Everyone is resting.', ' ', d.done ? `${many(d.done, 'task')} done today` : d.changes ? `${many(d.changes, 'change')} today` : 'A quiet day so far', d.agents ? ` by ${many(d.agents, 'agent')}.` : '.', d.last ? ` Last activity ${ago(d.last)}.` : '');
+    if (story) parts.push(el('strong', '', 'Everyone is resting'), d.last ? `since ${clockText(d.last)}` : '');
+    else if (rest) parts.push('Everyone is resting.', ' ', d.done ? `${many(d.done, 'task')} done today` : d.changes ? `${many(d.changes, 'change')} today` : 'A quiet day so far', d.agents ? ` by ${many(d.agents, 'agent')}.` : '.', d.last ? ` Last activity ${ago(d.last)}.` : '');
     else parts.push(d.done ? `${many(d.done, 'task')} done today` : `${many(d.changes, 'change')} today`);
     if (waits) parts.push(el('br'), el('b', '', `${waits} waiting for you`));
     t.sum.replaceChildren(...parts);
+    things(t, n);
     t.classList.toggle('taps', Boolean(waits && data.screen.approve));
     t.onclick = waits && data.screen.approve ? () => openTask(data.needs[0]) : null;
   }
-  let seenRow = 0;
-  function list(events, x, y, w, h, colour) {
-    const t = tile('feed', 'feed dark');
+
+  /* ---------- what is being worked on, and by whom ---------- */
+  const PASS_SHOWN_MS = 60000;
+  const passes = new Set();
+  const little = (a, cls = '') => el('span', `face little c${a.colour} ${cls}`, el('i'), el('i'));
+  const onNow = (x) => now() - x.at < 90000;
+  function saysOf(x) {
+    if (x.pass && now() - x.pass.at < PASS_SHOWN_MS) return x.pass.certain ? `${x.pass.from.name} passed it to ${x.pass.to.name}` : `${x.pass.to.name} is on it now`;
+    if (x.together && onNow(x)) return x.agents.length === 2 ? 'both on it now' : `${x.agents.length} on it now`;
+    return `${x.change ? 'changed' : 'read'} ${ago(x.at).replace('just now', 'now')}`;
+  }
+  function things(t, n) {
+    const rows = t.rows || (t.rows = new Map());
+    const list = data.things.slice(0, n), was = new Map([...rows].map(([id, r]) => [id, r.offsetTop]));
+    // A row with a face on its way takes more room, so the last one waits
+    const moving = list.findIndex((x) => x.pass && now() - x.pass.at < PASS_SHOWN_MS);
+    if (moving >= 0 && list.length === n && n > 2) list.splice(moving === list.length - 1 ? -2 : -1, 1);
+    for (const [id, r] of rows) if (!list.some((x) => x.id === id)) { r.remove(); rows.delete(id); }
+    list.forEach((x, i) => {
+      let r = rows.get(x.id);
+      const isNew = !r;
+      if (!r) { r = el('div', 'thing'); r.sig = ''; rows.set(x.id, r); }
+      const passing = Boolean(x.pass) && now() - x.pass.at < PASS_SHOWN_MS;
+      const sig = JSON.stringify([x.name, x.agents, passing && x.pass]);
+      if (r.sig !== sig) {
+        r.sig = sig;
+        const faces = passing ? el('div', 'track', little(x.pass.from, 'gone'), little(x.pass.to, 'comes')) : el('div', 'faces', ...x.agents.map((a) => little(a)));
+        r.replaceChildren(el('div', 'txt2', el('b', '', x.name), el('small', '')), faces);
+        const mark = passing && `${x.id} ${x.pass.at}`;
+        if (mark && !passes.has(mark)) { passes.add(mark); const c = faces.lastChild; requestAnimationFrame(() => play(c, [{ translate: `${-(faces.offsetWidth - 40)}px 0` }, { translate: '0 0' }], 1500, 500, { easing: 'cubic-bezier(.5, 0, .2, 1)' })); }
+      }
+      const age = now() - x.at;
+      r.className = `thing${passing ? ' passing' : ''}${i === 0 && age < QUIET_AFTER_MS ? ' lit' : ''}`;
+      r.style.opacity = age < 120000 || (i === 0 && age < QUIET_AFTER_MS) ? '' : age < QUIET_AFTER_MS ? '.85' : age < HOUR / 2 ? '.65' : '.5';
+      const small = r.querySelector('small'), says = saysOf(x);
+      if (small.textContent !== says) small.textContent = says;
+      if (t.list.children[i] !== r) t.list.insertBefore(r, t.list.children[i] || null);
+      if (isNew && was.size) rise(r, 80);
+    });
+    for (const [id, top] of was) { const r = rows.get(id); if (r && Math.abs(r.offsetTop - top) > 4) play(r, [{ translate: `0 ${top - r.offsetTop}px` }, { translate: '0 0' }], 520, 0, { fill: 'none' }); }
+  }
+
+  /* ---------- the day, when everyone rests ---------- */
+  function blocks(x, y, w, h) {
+    const t = tile('blocks', 'blocks');
     place(t, x, y, w, h);
-    t.classList.toggle('narrow', w < 340);
-    const narrow = w < 340, fits = [];
-    let left = h - 28;
-    for (const e of events) { left -= narrow ? (e.text ? 78 : 58) : e.text ? 68 : 46; if (left < 0 && fits.length) break; fits.push(e); }
-    fill(t, JSON.stringify([w, fits.map((e) => [e.id, e.verb, e.what, e.title, e.text, minutes(now() - e.at)])]), () => fits.map((e) => {
-      const r = row(e, colour == null ? e.colour : colour, seenRow && e.id > seenRow);
-      if (!narrow && e.text) { r.classList.add('two'); r.querySelector('span').append(el('small', '', e.text)); }
-      if (narrow) { r.classList.add('two'); r.querySelector('em').remove(); const did = `${e.verb} ${e.what}`; r.querySelector('span').replaceChildren(el('b', '', e.title || did), el('small', '', e.text || [e.title ? did : e.how, minutes(now() - e.at).replace('just now', 'now')].filter(Boolean).join(' · '))); if (e.text) r.classList.add('says'); }
-      return r;
-    }));
-    if (fits.length) seenRow = Math.max(seenRow, fits[0].id);
+    const d = data.day, tall = w < 700;
+    const list = d.blocks.slice(0, tall ? 3 : 4);
+    t.classList.toggle('tall', tall);
+    t.classList.toggle('dim', Boolean(d.last) && now() - d.last > HOUR);
+    const least = Math.max(...list.map((b) => b.changes)) * (tall ? 0.3 : 0.24);
+    fill(t, JSON.stringify([list, tall, d.changes, d.done, d.agents]), () => [el('div', 'cap2', 'Today so far'),
+      el('div', 'blks', ...list.map((b) => {
+        const size = Math.max(b.changes, least), big = size >= Math.max(...list.map((q) => q.changes)) * 0.45;
+        const e = el('div', `blk${big ? ' big' : ''}`, el('div', 'cols2', ...b.by.map((a) => { const c = el('i', `c${a.colour}`); c.style.flexGrow = a.n; return c; })),
+          el('div', 'in', el('b', '', b.name), b.done ? el('small', '', `${many(b.done, 'task')} done`) : '', el('div', 'btm', el('strong', '', String(b.changes)), el('div', 'faces', ...b.by.slice(0, big ? 3 : 1).map(() => el('span', 'face sleepy', el('i'), el('i')))))));
+        e.style.flexGrow = size;
+        return e;
+      })), el('div', 'cap2', `${many(d.changes, 'change')}${d.agents ? ` by ${many(d.agents, 'agent')}` : ''}.${d.done ? ` ${many(d.done, 'task')} done.` : ''}`)]);
   }
 
   /* ---------- layouts ---------- */
@@ -562,6 +693,10 @@
       if (n && !tall) { const each = Math.min(n, 2); const clockH = n < 2 ? side[3] / 2 : 0; split(each, side[0], side[1], side[2], side[3] - (clockH ? clockH + GAP : 0)).forEach((b, i) => agent(work[i], ...b, true)); if (clockH) clock(side[0], side[1] + side[3] - clockH, side[2], clockH, false); }
       else if (n) split(n, ...side).forEach((b, i) => agent(work[i], ...b, true));
       else clock(...side, false);
+    } else if (rest && data.day.blocks.length) {
+      const dx = PAD + [0, 14, 0, -6][step % 4], dy = [0, 0, 10, 10][step % 4], clockH = H * (tall ? 0.34 : 0.46);
+      clock(dx, PAD + dy, inner, clockH, true, false, true);
+      blocks(dx, PAD + dy + clockH + GAP, inner, H - PAD * 2 - clockH - GAP - 12);
     } else if (still) clock(PAD + [0, 24, 0, -24][step % 4], PAD + [-16, 0, 16, 0][step % 4], inner, H - PAD * 2, true, true);
     else if (rest) clock(PAD, PAD, inner, top, true);
     else if (ask) {
@@ -584,31 +719,20 @@
       if (n) split(n, ...side).forEach((b, i) => agent(work[i], ...b, true, waits(work[i])));
       else clock(...side, false);
     } else if (tall) {
-      const head = 170, feedH = Math.min(330, top * 0.3), mid = top - head - feedH - GAP * 2;
+      // On a narrow screen the list stands under the clock and may not take the room of the agents
+      const rows = Math.min(3, data.things.length, inner > 560 ? 3 : listFits(inner, top * 0.42)), head = rows ? Math.max(170, listH(inner, rows)) : 170;
       clock(PAD, PAD, inner, head, false);
-      // Upright too: when the tiles can carry their own lists, they get the list's place
-      const full = split(n, PAD, PAD + head + GAP, inner, top - head - GAP);
-      const own = full.every((b) => b[3] >= 420);
-      (own ? full : split(n, PAD, PAD + head + GAP, inner, mid)).forEach((b, i) => agent(work[i], ...b, b[3] < 250));
-      if (!own) list(n === 1 && !work[0].task ? work[0].recent : data.feed, PAD, PAD + head + mid + GAP * 2, inner, feedH, n === 1 && !work[0].task ? work[0].colour : null);
+      split(n, PAD, PAD + head + GAP, inner, top - head - GAP).forEach((b, i) => agent(work[i], ...b, b[3] < 200));
     } else {
-      const side = n === 1 ? inner * 0.42 : Math.max(292, inner * 0.24);
-      const head = Math.min(200, top * 0.42);
-      // When every tile carries its own list, only the clock stays beside them
-      const narrow = Math.max(262, inner * 0.21);
-      const boxes = split(n, PAD, PAD, inner - narrow - GAP, top);
-      if (boxes.every((b) => b[3] >= 420)) {
-        boxes.forEach((b, i) => agent(work[i], ...b, false));
-        clock(PAD + inner - narrow, PAD, narrow, top, false);
-      } else {
-        split(n, PAD, PAD, inner - side - GAP, top).forEach((b, i) => agent(work[i], ...b, b[3] < 250));
-        clock(PAD + inner - side, PAD, side, head, false);
-        list(data.feed, PAD + inner - side, PAD + head + GAP, side, top - head - GAP);
-      }
+      // The clock and the list of what is being worked on stand beside the agents
+      const narrow = Math.max(n > 2 ? 296 : 272, inner * 0.22);
+      split(n, PAD, PAD, inner - narrow - GAP, top).forEach((b, i) => agent(work[i], ...b, b[3] < 200));
+      clock(PAD + inner - narrow, PAD, narrow, top, false);
     }
     if (over) drawSheet(sheet, [PAD, PAD, inner, H - PAD * 2]);
     if (opened && !over) drawAgent(opened);
-    timeline(PAD, still ? H + GAP : PAD + top + GAP, inner, lineH, rest, still);
+    const story = rest && data.day.blocks.length > 0;
+    timeline(PAD, still || story ? H + GAP : PAD + top + GAP, inner, lineH, rest, still || story);
     for (const [id, t] of tiles) {
       if (t.seen) continue;
       const shown = !t.classList.contains('hid');
