@@ -45,6 +45,11 @@ module.exports = (api) => {
         res.json(result);
     }));
 
+    // ?destination=Atlanta, USA: the zones to offer for a trip there.
+    api.get('/trips/zones', tripHandler((req, res, conn) => {
+        res.json({ zones: trips.zonesFor(conn, req.query.destination) });
+    }));
+
     api.post('/trips', tripHandler((req, res, conn) => {
         tripChanged(req, res, conn, 'trip_created', trips.create(conn, req.body, 'admin'), 201);
     }));

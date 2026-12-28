@@ -13,7 +13,7 @@ const { ToolError, clip } = require('../util');
 
 const LIST_MAX = 50;
 const NOTES_CHARS = 300;
-const TRIP_FIELDS = ['title', 'destination', 'kind', 'start_date', 'end_date', 'notes', 'status_override'];
+const TRIP_FIELDS = ['title', 'destination', 'kind', 'start_date', 'end_date', 'notes', 'status_override', 'timezone'];
 const ITEM_FIELDS = ['item_kind', 'item_title', 'start_date', 'end_date', 'place', 'notes', 'reference', 'sort'];
 
 function need(value, what, action) {
@@ -87,6 +87,7 @@ module.exports = {
         if (has('add', 'edit')) {
             shape.title = text(120).optional().describe('add/edit: the trip title, 1-120 characters');
             shape.destination = text(120).nullable().optional().describe('add/edit: where, free text, like Hong Kong');
+            shape.timezone = text(60).nullable().optional().describe('add/edit: the zone there, like America/New_York; used only when the trip has no flights');
             shape.kind = text(20).nullable().optional().describe('add/edit: leisure, conference, research, family, work or other');
         }
         if (has('edit')) {

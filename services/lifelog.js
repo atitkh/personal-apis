@@ -24,7 +24,7 @@
 // PRIVACY: observation text, episode titles and detail never appear in audit rows, errors or stats. Error messages
 // name the field, never the value.
 const { HubError } = require('./errors');
-const { hubTz, zoneOn, todayIn } = require('./lib/tz');
+const { hubTz, zoneOn, todayIn, startOfDay } = require('./lib/tz');
 const validate = require('./lib/validate');
 const { needRow, commitRevision, findRevision } = require('./lib/revisions');
 const { limitOrDefault, clampOffset } = require('./lib/listing');
@@ -136,21 +136,6 @@ function cleanDate(v, name) {
 }
 
 const localDate = (db, iso) => todayIn(hubTz(db, iso), new Date(iso));
-
-// The UTC instant at which `date` (YYYY-MM-DD) starts in time zone tz.
-function startOfDay(date, tz) {
-    const [y, m, d] = date.split('-').map(Number);
-    const guess = Date.UTC(y, m - 1, d);
-    const offsetAt = (ms) => {
-        const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-            timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
-        }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
-        return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second)) - ms;
-    };
-    let t = guess - offsetAt(guess);
-    t = guess - offsetAt(t);
-    return t;
-}
 
 // from / to as inclusive UTC ISO bounds. A bare date means that whole day in the hub zone.
 function bounds(db, from, to) {

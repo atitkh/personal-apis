@@ -82,6 +82,62 @@ test('a flight back that lands in the evening is still away until it lands', () 
     expect(at('2027-03-21T02:01:00Z')).toBe(HOME);
 });
 
+test('a trip without flights follows its own zone, day by day', () => {
+    conn.prepare('DELETE FROM flights').run();
+    expect(at('2027-03-10T12:00:00Z')).toBe(HOME);
+    conn.prepare("UPDATE trips SET timezone = 'America/New_York'").run();
+    expect(at('2027-03-01T04:59:00Z')).toBe(HOME); // still the evening before, there
+    expect(at('2027-03-01T05:01:00Z')).toBe('America/New_York');
+    expect(at('2027-03-21T03:00:00Z')).toBe('America/New_York');
+    expect(at('2027-03-21T04:01:00Z')).toBe(HOME);
+});
+
+test('with flights the landings decide, whatever the zone field says', () => {
+    conn.prepare("UPDATE trips SET timezone = 'America/New_York'").run();
+    expect(at('2027-03-10T12:00:00Z')).toBe(AWAY);
+});
+
+test('there and back within a day is a visit', () => {
+    conn.prepare('DELETE FROM flights').run();
+    flight(trip, 1, HOME, 'America/New_York', '2027-03-05T14:00:00.000Z', '2027-03-05T17:00:00.000Z', { origin_iata: 'ORD', dest_iata: 'JFK' });
+    flight(trip, 2, 'America/New_York', HOME, '2027-03-06T12:00:00.000Z', '2027-03-06T15:00:00.000Z', { origin_iata: 'JFK', dest_iata: 'ORD' });
+    expect(at('2027-03-05T20:00:00Z')).toBe('America/New_York');
+    expect(at('2027-03-06T15:01:00Z')).toBe(HOME);
+});
+
+test('a short visit with connections, or back to another airport of the city, is still a visit', () => {
+    conn.prepare('DELETE FROM flights').run();
+    const leg = (n, a, b, tz, dep, arr) => flight(trip, n, HOME, tz, dep, arr, { origin_iata: a, dest_iata: b });
+    leg(1, 'DFW', 'ORD', HOME, '2027-03-05T12:00:00.000Z', '2027-03-05T14:00:00.000Z');
+    leg(2, 'ORD', 'BOS', 'America/New_York', '2027-03-05T15:00:00.000Z', '2027-03-05T18:00:00.000Z');
+    leg(3, 'BOS', 'CLT', 'America/New_York', '2027-03-06T12:00:00.000Z', '2027-03-06T14:00:00.000Z');
+    leg(4, 'CLT', 'DAL', HOME, '2027-03-06T15:00:00.000Z', '2027-03-06T18:00:00.000Z');
+    expect(at('2027-03-05T14:30:00Z')).toBe(HOME);
+    expect(at('2027-03-06T02:00:00Z')).toBe('America/New_York');
+    expect(at('2027-03-06T18:01:00Z')).toBe(HOME);
+});
+
+test('a drive that starts the day after a late landing is the newer trip', () => {
+    conn.prepare('DELETE FROM flights').run();
+    flight(trip, 1, HOME, AWAY, '2027-03-09T20:00:00.000Z', '2027-03-10T06:30:00.000Z');
+    insert('trips', { title: 'Drive', start_date: '2027-03-10', end_date: '2027-03-12', kind: 'leisure', timezone: 'America/Los_Angeles' });
+    expect(at('2027-03-10T20:00:00Z')).toBe('America/Los_Angeles');
+});
+
+test('zones are offered from the city, and a soon trip without flights or a zone waits for him', () => {
+    const trips = require('../services/trips');
+    expect(trips.zonesFor(conn, 'Atlanta, USA').map((z) => z.timezone)).toEqual(['America/New_York']);
+    expect(trips.zonesFor(conn, 'Las Vegas').map((z) => z.timezone)).toEqual(['America/Los_Angeles', 'America/Denver']);
+    expect(trips.zonesFor(conn, 'Florida')).toEqual([]);
+    expect(() => trips.create(conn, { title: 'x', timezone: 'Mars/Base' }, 'admin')).toThrow('time zone name');
+    const waiting = () => require('../services/briefing').collect(conn, { now: new Date('2027-02-25T12:00:00Z') }).attention.map((i) => i.id);
+    expect(waiting()).not.toContain(`trips:${trip}:no-zone`);
+    conn.prepare('DELETE FROM flights').run();
+    expect(waiting()).toContain(`trips:${trip}:no-zone`);
+    trips.update(conn, trip, { timezone: 'America/New_York' }, 'admin');
+    expect(waiting()).not.toContain(`trips:${trip}:no-zone`);
+});
+
 test('the lifelog files a line under the day where he was', () => {
     const lifelog = require('../services/lifelog');
     const add = (start) => lifelog.createEpisode(conn, { kind: 'work', title: 'x', start_at: start }, 'test', { now: new Date(start) });

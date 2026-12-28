@@ -5,6 +5,8 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- `GET /hub/timezone`: the zone he is in, for jobs that run on his clock. Needs a key with lifelog or trips read; not in the activity log.
+- Trips have an optional time zone for trips without flights, offered from the destination; the hub follows it from the first day to the last. A trip soon without flights or a zone is in "Needs you". Flying back within a day counts as a visit, not a stop (migration 068).
 - New Overview: the running or next trip, what waits for you (with pull requests to merge), the next deadlines, what was worked on by project, the agents and the latest log entries; the hub's own health is one line (`GET /admin/api/today`).
 - "Today" follows the running trip: deadlines, trips, the briefing, vehicles, wardrobe and the Live screen use the zone of the last place landed (Settings, Time zone, Follow my trips; on by default). The lifelog files each line under the day where he was. Stats ranges and backups keep the home zone.
 - Agent tasks show their pull request, found in the project's Gitea repo by the task's result branch: a To merge column, the state and review on the card and in the task, and agents can claim a finished task again while its pull request is open (migration 067).
