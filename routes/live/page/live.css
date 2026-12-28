@@ -65,6 +65,9 @@ button:focus-visible { outline: 3px solid #15130e; outline-offset: 3px; }
 .acts:not(:empty) ~ .note { margin-top: 12px; }
 .face.happy { animation: hop .55s; } @keyframes hop { 30% { transform: translateY(-9px) scale(1.12); } 60% { transform: translateY(2px); } }
 .face.sleepy i { height: 4px; animation: none; }
+/* A low tile (live.js, alive): first one line of the note, then no strip, no second line, no note */
+.agent:not(.small):is([data-tight="1"], [data-tight="2"], [data-tight="3"]) .note p { -webkit-line-clamp: 1; }
+.agent:not(.small):is([data-tight="2"], [data-tight="3"], [data-tight="4"]) .pulse, .agent:not(.small):is([data-tight="3"], [data-tight="4"]) .where, .agent:not(.small)[data-tight="4"] .note { display: none; }
 .small .acts, .small .pulse { display: none; } .using[hidden] { display: none; }
 /* One agent, opened */
 .one { z-index: 3; padding: 34px 40px; --move: .55s cubic-bezier(.3, .8, .2, 1); }

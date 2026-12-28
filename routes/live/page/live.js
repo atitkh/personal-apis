@@ -136,7 +136,7 @@
   }
 
   /* ---------- the signs of life on a tile ---------- */
-  const BARS = 40, BAR_MS = 15000, ACT_H = 46, SLEEPY_MS = 3 * 60000;
+  const BARS = 40, BAR_MS = 15000, ACT_H = 46, SLEEPY_MS = 3 * 60000, TIGHTEST = 4;
   // "Gitea: reading pull request", "Read the project Personal API"
   const did = (e) => { const s = el('span', ''); if (e.doing) s.append(`${e.what}: `, el('b', '', e.doing.charAt(0).toLowerCase() + e.doing.slice(1))); else { s.append(`${e.verb} ${e.what}`); if (e.title) s.append(' ', el('b', '', e.title)); } return s; };
   // Changes only when the words do
@@ -148,8 +148,9 @@
     if (!small) {
       // Measured without the list, and with fixed gaps where the layout would otherwise stretch
       t.classList.add('measuring');
-      const used = [...t.children].reduce((n, c) => (c === t.acts || !c.offsetHeight || c.matches('.ghost, .cheer') ? n : n + c.offsetHeight + parseFloat(getComputedStyle(c).marginTop || 0)), 0);
-      room = t.h - used - 62;
+      const used = () => [...t.children].reduce((n, c) => (c === t.acts || !c.offsetHeight || c.matches('.ghost, .cheer') ? n : n + c.offsetHeight + parseFloat(getComputedStyle(c).marginTop || 0)), 0);
+      // A low tile gives up what matters least, one thing at a time, so that nothing runs into something else (live.css, data-tight)
+      for (let tight = 0; tight <= TIGHTEST; tight++) { t.dataset.tight = tight; room = t.h - used() - 62; if (room >= -10) break; }
       t.classList.remove('measuring');
     }
     const fits = Math.max(0, Math.min(t.h > 600 ? 7 : 3, Math.floor(room / ACT_H)));

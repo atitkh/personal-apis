@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Live screen: in a low tile (three agents on a tablet) the note no longer runs into the activity strip; the tile drops what matters least.
 - Live screen: the display stays on after the page updates itself. An outer page that never reloads keeps it on (Safari forgets the permission on every load).
 - Stats, Life: hours of work, meetings, class and driving, by week and by day, when he is active and where. Work counts the stretches in which something was done, once for parallel projects, not the whole time from the first activity to the last.
 - Stats has tabs: Life, Travel (a map of every flight with the running trip marked, trips through the year, airlines, by year), Work (shipped and decided against the period before, project log entries by project and day, papers by stage) and Hub.
