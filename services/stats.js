@@ -4,7 +4,7 @@
 const domains = require('./domains');
 const apiKeys = require('./apiKeys');
 const audit = require('./audit');
-const { homeTz, hubTz, todayIn } = require('./lib/tz');
+const { homeTz, hubTz, todayIn, startOfDay } = require('./lib/tz');
 
 const RANGES = { 30: 30, 90: 90, 365: 365, all: null };
 const ALL_CAP_DAYS = 3660; // "all" still stops at about ten years back
@@ -182,7 +182,7 @@ function flights(conn) {
 }
 
 // All-time per year (by start date); cancelled trips are left out.
-function trips(conn) {
+function trips(conn, now = new Date()) {
     const rows = conn.prepare(`SELECT id, title, kind, start_date, end_date FROM trips
         WHERE start_date IS NOT NULL AND (status_override IS NULL OR status_override != 'cancelled')`).all();
     const years = new Map();
@@ -206,7 +206,7 @@ function trips(conn) {
         // The routes of the trip that is running now, for the map: "DFW-HKG", ends in alphabetical order like the map's own
         running: conn.prepare(`SELECT f.origin_iata AS a, f.dest_iata AS b FROM flights f JOIN trips t ON t.id = f.trip_id
             WHERE f.status != 'cancelled' AND COALESCE(t.status_override, '') != 'cancelled' AND t.start_date <= ? AND COALESCE(t.end_date, t.start_date) >= ?`)
-            .all(...Array(2).fill(todayIn(hubTz(conn)))).map((f) => [f.a, f.b].sort().join('-')),
+            .all(...Array(2).fill(todayIn(hubTz(conn, now), now))).map((f) => [f.a, f.b].sort().join('-')),
     };
 }
 
@@ -217,8 +217,10 @@ function work(conn, w, tz) {
     const day = (at) => todayIn(tz, new Date(at));
     const before = RANGES[w.range] ? addDays(w.from, -w.days) : null;
     const rows = conn.prepare('SELECT p.slug, p.title, l.at, l.type FROM project_log l JOIN projects p ON p.id = l.project_id WHERE l.at >= ? ORDER BY l.at')
-        .all(new Date(toMs(before || w.from) - DAY).toISOString()).map((r) => ({ ...r, day: day(r.at) })).filter((r) => r.day <= w.to);
+        .all(new Date(toMs(before || `${monthOf(w.from)}-01`) - 8 * DAY).toISOString()).map((r) => ({ ...r, day: day(r.at) })).filter((r) => r.day <= w.to);
     const now = rows.filter((r) => r.day >= w.from);
+    // The first week or month of a chart is shown whole, or its bar would dip for no reason; the figures above count the range only
+    const drawn = (bucket) => rows.filter((r) => r.day >= (bucket === 'month' ? `${monthOf(w.from)}-01` : bucketOf(bucket, w.from)));
     const count = (list) => ({ ...Object.fromEntries(LOG_TYPES.map((t) => [t, list.filter((r) => r.type === t).length])), entries: list.length, projects: new Set(list.map((r) => r.slug)).size });
     // A comparison only when the logs reach back over the whole period before
     const first = conn.prepare('SELECT MIN(at) AS at FROM project_log').get().at;
@@ -226,7 +228,7 @@ function work(conn, w, tz) {
     const labels = bucketList(w.bucket, w.from, w.to);
     const index = new Map(labels.map((l, i) => [l, i]));
     const projects = new Map();
-    for (const r of now) {
+    for (const r of drawn(w.bucket)) {
         const p = projects.get(r.slug) || { slug: r.slug, title: r.title, total: 0, values: labels.map(() => 0) };
         p.total += 1;
         p.values[index.get(bucketOf(w.bucket, r.day))] += 1;
@@ -237,14 +239,14 @@ function work(conn, w, tz) {
     const weeks = bucketList(step, w.from, w.to);
     const at = new Map(weeks.map((l, i) => [l, i]));
     const series = LOG_TYPES.map((name) => ({ name, values: weeks.map(() => 0) }));
-    for (const r of now) {
+    for (const r of drawn(step)) {
         const s = series[LOG_TYPES.indexOf(r.type)];
         if (s) s.values[at.get(bucketOf(step, r.day))] += 1;
     }
     const papers = conn.prepare("SELECT slug, title, status, deadline FROM papers ORDER BY CASE status WHEN 'revision' THEN 0 WHEN 'submitted' THEN 1 WHEN 'accepted' THEN 2 ELSE 3 END, title").all();
     return {
         bucket: w.bucket, count: count(now), previous, all_projects: conn.prepare('SELECT COUNT(*) AS n FROM projects').get().n,
-        tasks_done: new Set(conn.prepare("SELECT task_id, at FROM agent_task_log WHERE status = 'done'").all().filter((r) => { const d = day(r.at); return d >= w.from && d <= w.to; }).map((r) => r.task_id)).size,
+        tasks_done: new Set(conn.prepare("SELECT task_id, at FROM agent_task_log WHERE status = 'done' AND at >= ?").all(new Date(toMs(w.from) - DAY).toISOString()).filter((r) => { const d = day(r.at); return d >= w.from && d <= w.to; }).map((r) => r.task_id)).size,
         grid: { labels, projects: ranked.slice(0, GRID_PROJECTS), more: Math.max(0, ranked.length - GRID_PROJECTS) },
         by_type: { bucket: step, labels: weeks, series },
         papers: domains.isEnabled(conn, 'papers') ? {
@@ -343,18 +345,19 @@ function digests(conn, w) {
     };
 }
 
-function graph(conn, w) {
+function graph(conn, w, tz) {
     const on = (name) => domains.isEnabled(conn, name);
     const out = {};
     const growthBucket = w.bucket === 'month' ? 'month' : 'week';
     const labels = bucketList(growthBucket, w.from, w.to);
     const growth = (sql, name) => {
-        const rows = conn.prepare(sql).all(`${w.from}T00:00:00`);
-        const before = conn.prepare(sql.replace('SELECT created_at FROM', 'SELECT COUNT(*) AS n FROM').replace('>= ?', '< ?')).get(`${w.from}T00:00:00`).n;
+        const from = new Date(startOfDay(w.from, tz)).toISOString();
+        const rows = conn.prepare(sql).all(from);
+        const before = conn.prepare(sql.replace('SELECT created_at FROM', 'SELECT COUNT(*) AS n FROM').replace('>= ?', '< ?')).get(from).n;
         const values = labels.map(() => 0);
         const index = new Map(labels.map((l, i) => [l, i]));
         for (const r of rows) {
-            const i = index.get(bucketOf(growthBucket, String(r.created_at).slice(0, 10)));
+            const i = index.get(bucketOf(growthBucket, todayIn(tz, new Date(r.created_at))));
             if (i !== undefined) values[i] += 1;
         }
         let run = before;
@@ -423,26 +426,26 @@ const SECTIONS = {
     totals: { needs: [], run: (c) => totals(c) },
     lifelog: { needs: ['lifelog'], run: (c, w) => lifelog(c, w) },
     flights: { needs: ['flights'], run: (c) => flights(c) },
-    trips: { needs: ['trips'], run: (c) => trips(c) },
+    trips: { needs: ['trips'], run: (c, w, tz, now) => trips(c, now) },
     work: { needs: ['projects'], run: (c, w, tz) => work(c, w, tz) },
     deadlines: { needs: ['deadlines'], run: (c, w, tz) => deadlines(c, w, tz) },
     digests: { needs: ['digests'], run: (c, w) => digests(c, w) },
-    graph: { needs: ['entities', 'links', 'notes'], run: (c, w) => graph(c, w) },
+    graph: { needs: ['entities', 'links', 'notes'], run: (c, w, tz) => graph(c, w, tz) },
     search: { needs: [], run: (c) => search(c) },
     agents: { needs: [], run: (c, w, tz) => agents(c, w, tz) },
 };
 
 // The earliest date any range-based section has data for, so "all" starts there.
-function earliest(conn) {
-    const q = (sql) => { try { return conn.prepare(sql).get().d || null; } catch (e) { return null; } };
+function earliest(conn, tz) {
+    const q = (sql) => { try { const { d } = conn.prepare(sql).get(); return d && d.length > 10 ? todayIn(tz, new Date(d)) : d || null; } catch (e) { return null; } }; // a time becomes its day at home
     const list = [
-        q('SELECT substr(MIN(at), 1, 10) AS d FROM project_log'),
+        q('SELECT MIN(at) AS d FROM project_log'),
         q('SELECT MIN(local_date) AS d FROM lifelog_episodes'),
         q('SELECT MIN(local_date) AS d FROM lifelog_observations'),
         q("SELECT MIN(period) AS d FROM digests WHERE kind = 'daily'"),
-        q('SELECT substr(MIN(created_at), 1, 10) AS d FROM notes'),
-        q('SELECT substr(MIN(created_at), 1, 10) AS d FROM links'),
-        q("SELECT substr(MIN(at), 1, 10) AS d FROM audit_log WHERE action = 'mcp_call'"),
+        q('SELECT MIN(created_at) AS d FROM notes'),
+        q('SELECT MIN(created_at) AS d FROM links'),
+        q("SELECT MIN(at) AS d FROM audit_log WHERE action = 'mcp_call'"),
     ].filter((d) => d && /^\d{4}-\d{2}-\d{2}$/.test(d));
     return list.sort()[0] || null;
 }
@@ -453,7 +456,7 @@ function collect(conn, { range = '90', now = new Date(), only } = {}) {
     if (!r) throw Object.assign(new Error('range must be one of 30, 90, 365, all.'), { status: 400 });
     const tz = homeTz(conn);
     const today = todayIn(tz, now);
-    const w = windowFor(r, today, r === 'all' ? earliest(conn) : null);
+    const w = windowFor(r, today, r === 'all' ? earliest(conn, tz) : null);
     const sections = {};
     for (const [name, def] of Object.entries(SECTIONS)) {
         if (only && !only.includes(name)) continue;
@@ -461,7 +464,7 @@ function collect(conn, { range = '90', now = new Date(), only } = {}) {
             sections[name] = { skipped: 'disabled', domains: def.needs };
             continue;
         }
-        try { sections[name] = def.run(conn, w, tz); } catch (err) { sections[name] = { error: err.message }; }
+        try { sections[name] = def.run(conn, w, tz, now); } catch (err) { sections[name] = { error: err.message }; }
     }
     return { range: r, from: w.from, to: w.to, bucket: w.bucket, tz, generated_at: now.toISOString(), sections };
 }
