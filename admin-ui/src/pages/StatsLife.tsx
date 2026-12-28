@@ -1,4 +1,4 @@
-import { Anchor, Box, Card, Group, ScrollArea, SimpleGrid, Stack, Text } from '@mantine/core';
+import { Anchor, Box, Card, ScrollArea, SimpleGrid, Stack, Text } from '@mantine/core';
 import { BarChart } from '@mantine/charts';
 import { Fragment } from 'react';
 import { Link } from 'react-router-dom';
@@ -29,7 +29,7 @@ function Glance({ days }: { days: LifeStats['glance'] }) {
   const every = weeks > 7 ? 2 : 1;
   return (
     <ScrollArea type="auto" offsetScrollbars="x">
-      <Box style={{ display: 'grid', gridTemplateColumns: `34px repeat(${weeks}, minmax(40px, 1fr))`, gap: 5, alignItems: 'center' }}>
+      <Box style={{ display: 'grid', gridTemplateColumns: `34px repeat(${weeks}, minmax(28px, 1fr))`, gap: 5, alignItems: 'center' }}>
         <span />
         {Array.from({ length: weeks }, (_, w) => <Text key={w} size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>{w % every === 0 ? shortDate(days[w * 7].day) : ''}</Text>)}
         {WEEKDAYS.map((name, d) => (

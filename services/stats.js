@@ -202,9 +202,9 @@ function life(conn, w) {
     const at = new Map(labels.map((l, i) => [l, i]));
     const series = HOUR_KINDS.map((name) => ({ name, values: labels.map(() => 0) }));
     for (const d of days) { const i = at.get(bucketOf(step, d.day)); if (i !== undefined) series[HOUR_KINDS.indexOf(d.kind)].values[i] += d.minutes; }
-    // Whole weeks, Monday to Sunday, at most the last quarter of a year
+    // Whole weeks, Monday to Sunday: at most the last quarter of a year, and none from before the lifelog began
     const glance = new Map();
-    const from = [weekOf(w.from), addDays(weekOf(w.to), -7 * (GLANCE_WEEKS - 1))].sort().pop();
+    const from = [weekOf(w.from), addDays(weekOf(w.to), -7 * (GLANCE_WEEKS - 1)), oldest && oldest <= w.to ? weekOf(oldest) : ''].sort().pop();
     for (let d = from; d <= w.to; d = addDays(d, 1)) glance.set(d, { day: d, minutes: {} });
     for (const d of days) if (glance.has(d.day)) glance.get(d.day).minutes[d.kind] = Math.round(d.minutes);
     // Minutes active in each hour of the week, on the clock where he was
