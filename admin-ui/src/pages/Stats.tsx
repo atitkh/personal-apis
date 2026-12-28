@@ -1,12 +1,14 @@
 import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { IconActivity, IconCalendarDue, IconNotebook, IconPlane, IconRobot, IconTopologyStar3 } from '@tabler/icons-react';
-import { Alert, Anchor, Chip, Group, ScrollArea, SimpleGrid, Skeleton, Stack, Text, Tooltip } from '@mantine/core';
+import { IconActivity, IconCalendarDue, IconNotebook, IconRobot, IconTopologyStar3 } from '@tabler/icons-react';
+import { Alert, Anchor, Group, ScrollArea, SegmentedControl, SimpleGrid, Skeleton, Stack, Tabs, Text, Tooltip } from '@mantine/core';
 import { BarChart, DonutChart, LineChart } from '@mantine/charts';
 import { api } from '../api';
 import { PageHeader, SectionCard, StatCard } from '../components/ui';
 import { recordPath } from '../shell/links';
+import { StatsTravel, TripStats } from './StatsTravel';
+import { StatsWork, WorkStats } from './StatsWork';
 
 type Off = { skipped?: boolean; error?: string };
 type Series = { labels: string[]; series: { name: string; values: number[]; cumulative: number[] }[] };
@@ -14,7 +16,8 @@ interface Sections {
   totals?: Off & { domains: { name: string; records: number | null }[] };
   lifelog?: Off & { episodes: number; observations: number; kinds: { kind: string; episodes: number }[]; episodes_by_kind: Series; heatmap: { values: number[][] }; top_places: { place: string; minutes: number; episodes: number }[] };
   flights?: Off & { flights: number; distance_km: number; hours: number; cancelled: number; airports: number; countries: number; airlines: number; per_year: { year: string; flights: number; distance_km: number }[]; top_airports: { iata: string; city?: string; visits: number }[]; top_airlines: { iata: string; name?: string; flights: number }[] };
-  trips?: Off & { trips: number; per_year: { year: string; trips: number; nights: number }[]; by_kind: { kind: string; trips: number }[] };
+  trips?: Off & { trips: number; per_year: { year: string; trips: number; nights: number }[]; by_kind: { kind: string; trips: number }[] } & TripStats;
+  work?: Off & WorkStats;
   deadlines?: Off & { active: number; by_window: { urgent: number; attention: number; later: number; done: number }; by_kind: { kind: string; active: number }[]; cost: { currencies: string[]; items: number; total_cents: Record<string, number>; months: { month: string; cents: Record<string, number> }[] } };
   digests?: Off & { days: { day: string; chars: number | null }[]; present: number; total: number; avg_chars: number };
   graph?: Off & { entities_by_kind?: { kind: string; entities: number }[]; links_by_rel?: { rel: string; links: number }[]; growth: Series & { bucket: string }; top_connected?: { domain: string; id: string | number; title: string; degree: number; date?: string }[] };
@@ -110,21 +113,16 @@ function digestGrid(days: { day: string; chars: number | null }[]) {
   return <Heat rows={['Mon', '', 'Wed', '', 'Fri', '', 'Sun']} values={values} title={(r, c, v) => `${dayAt(r, c)}: ${v ? `${num(v)} characters` : 'no digest'}`} />;
 }
 
-function Cards({ data, range }: { data: Data; range: string }) {
+function Life({ data, range }: { data: Data; range: string }) {
   const s = data.sections || {};
   const bt = bucketText(data.bucket);
   const words = range === 'all' ? 'in all' : `in the last ${RANGES.find(([id]) => id === range)![1]}`;
-  const { lifelog: l, flights: f, deadlines: d, digests: g, agents: a, totals } = s;
-  const total = (name: string) => (ok(totals) && totals.domains.find((x) => x.name === name)?.records) || 0;
+  const { lifelog: l, deadlines: d } = s;
   return (
-    <>
-      <SimpleGrid cols={{ base: 2, md: 3, xl: 6 }}>
+    <Stack gap="md">
+      <SimpleGrid cols={{ base: 1, xs: 2 }}>
         <StatCard icon={IconActivity} label="Lifelog episodes" value={ok(l) ? num(l.episodes) : '—'} detail={ok(l) ? `${num(l.observations)} observations, ${words}` : 'Lifelog off'} />
-        <StatCard icon={IconPlane} label="Flights" value={ok(f) ? num(f.flights) : '—'} detail={ok(f) ? `${num(f.distance_km)} km, ${num(f.hours)} h in the air` : 'Flights off'} />
         <StatCard icon={IconCalendarDue} label="Deadlines" value={ok(d) ? num(d.active) : '—'} detail={ok(d) ? `${d.by_window.urgent} urgent, ${d.by_window.attention} soon` : 'Deadlines off'} />
-        <StatCard icon={IconNotebook} label="Digest coverage" value={ok(g) && g.total ? `${Math.round((g.present / g.total) * 100)}%` : '—'} detail={ok(g) ? `${g.present} of ${g.total} days` : 'Digests off'} />
-        <StatCard icon={IconTopologyStar3} label="Knowledge graph" value={num(total('links'))} detail={`links between ${num(total('entities'))} entities and ${num(total('notes'))} notes`} />
-        <StatCard icon={IconRobot} label="Agent calls" value={ok(a) ? num(a.calls) : '—'} detail={ok(a) ? `${a.failed ? `${a.failed} failed, ` : ''}${words}` : ''} />
       </SimpleGrid>
       <SimpleGrid cols={{ base: 1, md: 2 }}>
         <Section sec={l} title="Lifelog episodes" takeaway={(x) => x.episodes > 0 && x.kinds[0] && `${plural(x.episodes, 'episode')} ${words}; mostly ${x.kinds[0].kind} (${Math.round((x.kinds[0].episodes / x.episodes) * 100)}%).`}>{(x) => (x.episodes ? <Stacked s={x.episodes_by_kind} labelText={bt} /> : none(`No episodes ${words}.`))}</Section>
@@ -135,23 +133,6 @@ function Cards({ data, range }: { data: Data; range: string }) {
             <Text size="xs" c="dimmed">By kind: {x.kinds.slice(0, 8).map((k) => `${k.kind} ${k.episodes}`).join(' · ')}</Text>
           </Stack>
         ) : none('No places on episodes in this range.'))}</Section>
-        <Section sec={f} title="Flights per year" takeaway={(x) => { const best = [...x.per_year].sort((p, q) => q.flights - p.flights)[0]; return best && `${num(x.flights)} flown, ${num(x.distance_km)} km; busiest year ${best.year} (${best.flights}).${x.cancelled ? ` ${x.cancelled} cancelled.` : ''}`; }}>{(x) => (x.per_year.length ? (
-          <Stack gap="xs">
-            <Bars unit="Flights" items={x.per_year.map((y) => ({ label: String(y.year), value: y.flights }))} />
-          </Stack>
-        ) : none('No flights flown yet.'))}</Section>
-        <Section sec={f} title="Top airports and airlines" takeaway={(x) => x.top_airports.length > 0 && `${plural(x.airports, 'airport')} in ${plural(x.countries, 'country', 'countries')}, ${plural(x.airlines, 'airline')}.`}>{(x) => (x.top_airports.length ? (
-          <Stack gap="xs">
-            <Bars unit="Visits" items={x.top_airports.map((p) => ({ label: p.iata, value: p.visits }))} />
-            <Bars unit="Flights" items={x.top_airlines.map((p) => ({ label: p.name || p.iata, value: p.flights }))} />
-          </Stack>
-        ) : none('No flights flown yet.'))}</Section>
-        <Section sec={s.trips} title="Trips per year" takeaway={(x) => x.trips > 0 && `${plural(x.trips, 'trip')}, ${num(sum(x.per_year.map((y) => y.nights)))} nights away.`}>{(x) => (x.trips ? (
-          <Stack gap="xs">
-            <Bars unit="Trips" items={x.per_year.map((y) => ({ label: String(y.year), value: y.trips }))} />
-            <Donut items={x.by_kind.map((k) => ({ name: k.kind, value: k.trips }))} />
-          </Stack>
-        ) : none('No trips yet.'))}</Section>
         <Section sec={d} title="Recurring costs, next 12 months" takeaway={({ cost: c }) => c.currencies.length > 0 && `${c.currencies.map((cur) => money(c.total_cents[cur], cur)).join(' + ')} over 12 months (about ${c.currencies.map((cur) => money(c.total_cents[cur] / 12, cur)).join(' + ')} a month) from ${plural(c.items, 'item')}.`}>{({ cost: c }) => (c.currencies.length ? (
           <Stack gap="xs">
             {c.currencies.map((cur) => (
@@ -167,6 +148,34 @@ function Cards({ data, range }: { data: Data; range: string }) {
             <Donut items={x.by_kind.map((k) => ({ name: k.kind, value: k.active }))} />
           </Stack>
         ) : none('No active deadlines.'))}</Section>
+      </SimpleGrid>
+    </Stack>
+  );
+}
+
+// The hub itself: what it holds, how it is linked and who uses it
+function Hub({ data, range }: { data: Data; range: string }) {
+  const s = data.sections || {};
+  const bt = bucketText(data.bucket);
+  const words = range === 'all' ? 'in all' : `in the last ${RANGES.find(([id]) => id === range)![1]}`;
+  const { digests: g, agents: a, totals, search } = s;
+  const total = (name: string) => (ok(totals) && totals.domains.find((x) => x.name === name)?.records) || 0;
+  const behind = ok(search) ? search.domains.filter((x) => x.indexed < x.total) : [];
+  return (
+    <Stack gap="md">
+      <SimpleGrid cols={{ base: 1, xs: 3 }}>
+        <StatCard icon={IconNotebook} label="Digest coverage" value={ok(g) && g.total ? `${Math.round((g.present / g.total) * 100)}%` : '—'} detail={ok(g) ? `${g.present} of ${g.total} days` : 'Digests off'} />
+        <StatCard icon={IconTopologyStar3} label="Knowledge graph" value={num(total('links'))} detail={`links between ${num(total('entities'))} entities and ${num(total('notes'))} notes`} />
+        <StatCard icon={IconRobot} label="Agent calls" value={ok(a) ? num(a.calls) : '—'} detail={ok(a) ? `${a.failed ? `${a.failed} failed, ` : ''}${words}` : ''} />
+      </SimpleGrid>
+      {ok(search) && (
+        <Alert color={search.last_error || behind.length ? 'yellow' : 'gray'} variant="light" py="xs">
+          {!search.enabled ? 'Semantic search is off; keyword search still works.'
+            : `Search: ${num(search.indexed)} of ${num(search.total)} records indexed${behind.length ? `; behind: ${behind.map((x) => `${x.title} ${x.indexed}/${x.total}`).join(', ')}` : ''}.`}
+          {search.last_error ? ` Last error: ${typeof search.last_error === 'string' ? search.last_error : JSON.stringify(search.last_error)}` : ''}
+        </Alert>
+      )}
+      <SimpleGrid cols={{ base: 1, md: 2 }}>
         <Section sec={g} title="Daily digests" takeaway={(x) => x.days.length > 0 && `${x.present} of ${x.total} days have a digest (${x.total ? Math.round((x.present / x.total) * 100) : 0}%), ${num(x.avg_chars)} characters on average.`}>{(x) => (x.days.length ? (
           <Stack gap="xs">
             <Text size="xs" c="dimmed">Darker means longer.</Text>
@@ -189,13 +198,6 @@ function Cards({ data, range }: { data: Data; range: string }) {
             </Group>
           ))}</Stack>
         ) : none(x.top_connected ? 'Nothing is linked yet.' : 'Links are turned off.'))}</Section>
-        <Section sec={s.search} title="Search index" takeaway={(x) => (x.enabled ? `${num(x.indexed)} of ${num(x.total)} records indexed (${x.total ? Math.round((x.indexed / x.total) * 100) : 0}%)${x.model ? ` with ${x.model}` : ''}.` : 'Semantic search is off; keyword search still works.')}>{(x) => (
-          <Stack gap="xs">
-            <Text size="xs" c="dimmed">{x.enabled ? `${num(x.indexed)} of ${num(x.total)} records indexed${x.model ? ` with ${x.model}` : ''}.` : 'Semantic search is off; keyword search still works.'}</Text>
-            {x.domains.length ? <Bars unit="Indexed" format={(v) => `${v}%`} items={x.domains.map((q) => ({ label: q.title, value: q.total ? Math.round((q.indexed / q.total) * 100) : 0 }))} /> : none('Nothing to index.')}
-            {x.last_error ? <Text size="xs" c="red">Last error: {typeof x.last_error === 'string' ? x.last_error : JSON.stringify(x.last_error)}</Text> : null}
-          </Stack>
-        )}</Section>
         <Section sec={a} title="Agent calls (MCP)" takeaway={(x) => { const top = x.by_key.series.map((q) => [q.name, sum(q.values)] as const).sort((p, q) => q[1] - p[1])[0]; return x.calls > 0 && top && `${plural(x.calls, 'call')} ${words}; most from ${top[0]} (${top[1]}).`; }}>{(x) => (x.calls ? (
           <Stack gap="xs">
             <Lines s={x.by_key} values="values" labelText={bt} />
@@ -203,24 +205,29 @@ function Cards({ data, range }: { data: Data; range: string }) {
           </Stack>
         ) : none(`No agent calls ${words}.`))}</Section>
       </SimpleGrid>
-    </>
+    </Stack>
   );
 }
 
+const TABS: [string, string][] = [['life', 'Life'], ['travel', 'Travel'], ['work', 'Work'], ['hub', 'Hub']];
+
 export function Stats() {
   const [params, setParams] = useSearchParams();
-  const asked = params.get('range') ?? '90';
-  const range = RANGES.some(([id]) => id === asked) ? asked : '90';
-  const q = useQuery({ queryKey: ['stats', range], queryFn: () => api<Data>(`/stats?range=${range}`) });
+  const asked = params.get('range') ?? '30';
+  const range = RANGES.some(([id]) => id === asked) ? asked : '30';
+  const tab = TABS.find(([id]) => id === params.get('tab'))?.[0] ?? 'life';
+  const go = (next: { tab?: string; range?: string }) => { const p = { tab, range, ...next }; setParams({ ...(p.tab !== 'life' && { tab: p.tab }), ...(p.range !== '30' && { range: p.range }) }); };
+  const q = useQuery({ queryKey: ['stats', range], queryFn: () => api<Data>(`/stats?range=${range}`), placeholderData: (old) => old });
   return (
     <Stack>
-      <PageHeader title="Stats" description={`Your data as pictures.${q.data?.from && q.data.to ? ` ${dayText(q.data.from)} to ${dayText(q.data.to)}.` : ''}`} />
-      <Chip.Group value={range} onChange={(v) => setParams(v === '90' ? {} : { range: v as string })}>
-        <Group gap="xs" role="toolbar" aria-label="Range">{RANGES.map(([id, text]) => <Chip key={id} value={id} size="xs">{text}</Chip>)}</Group>
-      </Chip.Group>
+      <PageHeader title="Stats" description={tab !== 'travel' && q.data?.from && q.data.to ? `${dayText(q.data.from)} to ${dayText(q.data.to)}` : undefined}
+        actions={tab === 'travel' ? undefined : <SegmentedControl size="xs" aria-label="Range" value={range} onChange={(v) => go({ range: v })} data={RANGES.map(([value, label]) => ({ value, label }))} />} />
+      <Tabs value={tab} onChange={(v) => go({ tab: v ?? 'life' })}><Tabs.List>{TABS.map(([id, text]) => <Tabs.Tab key={id} value={id}>{text}</Tabs.Tab>)}</Tabs.List></Tabs>
       {q.error && <Alert color="red">{q.error.message}</Alert>}
       {q.isLoading && <Skeleton h={400} />}
-      {q.data && <Cards data={q.data} range={range} />}
+      {q.data && (tab === 'travel' ? <StatsTravel trips={q.data.sections.trips} />
+        : tab === 'work' ? <StatsWork work={q.data.sections.work} days={range === 'all' ? 'all time' : RANGES.find(([id]) => id === range)![1]} />
+        : tab === 'hub' ? <Hub data={q.data} range={range} /> : <Life data={q.data} range={range} />)}
     </Stack>
   );
 }

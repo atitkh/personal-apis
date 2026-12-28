@@ -163,7 +163,7 @@ describe('admin stats endpoint', () => {
         await agent.post('/admin/api/login').set(H).send({ key: KEY }).expect(200);
         const body = (await agent.get('/admin/api/stats?range=30').expect(200)).body;
         expect(body.range).toBe('30');
-        expect(Object.keys(body.sections).sort()).toEqual(['agents', 'deadlines', 'digests', 'flights', 'graph', 'lifelog', 'search', 'totals', 'trips']);
+        expect(Object.keys(body.sections).sort()).toEqual(['agents', 'deadlines', 'digests', 'flights', 'graph', 'lifelog', 'search', 'totals', 'trips', 'work']);
         expect((await agent.get('/admin/api/stats').expect(200)).body.range).toBe('90');
         await agent.get('/admin/api/stats?range=12').expect(400);
     });
