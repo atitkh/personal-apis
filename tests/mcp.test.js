@@ -332,8 +332,8 @@ describe('mcp: audit', () => {
         await settle();
         const rows = mcpRows().slice(0, mcpRows().length - before).reverse();
         expect(rows.map((r) => r.detail)).toEqual([
-            { key: 'publisher', key_id: expect.any(Number), tool: 'digests', action: 'publish', ok: true },
-            { key: 'reader', key_id: expect.any(Number), tool: 'digests', action: 'publish', ok: false, error: 'rejected' },
+            { key: 'publisher', key_id: expect.any(Number), tool: 'digests', action: 'publish', ok: true, ref: { kind: 'daily', period: '2026-11-05' } },
+            { key: 'reader', key_id: expect.any(Number), tool: 'digests', action: 'publish', ok: false, error: 'rejected', ref: { kind: 'daily', period: '2026-11-06' } },
             { key: 'reader', key_id: expect.any(Number), tool: 'no_such_tool', action: null, ok: false, error: 'rejected' },
         ]);
         expect(rows.every((r) => r.actor === r.detail.key)).toBe(true);
@@ -343,7 +343,7 @@ describe('mcp: audit', () => {
     test('a failing call is audited with its error code', async () => {
         await call('reader', 'digests', { action: 'get', kind: 'daily', period: '2019-01-01' });
         await settle();
-        expect(mcpRows()[0].detail).toEqual({ key: 'reader', key_id: expect.any(Number), tool: 'digests', action: 'get', ok: false, error: 'not_found' });
+        expect(mcpRows()[0].detail).toEqual({ key: 'reader', key_id: expect.any(Number), tool: 'digests', action: 'get', ok: false, error: 'not_found', ref: { kind: 'daily', period: '2019-01-01' } });
     });
 
     test('tools/list is not audited', async () => {

@@ -43,6 +43,7 @@ const CHANGES = [
 
 // Wardrobe actions whose `id` is an outfit, or a proposal
 const OUTFIT_ID = new Set(['outfit', 'collage', 'set_outfit_items', 'arrange', 'propose_outfit_change']);
+const ONE_DIGEST = new Set(['get', 'edit', 'publish']); // the others look at several, whatever period came along
 const BY_NUMBER = new Set(['deadlines', 'trips', 'flights', 'places', 'preferences', 'notes', 'entities', 'machines', 'agent_tasks', 'vehicles', 'lifelog']);
 
 function ofCall(d, db) {
@@ -52,6 +53,7 @@ function ofCall(d, db) {
     if (d.tool === 'projects') return at('projects', (/^\d{15,}$/.test(ref.slug || '') && db.prepare('SELECT slug FROM projects WHERE discord_thread_id = ?').get(ref.slug)?.slug) || ref.slug);
     if (d.tool === 'papers') return at('papers', ref.slug);
     if (d.tool === 'paper_files') return at('papers', ref.paper || ref.slug);
+    if (d.tool === 'digests') return ONE_DIGEST.has(d.action) && ref.kind && ref.period ? at('digests', `${ref.kind}/${ref.period}`) : null;
     if (d.tool === 'wardrobe') {
         if (d.action === 'proposals') return proposal(db, ref.id);
         return garment(ref) || at(OUTFIT_ID.has(d.action) ? 'outfit' : 'wardrobe', ref.id);

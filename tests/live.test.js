@@ -115,6 +115,12 @@ describe('feed', () => {
         expect(r).not.toMatch(/Fern valley|trip|deadline/i);
         expect(r).toContain('something personal');
     });
+    test('a digest that was read is named, and only where personal things may show', () => {
+        require('../services/digests').put(conn(), 'daily', '2026-11-08', { body: 'A day with ferns.', source: 'generated', actor: 'fern-bot' });
+        call(2, 'fern-bot', 'digests', 'get', { ref: { kind: 'daily', period: '2026-11-08' } });
+        expect(JSON.stringify(see())).toContain('Daily digest 2026-11-08');
+        expect(JSON.stringify(see({ ...all, personal: false }))).not.toMatch(/digest|2026-11-08/i);
+    });
     test('without titles, no name and no note leaves the server', () => {
         task('Sort the ferns', 'claimed', 'fern-bot', 20, 'Half of them are sorted');
         task('New one', 'blocked', 'fern-bot', 5, 'Which fern?');

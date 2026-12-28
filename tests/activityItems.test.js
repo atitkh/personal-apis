@@ -5,6 +5,7 @@ const db = require('../db');
 const projects = require('../services/projects');
 const papers = require('../services/papers');
 const { attach } = require('../services/activityItems');
+const digests = require('../services/digests');
 
 const conn = () => db.get();
 const item = (action, detail) => attach(conn(), [{ id: 1, at: 'x', actor: 'a', action, detail }])[0].item;
@@ -82,4 +83,12 @@ test('removing a part keeps the link to the record it belonged to', () => {
 
 test('a call about the flights of a trip names the trip', () => {
     expect(item('mcp_call', { tool: 'flights', action: 'list', ok: true, ref: { trip_id: trip } })).toMatchObject({ domain: 'trips', title: 'Fern valley' });
+});
+
+test('a call about one digest names it; looking through several does not', () => {
+    digests.put(conn(), 'daily', '2026-11-08', { body: 'A day with ferns.', source: 'generated', actor: 'fern-bot' });
+    const ref = { kind: 'daily', period: '2026-11-08' };
+    expect(item('mcp_call', { tool: 'digests', action: 'get', ok: true, ref })).toMatchObject({ domain: 'digests', id: 'daily/2026-11-08', title: 'Daily digest 2026-11-08' });
+    expect(item('mcp_call', { tool: 'digests', action: 'search', ok: true, ref })).toBeUndefined();
+    expect(item('mcp_call', { tool: 'digests', action: 'get', ok: true, ref: { kind: 'daily', period: '2026-11-09' } })).toBeUndefined();
 });

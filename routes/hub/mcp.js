@@ -24,7 +24,7 @@ router.use(requireMcpKey());
 const toolWord = (v) => (typeof v === 'string' && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(v) ? v : null);
 const word = (v) => (typeof v === 'string' && /^[a-z][a-z0-9_]{0,39}$/.test(v) ? v : null);
 
-// Which record a call looked at: numeric ids and slugs only (never search words, text or paths), so the Activity page can say
+// Which record a call looked at: numeric ids, slugs and the period of a digest only (never search words, text or paths), so the Activity page can say
 // "wardrobe.view #5" without storing what was asked or written.
 const REF_NUMBERS = ['id', 'item_id', 'outfit_id', 'trip_id', 'task_id'];
 const REF_WORDS = ['slug', 'paper'];
@@ -33,6 +33,8 @@ function refOf(args) {
     const ref = {};
     for (const k of REF_NUMBERS) if (Number.isSafeInteger(args[k]) && args[k] > 0) ref[k] = args[k];
     for (const k of REF_WORDS) if (typeof args[k] === 'string' && /^[a-z0-9][a-z0-9-]{0,59}$/.test(args[k])) ref[k] = args[k];
+    // A digest goes by its kind (daily when not said) and period
+    if (typeof args.period === 'string' && /^\d{4}-(\d{2}-\d{2}|W\d{2})$/.test(args.period) && [undefined, null, 'daily', 'weekly'].includes(args.kind)) Object.assign(ref, { kind: args.kind || 'daily', period: args.period });
     return Object.keys(ref).length ? ref : null;
 }
 
