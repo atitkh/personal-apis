@@ -8,7 +8,9 @@
   const TOOL_HOLD_MS = 4000;
   const QUIET_MS = 30 * 60000;
   const PAD = 20, GAP = 14, HOUR = 3600000;
-  const token = location.hash.slice(1);
+  const shell = parent !== window && parent.liveShell;
+  if (!shell) { location.replace(`./${location.hash}`); return; } // opened by itself
+  const token = shell.token ? shell.token() : location.hash.slice(1); // an outer page from before `token` puts it in this address
   let wake = 'asking';
   const version = new URL(document.currentScript.src).searchParams.get('v');
   const stage = document.getElementById('stage');
@@ -708,34 +710,19 @@
   }
 
   /* ---------- a display that stays on ---------- */
-  // Keeping the display on. The system may take the lock back at any time (power saving, a system panel), so it is watched and asked
-  // for again: when it goes, every half minute, and at any touch. How it went is told to the hub (Settings), nothing is shown here.
-  let lock = null, asking = false;
-  function tell(state) { if (state !== wake) { wake = state; if (line) line.abort(); } }
-  async function awake() {
-    if (!navigator.wakeLock) return tell('unsupported');
-    if (asking || (lock && !lock.released) || document.visibilityState !== 'visible') return;
-    asking = true;
-    try {
-      const got = await navigator.wakeLock.request('screen');
-      lock = got;
-      got.addEventListener('release', () => { if (lock !== got) return; lock = null; if (document.visibilityState === 'visible') { tell('released'); setTimeout(awake, 1000); } });
-      tell('on');
-    } catch (e) { tell(`refused:${String(e.name).replace(/[^A-Za-z]/g, '').slice(0, 30)}`); } finally { asking = false; }
-  }
-  document.addEventListener('visibilitychange', awake);
-  document.addEventListener('touchend', awake, { passive: true });
-  setInterval(awake, 30000);
+  // The page around this one (shell.js) keeps the display on, because it never reloads. It is told of every touch, and says how it went; that
+  // goes to the hub (Settings), nothing is shown here.
+  shell.watch((state) => { if (state !== wake) { wake = state; if (line) line.abort(); } });
+  document.addEventListener('touchend', () => shell.touched(false), { passive: true });
   document.addEventListener('visibilitychange', () => { if (line) line.abort(); }); // connect again, saying whether it is seen
   // After sleep the old connection is often dead without knowing it
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && data && line) draw(); });
   addEventListener('online', () => { if (line) line.abort(); });
-  document.addEventListener('click', () => { awake(); if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); });
+  document.addEventListener('click', () => shell.touched(true));
   let idle = 0;
   const moved = () => { document.body.classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => document.body.classList.add('idle'), 3000); };
   addEventListener('pointermove', moved);
   addEventListener('resize', fit);
-  addEventListener('hashchange', () => location.reload());
   setInterval(fit, 20000);
   // A show ends on the dot
   setInterval(() => { if (data && data.shows && data.shows.some((s) => s.until && s.until <= now())) { data.shows = data.shows.filter((s) => !s.until || s.until > now()); draw(); } }, 1000);
@@ -743,6 +730,6 @@
   // A new version of the page is picked up at night, when nobody looks.
   setInterval(() => { if (data && !data.working.length && performance.now() > 20 * HOUR) location.reload(); }, HOUR / 2);
 
-  moved(); awake(); fit();
+  moved(); fit();
   if (token) follow(); else say('No link', 'Open the full address made in the hub: Settings, Live screens.');
 })();

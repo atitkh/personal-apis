@@ -12,6 +12,7 @@ interface Agent { key: string; name: string; label: string | null; shown: boolea
 const LASTS = [{ value: '1', label: '1 day' }, { value: '30', label: '30 days' }, { value: '', label: 'Until I switch it off' }];
 const awakeText = (a: string) => (a === 'on' ? 'On now, and keeping its display awake.'
   : a === 'unsupported' ? 'On now. Its browser cannot keep the display awake: set the device’s auto-lock to never.'
+    : a === 'refused:NotAllowedError' ? 'On now, but its display may go to sleep. Tap the screen once: Safari asks for a touch after the page is opened.'
     : `On now, but the device is not letting it keep the display awake${a.startsWith('refused:') ? ` (${a.slice(8)})` : ''}. Check low power mode and auto-lock.`);
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
