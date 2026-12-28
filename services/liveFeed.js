@@ -156,7 +156,7 @@ function thingsOf(db, hour, who, now, before) {
         const near = on.filter(([, a]) => now - a.last <= WORKING_MS);
         return {
             id: opaque(t.thing), name: t.name, verb: t.verb, change: t.change, at: t.at, together: on.filter(([, a]) => now - a.last <= TOGETHER_MS).length > 1,
-            agents: (near.length ? near : on.slice(0, 1)).slice(0, 3).map(([key]) => ({ key, ...who(key) })),
+            agents: (near.length ? near : on.slice(0, 1)).slice(0, 3).map(([key]) => ({ key, ...who(key) })).sort((a, b) => a.colour - b.colour), // fixed places: two agents taking turns do not swap faces
             pass: pass && { at: pass.at, certain: pass.certain, from: { key: pass.from, ...who(pass.from) }, to: { key: pass.to, ...who(pass.to) } },
         };
     }).sort((a, b) => b.together - a.together || b.at - a.at).slice(0, THINGS_MAX);

@@ -184,6 +184,9 @@
     [['-4px', 0], ['4px', 220], ['-3px', 440], ['0px', 660]].forEach(([x, ms]) => setTimeout(() => face.querySelectorAll('i').forEach((i) => { i.style.translate = x; }), ms));
   }
 
+  // Once: a class left behind would play again whenever the tile around it is rebuilt
+  stage.addEventListener('animationend', (e) => e.target.classList.remove('happy', 'new'));
+
   /* ---------- the path ---------- */
   // The last ten minutes of an agent as a line it walks: time goes to the right, another thing is another height, a dot is something it did
   // (filled: a change), dots without a line are quiet time. It stands at the end, which is now.
@@ -202,29 +205,40 @@
     const end = width - R, x0 = 8, k = (end - x0) / PATH_MS, at = t.ended || now(), from = at - PATH_MS;
     // What is close together in time is one dot; the slots stand still in time, so the dots glide instead of jumping
     const slot = SLOT / k, dots = [];
+    // A dot keeps the height it got: worked out afresh, the whole line would jump whenever its oldest dot leaves
+    if (t.path.levels !== levels) { t.path.levels = levels; t.path.heights = new Map(); }
+    const heights = new Map();
     let level = 0, thing = null;
     for (const d of (lane ? lane.dots : [])) {
       if (d.at < from || d.at > at) continue;
-      if (thing !== null && d.thing !== thing) { const next = d.thing % levels; level = next === level ? (level + 1) % levels : next; } else if (thing === null) level = d.thing % levels;
+      if (t.path.heights.has(d.id)) level = t.path.heights.get(d.id);
+      else if (thing !== null && d.thing !== thing) { const next = d.thing % levels; level = next === level ? (level + 1) % levels : next; } else if (thing === null) level = d.thing % levels;
       thing = d.thing;
+      heights.set(d.id, level);
       const n = Math.floor(d.at / slot), last = dots[dots.length - 1];
       if (last && last.n === n) { last.level = level; last.change = last.change || d.change; last.id = d.id; } else dots.push({ n, at: d.at, level, change: d.change, id: d.id });
     }
+    t.path.heights = heights;
     const y = (l) => R + l * gap;
     for (const d of dots) { d.x = Math.max(x0, Math.min(x0 + ((d.n + 0.5) * slot - from) * k, end - R - 9)); d.y = y(d.level); }
     // The last one stands right before the face; one that would touch it gives way
     while (dots.length > 1 && dots[dots.length - 1].x - dots[dots.length - 2].x < 15) { const [a, b] = dots.slice(-2); b.change = a.change || b.change; dots.splice(-2, 1); }
+    // Drawn again only when something would look different: a second drawing would take a new dot's entrance away
+    const sig = JSON.stringify([width, levels, dots.map((d) => [Math.round(d.x * 2), d.level, d.change])]);
+    const last = dots[dots.length - 1], seen = t.path.newest;
+    if (last) t.path.newest = Math.max(seen, last.id);
+    if (sig === t.path.sig) return;
+    t.path.sig = sig;
     const parts = [];
     const line = (d, quiet, faint) => parts.push(svg('path', { d, class: `${quiet ? 'quiet' : ''}${faint ? ' faint' : ''}` }));
-    const last = dots[dots.length - 1], endY = last ? last.y : t.path.y || R;
+    const endY = last ? last.y : t.path.y || R;
     if (!last) line(`M${x0} ${endY}H${end - R}`, true);
     else {
       if (dots[0].x > 34) line(`M${x0} ${dots[0].y}H${dots[0].x - 16}`, true, true);
       for (let i = 1; i < dots.length; i++) { const [a, b] = [dots[i - 1], dots[i]], m = (a.x + b.x) / 2; line(a.y === b.y ? `M${a.x} ${a.y}H${b.x}` : `M${a.x} ${a.y}C${m} ${a.y} ${m} ${b.y} ${b.x} ${b.y}`, b.at - a.at > PAUSE_MS); }
       line(`M${last.x} ${last.y}H${end}`, end - last.x > 48);
     }
-    for (const d of dots) parts.push(svg('circle', { cx: d.x, cy: d.y, r: 7, class: `${d.change ? 'full' : ''}${t.path.newest && d.id > t.path.newest ? ' new' : ''}` }));
-    if (last) t.path.newest = Math.max(t.path.newest, last.id);
+    for (const d of dots) parts.push(svg('circle', { cx: d.x, cy: d.y, r: 7, class: `${d.change ? 'full' : ''}${seen && d.id > seen ? ' new' : ''}` }));
     t.path.y = endY;
     t.path.box.style.height = `${R * 2 + (levels - 1) * gap}px`;
     t.path.lines.replaceChildren(...parts);
