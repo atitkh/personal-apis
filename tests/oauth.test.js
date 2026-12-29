@@ -260,6 +260,7 @@ describe('oauth: authorize and consent', () => {
         expect(all.map((c) => c.scope)).not.toContain('*');
         expect(all.some((c) => c.domain === 'places')).toBe(false);
         expect(p.choices.read.find((c) => c.scope === 'lifelog:read').checked).toBe(false);
+        expect(p.choices.read.find((c) => c.scope === 'health:read').checked).toBe(false);
         expect(p.choices.read.find((c) => c.scope === 'digests:read').checked).toBe(true);
         expect(p.choices.write.length).toBeGreaterThan(0);
         expect(p.choices.write.every((c) => !c.checked)).toBe(true);

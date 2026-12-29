@@ -142,6 +142,15 @@ const REGISTRY = {
         defaultEnabled: true,
         stats: (db) => require('./lifelog').stats(db),
     },
+    // Steps, heart rate, sleep (services/health.js), sent by the sources of the locations. SENSITIVE like the lifelog: a "*" key does not reach it.
+    // No briefing hook; agent tool services/mcp/domains/health.js, read only.
+    health: {
+        title: 'Health',
+        sensitivity: 'private',
+        storage: 'db',
+        defaultEnabled: true,
+        stats: (db) => require('./health').stats(db),
+    },
     // Work the agents propose and Atit approves (services/agentTasks.js, migration 041). Agent tool services/mcp/domains/agentTasks.js.
     agent_tasks: {
         title: 'Agent tasks',

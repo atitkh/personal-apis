@@ -50,6 +50,7 @@ app.use('/live', require('./routes/live'));
 app.use('/hub/signals', require('./routes/hub/signals'));
 // Where Atit is, from his phone: the same, and never in the log.
 app.use('/hub/locations', require('./routes/hub/locations'));
+app.use('/hub/health', require('./routes/hub/health'));
 
 // Rate limiting
 const rateLimitConfig = config.getRateLimitConfig();

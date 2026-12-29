@@ -35,7 +35,7 @@ describe('Papers page: wiring', () => {
         for (const a of ['paper_created', 'paper_updated', 'paper_logged', 'paper_restored', 'paper_deleted', 'papers_synced']) { expect(activity).toContain(`case '${a}':`); expect(activity).toContain(`${a}:`); }
         expect(read('views/overview.js').split('\n').find((l) => l.startsWith('WRITE_WARNING.papers'))).toMatch(/git commit/);
         expect(read('scopes.js')).toContain("scope: 'papers:agent-write'");
-        expect(read('views/agents.js')).toContain("['lifelog', 'papers'].includes(domain)");
+        expect(read('views/agents.js')).toContain("['lifelog', 'health', 'papers'].includes(domain)");
     });
 });
 
