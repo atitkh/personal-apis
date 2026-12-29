@@ -37,6 +37,11 @@ function revoke(db, id) {
     return { id: r.id, agent: r.agent, label: r.label };
 }
 
+// Ends the tokens of an agent that is gone. For good: a new key or sign-in of the same name must not bring them back.
+function endFor(db, agent) {
+    if (!isAgent(db, agent)) db.prepare('UPDATE signal_keys SET revoked_at = ? WHERE agent = ? AND revoked_at IS NULL').run(new Date().toISOString(), agent);
+}
+
 // { id, agent } for a live token. { ended: true } for one of ours that was revoked, or whose agent has no active key or sign-in any more: it opens
 // nothing, but it is no guess either. null for anything else.
 function verify(db, token, now = Date.now()) {
@@ -48,4 +53,4 @@ function verify(db, token, now = Date.now()) {
     return { id: r.id, agent: r.agent };
 }
 
-module.exports = { create, list, revoke, verify, PREFIX, PER_AGENT_MAX };
+module.exports = { create, list, revoke, endFor, verify, PREFIX, PER_AGENT_MAX };
