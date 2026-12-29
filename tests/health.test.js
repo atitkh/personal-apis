@@ -135,7 +135,10 @@ describe('a day', () => {
         const admin = (url) => request(app).get(`/admin/api${url}`).set('Cookie', login.headers['set-cookie']).set('X-Requested-With', 'hub-admin');
         expect((await admin(`/health/day?date=${DAY}`).expect(200)).body.values[0].value).toBe(50);
         expect((await admin(`/health/range?from=${DAY}&to=${DAY}`).expect(200)).body.days).toHaveLength(1);
-        await admin('/health/day').expect(400);
+        const now = (await admin('/health/day').expect(200)).body; // without a date: today
+        expect(now.date).toBe(now.today);
+        expect(now.now >= now.start_at && now.now < now.end_at).toBe(true);
+        await admin('/health/day?date=yesterday').expect(400);
         await request(app).get(`/admin/api/health/day?date=${DAY}`).expect(401);
     });
 });
