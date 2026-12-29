@@ -111,14 +111,13 @@
       a.ride = { way: w, start: Math.max(ms, start), took: cl(w.len / SPEED, 400, 1200), prev: from ? a.item : null };
       lit.push({ ...a.ride, colour: a.colour, thin: Boolean(a.helper) });
       ms = a.ride.start + a.ride.took;
-      S.rings.push({ item: id, colour: a.colour, change: true, from: ms });
     }
     Object.assign(a, { item: id, at: { x: x.x, y: x.y }, came: ms, spot: 0 });
   }
-  // A station where somebody already stands; on arrival it lights up by itself
+  // The ring at the station, when the rider is there
   function light(a, m, ms, ring) {
-    if (!ring || m.quiet || a.item !== m.item || a.came >= ms || S.page.calm.matches) return;
-    S.rings.push({ item: m.item, colour: a.colour, change: m.change, from: ms });
+    if (!ring || m.quiet || a.item !== m.item || S.page.calm.matches) return;
+    S.rings.push({ item: m.item, colour: a.colour, change: m.change, from: Math.max(ms, a.came) });
   }
   function still() { lit = []; for (const a of S.actors) if (a.ride) { a.ride = null; a.came = Math.min(a.came, performance.now()); } }
   function look() {

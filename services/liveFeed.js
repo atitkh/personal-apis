@@ -261,9 +261,10 @@ function thingsOf(db, hour, who, now, known) {
 const over = (e, now) => (e.running ? now : e.at + (e.ms || 0)); // when a step ended
 
 // What an agent is doing: the step that goes on, or else the one that ended last
-const latest = (steps, now) => [...steps].sort((a, b) => over(b, now) - over(a, now) || b.at - a.at)[0] || null;
-// Where somebody works: the newest step in a project. One in no known folder does not say.
-const workplace = (steps, now) => steps.filter((e) => e.project && now - over(e, now) <= FOLDER_MS).map((e) => ({ ...e, end: over(e, now) }))[0] || null;
+const latestFirst = (steps, now) => [...steps].sort((a, b) => over(b, now) - over(a, now) || b.at - a.at);
+const latest = (steps, now) => latestFirst(steps, now)[0] || null;
+// Where somebody works: the same among the steps in a project. One in no known folder does not say.
+const workplace = (steps, now) => latestFirst(steps, now).filter((e) => e.project && now - over(e, now) <= FOLDER_MS).map((e) => ({ ...e, end: over(e, now) }))[0] || null;
 const stepShape = (e, may, now) => ({ kind: e.kind, folder: may.folders && e.project ? e.folder : null, project: may.folders && e.project ? clip(e.project.title, 60) : null, at: e.running ? e.at : over(e, now), running: e.running });
 const helperId = (key, e) => opaque(`helper:${key}:${e.by || ''}`);
 

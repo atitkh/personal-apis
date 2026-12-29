@@ -910,6 +910,10 @@ describe('own work', () => {
     const step = (id, min, kind, more = {}, state = 'start', key = 'fern-bot') => signals.record(conn(), { id: 1, agent: key }, { machine: 'Denbox', events: [{ id, state, ago: min * 60000, kind, folder: null, sub: false, ...more }] }, NOW);
     const at = (dir) => ({ folder: `/srv/den/${dir}` });
     const boxes = (s = see()) => s.rooms.map((r) => [r.name, r.items.map((x) => [x.name, x.agents.map((a) => a.key)])]);
+    test('a long step that goes on says where the agent is, also when a short one began and ended after it', () => {
+        step('long', 1, 'testing', at('tests')); step('short', 0.5, 'reading', at('src')); step('short', 0.4, 'reading', at('src'), 'end');
+        expect(boxes()).toEqual([['Badger Den', [['tests', ['fern-bot']]]]]);
+    });
     test('an opened agent: its own boxes with every folder of the hour, its helper where it works, and nobody else', () => {
         for (const [i, d] of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].entries()) { step(`x${d}`, 30 - i, 'reading', at(d)); step(`x${d}`, 29.5 - i, 'reading', at(d), 'end'); }
         step('m', 0.2, 'editing', at('src')); step('s', 0.1, 'testing', { ...at('tests'), sub: true, by: 'h1' }); step('o', 0.1, 'reading', at('other'), 'start', 'oak-bot');

@@ -482,7 +482,8 @@
   }
   // Where the opened agent works: its own boxes, with the rows and faces of the list beside the clock
   function ownBoxes(t, s, rooms) {
-    const had = t.standing || new Map(), on = t.standing = new Map();
+    const had = (t.standsFor === s.key && t.standing) || new Map(), on = t.standing = new Map();
+    t.standsFor = s.key; // the tile is the same one for every agent, the faces are not
     const stands = (id, r, is) => { const f = had.get(id) || mug(s.key, r, 'stands'); Object.assign(f, { tile: t, ground: '#26262a', rim: 0.18, colour: hue(t, s.colour), alone: true }, is); on.set(id, f); mugs.add(f); return f.e; };
     return el('div', 'own', ...rooms.map((b) => el('div', 'ownbox', ...(b.name ? [el('b', 'whose', b.name)] : []), ...b.items.map((v) => {
       const faces = [...(v.helpers || []).map((h) => stands(h.id, HELPER_R, { helper: h })), ...v.agents.map(() => stands('', FACE_R))];

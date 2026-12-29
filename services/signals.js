@@ -154,6 +154,6 @@ function forScreen(db, screen, at = Date.now()) {
         .map((key) => ({ key, name: known.has(key) ? known.get(key).name : screens.plain(key), now: may(now(key, at)), recent: recent(key, at).map(may) }));
 }
 
-const reset = () => { work.clear(); folders.clear(); };
+const reset = () => { work.clear(); folders.clear(); changes += 1; };
 
 module.exports = { record, recent, steps, trail, rev: () => changes, now, agents, forScreen, reset, KINDS, KEEP_MS, OPEN_MS, ENTRIES_MAX, AGENTS_MAX, EVENTS_MAX };
