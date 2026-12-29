@@ -80,6 +80,25 @@ describe('who may send', () => {
         for (let i = 0; i < 25; i += 1) await post(token).expect(401);
         await post(make().token).expect(204);
     });
+    test('the tokens of a key or an app that ended stay ended when the name comes back', async () => {
+        const k = apiKeys.create(conn(), { name: 'wren', scopes: ['notes:read'] });
+        const { token } = signalKeys.create(conn(), { agent: 'wren', label: 'fernbox' });
+        const mine = make().token;
+        apiKeys.revoke(conn(), k.id);
+        apiKeys.create(conn(), { name: 'wren', scopes: ['notes:read'] });
+        await post(token).expect(401);
+        expect(signalKeys.list(conn(), 'wren')[0].revoked_at).toBeTruthy();
+        await post(mine).expect(204); // the others go on
+        conn().prepare("INSERT INTO oauth_clients (client_id, name, redirect_uris, metadata, created_at) VALUES ('c9', 'Thrush', '[]', '{}', 'x')").run();
+        const signIn = () => Number(conn().prepare("INSERT INTO oauth_grants (client_id, scopes, created_at) VALUES ('c9', '[]', 'x')").run().lastInsertRowid);
+        const [one, two] = [signIn(), signIn()];
+        const app_ = signalKeys.create(conn(), { agent: 'oauth: Thrush', label: 'fernbox' }).token;
+        oauth.revokeGrant(conn(), two);
+        await post(app_).expect(204); // still signed in once
+        oauth.revokeGrant(conn(), one);
+        signIn();
+        await post(app_).expect(401);
+    });
     test('a revoked token stops at once', async () => {
         const k = make();
         expect((await post(k.token)).status).toBe(204);
@@ -247,4 +266,13 @@ describe('what comes out', () => {
         conn().prepare("INSERT INTO live_agents (key_name, colour, shown) VALUES ('quill', 0, 0)").run();
         expect(signals.forScreen(conn(), all, T).map((a) => a.key)).toEqual(['oauth: Mossy']);
     });
+});
+
+test('a folder that comes only with a late start still counts, and a drive letter may be written either way', () => {
+    signals.reset();
+    send([ev('late', { state: 'end' })]);
+    send([ev('late', { folder: '/srv/a/personal-apis/services', ago: 500 })]);
+    expect(signals.recent('quill', T)[0]).toMatchObject({ project: { title: 'Quillfern Tools' }, folder: 'services', ms: 500 });
+    projects.create(conn(), { title: 'Drive Moss', status: 'active', locations: [{ host: 'Fernbox', path: 'C:\\Moss' }] }, 'seed');
+    expect(at('c:\\Moss\\src')).toMatchObject({ project: { title: 'Drive Moss' }, folder: 'src' });
 });

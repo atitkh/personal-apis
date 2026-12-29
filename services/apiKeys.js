@@ -82,9 +82,11 @@ function list(db) {
 function revoke(db, idOrName) {
     const now = new Date().toISOString();
     const byId = /^\d+$/.test(String(idOrName));
+    const row = byId ? db.prepare('SELECT name FROM api_keys WHERE id = ?').get(Number(idOrName)) : { name: String(idOrName) };
     const res = byId
         ? db.prepare('UPDATE api_keys SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(now, Number(idOrName))
         : db.prepare('UPDATE api_keys SET revoked_at = ? WHERE name = ? AND revoked_at IS NULL').run(now, String(idOrName));
+    if (res.changes > 0) require('./signalKeys').endFor(db, row.name);
     return res.changes > 0;
 }
 

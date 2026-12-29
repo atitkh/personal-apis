@@ -30,7 +30,7 @@ const clean = (s) => s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '');
 function segments(path) {
     if (typeof path !== 'string' || path.length > PATH_MAX) return null;
     let p = clean(path).trim();
-    if (/^[a-z]:[\\/]/i.test(p)) p = `/${p.replace(/\\/g, '/')}`;
+    if (/^[a-z]:[\\/]/i.test(p)) p = `/${p[0].toUpperCase()}${p.slice(1).replace(/\\/g, '/')}`;
     if (!p.startsWith('/')) return null;
     const parts = p.split('/').filter((s) => s && s !== '.');
     return parts.some((s) => s.trim() === '..') ? null : parts;
@@ -83,7 +83,10 @@ function record(db, key, body, now = Date.now()) {
         const known = entries.get(id);
         if (known) {
             if (ev.state === 'end' && !known.end) known.end = Math.max(at, known.start);
-            else if (ev.state === 'start' && !known.start) known.start = Math.min(at, known.end); // the two arrived the wrong way round
+            else if (ev.state === 'start' && !known.start) { // the two arrived the wrong way round
+                known.start = Math.min(at, known.end);
+                if (!known.project && ev.folder) Object.assign(known, place(roots || (roots = rootsOf(db, body.machine)), ev.folder));
+            }
             continue;
         }
         if (!KINDS.has(ev.kind)) continue;
