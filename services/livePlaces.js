@@ -295,7 +295,7 @@ function dotAt(db, screen, { rev, x, y }, now = Date.now()) {
     if (!screen.titles) return { kind, name: null, state: null, project: null, changed_at: null };
     let row;
     if (part === 'outfit') row = db.prepare('SELECT name AS title, updated_at FROM wardrobe_outfits WHERE id = ?').get(id);
-    else if (domain === 'digests') row = { title: id.replace('/', ' '), ...db.prepare("SELECT updated_at FROM digests WHERE kind || '/' || period = ? ORDER BY updated_at DESC").get(id) };
+    else if (domain === 'digests') row = db.prepare("SELECT kind || ' ' || period AS title, updated_at FROM digests WHERE kind || '/' || period = ? ORDER BY updated_at DESC").get(id);
     else {
         const key = domain === 'projects' || domain === 'papers' ? 'slug' : 'id';
         const found = graph.LISTERS[domain](db).find((r) => String(r.id) === id);

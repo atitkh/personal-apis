@@ -28,8 +28,8 @@
     return d.map.moves || [];
   }
   function leave() {
-    clearTimeout(askTimer); clearTimeout(idle); clearTimeout(single);
-    hand = pin = button = card = S.focus = null; fingers.clear(); lastTap = null;
+    clearTimeout(askTimer); clearTimeout(idle); noTap(); asks++; // an answer about a dot that is still on its way is for nobody
+    hand = pin = button = card = S.focus = null; fingers.clear();
     cam = goal = null; links = []; glow = glow.map(() => 0); labels = new Map();
     asking = far = false; misses = askAt = askTimer = 0;
   }
@@ -141,6 +141,8 @@
     on('wheel', (e) => { e.preventDefault(); const [x, y] = point(e); zoomAt(x, y, Math.exp(-cl(e.deltaY, -240, 240) * 0.0022)); });
     on('gesturestart', (e) => e.preventDefault()); // Safari zooms the page otherwise
   }
+  // A tap waits a moment for a second one; whatever else he does meanwhile takes it back
+  function noTap() { clearTimeout(single); lastTap = null; }
   const point = (e) => { const r = S.host.getBoundingClientRect(), k = S.page.zoom(); return [(e.clientX - r.left) / k, (e.clientY - r.top) / k]; };
   const world = (x, y) => [cam.x + (x - S.free.x - S.free.w / 2) / cam.z, cam.y + (y - S.free.y - S.free.h / 2) / cam.z];
   // Never out of sight of the map, and between all of it and near enough to read
@@ -163,7 +165,7 @@
   }
   function follow() {
     if (!hand) return;
-    clearTimeout(idle);
+    clearTimeout(idle); noTap();
     S.focus = null; hand = false; goal = null; // the next look finds one and glides there
     if (cam) Object.assign(cam, { vx: 0, vy: 0, vz: 0, on: false });
     if (button) button.remove();
@@ -197,7 +199,7 @@
   // What is under x, y stays there
   function zoomAt(x, y, by, glide) {
     if (!cam) return;
-    byHand(); S.focus = null;
+    noTap(); byHand(); S.focus = null;
     const [wx, wy] = world(x, y), z = within({ ...cam, z: cam.z * by }).z;
     put({ x: wx - (x - S.free.x - S.free.w / 2) / z, y: wy - (y - S.free.y - S.free.h / 2) / z, z }, glide);
   }
@@ -205,7 +207,7 @@
   function down(e) {
     if (!cam || e.target.closest('button') || fingers.size === 2) return;
     const [x, y] = point(e);
-    if (!fingers.size) moved = false; else moved = true; // two are no tap
+    if (!fingers.size) moved = false; else { moved = true; noTap(); } // two are no tap
     fingers.set(e.pointerId, { x, y, x0: x, y0: y, ms: performance.now() });
     try { S.host.setPointerCapture(e.pointerId); } catch (err) { /* it is gone already */ }
     if (hand) touched();
@@ -214,7 +216,7 @@
     const f = fingers.get(e.pointerId);
     if (!f || !cam) return;
     const [x, y] = point(e), was = fingers.size === 2 ? middle() : null, dx = x - f.x, dy = y - f.y;
-    if (Math.hypot(x - f.x0, y - f.y0) > SLIP) moved = true;
+    if (Math.hypot(x - f.x0, y - f.y0) > SLIP) { moved = true; noTap(); }
     if (!was) { if (hand && moved) { touched(); S.focus = null; put({ x: cam.x - dx / cam.z, y: cam.y - dy / cam.z, z: cam.z }); f.x = x; f.y = y; } return; }
     f.x = x; f.y = y;
     const is = middle();
@@ -226,10 +228,10 @@
     fingers.delete(e.pointerId);
     if (!f || moved || fingers.size || performance.now() - f.ms > TAP_MS) return;
     const who = stripAt(f.x0, f.y0);
-    if (who) { clearTimeout(single); lastTap = null; focusOn(who); return; }
+    if (who) { noTap(); focusOn(who); return; }
     if (f.y0 > S.free.y + S.free.h) return; // beside the strip lies no map
     const ms = performance.now();
-    if (lastTap && ms - lastTap.ms < TWICE_MS && Math.hypot(f.x0 - lastTap.x, f.y0 - lastTap.y) < 40) { clearTimeout(single); lastTap = null; closeCard(); zoomAt(f.x0, f.y0, 2, true); return; }
+    if (lastTap && ms - lastTap.ms < TWICE_MS && Math.hypot(f.x0 - lastTap.x, f.y0 - lastTap.y) < 40) { closeCard(); zoomAt(f.x0, f.y0, 2, true); return; }
     lastTap = { x: f.x0, y: f.y0, ms };
     clearTimeout(single);
     single = setTimeout(() => { if (S.host && cam) tap(f.x0, f.y0); }, TWICE_MS); // unless a second one comes

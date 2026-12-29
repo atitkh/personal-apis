@@ -317,6 +317,9 @@ describe('GET /live/places', () => {
         expect(await at(q)).toMatchObject({ kind: 'trip', name: 'Fern coast' });
         expect(await at({ ...q, x: q.x + 0.1 })).toBeNull();
         expect((await request(app).get('/live/places/at').query(q)).status).toBe(401);
+        const gone = full.out.findIndex((d) => d.name === 'Quiet plan') * 3;
+        conn().prepare("DELETE FROM notes WHERE title = 'Quiet plan'").run();
+        expect(await at({ rev: full.rev, x: full.dots[gone], y: full.dots[gone + 1] })).toBeNull(); // deleted since the map was read
         const less = await every({ personal: false });
         expect(JSON.stringify(less.out)).not.toMatch(/Fern coast|Quiet plan/);
         expect(await at(q)).toEqual({ changed: true });
