@@ -25,7 +25,7 @@ function look() {
             const kept = feed.peek(conn, screen);
             if (c.visible) { shows.saw(screen.id); shows.woke(screen.id, c.awake); }
             const shown = shows.forScreen(conn, screen, c.visible);
-            const may = `${screen.approve}${screen.pin}${screen.locked}${shown.map((s) => `,${s.id}:${s.until}`).join('')}`; // not in what is kept: that is shared by screens
+            const may = `${screen.approve}${screen.pin}${screen.locked}${screen.view}${shown.map((s) => `,${s.id}:${s.until}`).join('')}`; // not in what is kept: that is shared by screens
             if (kept === c.sent && may === c.may) continue;
             if (c.res.writableLength > BEHIND_MAX) { c.res.destroy(); end(c); continue; }
             c.res.write(`${JSON.stringify({ ...feed.present(kept, screen, Date.now(), shown), version: c.version })}\n`);

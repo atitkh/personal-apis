@@ -9,6 +9,7 @@ const rateLimit = require('express-rate-limit');
 const db = require('../../db');
 const screens = require('../../services/liveScreens');
 const feed = require('../../services/liveFeed');
+const places = require('../../services/livePlaces');
 const approvals = require('../../services/liveApprove');
 const shows = require('../../services/liveShows');
 const { HubError } = require('../../services/errors');
@@ -18,9 +19,9 @@ const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src '
 // The script and styles are asked for with their version: a proxy may tell browsers to keep them for hours. The data carries the version too,
 // so a screen that has been open for weeks loads the new page by itself.
 const PAGE = path.join(__dirname, 'page');
-const [html, ...files] = ['screen.html', 'faces.js', 'live.js', 'live.css'].map((f) => fs.readFileSync(path.join(PAGE, f), 'utf8'));
+const [html, ...files] = ['screen.html', 'faces.js', 'map.js', 'live.js', 'live.css'].map((f) => fs.readFileSync(path.join(PAGE, f), 'utf8'));
 const VERSION = crypto.createHash('sha256').update([html, ...files].join('\0')).digest('hex').slice(0, 12);
-const SCREEN = html.replace(/(src|href)="((?:faces|live)\.(?:js|css))"/g, `$1="$2?v=${VERSION}"`);
+const SCREEN = html.replace(/(src|href)="((?:faces|live|map)\.(?:js|css))"/g, `$1="$2?v=${VERSION}"`);
 // The page around it, which stays open and is not part of the version: reloading it would let the display sleep (page/shell.js).
 const SHELL = fs.readFileSync(path.join(PAGE, 'index.html'), 'utf8')
     .replace(/(src|href)="(shell\.(?:js|css))"/g, (m, attr, f) => `${attr}="${f}?v=${crypto.createHash('sha256').update(fs.readFileSync(path.join(PAGE, f))).digest('hex').slice(0, 12)}"`);
@@ -82,6 +83,8 @@ router.get('/show/:id', rateLimit({ windowMs: 60 * 1000, max: 60, standardHeader
         return res.status(503).json({ error: 'The hub is not ready.' });
     }
 });
+// Everything on the map at its place, for the map view. data.map.rev says when to ask again.
+router.get('/places', rateLimit({ windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many requests.' } }), withScreen((conn, screen) => places.view(conn, screen).body));
 // One agent, for the view a tap on its tile opens
 router.get('/agent', rateLimit({ windowMs: 60 * 1000, max: 120, standardHeaders: true, legacyHeaders: false }), (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -97,6 +100,9 @@ router.get('/agent', rateLimit({ windowMs: 60 * 1000, max: 120, standardHeaders:
     }
 });
 const few = rateLimit({ windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many requests.' } });
+// A screen saves its own view (tiles or map) when it is swiped. Nothing else of the screen can change from here.
+const viewFew = rateLimit({ windowMs: 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many requests.' } });
+router.post('/view', viewFew, express.json({ limit: '1kb' }), withScreen((conn, screen, req) => screens.setView(conn, screen.id, (req.body || {}).view)));
 router.get('/task/:id', few, withScreen((conn, screen, req) => approvals.read(conn, screen, req.params.id)));
 router.post('/task/:id/approve', few, express.json({ limit: '2kb' }), withScreen((conn, screen, req) => approvals.approve(conn, screen, req.params.id, req.body || {}, req.ip)));
 

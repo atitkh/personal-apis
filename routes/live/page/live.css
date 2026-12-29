@@ -5,7 +5,15 @@ body { font-family: Geist, system-ui, sans-serif; color: #f1f0ec; -webkit-font-s
 body.idle { cursor: none; }
 
 /* The stage is laid out in its own units and scaled to the screen (live.js). */
-#stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; touch-action: pan-y; }
+/* The map view sits behind the tiles that come over it */
+.map-host { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: -1; }
+.map-canvas { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity 2s; } .map-canvas.dim { opacity: .75; }
+/* Small dots at the bottom: which view is shown; they fade after a few seconds */
+#views { position: fixed; left: 50%; bottom: 14px; translate: -50% 0; display: flex; gap: 12px; opacity: 0; transition: opacity .6s; pointer-events: none; z-index: 4; }
+#views.on { opacity: 1; }
+#views i { width: 9px; height: 9px; border-radius: 50%; background: #55555c; }
+#views i.on { background: #f1f0ec; }
 .tile { --move: 1s cubic-bezier(.6, 0, .15, 1); position: absolute; border-radius: 32px; padding: 26px 28px; display: flex; flex-direction: column; overflow: hidden; color: #15130e; background: #1a1a1d;
   transition: left var(--move), top var(--move), width var(--move), height var(--move), opacity .4s, transform .4s, background-color .6s; }
 .tile.hid { opacity: 0; transform: scale(.94); pointer-events: none; transition: opacity .22s, transform .3s, left 0s .3s, top 0s .3s, width 0s .3s, height 0s .3s; }

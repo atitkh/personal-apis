@@ -10,10 +10,19 @@ const SEEN_EVERY_MS = 60 * 1000;
 const COLOURS = 6;
 const PIN_TRIES = 5;
 const FLAGS = { titles: 'show_titles', notes: 'show_notes', personal: 'show_personal', approve: 'can_approve' };
+// The views a screen may show now. transit is not one yet: its task adds it. A view listed in VIEW_TITLES needs titles on the screen.
+const VIEWS = ['tiles', 'map'];
+const VIEW_TITLES = new Set();
+const viewsOf = (r) => VIEWS.filter((v) => r.show_titles === 1 || !VIEW_TITLES.has(v));
+function viewOf(v, titles) {
+    if (!VIEWS.includes(v)) throw bad('view', 'The view is tiles or map.');
+    if (VIEW_TITLES.has(v) && !titles) throw bad('view', `The ${v} view needs titles on this screen.`);
+    return v;
+}
 
 const hash = (t) => crypto.createHash('sha256').update(t).digest('hex');
 const bad = (field, message) => Object.assign(new HubError(400, 'bad_request', message), { field });
-const shape = (r) => ({ id: r.id, name: r.name, titles: r.show_titles === 1, notes: r.show_notes === 1, personal: r.show_personal === 1,
+const shape = (r) => ({ id: r.id, name: r.name, view: r.view, views: viewsOf(r), titles: r.show_titles === 1, notes: r.show_notes === 1, personal: r.show_personal === 1,
     // Nobody can approve what they cannot read
     approve: r.can_approve === 1 && r.show_titles === 1, pin: Boolean(r.pin_hash), locked: Boolean(r.pin_hash) && r.pin_fails >= PIN_TRIES, created_at: r.created_at, expires_at: r.expires_at, last_seen_at: r.last_seen_at });
 const expired = (r, now) => Boolean(r.expires_at) && Date.parse(r.expires_at) <= now;
@@ -64,11 +73,12 @@ function create(db, input = {}) {
     const pin = pinHash(input.pin === undefined ? null : input.pin);
     for (const k of Object.keys(FLAGS)) if (input[k] !== undefined) on[k] = flag(input[k], k) === 1;
     if (!on.titles) on.approve = false;
+    const view = input.view === undefined ? 'tiles' : viewOf(input.view, on.titles);
     if (db.prepare('SELECT COUNT(*) AS n FROM live_screens').get().n >= SCREENS_MAX) throw new HubError(409, 'too_many', `There are ${SCREENS_MAX} screens already. Switch one off first.`);
     const token = PREFIX + crypto.randomBytes(24).toString('base64url');
     const now = new Date();
-    const id = Number(db.prepare('INSERT INTO live_screens (name, token_hash, show_titles, show_notes, show_personal, can_approve, pin_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(name, hash(token), +on.titles, +on.notes, +on.personal, +on.approve, pin, now.toISOString(), days === null ? null : new Date(now.getTime() + days * 86400000).toISOString()).lastInsertRowid);
+    const id = Number(db.prepare('INSERT INTO live_screens (name, token_hash, show_titles, show_notes, show_personal, can_approve, pin_hash, created_at, expires_at, view) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(name, hash(token), +on.titles, +on.notes, +on.personal, +on.approve, pin, now.toISOString(), days === null ? null : new Date(now.getTime() + days * 86400000).toISOString(), view).lastInsertRowid);
     return { ...shape(need(db, id)), token };
 }
 
@@ -79,11 +89,21 @@ function update(db, id, input = {}) {
     for (const [k, column] of Object.entries(FLAGS)) if (input[k] !== undefined) set[column] = flag(input[k], k);
     // Titles off takes approving away for good: it must not come back by itself with the titles
     if (set.show_titles === 0) set.can_approve = 0;
+    if (set.show_titles === 0 && VIEW_TITLES.has(r.view)) set.view = 'tiles';
+    if (input.view !== undefined) set.view = viewOf(input.view, (set.show_titles ?? r.show_titles) === 1);
     if (input.pin !== undefined) { set.pin_hash = pinHash(input.pin); set.pin_fails = 0; }
     if (input.unlock !== undefined && flag(input.unlock, 'unlock')) set.pin_fails = 0;
     const columns = Object.keys(set);
     if (columns.length) db.prepare(`UPDATE live_screens SET ${columns.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(...Object.values(set), r.id);
     return shape(need(db, id));
+}
+
+// A screen saves its own view (POST /live/view): nothing else of it changes
+function setView(db, id, v) {
+    const r = need(db, id);
+    const view = viewOf(v, r.show_titles === 1);
+    db.prepare('UPDATE live_screens SET view = ? WHERE id = ?').run(view, r.id);
+    return { view };
 }
 
 function remove(db, id) {
@@ -132,4 +152,4 @@ function setAgent(db, key, input = {}) {
     return agents(db).find((a) => a.key === old.key);
 }
 
-module.exports = { list, create, update, remove, resolve, tryPin, agents, agentsFor, setAgent, plain, COLOURS };
+module.exports = { list, create, update, remove, resolve, setView, VIEWS, tryPin, agents, agentsFor, setAgent, plain, COLOURS };
