@@ -19,7 +19,8 @@
 //
 // FORGET (admin only, never /hub or MCP): every observation in a time range (optionally one source) goes; episodes
 // lying fully inside the range go too (with a source: only episodes of that source); episodes overlapping it stay
-// and lose the links. Audit rows carry the range, the source label and counts only.
+// and lose the links. Without a source the location points of the range go too, with every visit and trip that touches
+// it (services/locations.js). Audit rows carry the range, the source label and counts only.
 //
 // PRIVACY: observation text, episode titles and detail never appear in audit rows, errors or stats. Error messages
 // name the field, never the value.
@@ -30,6 +31,7 @@ const { needRow, commitRevision, findRevision } = require('./lib/revisions');
 const { limitOrDefault, clampOffset } = require('./lib/listing');
 const { needConfirm, count } = require('./lib/remove');
 const apiKeys = require('./apiKeys');
+const locations = require('./locations');
 const { toId } = validate;
 
 const MAX_BATCH = 100;
@@ -543,12 +545,15 @@ function forgetPlan(db, input) {
                 episodes: n(`SELECT COUNT(*) AS n FROM lifelog_episodes WHERE ${epWhere}`),
                 links: n(`SELECT COUNT(*) AS n FROM lifelog_episode_observations WHERE observation_id IN (SELECT id FROM lifelog_observations WHERE ${obsWhere})
                     OR episode_id IN (SELECT id FROM lifelog_episodes WHERE ${epWhere})`),
+                // A lifelog source is not a location source: limited to one, the locations stay
+                ...(source ? { location_points: 0, location_visits: 0, location_trips: 0 } : locations.countRange(db, lo, hi)),
             },
         },
     };
 }
 
-// What forget would remove: { from, to (the UTC bounds), source, counts: { observations, episodes, links } }.
+// What forget would remove: { from, to (the UTC bounds), source, counts: { observations, episodes, links,
+// location_points, location_visits, location_trips } }.
 const forgetPreview = (db, input) => forgetPlan(db, input).preview;
 
 // Body { from, to, source?, confirm: true }. One transaction: guard row in, episodes fully inside out, observations
@@ -561,6 +566,7 @@ function forget(db, input) {
         db.prepare(`DELETE FROM lifelog_episodes WHERE ${epWhere}`).run(p);
         db.prepare(`DELETE FROM lifelog_observations WHERE ${obsWhere}`).run(p);
         db.prepare('DELETE FROM lifelog_forget_guard').run();
+        if (!p.source) locations.forgetRange(db, p.lo, p.hi);
         return { status: 'forgotten', ...preview };
     })();
 }
