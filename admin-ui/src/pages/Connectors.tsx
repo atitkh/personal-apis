@@ -121,7 +121,7 @@ function ItemInputsForm({ c, tools, onDone }: { c: Connector; tools: CTool[]; on
   const [place, setPlace] = useState(was.place);
   const [numbers, setNumbers] = useState(was.numbers);
   const names = words(place);
-  const nums = words(numbers).map((x) => { const [input, label] = x.split('=').map((y) => y.trim()); return { input, label: label || input.replace(/_(number|id|index)$/, '').replace(/_/g, ' ') }; });
+  const nums = words(numbers).map((x) => { const [input, label] = x.split('=').map((y) => y.trim()); return { input, label: label || input.replace(/_(number|id|index)$/, '').replace(/_/g, ' ').trim() }; });
   const live = tools.filter((t) => !t.gone);
   const has = (t: CTool, k: string) => Object.prototype.hasOwnProperty.call(t.input_schema.properties || {}, k);
   const hits = names.length ? live.filter((t) => names.every((k) => has(t, k))).length : 0;
@@ -133,7 +133,7 @@ function ItemInputsForm({ c, tools, onDone }: { c: Connector; tools: CTool[]; on
         <div><Text size="sm" fw={600}>What a call is about</Text><Text size="xs" c="dimmed">The activity log saves only these inputs, so Activity and the live screen can name the item. Everything else in a call stays out. Leave both empty to save nothing.</Text></div>
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <TextInput label="Place" description="Inputs that together say where" placeholder="owner, repo" value={place} onChange={(e) => setPlace(e.currentTarget.value)} />
-          <TextInput label="Number" description="Input = the word to show" placeholder="pull_number = PR, issue_number = Issue" value={numbers} onChange={(e) => setNumbers(e.currentTarget.value)} />
+          <TextInput label="Number" description="Input = the word to show. PR and Issue are matched to tasks." placeholder="pull_number = PR, issue_number = Issue" value={numbers} onChange={(e) => setNumbers(e.currentTarget.value)} />
         </SimpleGrid>
         <Group justify="space-between">
           <Text size="xs" c={unknown.length ? 'orange' : 'dimmed'}>{unknown.length ? `No tool has the input ${unknown.join(', ')}.` : names.length ? `${hits} of ${live.length} tools have the place.` : 'Not set: calls show the tool only.'}</Text>

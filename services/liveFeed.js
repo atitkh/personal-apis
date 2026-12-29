@@ -90,7 +90,7 @@ function eventsOf(db, rows, may) {
         if (/^(login|logout|key_|oauth_|backup_|webhook_|setting|domain_|connector_|live_|search_)/.test(e.action)) continue;
         const change = !call || isWrite(d, db);
         if (call && change && !d.connector) continue; // its own row says which record it was
-        const about = (d.connector && e.about) || null;
+        const about = (d.connector && may.titles && e.about) || null; // without its name it is a tool in use
         const item = d.connector ? null : e.item || (e.action === 'link_created' ? e.from : null);
         const domain = call && d.connector ? 'connector' : item ? domainOfItem(item) : call ? DOMAIN_OF_TOOL[d.tool] || d.tool : (DOMAIN_OF_ACTION.find(([re]) => re.test(e.action)) || [])[1] || 'hub';
         const connector = domain === 'connector' ? connectors.get(d.connector) : null;
@@ -267,8 +267,9 @@ function build(db, screen, now = Date.now()) {
         // With a task that has a project the path tells that project from everything else (`home`)
         const job = row ? { project: row.project_id, from: Date.parse(row.claimed_at) } : finished ? { project: done.project_id, from: began ? Date.parse(began) : from } : null;
         if (job && job.project) {
-            markAside(db, own, job);
-            const aside = new Set(own.filter((e) => e.aside).map((e) => e.id));
+            const mine = hour.filter((e) => e.key === l.key); // also what came before a pause
+            markAside(db, mine, job);
+            const aside = new Set(mine.filter((e) => e.aside).map((e) => e.id));
             l.home = true;
             l.dots = l.dots.map((d) => (aside.has(d.id) ? { ...d, aside: true } : d));
         }

@@ -92,8 +92,9 @@ function aboutCalls(db) {
         const place = ref.place.toLowerCase();
         const project = projectOf(place);
         const number = num(ref.number);
-        const task = number && project ? db.prepare('SELECT t.id FROM task_prs x JOIN agent_tasks t ON t.id = x.task_id WHERE lower(x.repo) = ? AND x.number = ? ORDER BY t.id DESC LIMIT 1').get(place, Number(number)) : null;
         const label = number && labelOf(d.connector, ref.input);
+        // Only a number that can be a pull request: a run or a milestone may have the same one. Issues count with pull requests, so they never clash.
+        const task = number && project && /^(pr|pull request|issue)$/i.test(label || '') ? db.prepare('SELECT t.id FROM task_prs x JOIN agent_tasks t ON t.id = x.task_id WHERE lower(x.repo) = ? AND x.number = ? ORDER BY t.id DESC LIMIT 1').get(place, Number(number)) : null;
         const where = project ? project.title : ref.place;
         return { key: `${d.connector}:${place}${number ? `#${number}` : ''}`, title: number ? `${label ? `${label} ` : ''}#${number}, ${where}` : where, number: number ? Number(number) : null, project, task: task ? task.id : null };
     };

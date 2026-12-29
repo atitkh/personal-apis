@@ -350,6 +350,7 @@ describe('headline of an agent without a task', () => {
         expect(s.things.map((t) => [t.name, t.change])).toEqual([['sam/unknown', false], ['PR #7, Mosswick', false], ['PR #7, Quillfern Tools', true], ['Quillfern Tools', false]]);
         expect(s.working[0].recent.map((e) => [Boolean(e.tool), Boolean(e.aside), e.via])).toEqual([[true, false, null], [false, false, 'Fern Forge'], [false, true, 'Fern Forge'], [false, false, 'Fern Forge'], [false, false, 'Fern Forge'], [false, false, null]]);
         expect(s.day.blocks).toMatchObject([{ name: 'Quillfern Tools', changes: 1 }]);
+        expect(see({ ...all, titles: false }).things.map((t) => t.name)).toEqual(['A project']);
         const bare = JSON.stringify(see({ ...all, titles: false }));
         expect(bare).not.toMatch(/quillfern|mosswick|sam\/|PR #|fern forge/i);
         conn().prepare('UPDATE connectors SET personal = 1').run();
@@ -381,10 +382,12 @@ describe('headline of an agent without a task', () => {
         expect(marks(see())).toEqual([false, false, true, false, false]);
         expect(see().working[0].recent.map((e) => Boolean(e.aside))).toEqual([false, false, true, false, false]);
         expect(feed.detail(conn(), all, 'fern-bot', NOW).events.map((e) => Boolean(e.aside))).toEqual([false, false, true, false, false]);
+        conn().prepare('UPDATE agent_tasks SET claimed_at = ? WHERE id = ?').run(iso(50), id); reads(far.slug, 40); // before a long pause
+        expect(see().lanes[0].dots.map((d) => Boolean(d.aside))[0]).toBe(true);
         expect(JSON.stringify(see({ ...all, titles: false, personal: false }))).not.toMatch(/quillfern|mosswick|project_id/i);
         conn().prepare('UPDATE agent_tasks SET project_id = NULL WHERE id = ?').run(id);
         expect(see().lanes[0].home).toBeUndefined();
-        expect(marks(see())).toEqual([false, false, false, false, false]);
+        expect(marks(see()).some(Boolean)).toBe(false);
     });
     test('an agent that is switched off is nowhere, except for a task that waits', () => {
         task('Which fern', 'proposed', 'fern-bot', 5);
