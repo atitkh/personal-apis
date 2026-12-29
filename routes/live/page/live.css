@@ -181,6 +181,8 @@ button:focus-visible { outline: 3px solid #15130e; outline-offset: 3px; }
 .tick span { position: absolute; top: 13px; left: 9px; }
 .bar { position: absolute; height: 42px; border-radius: 13px; font-size: 16.5px; font-weight: 550; line-height: 42px; padding: 0 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #dcdce0; background: color-mix(in srgb, var(--c) 20%, #151517); }
 .bar.on { background: var(--c); color: #15130e; } .bar.short { padding: 0; font-size: 0; }
+/* When an agent worked by itself; thick for tests, builds and deploys */
+.band { height: 5px; border-radius: 5px; background: color-mix(in srgb, var(--c, #a3a3a9) 48%, #151517); } .band.long { height: 9px; background: var(--c, #c9c9cf); } .river .band { position: absolute; } .key .band { width: 16px; flex: none; display: inline-block; }
 .point { position: absolute; width: 11px; height: 11px; border-radius: 50%; border: 2.5px solid var(--c); } .point.full { background: var(--c); }
 .point.new { animation: pop .6s; } @keyframes pop { 0% { transform: scale(0); } 60% { transform: scale(1.7); } }
 .names { position: absolute; left: 0; top: 0; bottom: 0; width: 118px; background: linear-gradient(90deg, #151517 80%, #15151700); }

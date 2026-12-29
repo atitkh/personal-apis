@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Live screen: the timeline shows when each agent worked by itself, thicker for tests and builds; a step says how long it goes on; pull requests of finished tasks that wait to be merged are counted under the clock.
 - Live screen: saving has a face at a conveyor belt that stamps parcels, deploying one on a small ship; before, both had a paper plane.
 - Live screen: a face goes on with its animation where it was when a short step in between is over.
 - Live screen, transit: a note or paper that is linked to exactly one project is a station on that project's line.

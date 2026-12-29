@@ -923,6 +923,18 @@ describe('own work', () => {
         step('long', 1, 'testing', at('tests')); step('short', 0.5, 'reading', at('src')); step('short', 0.4, 'reading', at('src'), 'end');
         expect(boxes()).toEqual([['Badger Den', [['tests', ['fern-bot']]]]]);
     });
+    test('the timeline: when an agent worked by itself, its tests apart, also for one that made no call to the hub', () => {
+        for (const [id, from, to, kind] of [['a', 40, 38, 'editing'], ['b', 37, 35, 'testing'], ['c', 20, 19, 'reading']]) { step(id, from, kind); step(id, to, kind, {}, 'end'); }
+        step('d', 4, 'building');
+        const ago = (list) => list.map(([x, y, on]) => [(NOW - x) / 60000, (NOW - y) / 60000, on]);
+        const lane = see({ ...all, titles: false }).lanes.find((l) => l.key === 'fern-bot');
+        expect(ago(lane.work)).toEqual([[40, 35, false], [20, 19, false], [4, 0, true]]);
+        expect(ago(lane.long)).toEqual([[37, 35, false], [4, 0, true]]);
+        expect(lane.bars.length).toBeGreaterThan(0);
+        conn().prepare("INSERT INTO live_agents (key_name, shown, colour) VALUES ('fern-bot', 0, 0) ON CONFLICT (key_name) DO UPDATE SET shown = 0").run();
+        expect(JSON.stringify(see())).not.toMatch(/fern-bot/);
+        conn().prepare("UPDATE live_agents SET shown = 1 WHERE key_name = 'fern-bot'").run();
+    });
     test('an opened agent: its own boxes with every folder of the hour, its helper where it works, and nobody else', () => {
         for (const [i, d] of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].entries()) { step(`x${d}`, 30 - i, 'reading', at(d)); step(`x${d}`, 29.5 - i, 'reading', at(d), 'end'); }
         step('m', 0.2, 'editing', at('src')); step('s', 0.1, 'testing', { ...at('tests'), sub: true, by: 'h1' }); step('o', 0.1, 'reading', at('other'), 'start', 'oak-bot');

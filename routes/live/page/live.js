@@ -280,7 +280,7 @@
     const current = waits || w.running || now() - w.at < PAUSED_MS, words = waits ? 'waiting for' : current ? doing : done;
     const place = waits ? (w.helperCount > 1 ? 'its helpers' : 'its helper') : w.folder ? folderName(w.folder, 26) : w.project || '';
     if (due(o, `${words} ${place}`, draw)) o.show = { verb: `${words[0].toUpperCase()}${words.slice(1)}${place && !waits ? ' in' : ''}`, place, change: change && !waits };
-    return { ...o.show, current, running: waits || w.running, at: w.at };
+    return { ...o.show, current, running: waits || w.running, at: w.at, since: !waits && w.running ? w.at : 0 }; // since: how long this step goes on
   }
   // What it does at this moment, or nothing
   const usingOf = (a, work) => (work && work.current ? [work.verb, work.place].filter(Boolean).join(' ') : a.tool ? (a.head && a.head.title.endsWith(` ${a.tool.name}`) ? a.tool.text : `${a.tool.name}: ${a.tool.text.charAt(0).toLowerCase()}${a.tool.text.slice(1)}`) : '');
@@ -341,7 +341,7 @@
     const newest = a.recent[0];
     const have = new Map([...t.acts.children].map((r) => [Number(r.dataset.id), r]));
     const list = [...a.recent];
-    if (work) { const i = work.running ? 0 : list.findIndex((e) => e.at <= work.at); list.splice(i < 0 ? list.length : i, 0, { id: 0, verb: work.verb, what: '', title: work.place, change: work.change, at: work.current ? now() : work.at, work: true }); }
+    if (work) { const i = work.running ? 0 : list.findIndex((e) => e.at <= work.at); list.splice(i < 0 ? list.length : i, 0, { id: 0, verb: work.verb, what: '', title: work.place, change: work.change, at: work.since || (work.current ? now() : work.at), work: true }); }
     const rows = list.slice(0, fits).map((e) => {
       const said = JSON.stringify([e.verb, e.what, e.title, e.doing, e.change, e.tool, e.aside, e.via, low]);
       let r = have.get(e.id);
@@ -727,7 +727,8 @@
     const all = rest ? data.day.lanes : data.lanes;
     const lanes = all.slice(0, Math.max(1, Math.floor((h - 44) / (rest ? 50 : 62))));
     const pitch = Math.min(rest ? 58 : 76, (h - 46) / Math.max(lanes.length, 1));
-    const top = (i) => 50 + i * pitch;
+    // Under each bar when its agent worked, and below that its calls; when all rest there is only the bar
+    const barH = Math.min(42, pitch - (rest ? 20 : 34)), top = (i) => 50 + i * pitch;
     const X = (v) => (v - from) * k + 118;
     const rv = el('div', 'river');
     const step = rest ? 3 * HOUR : 600000;
@@ -741,8 +742,16 @@
         const wide = Math.max(right - left, 12);
         const bar = el('div', `bar c${l.colour}${b.on && !rest ? ' on' : ''}${wide < 90 || !b.title ? ' short' : ''}`, wide >= 90 && b.title ? b.title : '');
         if (b.on && !rest) bar.dataset.on = left;
-        Object.assign(bar.style, { left: `${left}px`, width: `${wide}px`, top: `${top(i)}px`, height: `${Math.min(42, pitch - 20)}px`, lineHeight: `${Math.min(42, pitch - 20)}px` });
+        Object.assign(bar.style, { left: `${left}px`, width: `${wide}px`, top: `${top(i)}px`, height: `${barH}px`, lineHeight: `${barH}px` });
         rv.append(bar);
+      }
+      if (!rest) for (const [cls, list] of [['', l.work], [' long', l.long]]) for (const [a, b, on] of list || []) {
+        const left = Math.max(X(a), 40), wide = Math.max(4, (on ? nowX : X(b)) - left);
+        if (X(b) < 40) continue;
+        const e = el('i', `band c${l.colour}${cls}`);
+        if (on) e.dataset.on = left;
+        Object.assign(e.style, { left: `${left}px`, width: `${wide}px`, top: `${top(i) + barH + (cls ? 3 : 5)}px` });
+        rv.append(e);
       }
       // Points too close to tell apart are one; a change is never hidden behind a read.
       let last = null;
@@ -750,17 +759,17 @@
         const px = X(d.at) - 6;
         if (last && px - last.px < 12) { if (d.change) last.e.classList.add('full'); last.id = d.id; if (d.id > seenPoint && seenPoint) last.e.classList.add('new'); newest = Math.max(newest, d.id); continue; }
         const e = el('i', `point c${l.colour}${d.change ? ' full' : ''}${d.id > seenPoint && seenPoint ? ' new' : ''}`);
-        Object.assign(e.style, { left: `${px}px`, top: `${top(i) + Math.min(42, pitch - 20) + 5}px` });
+        Object.assign(e.style, { left: `${px}px`, top: `${top(i) + barH + 17}px` });
         rv.append(e);
         last = { px, e };
         newest = Math.max(newest, d.id);
       }
     });
     seenPoint = Math.max(newest, 1);
-    const names = el('div', 'names', ...lanes.map((l, i) => { const s = el('span', '', l.name); s.style.top = `${top(i) + Math.min(42, pitch - 20) / 2 - 10}px`; return s; }));
+    const names = el('div', 'names', ...lanes.map((l, i) => { const s = el('span', '', l.name); s.style.top = `${top(i) + barH / 2 - 10}px`; return s; }));
     const line = el('div', 'now');
     line.style.left = `${nowX}px`;
-    const key = !rest && w >= 700 && el('div', 'key', el('span', '', el('i', 'dot'), 'read'), el('span', '', el('i', 'dot full'), 'changed'));
+    const key = !rest && w >= 700 && el('div', 'key', el('span', '', el('i', 'dot'), 'read'), el('span', '', el('i', 'dot full'), 'changed'), lanes.some((l) => l.work) && el('span', '', el('i', 'band'), 'at work'), lanes.some((l) => l.long && l.long.length) && el('span', '', el('i', 'band long'), 'test, build'));
     t.replaceChildren(...[rv, names, line, key].filter(Boolean));
     river = { rv, k, at, rest };
   }
@@ -769,13 +778,14 @@
     if (!river || river.rest) return;
     const s = (now() - river.at) * river.k;
     river.rv.style.transform = `translateX(${-s}px)`;
-    for (const b of river.rv.querySelectorAll('[data-on]')) b.style.width = `${Math.max(12, parseFloat(b.style.width) + river.k * 1000)}px`;
+    for (const b of river.rv.querySelectorAll('[data-on]')) b.style.width = `${parseFloat(b.style.width) + river.k * 1000}px`;
   }, 1000);
 
   /* ---------- clock and list ---------- */
   // How many things fit: beside the clock in a wide tile, under it in a narrow one. listH is the height that so many need.
   const listFits = (w, h) => Math.max(0, w > 560 ? Math.floor((h - 24) / 74) : Math.floor((h - 178) / 74));
   const listH = (w, rows) => (w > 560 ? 28 + rows * 76 : 182 + rows * 74);
+  const waitRows = () => (data.needs.length > 0) + (data.prs > 0); // lines under the clock about what waits for him
   function clock(x, y, w, h, rest, quiet = false, story = false) {
     const t = tile('clock', 'clock dark');
     const boxed = Boolean(data.rooms), listed = !rest && w >= 240;
@@ -791,17 +801,18 @@
     const size = Math.min(rest ? 300 : 118, ((n && w > 560 ? w * 0.42 : w) - 70) / 2.6, rest ? h * 0.62 : n && w <= 560 ? 92 : h * 0.5);
     t.time.style.fontSize = `${size}px`;
     t.sum.style.top = n ? `${28 + size + 12}px` : '';
-    const d = data.day, waits = data.needs.length;
+    const d = data.day, waits = data.needs.length, asks = waitRows() * 24;
     const parts = [];
     if (story) parts.push(el('strong', '', 'Everyone is resting'), d.last ? `since ${clockText(d.last)}` : '');
     else if (rest) parts.push('Everyone is resting.', ' ', d.done ? `${many(d.done, 'task')} done today` : d.changes ? `${many(d.changes, 'change')} today` : 'A quiet day so far', d.agents ? ` by ${many(d.agents, 'agent')}.` : '.', d.last ? ` Last activity ${ago(d.last)}.` : '');
     else parts.push(d.done ? `${many(d.done, 'task')} done today` : `${many(d.changes, 'change')} today`);
+    if (data.prs) parts.push(el('br'), el('b', '', `${many(data.prs, 'PR')} to merge`));
     if (waits) parts.push(el('br'), el('b', '', `${waits} waiting for you`));
     t.sum.replaceChildren(...parts);
     things(t, boxed ? 0 : n);
     if (!boxed || !n) noRooms(t);
     else if (w > 560) rooms(t, w * 0.38, 14, w * 0.62 - 14, h - 28, true);
-    else rooms(t, 12, 28 + size + 26 + (waits ? 48 : 24), w - 24, h - size - (waits ? 114 : 90));
+    else rooms(t, 12, 28 + size + 26 + 24 + asks, w - 24, h - size - 90 - asks);
     t.classList.toggle('taps', Boolean(waits && data.screen.approve));
     t.onclick = waits && data.screen.approve ? () => openTask(data.needs[0]) : null;
   }
@@ -812,7 +823,7 @@
   const little = (a, cls = '') => el('span', `face little c${a.colour} ${cls}`, el('i'), el('i'));
   const onNow = (x) => now() - x.at < 90000;
   function saysOf(x) {
-    if (x.folder) { const [, doing, done] = kindOf(x.kind); return x.running ? `${doing} now` : `${done} ${ago(x.at).replace('just now', 'now')}`; }
+    if (x.folder) { const [, doing, done] = kindOf(x.kind); const m = minutes(now() - x.at); return x.running ? (m === 'just now' ? `${doing} now` : `${doing}, ${m}`) : `${done} ${ago(x.at).replace('just now', 'now')}`; }
     if (x.pass && now() - x.pass.at < PASS_SHOWN_MS) return x.pass.certain ? `${x.pass.from.name} passed it to ${x.pass.to.name}` : `${x.pass.to.name} is on it now`;
     if (x.together && onNow(x)) return x.agents.length === 2 ? 'both on it now' : `${x.agents.length} on it now`;
     return `${x.change ? 'changed' : 'read'} ${ago(x.at).replace('just now', 'now')}`;
@@ -923,7 +934,7 @@
   }
   // The height of the clock tile above the agents: in a few steps, so that they do not change size with every row
   function roomsHead(w, top) {
-    const beside = w > 560, around = beside ? 28 : 92 + (data.needs.length ? 114 : 90);
+    const beside = w > 560, around = beside ? 28 : 182 + waitRows() * 24;
     // Two rows of agents need the room more
     const most = beside && data.working.length > 2 ? Math.min(250, top * 0.36) : Math.max(170, top * (beside ? 0.36 : 0.42)), t = tiles.get('clock');
     const need = around + plan((t && t.places) || [], beside ? w * 0.62 - 14 : w - 24, most - around).h;
