@@ -20,6 +20,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # python3 -I leaves it out
 source = import_module("home-assistant-source")  # the config path, curl() and the times
 
 FIRST = datetime(2026, 10, 7, tzinfo=timezone.utc)  # the phone sent no health values before
