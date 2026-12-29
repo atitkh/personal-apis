@@ -44,6 +44,29 @@ function remember(agent, e) {
     if (folders.size > FOLDERS_MAX) folders.delete(folders.keys().next().value);
 }
 const trail = () => [...folders.values()];
+
+// How far an agent is with a list of steps it keeps for itself (OpenClaw's progress card): two numbers, never the words. It has a list for each
+// of its chats, told apart by a mark like the helpers'. A finished or cleared list is dropped, one that does not change for CARD_MS as well.
+const CARD_MS = 60 * 60 * 1000;
+const CARDS_MAX = 20;
+const STEPS_MAX = 50;
+const cards = new Map(); // agent -> Map(mark -> { done, total, at })
+function recordCard(agent, ev, at) {
+    const count = (n) => Number.isInteger(n) && n >= 0 && n <= STEPS_MAX;
+    if (!count(ev.done) || !count(ev.total) || ev.done > ev.total || typeof ev.by !== 'string' || !BY.test(ev.by)) return;
+    const own = cards.get(agent) || new Map();
+    if ((own.get(ev.by) || { at: 0 }).at > at) return; // an older one that came late
+    own.delete(ev.by);
+    if (ev.done < ev.total) own.set(ev.by, { done: ev.done, total: ev.total, at });
+    if (own.size > CARDS_MAX) own.delete(own.keys().next().value);
+    if (own.size) cards.set(agent, own); else cards.delete(agent);
+    if (cards.size > AGENTS_MAX) cards.delete(cards.keys().next().value);
+}
+// The list that changed last, or null
+function progress(agent, at = Date.now()) {
+    const last = [...(cards.get(agent) || new Map()).values()].filter((c) => at - c.at <= CARD_MS).sort((a, b) => b.at - a.at)[0];
+    return last ? { done: last.done, total: last.total } : null;
+}
 let changes = 0; // counts what was recorded, so that a live screen knows when to look again
 let newest = 0; // entries are numbered from the clock on: a screen that stays open over a restart still sees the numbers grow
 
@@ -105,6 +128,7 @@ function record(db, key, body, now = Date.now()) {
         if ((ev.state !== 'start' && ev.state !== 'end') || typeof ev.ago !== 'number' || !(ev.ago >= 0 && ev.ago <= KEEP_MS)) continue;
         const id = `${key.id} ${ev.id}`;
         const at = now - Math.round(ev.ago);
+        if (ev.kind === 'steps') { recordCard(key.agent, ev, at); continue; }
         const known = entries.get(id);
         if (known) {
             if (ev.state === 'end' && !known.end) known.end = Math.max(at, known.start);
@@ -154,6 +178,6 @@ function forScreen(db, screen, at = Date.now()) {
         .map((key) => ({ key, name: known.has(key) ? known.get(key).name : screens.plain(key), now: may(now(key, at)), recent: recent(key, at).map(may) }));
 }
 
-const reset = () => { work.clear(); folders.clear(); changes += 1; };
+const reset = () => { work.clear(); folders.clear(); cards.clear(); changes += 1; };
 
-module.exports = { record, recent, steps, trail, rev: () => changes, now, agents, forScreen, reset, KINDS, KEEP_MS, OPEN_MS, ENTRIES_MAX, AGENTS_MAX, EVENTS_MAX };
+module.exports = { record, recent, steps, progress, trail, rev: () => changes, now, agents, forScreen, reset, KINDS, KEEP_MS, OPEN_MS, ENTRIES_MAX, AGENTS_MAX, EVENTS_MAX };

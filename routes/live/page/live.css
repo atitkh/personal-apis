@@ -86,13 +86,9 @@ button:focus-visible { outline: 3px solid #15130e; outline-offset: 3px; }
 
 /* The path an agent walks (live.js, path) */
 .agent { --ink: #15130e; }
-.path { position: relative; flex: none; margin-top: 18px; } .agent:not(.low):not(.done) .acts:empty ~ .path { margin-top: auto; } .note ~ .path { margin-top: 18px !important; }
-.path svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
-.path path { fill: none; stroke: var(--ink); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; } .path path.quiet { stroke-dasharray: .1 10.5; } .path path.faint { opacity: .28; } .path path.tick { stroke-width: 3.5; }
-.path circle { fill: var(--c); stroke: var(--ink); stroke-width: 3.5; } .path circle.full { fill: var(--ink); }
-.path circle.new, .path path.tick.new { transform-box: fill-box; transform-origin: center; animation: dot .6s; } @keyframes dot { 0% { transform: scale(0); } 60% { transform: scale(1.5); } }
-.walker { position: absolute; width: 36px; height: 36px; gap: 5px; transition: top .7s cubic-bezier(.3, .8, .2, 1); } .walker i { width: 5px; height: 11px; } .walker.sleepy i { width: 9px; height: 3px; }
-.walker.ticked i { display: none; } .walker.ticked::after { content: ''; width: 14px; height: 7px; border: solid #fff; border-width: 0 0 3.5px 3.5px; transform: translateY(-2px) rotate(-45deg); }
+.path { position: relative; flex: none; margin-top: 18px; height: 14px; } .agent:not(.low):not(.done) .acts:empty ~ .path { margin-top: auto; } .note ~ .path { margin-top: 18px !important; }
+.path > i { position: absolute; top: 4px; height: 6px; border-radius: 6px; background: color-mix(in srgb, var(--ink) 40%, transparent); } .path > .base { left: 0; right: 0; top: 6px; height: 2px; background: color-mix(in srgb, var(--ink) 15%, transparent); } .path > .long { top: 2px; height: 10px; background: var(--ink); }
+.path.steps { display: flex; align-items: center; gap: 16px; } .segs { flex: 1; display: flex; gap: 5px; } .segs.many { gap: 2px; } .segs i { flex: 1; height: 6px; border-radius: 6px; background: color-mix(in srgb, var(--ink) 15%, transparent); } .segs .full { background: var(--ink); } .segs .cur { background: linear-gradient(90deg, var(--ink) 45%, color-mix(in srgb, var(--ink) 15%, transparent) 45%); } .path span { font-size: 15.5px; font-weight: 550; opacity: .75; white-space: nowrap; }
 .small .path { margin-top: auto; } .agent.small { container-type: size; } @container (max-height: 150px) { .path { display: none; } }
 
 /* A low tile: title, the last thing it did and the path; a wide one has its note beside that */
@@ -103,7 +99,7 @@ button:focus-visible { outline: 3px solid #15130e; outline-offset: 3px; }
 
 /* Gone quiet with a task still open */
 .agent.quiet { --ink: #d9cfc9; background: color-mix(in srgb, var(--c) 30%, #14110f); color: #f1f0ecbf; } .agent { transition-property: left, top, width, height, opacity, transform, background-color, color; }
-.quiet .act { border-color: #ffffff17; } .quiet .act u { background: #ffffff1f; } .quiet .act i { border-color: var(--ink); } .quiet .act.w i { background: var(--ink); } .quiet .face { background: var(--ink); } .quiet .face i { background: #14110f; } .quiet .path circle:not(.full) { fill: #2b201b; }
+.quiet .act { border-color: #ffffff17; } .quiet .act u { background: #ffffff1f; } .quiet .act i { border-color: var(--ink); } .quiet .act.w i { background: var(--ink); } .quiet .face { background: var(--ink); } .quiet .face i { background: #14110f; }
 
 /* Finished */
 .did { display: flex; align-items: center; gap: 16px; margin-top: 30px; flex: none; } .did .drawn { width: 78px; height: 78px; stroke-width: 9; } .did b { font-size: 66px; font-weight: 650; letter-spacing: -.05em; line-height: 1; }

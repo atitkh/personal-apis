@@ -238,8 +238,6 @@
     mugOn(t, a, quiet && !a.done);
     if (a.done) return finished(t, a, small || low);
     t.ended = 0;
-    t.path.face.classList.remove('ticked');
-    t.path.face.classList.toggle('sleepy', quiet);
     // The minutes are written in place: rebuilding the tile for them would move everything in it
     if (!t.help) t.help = { box: el('div', 'helpline'), text: el('span'), faces: new Map() };
     fill(t, JSON.stringify([a.name, title, where, Boolean(text), text]), () => [
@@ -358,81 +356,48 @@
     if (note) note.style.top = low ? `${t.acts.offsetTop}px` : '';
     // the line about the tool in use says the same as the list
     t.querySelector('.using').hidden = rows.length > 0;
-    if (newest && t.seen_id && newest.id > t.seen_id) { hubCall(t.mug, newest); react(t.path.face, newest.change); }
+    if (newest && t.seen_id && newest.id > t.seen_id) hubCall(t.mug, newest);
     if (newest) t.seen_id = Math.max(t.seen_id || 0, newest.id);
     path(t);
   }
   // A tool says too little to show more than a search
   const hubCall = (f, e) => { if (e.change) feel(f, 'changed'); else if (isSearch(e)) feel(f, 'searching'); else if (!e.tool) feel(f, 'reading'); };
-  // The walker looks around when it reads, and hops when it changed something
-  function react(face, change) {
-    if (change) { face.classList.remove('happy'); face.getBoundingClientRect(); face.classList.add('happy'); return; }
-    [['-4px', 0], ['4px', 220], ['-3px', 440], ['0px', 660]].forEach(([x, ms]) => setTimeout(() => face.querySelectorAll('i').forEach((i) => { i.style.translate = x; }), ms));
-  }
 
   // Once: a class left behind would play again whenever the tile around it is rebuilt
   stage.addEventListener('animationend', (e) => e.target.classList.remove('happy', 'new'));
 
   /* ---------- the path ---------- */
-  // The last ten minutes of an agent as a line it walks: time goes to the right, a dot is something it did (filled: a change), a tick a tool it
-  // used, dots without a line are quiet time. With a task the upper height is the task's project and the lower one is something else;
-  // without one another thing is another height. A tool never changes the height. It stands at the end, which is now.
-  const PATH_MS = 10 * 60000, SLOT = 18, PAUSE_MS = 2 * 60000, SVG = 'http://www.w3.org/2000/svg';
-  const svg = (tag, attrs) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
-  function walk() {
-    const lines = svg('svg', {});
-    const face = el('span', 'face walker', el('i'), el('i'));
-    return { box: el('div', 'path', lines, face), lines, face, newest: 0 };
-  }
+  // One thin bar at the bottom of a tile. With a list of steps: how many are done. Without: the last ten minutes, like the timeline below: thin when
+  // the agent worked or called the hub, thick for tests and builds, a faint line when it was quiet.
+  const PATH_MS = 10 * 60000, PAUSE_MS = 90000;
+  const walk = () => ({ box: el('div', 'path') });
   function path(t) {
     if (!data || !t.path || !t.path.box.isConnected) return;
-    const lane = data.lanes.find((l) => l.key === t.key);
-    const flat = t.classList.contains('low') || t.classList.contains('small');
-    const home = Boolean(lane && lane.home);
-    const width = t.w - 56, levels = flat || home ? 2 : 3, gap = flat ? 21 : home ? 38 : 19, R = 18, kind = `${levels}${home}`;
-    const end = width - R, x0 = 8, k = (end - x0) / PATH_MS, at = t.ended || now(), from = at - PATH_MS;
-    // What is close together in time is one dot; the slots stand still in time, so the dots glide instead of jumping
-    const slot = SLOT / k, dots = [];
-    // A dot keeps the height it got: worked out afresh, the whole line would jump whenever its oldest dot leaves
-    if (t.path.kind !== kind) { t.path.kind = kind; t.path.heights = new Map(); }
-    const heights = new Map();
-    let level = 0, thing = null;
-    for (const d of (lane ? lane.dots : [])) {
-      if (d.at < from || d.at > at) continue;
-      if (t.path.heights.has(d.id)) level = t.path.heights.get(d.id);
-      else if (d.tool) { /* stays where it is */ } else if (home) level = d.aside ? 1 : 0;
-      else if (thing !== null && d.thing !== thing) { const next = d.thing % levels; level = next === level ? (level + 1) % levels : next; } else if (thing === null) level = d.thing % levels;
-      if (!d.tool) thing = d.thing;
-      heights.set(d.id, level);
-      const n = Math.floor(d.at / slot), last = dots[dots.length - 1];
-      const change = d.change && !d.tool, tool = Boolean(d.tool);
-      if (last && last.n === n) { last.level = level; last.change = last.change || change; last.tool = last.tool && tool; last.id = d.id; } else dots.push({ n, at: d.at, level, change, tool, id: d.id });
+    const a = data.working.find((w) => w.key === t.key), steps = !t.ended && a && a.steps;
+    const parts = steps ? stepBar(t, steps) : recentBar(t);
+    if (!parts) return;
+    t.path.box.classList.toggle('steps', Boolean(steps));
+    t.path.box.replaceChildren(...parts);
+  }
+  // Nothing when it would look the same
+  const barAgain = (t, sig) => { const same = t.path.sig === sig; t.path.sig = sig; return !same; };
+  function stepBar(t, { done, total }) {
+    if (!barAgain(t, `${done}/${total}`)) return null;
+    return [el('div', `segs${total > 12 ? ' many' : ''}`, ...Array.from({ length: total }, (_, i) => el('i', i < done ? 'full' : i === done ? 'cur' : ''))), el('span', '', `Step ${done + 1} of ${total}`)];
+  }
+  function recentBar(t) {
+    const lane = data.lanes.find((l) => l.key === t.key) || {}, at = t.ended || now(), from = at - PATH_MS, w = t.w - 56;
+    const runs = [];
+    for (const [a, b, on] of [...(lane.work || []), ...(lane.dots || []).map((d) => [d.at, d.at])].sort((x, y) => x[0] - y[0])) {
+      const end = on ? at : Math.min(b, at), last = runs[runs.length - 1];
+      if (end < from || a > at) continue;
+      if (last && a - last[1] <= PAUSE_MS) last[1] = Math.max(last[1], end); else runs.push([a, end]);
     }
-    t.path.heights = heights;
-    const y = (l) => R + l * gap;
-    for (const d of dots) { d.x = Math.max(x0, Math.min(x0 + ((d.n + 0.5) * slot - from) * k, end - R - 9)); d.y = y(d.level); }
-    // The last one stands right before the face; one that would touch it gives way
-    while (dots.length > 1 && dots[dots.length - 1].x - dots[dots.length - 2].x < 15) { const [a, b] = dots.slice(-2); b.change = a.change || b.change; b.tool = a.tool && b.tool; dots.splice(-2, 1); }
-    // Drawn again only when something would look different: a second drawing would take a new dot's entrance away
-    const sig = JSON.stringify([width, levels, dots.map((d) => [Math.round(d.x * 2), d.level, d.change, d.tool])]);
-    const last = dots[dots.length - 1], seen = t.path.newest;
-    if (last) t.path.newest = Math.max(seen, last.id);
-    if (sig === t.path.sig) return;
-    t.path.sig = sig;
-    const parts = [];
-    const line = (d, quiet, faint) => parts.push(svg('path', { d, class: `${quiet ? 'quiet' : ''}${faint ? ' faint' : ''}` }));
-    const endY = last ? last.y : t.path.y || R;
-    if (!last) line(`M${x0} ${endY}H${end - R}`, true);
-    else {
-      if (dots[0].x > 34) line(`M${x0} ${dots[0].y}H${dots[0].x - 16}`, true, true);
-      for (let i = 1; i < dots.length; i++) { const [a, b] = [dots[i - 1], dots[i]], m = (a.x + b.x) / 2; line(a.y === b.y ? `M${a.x} ${a.y}H${b.x}` : `M${a.x} ${a.y}C${m} ${a.y} ${m} ${b.y} ${b.x} ${b.y}`, b.at - a.at > PAUSE_MS); }
-      line(`M${last.x} ${last.y}H${end}`, end - last.x > 48);
-    }
-    for (const d of dots) parts.push(d.tool ? svg('path', { d: `M${d.x} ${d.y - 8}V${d.y + 8}`, class: `tick${seen && d.id > seen ? ' new' : ''}` }) : svg('circle', { cx: d.x, cy: d.y, r: 7, class: `${d.change ? 'full' : ''}${seen && d.id > seen ? ' new' : ''}` }));
-    t.path.y = endY;
-    t.path.box.style.height = `${R * 2 + (levels - 1) * gap}px`;
-    t.path.lines.replaceChildren(...parts);
-    Object.assign(t.path.face.style, { left: `${end - R}px`, top: `${endY - R}px` });
+    const long = (lane.long || []).map(([a, b, on]) => [a, on ? at : Math.min(b, at)]).filter(([a, b]) => b >= from && a <= at);
+    const place = ([a, b]) => { const x = Math.max(0, Math.round((a - from) / PATH_MS * w)), wide = Math.max(5, Math.round((b - from) / PATH_MS * w) - x); return [Math.min(x, w - 5), wide]; };
+    const list = [...runs.map((r) => ['', ...place(r)]), ...long.map((r) => ['long', ...place(r)])];
+    if (!barAgain(t, JSON.stringify([w, list]))) return null;
+    return [el('i', 'base'), ...list.map(([cls, x, wide]) => { const e = el('i', cls); Object.assign(e.style, { left: `${x}px`, width: `${wide}px` }); return e; })];
   }
   setInterval(() => { for (const [id, t] of tiles) if (id.startsWith('a:') && !t.classList.contains('hid')) path(t); }, 5000);
 
@@ -452,7 +417,6 @@
     const sums = t.querySelector('.sums');
     if (short) write(sums, said); else facts.forEach(([n], i) => write(sums.children[i].firstChild, String(n)));
     heading(t, title, short ? 26 : 32, short ? 58 : 72);
-    t.path.face.classList.add('ticked');
     path(t);
     if (first) t.querySelectorAll('.did b, h1, .sums').forEach((e, i) => rise(e, 200 + i * 120));
   }

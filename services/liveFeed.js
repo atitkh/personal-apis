@@ -717,6 +717,7 @@ function build(db, screen, now = Date.now(), memo = {}) {
         working.push({ key, ...who(key), work: workOf(w, 0, now), since: row ? Date.parse(row.claimed_at) : Math.min(...w.steps.map((e) => e.at)), task: row ? taskShape(row, may) : null, head: null, tool: null, note: null, last: w.alive, picked: null, done: null, reads: 0, changes: 0, areas: 0, recent: [] });
     }
     working.sort((a, b) => a.since - b.since);
+    for (const w of working) w.steps = w.done ? null : signals.progress(w.key, now); // { done, total } of its own list of steps
     // Who did nothing in the hub for an hour, but worked, has a row as well
     for (const key of signals.agents(now)) {
         if (off.has(key)) continue;

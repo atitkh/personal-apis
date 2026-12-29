@@ -923,6 +923,22 @@ describe('own work', () => {
         step('long', 1, 'testing', at('tests')); step('short', 0.5, 'reading', at('src')); step('short', 0.4, 'reading', at('src'), 'end');
         expect(boxes()).toEqual([['Badger Den', [['tests', ['fern-bot']]]]]);
     });
+    test('a list of steps: two numbers of the one that changed last, gone when it is finished, cleared, old or not a number', () => {
+        const card = (min, done, total, by = 'aa11') => signals.record(conn(), { id: 1, agent: 'fern-bot' }, { machine: 'Denbox', events: [{ id: `c${min}`, state: 'end', ago: min * 60000, kind: 'steps', done, total, by }] }, NOW);
+        const steps = (now = NOW) => { const w = feed.build(conn(), all, now).working.find((x) => x.key === 'fern-bot'); return w && w.steps; };
+        step('w', 0.1, 'testing');
+        expect(steps()).toBeNull();
+        card(9, 2, 6); card(8, 0, 4, 'bb22');
+        expect(steps()).toEqual({ done: 0, total: 4 });
+        card(7, 4, 4, 'bb22');
+        expect(steps()).toEqual({ done: 2, total: 6 });
+        card(6, 7, 6); card(5, 'x', 6); card(4, 1, 6, 'No mark!'); card(10, 1, 6);
+        expect(steps()).toEqual({ done: 2, total: 6 });
+        expect(signals.progress('fern-bot', NOW + 52 * 60000)).toBeNull();
+        card(3, 0, 0);
+        expect(steps()).toBeNull();
+        expect(signals.recent('fern-bot', NOW)).toHaveLength(1);
+    });
     test('the timeline: when an agent worked by itself, its tests apart, also for one that made no call to the hub', () => {
         for (const [id, from, to, kind] of [['a', 40, 38, 'editing'], ['b', 37, 35, 'testing'], ['c', 20, 19, 'reading']]) { step(id, from, kind); step(id, to, kind, {}, 'end'); }
         step('d', 4, 'building');
