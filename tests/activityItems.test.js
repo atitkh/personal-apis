@@ -5,6 +5,7 @@ const db = require('../db');
 const projects = require('../services/projects');
 const papers = require('../services/papers');
 const { attach } = require('../services/activityItems');
+const digests = require('../services/digests');
 
 const conn = () => db.get();
 const item = (action, detail) => attach(conn(), [{ id: 1, at: 'x', actor: 'a', action, detail }])[0].item;
@@ -82,4 +83,29 @@ test('removing a part keeps the link to the record it belonged to', () => {
 
 test('a call about the flights of a trip names the trip', () => {
     expect(item('mcp_call', { tool: 'flights', action: 'list', ok: true, ref: { trip_id: trip } })).toMatchObject({ domain: 'trips', title: 'Fern valley' });
+});
+
+test('a call about one digest names it; looking through several does not', () => {
+    digests.put(conn(), 'daily', '2026-11-08', { body: 'A day with ferns.', source: 'generated', actor: 'fern-bot' });
+    const ref = { kind: 'daily', period: '2026-11-08' };
+    expect(item('mcp_call', { tool: 'digests', action: 'get', ok: true, ref })).toMatchObject({ domain: 'digests', id: 'daily/2026-11-08', title: 'Daily digest 2026-11-08' });
+    expect(item('mcp_call', { tool: 'digests', action: 'search', ok: true, ref })).toBeUndefined();
+    expect(item('mcp_call', { tool: 'digests', action: 'get', ok: true, ref: { kind: 'daily', period: '2026-11-09' } })).toBeUndefined();
+});
+
+test('a call to a connected tool names the project of its repo and the task of its pull request', () => {
+    const c = conn();
+    c.prepare("INSERT INTO connectors (name, title, prefix, url, auth_kind, mode, item_inputs, created_at, updated_at, updated_by) VALUES ('forge', 'Forge', 'forge', 'https://x.invalid', 'none', 'write', ?, 'x', 'x', 'seed')")
+        .run(JSON.stringify({ place: ['owner', 'repo'], numbers: [{ input: 'pull_number', label: 'PR' }, { input: 'run_id', label: 'Run' }] }));
+    c.prepare('UPDATE projects SET repos = ? WHERE id = ?').run(JSON.stringify([{ url: 'https://x.invalid/Sam/Ferns', host: 'gitea', owner: 'Sam', name: 'Ferns' }]), project.id);
+    c.prepare("INSERT INTO task_prs (task_id, repo, number, state, head, checked_at) VALUES (?, 'Sam/Ferns', 7, 'open', 'b', 'x')").run(task);
+    const row = (ref, connector = 'forge') => attach(c, [{ id: 1, at: 'x', actor: 'a', action: 'mcp_call', detail: { tool: 'forge_read', connector, ok: true, ref } }])[0];
+    expect(row({ place: 'sam/ferns', number: 7, input: 'pull_number' })).toMatchObject({ item: { domain: 'agent_tasks', id: String(task), title: 'PR #7, Quillfern Tools' }, about: { task } });
+    expect(row({ place: 'sam/ferns', number: 8, input: 'gone_input' }).item).toEqual({ domain: 'projects', id: project.slug, title: '#8, Quillfern Tools' });
+    expect(row({ place: 'sam/ferns', number: 7, input: 'run_id' }).item).toEqual({ domain: 'projects', id: project.slug, title: 'Run #7, Quillfern Tools' }); // not the pull request
+    expect(row({ place: 'sam/ferns' }).item).toEqual({ domain: 'projects', id: project.slug, title: 'Quillfern Tools' });
+    const far = row({ place: 'sam/moss', number: 7, input: 'pull_number' });
+    expect(far.about).toMatchObject({ title: 'PR #7, sam/moss', project: null, task: null });
+    expect(far.item).toBeUndefined();
+    expect(row(undefined).about).toBeUndefined();
 });

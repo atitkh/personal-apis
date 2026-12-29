@@ -24,7 +24,7 @@ let paperSlug;
 beforeAll(() => {
     key = apiKeys.create(db.get(), {
         name: 'writer',
-        scopes: 'projects:agent-write, papers:agent-write, preferences:agent-write, agent_tasks:agent-write, agent_tasks:read, projects:read, papers:read, preferences:read, overview:read, briefing:read, search:read',
+        scopes: 'projects:agent-write, papers:agent-write, preferences:agent-write, agent_tasks:agent-write, agent_tasks:read, digests:read, projects:read, papers:read, preferences:read, overview:read, briefing:read, search:read',
     }).key;
     domains.setEnabled(db.get(), 'projects', true);
     domains.setEnabled(db.get(), 'papers', true);
@@ -101,6 +101,15 @@ test('a read records which record it looked at (ids and slugs only), never the w
     expect(rows[1].ref).toEqual({ slug: projectSlug });
     expect(rows[0].ref).toBeUndefined();
     expect(JSON.stringify(rows)).not.toContain('Quillfern');
+});
+
+test('a digest is recorded by its kind and period, and by nothing that is not a period', async () => {
+    const refs = async (...calls) => {
+        for (const c of calls) await call(key, 'digests', c);
+        return db.get().prepare("SELECT detail FROM audit_log WHERE action = 'mcp_call' ORDER BY id DESC LIMIT ?").all(calls.length).map((r) => JSON.parse(r.detail).ref).reverse();
+    };
+    expect(await refs({ action: 'get', period: '2026-11-08' }, { action: 'get', kind: 'weekly', period: '2026-W45' }, { action: 'recent', kind: 'daily' }, { action: 'get', period: 'Quillfern' }))
+        .toEqual([{ kind: 'daily', period: '2026-11-08' }, { kind: 'weekly', period: '2026-W45' }, undefined, undefined]);
 });
 
 test('every agent write action has an audit name that some filter shows', () => {

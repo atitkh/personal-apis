@@ -6,6 +6,9 @@
 //   connector_tools  what the upstream lists. Nothing is exposed until the owner approves it (access read or write); a tool whose
 //                    name, description, input schema or hints later change is switched off until approved again; a tool the
 //                    upstream stops listing is switched off.
+//   item_inputs      which inputs name the item a call is about: { place: [inputs, joined with /], numbers: [{ input, label }] }, for example
+//                    owner and repo, and pull_number as "PR". Only these values go into the activity log, when they look like a plain
+//                    name or a number. An input that a tool does not have, or that was renamed, only means that the call names no item.
 // SECRET: the credential is one encrypted hub_settings row per connector (secretRow). It is write-only: no list, get, error,
 //   audit row or log carries it.
 const crypto = require('crypto');
@@ -75,6 +78,34 @@ function cleanSecret(v) {
     return s;
 }
 
+const INPUT_NAME = /^[A-Za-z_][A-Za-z0-9_-]{0,39}$/;
+const INPUT_LABEL = /^[A-Za-z][A-Za-z0-9 -]{0,19}$/;
+function cleanItemInputs(v) {
+    if (v == null) return null;
+    if (typeof v !== 'object' || Array.isArray(v)) throw bad('bad_item_inputs', 'item_inputs must hold place and numbers.');
+    const place = v.place === undefined ? [] : v.place;
+    const numbers = v.numbers === undefined ? [] : v.numbers;
+    if (!Array.isArray(place) || place.length > 3 || !place.every((n) => typeof n === 'string' && INPUT_NAME.test(n))) throw bad('bad_item_inputs', 'place is up to 3 input names, like owner and repo.');
+    if (!Array.isArray(numbers) || numbers.length > 4 || !numbers.every((n) => n && typeof n.input === 'string' && INPUT_NAME.test(n.input) && typeof n.label === 'string' && INPUT_LABEL.test(n.label))) throw bad('bad_item_inputs', 'numbers is up to 4 inputs, each with a short word to show, like pull_number and PR.');
+    const all = [...place, ...numbers.map((n) => n.input)];
+    if (new Set(all).size !== all.length) throw bad('bad_item_inputs', 'An input can be used once.');
+    if (!all.length) return null;
+    if (!place.length) throw bad('bad_item_inputs', 'A number needs the place it counts in, like owner and repo.');
+    return JSON.stringify({ place, numbers: numbers.map(({ input, label }) => ({ input, label })) });
+}
+const inputsOf = (r) => { try { return r.item_inputs ? JSON.parse(r.item_inputs) : null; } catch (e) { return null; } };
+
+// The item of one call for the activity log: { place, number?, input? }, or null. Every part of the place has to be there.
+const PLACE_PART = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+function itemOf(inputs, args) {
+    if (!inputs || !args || typeof args !== 'object') return null;
+    const own = (k) => (Object.prototype.hasOwnProperty.call(args, k) ? args[k] : undefined);
+    const parts = inputs.place.map(own);
+    if (!parts.length || !parts.every((p) => typeof p === 'string' && PLACE_PART.test(p))) return null;
+    const n = inputs.numbers.find(({ input }) => Number.isSafeInteger(own(input)) && own(input) > 0);
+    return { place: parts.join('/'), ...(n ? { number: own(n.input), input: n.input } : {}) };
+}
+
 /* ---------- reading ---------- */
 
 const row = (db, id) => {
@@ -87,7 +118,7 @@ const hasSecret = (db, id) => !!secrets.read(db, rowName(id));
 function shape(db, r) {
     const n = (sql) => db.prepare(sql).get(r.id).n;
     return {
-        id: r.id, name: r.name, title: r.title, prefix: r.prefix, url: r.url, auth_kind: r.auth_kind, auth_header: r.auth_header, mode: r.mode, personal: r.personal === 1,
+        id: r.id, name: r.name, title: r.title, prefix: r.prefix, url: r.url, auth_kind: r.auth_kind, auth_header: r.auth_header, mode: r.mode, personal: r.personal === 1, item_inputs: inputsOf(r),
         scope: `mcp-${r.name}`, has_secret: hasSecret(db, r.id),
         last_status: r.last_status, last_error: r.last_error, last_checked_at: r.last_checked_at, last_call_at: r.last_call_at,
         tools: n('SELECT COUNT(*) AS n FROM connector_tools WHERE connector_id = ? AND gone_at IS NULL'),
@@ -111,7 +142,16 @@ function toolShape(t) {
         exposed: !!(t.enabled && t.approved_hash && t.approved_hash === t.def_hash && !t.gone_at),
     };
 }
-const tools = (db, id) => { row(db, id); return db.prepare('SELECT * FROM connector_tools WHERE connector_id = ? ORDER BY name').all(toId(id)).map(toolShape); };
+// lost_inputs: the inputs that named the item in the approved definition and are gone from the changed one, so that approving it is not a surprise
+function lostInputs(t, inputs) {
+    if (!t.changed || !t.approved_def || !inputs) return [];
+    const has = (schema, k) => Boolean(schema && schema.properties && Object.prototype.hasOwnProperty.call(schema.properties, k));
+    return [...inputs.place, ...inputs.numbers.map((n) => n.input)].filter((k) => has(t.approved_def.input_schema, k) && !has(t.input_schema, k));
+}
+const tools = (db, id) => {
+    const inputs = inputsOf(row(db, id));
+    return db.prepare('SELECT * FROM connector_tools WHERE connector_id = ? ORDER BY name').all(toId(id)).map(toolShape).map((t) => ({ ...t, lost_inputs: lostInputs(t, inputs) }));
+};
 
 // What /hub/mcp may offer: the exposed tools of every connector that is not off, with the connector's mode and prefix.
 function exposedTools(db) {
@@ -144,7 +184,7 @@ function add(db, input, actor) {
     })();
 }
 
-// Any of title, url, auth_kind, auth_header, prefix, secret (a new credential; blank keeps the old one). The name never changes: scopes use it.
+// Any of title, url, auth_kind, auth_header, prefix, personal, item_inputs, secret (a new credential; blank keeps the old one). The name never changes: scopes use it.
 function edit(db, id, input, actor) {
     const given = input || {};
     return db.transaction(() => {
@@ -155,6 +195,7 @@ function edit(db, id, input, actor) {
             auth_kind: given.auth_kind !== undefined ? oneOf(bad, given.auth_kind, 'auth_kind', AUTH) : r.auth_kind,
             prefix: given.prefix !== undefined ? cleanPrefix(given.prefix, r.name) : r.prefix,
             personal: r.personal,
+            item_inputs: given.item_inputs !== undefined ? cleanItemInputs(given.item_inputs) : r.item_inputs,
         };
         if (given.personal !== undefined) {
             if (typeof given.personal !== 'boolean') throw bad('bad_request', 'personal must be true or false.');
@@ -167,8 +208,8 @@ function edit(db, id, input, actor) {
         if (next.auth_kind === 'none') secrets.clear(db, rowName(r.id));
         else if (secret) secrets.write(db, rowName(r.id), secret);
         else if (next.auth_kind !== r.auth_kind && !hasSecret(db, r.id)) throw bad('secret_required', 'Give the credential for this kind of sign-in.');
-        db.prepare('UPDATE connectors SET title = ?, url = ?, auth_kind = ?, auth_header = ?, prefix = ?, personal = ?, updated_at = ?, updated_by = ? WHERE id = ?')
-            .run(next.title, next.url, next.auth_kind, next.auth_header, next.prefix, next.personal, stamp(), who(actor), r.id);
+        db.prepare('UPDATE connectors SET title = ?, url = ?, auth_kind = ?, auth_header = ?, prefix = ?, personal = ?, item_inputs = ?, updated_at = ?, updated_by = ? WHERE id = ?')
+            .run(next.title, next.url, next.auth_kind, next.auth_header, next.prefix, next.personal, next.item_inputs, stamp(), who(actor), r.id);
         upstream.resetBreaker(r.id);
         return get(db, r.id);
     })();
@@ -302,5 +343,5 @@ function disableTool(db, toolId) {
 
 module.exports = {
     ConnectorError, MODES, AUTH, NAME_RE, EXPOSED,
-    add, edit, setMode, remove, list, get, tools, exposedTools, discover, test, noteCall, credentialFor, approveTool, approveNew, disableTool, hashOf, rowName,
+    add, edit, setMode, remove, list, get, tools, exposedTools, discover, test, noteCall, credentialFor, approveTool, approveNew, disableTool, hashOf, rowName, itemOf,
 };

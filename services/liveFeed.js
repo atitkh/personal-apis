@@ -6,6 +6,10 @@
 //          so an agent on a task can be silent here for a while). The task is the one it claimed; without one the card goes by what it touches.
 // QUIET    an agent with a claimed task and no sign for WORKING_MS (the page shows it asleep); it leaves after QUIET_MS.
 // THINGS   what the agents touched in the last hour, one row each, with who is on it. A thing goes by an opaque id, never by its record.
+// TOOLS    a call that names no record (a search, a list, a connected tool) is a tool in use, not work on something: it is said, but it is no thing,
+//          no block of the day and no height on the path. What it was for is not known, so it is never guessed.
+//          A connected tool whose call named its item (services/connectors.js, item_inputs) is work on that item.
+// ASIDE    something of another project than the claimed task's, since it was claimed. Only for what has a project (projects, tasks, papers).
 // PASSED   one agent goes on with what another just changed (`certain`: with the hub's handoff, on the task itself).
 // NEEDS    tasks that wait for the admin (proposed, blocked). `fresh` for the first FRESH_MS: only those take over the screen.
 // PRIVACY  decided here, before anything is sent. A screen without `personal` gets no name and no domain of a personal record, one without
@@ -14,7 +18,7 @@
 const crypto = require('crypto');
 const { attach } = require('./activityItems');
 const screens = require('./liveScreens');
-const { headline, toolNow, doing, REC, ANY_TOOL } = require('./liveHeadline');
+const { headline, toolNow, doing, REC, THING, ANY_TOOL } = require('./liveHeadline');
 const { hubTz, todayIn, startOfDay } = require('./lib/tz');
 
 const WINDOW_MS = 60 * 60 * 1000;
@@ -33,6 +37,7 @@ const NOTE_MAX = 170;
 
 // Everything that is not here is work: projects, papers, machines, tasks, portfolio, connectors and the hub itself.
 const PERSONAL = new Set(['deadlines', 'trips', 'flights', 'places', 'lifelog', 'preferences', 'wardrobe', 'vehicles', 'entities', 'notes', 'digests']);
+const NO_THING = new Set(['hub', 'screens', 'links']);
 const NOUN = { projects: 'project', papers: 'paper', machines: 'machine', agent_tasks: 'task', portfolio: 'portfolio entry', deadlines: 'deadline', trips: 'trip', flights: 'flight', places: 'place', lifelog: 'lifelog', preferences: 'preference', wardrobe: 'wardrobe', vehicles: 'vehicle', entities: 'person or thing', notes: 'note', digests: 'digest', screens: 'screen', links: 'link', hub: 'hub', connector: 'connected tool' };
 const PLURAL = { projects: 'projects', papers: 'papers', machines: 'machines', agent_tasks: 'tasks', portfolio: 'the portfolio', deadlines: 'deadlines', trips: 'trips', flights: 'flights', places: 'places', lifelog: 'the lifelog', preferences: 'preferences', wardrobe: 'the wardrobe', vehicles: 'vehicles', entities: 'people and things', notes: 'notes', digests: 'digests', screens: 'the screens', links: 'links', hub: 'the hub' };
 const DOMAIN_OF_TOOL = { paper_files: 'papers', hub_search: 'hub', hub_overview: 'hub', hub_briefing: 'hub' };
@@ -70,7 +75,7 @@ const toolWords = (tool, prefix) => clip(String(tool || '').replace(new RegExp(`
 // The same thing gets the same id until the hub restarts, and the id says nothing about which record it is
 const SALT = crypto.randomBytes(16);
 const opaque = (s) => crypto.createHmac('sha256', SALT).update(s).digest('hex').slice(0, 10);
-const THING = Symbol('thing');
+const ABOUT = Symbol('about'); // the project { id, title } of what a connected tool was used on, or {}
 const upper = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 // Rows -> events, oldest first, with everything the screen may not show already gone.
@@ -85,26 +90,49 @@ function eventsOf(db, rows, may) {
         if (/^(login|logout|key_|oauth_|backup_|webhook_|setting|domain_|connector_|live_|search_)/.test(e.action)) continue;
         const change = !call || isWrite(d, db);
         if (call && change && !d.connector) continue; // its own row says which record it was
-        const item = e.item || (e.action === 'link_created' ? e.from : null);
+        const about = (d.connector && may.titles && e.about) || null; // without its name it is a tool in use
+        const item = d.connector ? null : e.item || (e.action === 'link_created' ? e.from : null);
         const domain = call && d.connector ? 'connector' : item ? domainOfItem(item) : call ? DOMAIN_OF_TOOL[d.tool] || d.tool : (DOMAIN_OF_ACTION.find(([re]) => re.test(e.action)) || [])[1] || 'hub';
         const connector = domain === 'connector' ? connectors.get(d.connector) : null;
         const hidden = (PERSONAL.has(domain) || (domain === 'connector' && !(connector && connector.personal === 0))) && !may.personal; // one that is gone: unknown, so personal
         const base = { id: e.id, at: Date.parse(e.at), key: admin ? 'admin' : e.actor, change };
-        if (hidden) { out.push({ ...base, area: 'personal', verb: change ? 'Changed' : 'Read', what: 'something personal', [THING]: 'personal' }); continue; }
-        const title = item && may.titles ? clip(item.title, 90) : null;
+        const tool = !item && !about && (!change || domain === 'connector' || NO_THING.has(domain));
+        if (hidden) { out.push({ ...base, area: 'personal', verb: change ? 'Changed' : 'Read', what: 'something personal', tool, [THING]: 'personal' }); continue; }
+        const title = (item || about) && may.titles ? clip((item || about).title, 90) : null;
         let verb = change ? (VERBS.find(([re]) => re.test(e.action)) || [null, 'Changed'])[1] : 'Read';
         let what = item ? `the ${NOUN[domain] || 'record'}` : null;
-        if (domain === 'connector') { verb = 'Used'; what = !may.titles ? ANY_TOOL : clip((connector && connector.title && connector.title !== connector.name && connector.title) || screens.plain(d.connector), 30); } else if (domain === 'hub') { verb = /search/.test(d.tool || '') ? 'Searched' : change ? 'Changed' : 'Looked at'; what = 'the hub'; } else if (!item) { if (change) what = `a ${NOUN[domain] || 'record'}`; else { verb = 'Looked through'; what = PLURAL[domain] || 'the hub'; } } else if (!title) what = `a ${NOUN[domain] || 'record'}`;
+        if (domain === 'connector') { if (!title) verb = 'Used'; what = !may.titles ? ANY_TOOL : clip((connector && connector.title && connector.title !== connector.name && connector.title) || screens.plain(d.connector), 30); } else if (domain === 'hub') { verb = /search/.test(d.tool || '') ? 'Searched' : change ? 'Changed' : 'Looked at'; what = 'the hub'; } else if (!item) { if (change) what = `a ${NOUN[domain] || 'record'}`; else { verb = 'Looked through'; what = PLURAL[domain] || 'the hub'; } } else if (!title) what = `a ${NOUN[domain] || 'record'}`;
         if (domain === 'screens' && change) what = 'something on the screens';
         const written = change && !d.connector ? writtenIn(db, e) : null;
         if (written && LOG_VERB[written.type]) verb = LOG_VERB[written.type];
-        out.push({ ...base, area: domain, verb, what, title, text: written && may.notes ? clip(written.text, NOTE_MAX) : null, how: connector && may.titles ? toolWords(d.tool, connector.prefix) : null, doing: connector && may.titles ? doing(toolWords(d.tool, connector.prefix) || 'tool') : null, [REC]: item ? `${item.domain}:${item.id}` : null, [THING]: item ? `${item.domain}:${item.id}` : `${domain}:${domain === 'connector' ? d.connector : ''}` });
+        out.push({ ...base, area: domain, tool, verb, what, title, text: written && may.notes ? clip(written.text, NOTE_MAX) : null, how: connector && may.titles ? toolWords(d.tool, connector.prefix) : null, via: title && about ? what : null, doing: connector && may.titles && !about ? doing(toolWords(d.tool, connector.prefix) || 'tool') : null, [REC]: item ? `${item.domain}:${item.id}` : null, [ABOUT]: about ? about.project || {} : null, [THING]: item ? `${item.domain}:${item.id}` : about ? (about.project && !about.number ? `projects:${about.project.slug}` : `about:${about.key}`) : `${domain}:${domain === 'connector' ? d.connector : ''}` });
     }
     return out.sort((a, b) => a.at - b.at || a.id - b.id);
 }
 
+// Marks what an agent did for another project than its task's. job: { project, from }
+function markAside(db, events, job) {
+    const other = new Map();
+    const of = (rec) => {
+        const [domain, id] = rec.split(':');
+        if (domain === 'projects' || domain === 'papers') { // these go by slug
+            const row = db.prepare(`SELECT id FROM ${domain} WHERE slug = ? COLLATE NOCASE`).get(id);
+            if (!row) return false;
+            return domain === 'projects' ? row.id !== job.project : !db.prepare('SELECT 1 FROM paper_projects WHERE paper_id = ? AND project_id = ?').get(row.id, job.project);
+        }
+        if (domain === 'agent_tasks') { const t = db.prepare('SELECT project_id FROM agent_tasks WHERE id = ?').get(id); return Boolean(t && t.project_id) && t.project_id !== job.project; }
+        return false; // it has no project of its own: not known, so not said
+    };
+    for (const e of events) {
+        if (e.at >= job.from && e[ABOUT] && e[ABOUT].id && e[ABOUT].id !== job.project) e.aside = true;
+        if (!e[REC] || e.at < job.from) continue;
+        if (!other.has(e[REC])) other.set(e[REC], of(e[REC]));
+        if (other.get(e[REC])) e.aside = true;
+    }
+}
+
 const taskShape = (r, may) => ({ id: r.id, title: may.titles ? clip(r.title, 110) : null, project: may.titles ? r.project : null });
-const TASKS = 'SELECT t.id, t.title, t.status, t.claimed_by, t.claimed_at, t.created_by, t.created_at, t.updated_at, p.title AS project FROM agent_tasks t LEFT JOIN projects p ON p.id = t.project_id';
+const TASKS = 'SELECT t.id, t.title, t.status, t.claimed_by, t.claimed_at, t.created_by, t.created_at, t.updated_at, t.project_id, p.title AS project FROM agent_tasks t LEFT JOIN projects p ON p.id = t.project_id';
 
 // Bars of the timeline: work with no pause longer than WORKING_MS. Named after the task of that time, else after what was touched most.
 function barsOf(db, events, key, may, now) {
@@ -126,18 +154,17 @@ function barsOf(db, events, key, may, now) {
 }
 
 // What was touched, the newest first and what several agents are on now before the rest. The admin's own changes are left out: he knows.
-const NO_THING = new Set(['hub', 'screens', 'links']);
 function thingsOf(db, hour, who, now, before) {
     const known = new Set(before.map((e) => `${e.key} ${e[THING]}`)); // on it earlier today: coming back is not picking it up
     const things = new Map();
     for (const e of hour) {
-        if (e.key === 'admin' || NO_THING.has(e.area)) continue;
+        if (e.key === 'admin' || e.tool || NO_THING.has(e.area)) continue;
         const t = things.get(e[THING]) || { thing: e[THING], agents: new Map() };
         const a = t.agents.get(e.key) || { first: e.at, changed: null };
         a.last = e.at;
         if (e.change) a.changed = e.at;
         t.agents.set(e.key, a);
-        Object.assign(t, { area: e.area, record: Boolean(e[REC]), name: e.title || (e.area === 'personal' ? 'Something personal' : upper(e.what)), at: e.at, verb: e.verb, change: e.change });
+        Object.assign(t, { area: e.area, record: Boolean(e[REC] || e[ABOUT]), name: e.title || (e.area === 'personal' ? 'Something personal' : upper(e.what)), at: e.at, verb: e.verb, change: e.change });
         things.set(e[THING], t);
     }
     return [...things.values()].map((t) => {
@@ -171,8 +198,9 @@ function blocksOf(db, inDay, who, may, since) {
     const blocks = new Map();
     const project = db.prepare('SELECT p.title FROM agent_tasks t JOIN projects p ON p.id = t.project_id WHERE t.id = ?');
     for (const e of inDay) {
-        if (!e.change || e.key === 'admin' || NO_THING.has(e.area)) continue;
-        const ofTask = e.area === 'agent_tasks' && /^\w+:\d+$/.test(e[THING] || '') ? project.get(Number(e[THING].split(':')[1])) : null;
+        if (!e.change || e.key === 'admin' || e.tool || NO_THING.has(e.area)) continue;
+        if (e[ABOUT] && !e[ABOUT].id) continue; // work somewhere the hub has no project for
+        const ofTask = e[ABOUT] || (e.area === 'agent_tasks' && /^\w+:\d+$/.test(e[THING] || '') ? project.get(Number(e[THING].split(':')[1])) : null);
         let name;
         if (e.area === 'personal') name = 'Something personal';
         else if (!may.titles) name = upper(ofTask ? PLURAL.projects : PLURAL[e.area] || e.what);
@@ -215,7 +243,7 @@ function build(db, screen, now = Date.now()) {
     const lanes = [...new Set(hour.map((e) => e.key))].map((key) => {
         const own = hour.filter((e) => e.key === key);
         const seen = new Map(); // the things of this lane, numbered as they came
-        return { key, ...who(key), last: own[own.length - 1].at, bars: barsOf(db, own, key, may, now), dots: own.map((e) => { if (!seen.has(e[THING])) seen.set(e[THING], seen.size); return { id: e.id, at: e.at, change: e.change, thing: seen.get(e[THING]) }; }) };
+        return { key, ...who(key), last: own[own.length - 1].at, bars: barsOf(db, own, key, may, now), dots: own.map((e) => { if (e.tool) return { id: e.id, at: e.at, change: e.change, tool: true }; if (!seen.has(e[THING])) seen.set(e[THING], seen.size); return { id: e.id, at: e.at, change: e.change, thing: seen.get(e[THING]) }; }) };
     }).sort((a, b) => (a.key === 'admin') - (b.key === 'admin') || a.colour - b.colour || (a.key < b.key ? -1 : 1)); // fixed places: nothing jumps when somebody does something
 
     const things = thingsOf(db, hour, who, now, today.filter((e) => e.at < now - WINDOW_MS));
@@ -227,7 +255,7 @@ function build(db, screen, now = Date.now()) {
         const from = bar.from;
         const own = hour.filter((e) => e.key === l.key && e.at >= from);
         // Without a task: what it finished just now, or else what it has been touching since
-        const done = !row && db.prepare(`SELECT l.at, l.task_id, t.title, p.title AS project FROM agent_task_log l JOIN agent_tasks t ON t.id = l.task_id LEFT JOIN projects p ON p.id = t.project_id WHERE l.actor = ? AND l.status = 'done' AND l.at >= ? ORDER BY l.id DESC LIMIT 1`).get(l.key, new Date(from - 3000).toISOString());
+        const done = !row && db.prepare(`SELECT l.at, l.task_id, t.title, t.project_id, p.title AS project FROM agent_task_log l JOIN agent_tasks t ON t.id = l.task_id LEFT JOIN projects p ON p.id = t.project_id WHERE l.actor = ? AND l.status = 'done' AND l.at >= ? ORDER BY l.id DESC LIMIT 1`).get(l.key, new Date(from - 3000).toISOString());
         const since = done && own.filter((e) => e.at > Date.parse(done.at) + MOVED_ON_MS);
         const finished = Boolean(done) && !since.length;
         if (finished && now - l.last > DONE_MS) { bar.on = false; return []; }
@@ -236,6 +264,15 @@ function build(db, screen, now = Date.now()) {
         const note = row && may.notes && db.prepare('SELECT at, text FROM agent_task_log WHERE task_id = ? AND actor = ? AND text IS NOT NULL ORDER BY id DESC LIMIT 1').get(row.id, l.key);
         // What a finished task came to, from when it was first claimed
         const began = finished ? db.prepare("SELECT MIN(at) AS at FROM agent_task_log WHERE task_id = ? AND actor = ? AND status = 'claimed'").get(done.task_id, l.key).at : null;
+        // With a task that has a project the path tells that project from everything else (`home`)
+        const job = row ? { project: row.project_id, from: Date.parse(row.claimed_at) } : finished ? { project: done.project_id, from: began ? Date.parse(began) : from } : null;
+        if (job && job.project) {
+            const mine = hour.filter((e) => e.key === l.key); // also what came before a pause
+            markAside(db, mine, job);
+            const aside = new Set(mine.filter((e) => e.aside).map((e) => e.id));
+            l.home = true;
+            l.dots = l.dots.map((d) => (aside.has(d.id) ? { ...d, aside: true } : d));
+        }
         // All of it, pauses too; one that began before what was read here has no counts
         const during = !began ? own : Date.parse(began) >= Math.min(start, now - WINDOW_MS) ? today.filter((e) => e.key === l.key && e.at >= Date.parse(began)) : null;
         const from_ = things.find((t) => t.pass && t.pass.to.key === l.key);
@@ -295,6 +332,8 @@ function detail(db, screen, key, now = Date.now()) {
     if (!lane) return null;
     const may = { titles: screen.titles, personal: screen.personal, notes: screen.notes && screen.titles };
     const own = eventsOf(db, read(db, now - WINDOW_MS), may).filter((e) => e.key === key);
+    const aside = new Set(lane.dots.filter((d) => d.aside).map((d) => d.id));
+    for (const e of own) if (aside.has(e.id)) e.aside = true;
     const working = data.working.find((w) => w.key === key);
     const task = working && working.task;
     const row = task && db.prepare('SELECT brief FROM agent_tasks WHERE id = ?').get(task.id);

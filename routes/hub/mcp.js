@@ -6,6 +6,7 @@ const rateLimit = require('express-rate-limit');
 const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
 const db = require('../../db');
 const audit = require('../../services/audit');
+const { itemOf } = require('../../services/connectors');
 const relay = require('../../services/mcp/relay');
 const registry = require('../../services/mcp/registry');
 const { requireMcpKey } = require('../../middleware/apiKey');
@@ -24,20 +25,22 @@ router.use(requireMcpKey());
 const toolWord = (v) => (typeof v === 'string' && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(v) ? v : null);
 const word = (v) => (typeof v === 'string' && /^[a-z][a-z0-9_]{0,39}$/.test(v) ? v : null);
 
-// Which record a call looked at: numeric ids and slugs only (never search words, text or paths), so the Activity page can say
+// Which record a call looked at: numeric ids, slugs and the period of a digest only (never search words, text or paths), so the Activity page can say
 // "wardrobe.view #5" without storing what was asked or written.
 const REF_NUMBERS = ['id', 'item_id', 'outfit_id', 'trip_id', 'task_id'];
 const REF_WORDS = ['slug', 'paper'];
-function refOf(args) {
+function refOf(args, tool) {
     if (!args || typeof args !== 'object') return null;
     const ref = {};
     for (const k of REF_NUMBERS) if (Number.isSafeInteger(args[k]) && args[k] > 0) ref[k] = args[k];
     for (const k of REF_WORDS) if (typeof args[k] === 'string' && /^[a-z0-9][a-z0-9-]{0,59}$/.test(args[k])) ref[k] = args[k];
+    // A digest goes by its kind (daily when not said) and period
+    if (tool === 'digests' && typeof args.period === 'string' && /^\d{4}-(\d{2}-\d{2}|W\d{2})$/.test(args.period) && [undefined, null, 'daily', 'weekly'].includes(args.kind)) Object.assign(ref, { kind: args.kind || 'daily', period: args.period });
     return Object.keys(ref).length ? ref : null;
 }
 
 // The tools/call messages in a request body (one message, or a batch).
-// relayPairs: [{prefix, name}] from relay.connectorPairs, longest prefix first.
+// relayPairs: [{prefix, name, inputs}] from relay.connectorPairs, longest prefix first.
 function toolCalls(body, relayPairs = []) {
     const messages = Array.isArray(body) ? body : [body];
     return messages
@@ -46,12 +49,12 @@ function toolCalls(body, relayPairs = []) {
             const name = m.params && m.params.name;
             const pair = typeof name === 'string' ? relayPairs.find((p) => name.startsWith(p.prefix)) : null;
             const relayed = !!pair;
-            // A relayed call is logged by tool name, connector name and outcome only: no action word, no record ids.
+            // A relayed call is logged by tool name, connector name, outcome, and the item named by the inputs the owner chose for that connector.
             return {
                 id: String(m.id),
                 tool: toolWord(name),
                 action: relayed ? null : word(m.params && m.params.arguments && m.params.arguments.action),
-                ref: relayed ? null : refOf(m.params && m.params.arguments),
+                ref: relayed ? itemOf(pair.inputs, m.params && m.params.arguments) : refOf(m.params && m.params.arguments, name),
                 connector: relayed && connectorName(pair.name) ? pair.name : null,
             };
         });

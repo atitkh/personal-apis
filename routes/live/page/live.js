@@ -135,12 +135,13 @@
   /* ---------- the signs of life on a tile ---------- */
   const ACT_H = 46, SLEEPY_MS = 3 * 60000, QUIET_AFTER_MS = 10 * 60000, TIGHTEST = 4;
   // "Gitea: reading pull request", "Read the project Personal API"
-  const did = (e) => { const s = el('span', ''); if (e.doing) s.append(`${e.what}: `, el('b', '', e.doing.charAt(0).toLowerCase() + e.doing.slice(1))); else { s.append(`${e.verb} ${e.what}`); if (e.title) s.append(' ', el('b', '', e.title)); } return s; };
+  const did = (e) => { const s = el('span', ''); if (e.doing) s.append(`${e.what}: ${e.doing.charAt(0).toLowerCase()}${e.doing.slice(1)}`); else { s.append(`${e.verb} ${e.what}`); if (e.title) s.append(' ', el('b', '', e.title)); } if (e.via) s.replaceChildren(`${e.verb} `, el('b', '', e.title), ` in ${e.via}`); return s; };
   // Changes only when the words do
   const write = (e, text) => { if (e && e.textContent !== text) e.textContent = text; };
-  // In a low tile only what was done and to what: "Changed Day Tracker"
+  // On a tile only what was done and to what: "Changed Day Tracker"
   const did2 = (e) => (e.doing || !e.title ? did(e) : el('span', '', `${e.verb.replace(/ (in|on)$/, '')} `, el('b', '', e.title)));
-  const actRow = (e, short) => el('div', `act${e.change ? ' w' : ''}`, el('i'), short ? did2(e) : did(e), el('em', ''));
+  // A tool in use is lighter, with a bar for its dot; what belongs to another project than the task says so
+  const actRow = (e, short) => el('div', `act${e.tool ? ' tool' : e.change ? ' w' : ''}`, ...[el('i'), short ? did2(e) : did(e), e.aside ? el('u', '', 'not the task') : short && e.via && el('small', '', e.via), el('em', '')].filter(Boolean));
   function alive(t, a, small) {
     path(t); // it has its height from here on
     // As many of the last actions as fit between the heading and the note: three, more in a very tall tile
@@ -159,9 +160,9 @@
     const newest = a.recent[0];
     const have = new Map([...t.acts.children].map((r) => [Number(r.dataset.id), r]));
     const rows = a.recent.slice(0, fits).map((e) => {
-      const said = JSON.stringify([e.verb, e.what, e.title, e.doing, e.change, low]);
+      const said = JSON.stringify([e.verb, e.what, e.title, e.doing, e.change, e.tool, e.aside, e.via, low]);
       let r = have.get(e.id);
-      if (!r || r.dataset.said !== said) { r = actRow(e, low); r.dataset.id = e.id; r.dataset.said = said; if (t.seen_id && e.id > t.seen_id) { r.classList.add('in'); r.addEventListener('animationend', () => r.classList.remove('in'), { once: true }); } }
+      if (!r || r.dataset.said !== said) { r = actRow(e, true); r.dataset.id = e.id; r.dataset.said = said; if (t.seen_id && e.id > t.seen_id) { r.classList.add('in'); r.addEventListener('animationend', () => r.classList.remove('in'), { once: true }); } }
       const ago_ = minutes(now() - e.at).replace('just now', 'now');
       const em = r.querySelector('em'); if (em.textContent !== ago_) em.textContent = ago_;
       return r;
@@ -188,8 +189,9 @@
   stage.addEventListener('animationend', (e) => e.target.classList.remove('happy', 'new'));
 
   /* ---------- the path ---------- */
-  // The last ten minutes of an agent as a line it walks: time goes to the right, another thing is another height, a dot is something it did
-  // (filled: a change), dots without a line are quiet time. It stands at the end, which is now.
+  // The last ten minutes of an agent as a line it walks: time goes to the right, a dot is something it did (filled: a change), a tick a tool it
+  // used, dots without a line are quiet time. With a task the upper height is the task's project and the lower one is something else;
+  // without one another thing is another height. A tool never changes the height. It stands at the end, which is now.
   const PATH_MS = 10 * 60000, SLOT = 18, PAUSE_MS = 2 * 60000, SVG = 'http://www.w3.org/2000/svg';
   const svg = (tag, attrs) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
   function walk() {
@@ -201,30 +203,33 @@
     if (!data || !t.path || !t.path.box.isConnected) return;
     const lane = data.lanes.find((l) => l.key === t.key);
     const flat = t.classList.contains('low') || t.classList.contains('small');
-    const width = t.w - 56, levels = flat ? 2 : 3, gap = flat ? 21 : 19, R = 18;
+    const home = Boolean(lane && lane.home);
+    const width = t.w - 56, levels = flat || home ? 2 : 3, gap = flat ? 21 : home ? 38 : 19, R = 18, kind = `${levels}${home}`;
     const end = width - R, x0 = 8, k = (end - x0) / PATH_MS, at = t.ended || now(), from = at - PATH_MS;
     // What is close together in time is one dot; the slots stand still in time, so the dots glide instead of jumping
     const slot = SLOT / k, dots = [];
     // A dot keeps the height it got: worked out afresh, the whole line would jump whenever its oldest dot leaves
-    if (t.path.levels !== levels) { t.path.levels = levels; t.path.heights = new Map(); }
+    if (t.path.kind !== kind) { t.path.kind = kind; t.path.heights = new Map(); }
     const heights = new Map();
     let level = 0, thing = null;
     for (const d of (lane ? lane.dots : [])) {
       if (d.at < from || d.at > at) continue;
       if (t.path.heights.has(d.id)) level = t.path.heights.get(d.id);
+      else if (d.tool) { /* stays where it is */ } else if (home) level = d.aside ? 1 : 0;
       else if (thing !== null && d.thing !== thing) { const next = d.thing % levels; level = next === level ? (level + 1) % levels : next; } else if (thing === null) level = d.thing % levels;
-      thing = d.thing;
+      if (!d.tool) thing = d.thing;
       heights.set(d.id, level);
       const n = Math.floor(d.at / slot), last = dots[dots.length - 1];
-      if (last && last.n === n) { last.level = level; last.change = last.change || d.change; last.id = d.id; } else dots.push({ n, at: d.at, level, change: d.change, id: d.id });
+      const change = d.change && !d.tool, tool = Boolean(d.tool);
+      if (last && last.n === n) { last.level = level; last.change = last.change || change; last.tool = last.tool && tool; last.id = d.id; } else dots.push({ n, at: d.at, level, change, tool, id: d.id });
     }
     t.path.heights = heights;
     const y = (l) => R + l * gap;
     for (const d of dots) { d.x = Math.max(x0, Math.min(x0 + ((d.n + 0.5) * slot - from) * k, end - R - 9)); d.y = y(d.level); }
     // The last one stands right before the face; one that would touch it gives way
-    while (dots.length > 1 && dots[dots.length - 1].x - dots[dots.length - 2].x < 15) { const [a, b] = dots.slice(-2); b.change = a.change || b.change; dots.splice(-2, 1); }
+    while (dots.length > 1 && dots[dots.length - 1].x - dots[dots.length - 2].x < 15) { const [a, b] = dots.slice(-2); b.change = a.change || b.change; b.tool = a.tool && b.tool; dots.splice(-2, 1); }
     // Drawn again only when something would look different: a second drawing would take a new dot's entrance away
-    const sig = JSON.stringify([width, levels, dots.map((d) => [Math.round(d.x * 2), d.level, d.change])]);
+    const sig = JSON.stringify([width, levels, dots.map((d) => [Math.round(d.x * 2), d.level, d.change, d.tool])]);
     const last = dots[dots.length - 1], seen = t.path.newest;
     if (last) t.path.newest = Math.max(seen, last.id);
     if (sig === t.path.sig) return;
@@ -238,7 +243,7 @@
       for (let i = 1; i < dots.length; i++) { const [a, b] = [dots[i - 1], dots[i]], m = (a.x + b.x) / 2; line(a.y === b.y ? `M${a.x} ${a.y}H${b.x}` : `M${a.x} ${a.y}C${m} ${a.y} ${m} ${b.y} ${b.x} ${b.y}`, b.at - a.at > PAUSE_MS); }
       line(`M${last.x} ${last.y}H${end}`, end - last.x > 48);
     }
-    for (const d of dots) parts.push(svg('circle', { cx: d.x, cy: d.y, r: 7, class: `${d.change ? 'full' : ''}${seen && d.id > seen ? ' new' : ''}` }));
+    for (const d of dots) parts.push(d.tool ? svg('path', { d: `M${d.x} ${d.y - 8}V${d.y + 8}`, class: `tick${seen && d.id > seen ? ' new' : ''}` }) : svg('circle', { cx: d.x, cy: d.y, r: 7, class: `${d.change ? 'full' : ''}${seen && d.id > seen ? ' new' : ''}` }));
     t.path.y = endY;
     t.path.box.style.height = `${R * 2 + (levels - 1) * gap}px`;
     t.path.lines.replaceChildren(...parts);

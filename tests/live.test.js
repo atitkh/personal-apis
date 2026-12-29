@@ -115,6 +115,12 @@ describe('feed', () => {
         expect(r).not.toMatch(/Fern valley|trip|deadline/i);
         expect(r).toContain('something personal');
     });
+    test('a digest that was read is named, and only where personal things may show', () => {
+        require('../services/digests').put(conn(), 'daily', '2026-11-08', { body: 'A day with ferns.', source: 'generated', actor: 'fern-bot' });
+        call(2, 'fern-bot', 'digests', 'get', { ref: { kind: 'daily', period: '2026-11-08' } });
+        expect(JSON.stringify(see())).toContain('Daily digest 2026-11-08');
+        expect(JSON.stringify(see({ ...all, personal: false }))).not.toMatch(/digest|2026-11-08/i);
+    });
     test('without titles, no name and no note leaves the server', () => {
         task('Sort the ferns', 'claimed', 'fern-bot', 20, 'Half of them are sorted');
         task('New one', 'blocked', 'fern-bot', 5, 'Which fern?');
@@ -308,6 +314,80 @@ describe('headline of an agent without a task', () => {
         log(1, 'admin', 'project_updated', { id: project.id, slug: project.slug });
         expect(see().day.blocks).toEqual([{ name: 'Quillfern Tools', changes: 2, done: 1, by: [expect.objectContaining({ name: 'Fern bot', n: 1 }), expect.objectContaining({ name: 'Moss bot', n: 1 })] }]);
         expect(JSON.stringify(see({ ...all, titles: false }).day.blocks)).not.toMatch(/quillfern/i);
+    });
+    test('tools are not work: no thing, no block, no height on the path', () => {
+        connector('fernforge', 'Fern Forge', 0);
+        reads(project.slug, 5); call(4, 'fern-bot', 'projects', 'list'); call(3, 'fern-bot', 'hub_search', 'search');
+        call(2, 'fern-bot', 'fernforge_pull_request_write', 'call', { connector: 'fernforge' });
+        conn().prepare("UPDATE connectors SET personal = 1").run();
+        for (const screen of [all, { ...all, personal: false }, { ...all, titles: false, personal: false }]) {
+            const s = see(screen);
+            expect(s.things).toHaveLength(1);
+            expect(s.day.blocks).toEqual([]);
+            expect(s.lanes[0].dots.map((d) => [d.thing, Boolean(d.tool)])).toEqual([[0, false], [undefined, true], [undefined, true], [undefined, true]]);
+            expect(s.working[0].recent.map((e) => Boolean(e.tool))).toEqual([true, true, true, false]);
+        }
+    });
+    test('a paper is part of the task when it is linked to its project', () => {
+        const paper = (slug) => Number(conn().prepare("INSERT INTO papers (slug, title, status, created_at, updated_at, updated_by) VALUES (?, ?, 'drafting', ?, ?, 'seed')").run(slug, slug, iso(1), iso(1)).lastInsertRowid);
+        conn().prepare('INSERT INTO paper_projects (paper_id, project_id) VALUES (?, ?)').run(paper('fern-paper'), project.id);
+        paper('moss-paper');
+        task('Sort the ferns', 'claimed', 'fern-bot', 6);
+        ['fern-paper', 'moss-paper'].forEach((slug, i) => call(4 - i, 'fern-bot', 'papers', 'get', { ref: { slug } }));
+        expect(see().lanes[0].dots.map((d) => Boolean(d.aside))).toEqual([false, true]);
+    });
+    test('a connected tool that names its item is work on that item, nameless where names or personal things are off', () => {
+        connector('fernforge', 'Fern Forge', 0);
+        conn().prepare("UPDATE connectors SET item_inputs = ? WHERE name = 'fernforge'").run(JSON.stringify({ place: ['owner', 'repo'], numbers: [{ input: 'pull_number', label: 'PR' }] }));
+        const repo = (id, name) => conn().prepare('UPDATE projects SET repos = ? WHERE id = ?').run(JSON.stringify(name ? [{ url: `https://x.invalid/sam/${name}`, host: 'gitea', owner: 'sam', name }] : []), id);
+        repo(project.id, 'ferns'); repo(other().id, 'moss');
+        const forge = (min, what, ref) => call(min, 'fern-bot', `fernforge_${what}`, 'call', { connector: 'fernforge', ref });
+        const pr = { number: 7, input: 'pull_number' };
+        conn().prepare("INSERT OR IGNORE INTO connector_tools (connector_id, name, input_schema, def_hash, access, seen_at) SELECT id, 'pr_write', '{}', 'h', 'write', 'x' FROM connectors WHERE name = 'fernforge'").run();
+        task('Sort the ferns', 'claimed', 'fern-bot', 9);
+        reads(project.slug, 8); forge(7, 'list', { place: 'sam/ferns' }); forge(6, 'pr_write', { place: 'sam/ferns', ...pr }); forge(5, 'read', { place: 'sam/moss', ...pr }); forge(4, 'read', { place: 'sam/unknown' }); forge(3, 'read');
+        const s = see();
+        expect(s.things.map((t) => [t.name, t.change])).toEqual([['sam/unknown', false], ['PR #7, Mosswick', false], ['PR #7, Quillfern Tools', true], ['Quillfern Tools', false]]);
+        expect(s.working[0].recent.map((e) => [Boolean(e.tool), Boolean(e.aside), e.via])).toEqual([[true, false, null], [false, false, 'Fern Forge'], [false, true, 'Fern Forge'], [false, false, 'Fern Forge'], [false, false, 'Fern Forge'], [false, false, null]]);
+        expect(s.day.blocks).toMatchObject([{ name: 'Quillfern Tools', changes: 1 }]);
+        expect(see({ ...all, titles: false }).things.map((t) => t.name)).toEqual(['A project']);
+        const bare = JSON.stringify(see({ ...all, titles: false }));
+        expect(bare).not.toMatch(/quillfern|mosswick|sam\/|PR #|fern forge/i);
+        conn().prepare('UPDATE connectors SET personal = 1').run();
+        expect(JSON.stringify(see({ ...all, personal: false }))).not.toMatch(/mosswick|sam\/|PR #|fern forge/i);
+        repo(project.id, null); repo(other().id, null);
+    });
+    test('the headline names what a connected tool was used on, and the tool only when that is not known', () => {
+        connector('fernforge', 'Fern Forge', 0);
+        conn().prepare("UPDATE connectors SET item_inputs = ? WHERE name = 'fernforge'").run(JSON.stringify({ place: ['owner', 'repo'], numbers: [{ input: 'pull_number', label: 'PR' }] }));
+        conn().prepare('UPDATE projects SET repos = ? WHERE id = ?').run(JSON.stringify([{ url: 'https://x.invalid/sam/ferns', host: 'gitea', owner: 'sam', name: 'ferns' }]), project.id);
+        const forge = (min, ref) => call(min, 'fern-bot', 'fernforge_read', 'call', { connector: 'fernforge', ref });
+        forge(3, { place: 'sam/ferns', number: 7, input: 'pull_number' }); forge(2, { place: 'sam/ferns', number: 7, input: 'pull_number' }); forge(1);
+        expect(head()).toEqual({ title: 'Reading PR #7, Quillfern Tools', sub: 'Fern Forge' });
+        expect(head({ ...all, titles: false }).title).toBe('Using a connected tool');
+        conn().exec('DELETE FROM audit_log');
+        forge(2, { place: 'sam/ferns' }); reads(project.slug, 1); // the repo and the project are one thing
+        expect(head().title).toBe('Reading Quillfern Tools');
+        conn().prepare("UPDATE projects SET repos = '[]' WHERE id = ?").run(project.id);
+    });
+    test('with a task, what belongs to another project is marked, from the claim on and only when it is known', () => {
+        const id = task('Sort the ferns', 'claimed', 'fern-bot', 6);
+        const far = other();
+        const same = task('Water the ferns', 'open', 'moss-bot', 60);
+        reads(far.slug, 8); reads(project.slug, 5); reads(far.slug, 4); // the first one was before the claim
+        call(3, 'fern-bot', 'trips', 'get', { ref: { id: trip } });
+        log(2, 'fern-bot', 'agent_task_noted', { id: same, key_id: 1, via: 'mcp' });
+        const marks = (s) => s.lanes[0].dots.map((d) => Boolean(d.aside));
+        expect(see().lanes[0].home).toBe(true);
+        expect(marks(see())).toEqual([false, false, true, false, false]);
+        expect(see().working[0].recent.map((e) => Boolean(e.aside))).toEqual([false, false, true, false, false]);
+        expect(feed.detail(conn(), all, 'fern-bot', NOW).events.map((e) => Boolean(e.aside))).toEqual([false, false, true, false, false]);
+        conn().prepare('UPDATE agent_tasks SET claimed_at = ? WHERE id = ?').run(iso(50), id); reads(far.slug, 40); // before a long pause
+        expect(see().lanes[0].dots.map((d) => Boolean(d.aside))[0]).toBe(true);
+        expect(JSON.stringify(see({ ...all, titles: false, personal: false }))).not.toMatch(/quillfern|mosswick|project_id/i);
+        conn().prepare('UPDATE agent_tasks SET project_id = NULL WHERE id = ?').run(id);
+        expect(see().lanes[0].home).toBeUndefined();
+        expect(marks(see()).some(Boolean)).toBe(false);
     });
     test('an agent that is switched off is nowhere, except for a task that waits', () => {
         task('Which fern', 'proposed', 'fern-bot', 5);

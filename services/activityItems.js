@@ -43,6 +43,7 @@ const CHANGES = [
 
 // Wardrobe actions whose `id` is an outfit, or a proposal
 const OUTFIT_ID = new Set(['outfit', 'collage', 'set_outfit_items', 'arrange', 'propose_outfit_change']);
+const ONE_DIGEST = new Set(['get', 'edit', 'publish']); // the others look at several, whatever period came along
 const BY_NUMBER = new Set(['deadlines', 'trips', 'flights', 'places', 'preferences', 'notes', 'entities', 'machines', 'agent_tasks', 'vehicles', 'lifelog']);
 
 function ofCall(d, db) {
@@ -52,12 +53,51 @@ function ofCall(d, db) {
     if (d.tool === 'projects') return at('projects', (/^\d{15,}$/.test(ref.slug || '') && db.prepare('SELECT slug FROM projects WHERE discord_thread_id = ?').get(ref.slug)?.slug) || ref.slug);
     if (d.tool === 'papers') return at('papers', ref.slug);
     if (d.tool === 'paper_files') return at('papers', ref.paper || ref.slug);
+    if (d.tool === 'digests') return ONE_DIGEST.has(d.action) && ref.kind && ref.period ? at('digests', `${ref.kind}/${ref.period}`) : null;
     if (d.tool === 'wardrobe') {
         if (d.action === 'proposals') return proposal(db, ref.id);
         return garment(ref) || at(OUTFIT_ID.has(d.action) ? 'outfit' : 'wardrobe', ref.id);
     }
     // Without an id of its own a call can still be about a trip, such as the flights of one
     return (BY_NUMBER.has(d.tool) && at(d.tool, ref.id)) || at('trips', ref.trip_id);
+}
+
+// What a call to a connected tool was about: { key, title, place, project, task }. The place is matched to a project through its repos (owner/name), a
+// number to a task through the task's pull request. Neither has to exist: the item is then known by its place only.
+function aboutCalls(db) {
+    let repos = null;
+    const labels = new Map();
+    const projectOf = (place) => {
+        if (!repos) {
+            repos = new Map();
+            for (const p of db.prepare('SELECT id, slug, title, repos FROM projects').all()) {
+                let list = [];
+                try { list = JSON.parse(p.repos) || []; } catch (e) { list = []; }
+                for (const r of Array.isArray(list) ? list : []) { const full = r && r.owner && r.name && `${r.owner}/${r.name}`.toLowerCase(); if (full && !repos.has(full)) repos.set(full, { id: p.id, slug: p.slug, title: p.title }); }
+            }
+        }
+        return repos.get(place) || null;
+    };
+    const labelOf = (connector, input) => {
+        if (!labels.has(connector)) {
+            let all = [];
+            try { all = JSON.parse(db.prepare('SELECT item_inputs FROM connectors WHERE name = ?').get(connector)?.item_inputs || 'null')?.numbers || []; } catch (e) { all = []; }
+            labels.set(connector, all);
+        }
+        return labels.get(connector).find((n) => n.input === input)?.label;
+    };
+    return (d) => {
+        const ref = d.connector && d.ref;
+        if (!ref || typeof ref.place !== 'string') return null;
+        const place = ref.place.toLowerCase();
+        const project = projectOf(place);
+        const number = num(ref.number);
+        const label = number && labelOf(d.connector, ref.input);
+        // Only a number that can be a pull request: a run or a milestone may have the same one. Issues count with pull requests, so they never clash.
+        const task = number && project && /^(pr|pull request|issue)$/i.test(label || '') ? db.prepare('SELECT t.id FROM task_prs x JOIN agent_tasks t ON t.id = x.task_id WHERE lower(x.repo) = ? AND x.number = ? ORDER BY t.id DESC LIMIT 1').get(place, Number(number)) : null;
+        const where = project ? project.title : ref.place;
+        return { key: `${d.connector}:${place}${number ? `#${number}` : ''}`, title: number ? `${label ? `${label} ` : ''}#${number}, ${where}` : where, number: number ? Number(number) : null, project, task: task ? task.id : null };
+    };
 }
 
 function describe(db, { domain, id }) {
@@ -68,9 +108,11 @@ function describe(db, { domain, id }) {
     return DESCRIBE[domain] ? DESCRIBE[domain](db, id) : null;
 }
 
-// Adds `item` ({ domain, id, title, date? }) to the rows whose record still exists, and `from` and `to` to links.
+// Adds `item` ({ domain, id, title, date? }) to the rows whose record still exists, and `from` and `to` to links. A call to a connected tool
+// that named its item gets `about`; its `item` is the task or project that belongs to.
 function attach(db, events) {
     const seen = new Map();
+    const aboutOf = aboutCalls(db);
     const look = (ref) => {
         if (!ref) return null;
         const key = `${ref.domain}:${ref.id}`;
@@ -89,6 +131,13 @@ function attach(db, events) {
         const d = e.detail;
         if (!d) return e;
         if (/^link_(created|removed)$/.test(e.action)) return { ...e, from: end(d.from), to: end(d.to) };
+        if (e.action === 'mcp_call' && d.connector) {
+            let about = null;
+            try { about = aboutOf(d); } catch (err) { about = null; }
+            if (!about) return e;
+            const item = about.task ? { domain: 'agent_tasks', id: String(about.task), title: about.title } : about.project ? { domain: 'projects', id: about.project.slug, title: about.title } : null;
+            return { ...e, about, ...(item ? { item } : {}) };
+        }
         let ref = null;
         try { ref = e.action === 'mcp_call' ? ofCall(d, db) : (CHANGES.find(([re]) => re.test(e.action)) || [])[1]?.(d, db, e.action); } catch (err) { ref = null; }
         const item = look(ref);

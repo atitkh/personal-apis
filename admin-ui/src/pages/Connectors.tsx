@@ -7,14 +7,15 @@ import { DetailModal } from '../components/DetailModal';
 import { Ask, ConfirmModal, toast, useAct, when } from '../components/records';
 import { EmptyState, PageHeader } from '../components/ui';
 
+export interface ItemInputs { place: string[]; numbers: { input: string; label: string }[] }
 export interface Connector {
-  id: number; name: string; title: string | null; prefix: string; url: string; auth_kind: string; auth_header: string | null; mode: 'off' | 'read' | 'write'; personal: boolean;
+  id: number; name: string; title: string | null; prefix: string; url: string; auth_kind: string; auth_header: string | null; mode: 'off' | 'read' | 'write'; personal: boolean; item_inputs: ItemInputs | null;
   scope: string; has_secret: boolean; last_status: string | null; last_error: string | null; last_checked_at: string | null; last_call_at: string | null;
   tools: number; exposed: number; changed: number;
 }
 export interface CTool {
   id: number; name: string; description: string | null; input_schema: { properties?: Record<string, unknown> } & object; access: 'read' | 'write' | null; suggested_access: 'read' | 'write';
-  enabled: boolean; approved: boolean; changed: boolean; gone: boolean; exposed: boolean; approved_def: { description: string | null; input_schema: object } | null;
+  enabled: boolean; approved: boolean; changed: boolean; gone: boolean; exposed: boolean; lost_inputs?: string[]; approved_def: { description: string | null; input_schema: object } | null;
 }
 
 const MODES = [{ value: 'off', label: 'Off' }, { value: 'read', label: 'Read only' }, { value: 'write', label: 'Read and write' }];
@@ -100,6 +101,7 @@ function ToolRow({ t, onDone }: { t: CTool; onDone: () => void }) {
         )}
       </Group>
       {t.suggested_access === 'write' && access === 'read' && <Text size="xs" c="orange" mt={4}>The server did not mark this tool read-only.</Text>}
+      {Boolean(t.lost_inputs?.length) && <Text size="xs" c="orange" mt={4}>The input {t.lost_inputs!.join(', ')} is gone. It named the item, so calls to this tool will show the tool only.</Text>}
       <Button variant="subtle" size="compact-xs" mt={4} onClick={() => setOpen(!open)}>{open ? 'Hide' : t.changed ? 'Show before and after' : 'Show full definition'}</Button>
       {open && (
         <SimpleGrid cols={{ base: 1, sm: t.changed && before ? 2 : 1 }} mt="xs">
@@ -107,6 +109,37 @@ function ToolRow({ t, onDone }: { t: CTool; onDone: () => void }) {
           <div><Text size="xs" fw={600}>{t.changed ? 'Offered by the server now' : 'Definition'}</Text><Code block style={{ maxHeight: 260, overflow: 'auto' }}>{pretty({ description: t.description, input_schema: t.input_schema })}</Code></div>
         </SimpleGrid>
       )}
+    </Card>
+  );
+}
+
+// Which inputs name the item a call is about. Written as words: "owner, repo" and "pull_number = PR, issue_number = Issue"
+const words = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
+function ItemInputsForm({ c, tools, onDone }: { c: Connector; tools: CTool[]; onDone: () => void }) {
+  const act = useAct('connectors');
+  const was = { place: (c.item_inputs?.place || []).join(', '), numbers: (c.item_inputs?.numbers || []).map((n) => `${n.input} = ${n.label}`).join(', ') };
+  const [place, setPlace] = useState(was.place);
+  const [numbers, setNumbers] = useState(was.numbers);
+  const names = words(place);
+  const nums = words(numbers).map((x) => { const [input, label] = x.split('=').map((y) => y.trim()); return { input, label: label || input.replace(/_(number|id|index)$/, '').replace(/_/g, ' ').trim() }; });
+  const live = tools.filter((t) => !t.gone);
+  const has = (t: CTool, k: string) => Object.prototype.hasOwnProperty.call(t.input_schema.properties || {}, k);
+  const hits = names.length ? live.filter((t) => names.every((k) => has(t, k))).length : 0;
+  const unknown = [...names, ...nums.map((n) => n.input)].filter((k) => !live.some((t) => has(t, k)));
+  const save = () => act(() => api(`/connectors/${c.id}`, { method: 'PATCH', body: JSON.stringify({ item_inputs: { place: names, numbers: nums } }) }), 'Saved.').then(onDone);
+  return (
+    <Card withBorder radius="md" p="sm">
+      <Stack gap="xs">
+        <div><Text size="sm" fw={600}>What a call is about</Text><Text size="xs" c="dimmed">The activity log saves only these inputs, so Activity and the live screen can name the item. Everything else in a call stays out. Leave both empty to save nothing.</Text></div>
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          <TextInput label="Place" description="Inputs that together say where" placeholder="owner, repo" value={place} onChange={(e) => setPlace(e.currentTarget.value)} />
+          <TextInput label="Number" description="Input = the word to show. PR and Issue are matched to tasks." placeholder="pull_number = PR, issue_number = Issue" value={numbers} onChange={(e) => setNumbers(e.currentTarget.value)} />
+        </SimpleGrid>
+        <Group justify="space-between">
+          <Text size="xs" c={unknown.length ? 'orange' : 'dimmed'}>{unknown.length ? `No tool has the input ${unknown.join(', ')}.` : names.length ? `${hits} of ${live.length} tools have the place.` : 'Not set: calls show the tool only.'}</Text>
+          <Button size="xs" onClick={save} disabled={place === was.place && numbers === was.numbers}>Save</Button>
+        </Group>
+      </Stack>
     </Card>
   );
 }
@@ -137,6 +170,7 @@ function ConnectorWindow({ id, onClose }: { id: number; onClose: () => void }) {
           <Text size="xs" c="dimmed">Off hides every tool. Read only offers only the tools you marked read. {c.last_call_at ? `Last call ${when(c.last_call_at)}.` : 'No calls yet.'}</Text>
           <Switch label="Personal" description="Live screens that leave out personal things show it as “something personal”." checked={c.personal}
             onChange={(e) => act(() => api(`/connectors/${id}`, { method: 'PATCH', body: JSON.stringify({ personal: e.currentTarget.checked }) }), 'Updated.').then(refresh)} />
+          {c.tool_list.length > 0 && <ItemInputsForm key={JSON.stringify(c.item_inputs)} c={c} tools={c.tool_list} onDone={refresh} />}
           <Group>
             <Button leftSection={<IconRefresh size={16} />} variant="light" onClick={() => run('discover', (r) => `${r.added.length} new, ${r.changed.length} changed, ${r.gone.length} gone.`)}>Discover tools</Button>
             <Button variant="default" onClick={() => run('test', (r) => (r.ok ? `Reachable, ${r.tools} tools.` : r.error))}>Test connection</Button>

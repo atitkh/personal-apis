@@ -5,6 +5,9 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Connectors: choose which inputs name the item a call is about (for Gitea owner, repo and the pull request or issue number). The activity log then saves those values and nothing else, Activity links the call to its project or task, and the live screen shows "PR #21, Personal API" as work instead of a tool. Approving a changed tool warns when such an input is gone.
+- Live screen tells work from tools: a search, a list or a connected tool is a lighter line and a tick on the path, and no longer something being worked on or a block of the day. With a task the path shows its project above and everything else below, and what belongs to another project is marked "not the task".
+- Activity and the Live screen say which digest an agent read ("Daily digest 2026-12-20"); before, only that it read digests.
 - Live screen, easier to read at a glance: each agent walks a path of its last ten minutes (a height for each thing, dotted while quiet); under the clock stands what is being worked on, with the faces of who is on it, and one agent picking up from another; an agent with an open task that goes quiet falls asleep; a finished task says what it took; when everyone rests, the day's work stands in blocks.
 - Live screen: in a low tile (three agents on a tablet) the note no longer runs into the activity strip; the tile drops what matters least.
 - Live screen: the display stays on after the page updates itself. An outer page that never reloads keeps it on (Safari forgets the permission on every load).

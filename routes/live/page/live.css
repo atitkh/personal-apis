@@ -55,9 +55,12 @@ button:focus-visible { outline: 3px solid #15130e; outline-offset: 3px; }
 .acts { margin-top: auto; flex: none; overflow: hidden; } .acts + .note { margin-top: 12px; }
 .measuring .acts, .measuring .using { display: none; } .measuring .note { flex: none; margin-top: 12px !important; }
 .act { display: flex; align-items: center; gap: 13px; height: 46px; border-top: 1.5px solid #15130e1c; font-size: 19px; white-space: nowrap; transition: opacity .5s; flex: none; }
-.act:first-child { border-top: 0; } .act span { overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; } .act b { font-weight: 600; } .act em { font-style: normal; font-size: 15px; opacity: .6; }
+.act:first-child { border-top: 0; } .act span { overflow: hidden; text-overflow: ellipsis; min-width: 0; } .act b { font-weight: 600; } .act em { font-style: normal; font-size: 15px; opacity: .6; margin-left: auto; }
 .act i { width: 12px; height: 12px; border-radius: 50%; border: 2.5px solid #15130e; flex: none; } .act.w i { background: #15130e; }
-.acts .act:nth-child(2) { opacity: .72; } .acts .act:nth-child(n+3) { opacity: .48; }
+/* A tool in use: lighter, a bar for its dot. The tag: of another project than the task */
+.act.tool span, .act.tool i, .act.tool em { opacity: .6; } .act.tool span { font-size: .9em; } .act.tool i { width: 3.5px; height: 14px; border: 0; border-radius: 3px; background: var(--ink); margin: 0 4.25px; }
+.act small { flex: none; font-size: 15px; opacity: .6; margin-left: -4px; } .low .act small { display: none; }
+.act u { flex: none; text-decoration: none; font-size: 14px; margin-left: -4px; padding: 2px 9px; border-radius: 99px; background: #15130e17; }
 .acts .act.in { animation: act-in .55s cubic-bezier(.2, .8, .2, 1); } @keyframes act-in { from { height: 0; opacity: 0; transform: translateY(-18px); } }
 .acts:not(:empty) ~ .note { margin-top: 12px; }
 .face.happy { animation: hop .55s; } @keyframes hop { 30% { transform: translateY(-9px) scale(1.12); } 60% { transform: translateY(2px); } }
@@ -72,9 +75,9 @@ button:focus-visible { outline: 3px solid #15130e; outline-offset: 3px; }
 .agent { --ink: #15130e; }
 .path { position: relative; flex: none; margin-top: 18px; } .agent:not(.low):not(.done) .acts:empty ~ .path { margin-top: auto; } .note ~ .path { margin-top: 18px !important; }
 .path svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
-.path path { fill: none; stroke: var(--ink); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; } .path path.quiet { stroke-dasharray: .1 10.5; } .path path.faint { opacity: .28; }
+.path path { fill: none; stroke: var(--ink); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; } .path path.quiet { stroke-dasharray: .1 10.5; } .path path.faint { opacity: .28; } .path path.tick { stroke-width: 3.5; }
 .path circle { fill: var(--c); stroke: var(--ink); stroke-width: 3.5; } .path circle.full { fill: var(--ink); }
-.path circle.new { transform-box: fill-box; transform-origin: center; animation: dot .6s; } @keyframes dot { 0% { transform: scale(0); } 60% { transform: scale(1.5); } }
+.path circle.new, .path path.tick.new { transform-box: fill-box; transform-origin: center; animation: dot .6s; } @keyframes dot { 0% { transform: scale(0); } 60% { transform: scale(1.5); } }
 .walker { position: absolute; width: 36px; height: 36px; gap: 5px; transition: top .7s cubic-bezier(.3, .8, .2, 1); } .walker i { width: 5px; height: 11px; } .walker.sleepy i { width: 9px; height: 3px; }
 .walker.ticked i { display: none; } .walker.ticked::after { content: ''; width: 14px; height: 7px; border: solid #fff; border-width: 0 0 3.5px 3.5px; transform: translateY(-2px) rotate(-45deg); }
 .small .path { margin-top: auto; } .agent.small { container-type: size; } @container (max-height: 150px) { .path { display: none; } }
@@ -87,7 +90,7 @@ button:focus-visible { outline: 3px solid #15130e; outline-offset: 3px; }
 
 /* Gone quiet with a task still open */
 .agent.quiet { --ink: #d9cfc9; background: color-mix(in srgb, var(--c) 30%, #14110f); color: #f1f0ecbf; } .agent { transition-property: left, top, width, height, opacity, transform, background-color, color; }
-.quiet .act { border-color: #ffffff17; } .quiet .act i { border-color: var(--ink); } .quiet .act.w i { background: var(--ink); } .quiet .face { background: var(--ink); } .quiet .face i { background: #14110f; } .quiet .path circle:not(.full) { fill: #2b201b; }
+.quiet .act { border-color: #ffffff17; } .quiet .act u { background: #ffffff1f; } .quiet .act i { border-color: var(--ink); } .quiet .act.w i { background: var(--ink); } .quiet .face { background: var(--ink); } .quiet .face i { background: #14110f; } .quiet .path circle:not(.full) { fill: #2b201b; }
 
 /* Finished */
 .did { display: flex; align-items: center; gap: 16px; margin-top: 30px; flex: none; } .did .drawn { width: 78px; height: 78px; stroke-width: 9; } .did b { font-size: 66px; font-weight: 650; letter-spacing: -.05em; line-height: 1; }
