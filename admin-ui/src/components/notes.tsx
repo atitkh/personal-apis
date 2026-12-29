@@ -101,7 +101,13 @@ export const searchRecords = async (q: string): Promise<SearchRow[]> => {
   return r.groups.flatMap((g) => g.results.map((x) => ({ ...x, domain: g.domain })));
 };
 
-interface LinkRow { link_id: number; direction?: 'in' | 'out'; rel?: string; note?: string; other: { domain: string; id: string | number; title: string; date?: string } }
+interface LinkRow { link_id: number | null; from_field?: string; direction?: 'in' | 'out'; rel?: string; note?: string; other: { domain: string; id: string | number; title: string; date?: string } }
+
+// A link that comes from a record's field has no id.
+const rowKey = (l: LinkRow) => l.link_id ?? `${l.other.domain}:${l.other.id}:${l.from_field}`;
+// Which record's field says it: an incoming link names the other end's field.
+export const fieldWord = (field: string) => field.replace(/_id$/, '');
+export const ownerWord = (domain: string) => (domain === 'agent_tasks' ? 'task' : (DOMAIN_WORD[domain] ?? domain).toLowerCase());
 
 // A backlink: something else whose text mentions this record.
 const isBacklink = (l: LinkRow) => l.direction === 'in' && l.rel === 'mentions';
@@ -115,7 +121,7 @@ export function Backlinks({ domain, id }: { domain: string; id: number | string 
         {links.error && <Text size="sm" c="red">{(links.error as Error).message}</Text>}
         {links.data && !rows.length && <Text size="sm" c="dimmed">No page mentions this one yet.</Text>}
         {rows.map((l) => (
-          <Group key={l.link_id} gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+          <Group key={rowKey(l)} gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
             <Badge variant="light" style={{ flex: 'none' }}>{DOMAIN_WORD[l.other.domain] ?? l.other.domain}</Badge>
             <Anchor size="sm" href={recordHref(l.other.domain, l.other.id)}>{l.other.title}</Anchor>
           </Group>
@@ -127,7 +133,7 @@ export function Backlinks({ domain, id }: { domain: string; id: number | string 
 
 export function Linked({ domain, id, noBacklinks }: { domain: string; id: number | string; noBacklinks?: boolean }) {
   const act = useAct('links');
-  const links = useQuery({ queryKey: ['links', domain, id], queryFn: () => api<{ links: LinkRow[]; hidden?: number }>(`/links?domain=${domain}&id=${encodeURIComponent(String(id))}`) });
+  const links = useQuery({ queryKey: ['links', domain, id], queryFn: () => api<{ links: LinkRow[]; hidden?: number; more?: number }>(`/links?domain=${domain}&id=${encodeURIComponent(String(id))}`) });
   const [adding, setAdding] = useState(false);
   const [q, setQ] = useState('');
   const [pick, setPick] = useState('');
@@ -154,15 +160,18 @@ export function Linked({ domain, id, noBacklinks }: { domain: string; id: number
         {links.error && <Text size="sm" c="red">{(links.error as Error).message}</Text>}
         {links.data && !rows.length && <Text size="sm" c="dimmed">{hidden ? `Nothing you can see. ${hidden} linked record(s) are hidden.` : 'Not linked to anything yet.'}</Text>}
         {rows.map((l) => (
-          <Group key={l.link_id} justify="space-between" wrap="nowrap">
+          <Group key={rowKey(l)} justify="space-between" wrap="nowrap">
             <Group gap="xs" style={{ minWidth: 0 }}>
               <Badge variant="light">{DOMAIN_WORD[l.other.domain] ?? l.other.domain}</Badge>
               <Anchor size="sm" href={recordHref(l.other.domain, l.other.id)}>{l.other.title}</Anchor>
               {[l.rel !== 'related' && l.rel, l.other.date, l.note].filter(Boolean).map((t) => <Text key={String(t)} size="xs" c="dimmed">{t}</Text>)}
             </Group>
-            <Button size="compact-xs" variant="subtle" color="gray" onClick={() => act(() => api(`/links/${l.link_id}`, { method: 'DELETE', body: JSON.stringify({ confirm: true }) }), 'Link removed')}>Remove link</Button>
+            {l.from_field
+              ? <Text size="xs" c="dimmed" style={{ flex: 'none' }}>from {l.direction === 'in' ? 'its' : 'the'} {fieldWord(l.from_field)} field</Text>
+              : <Button size="compact-xs" variant="subtle" color="gray" onClick={() => act(() => api(`/links/${l.link_id}`, { method: 'DELETE', body: JSON.stringify({ confirm: true }) }), 'Link removed')}>Remove link</Button>}
           </Group>
         ))}
+        {!!links.data?.more && <Text size="sm" c="dimmed">and {links.data.more} more</Text>}
       </Stack>
       <Modal opened={adding} onClose={() => setAdding(false)} title="Link to another record">
         <form onSubmit={add}>

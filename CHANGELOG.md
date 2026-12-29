@@ -5,6 +5,9 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Links: asking for the links of a record needs access to that record's own domain; before, its title and some links were given anyway.
+- Live screen: just after midnight, an agent coming back to something is no longer said to pick it up from another.
+- Links include what a record's own fields say: a task's project and machine, the trip of a flight or a deadline, a paper's projects. They show in a record's links, the graph, hubs and unlinked, marked with the field they come from; they are changed there, not as a link. Nothing is copied into the links table. On the Graph page tasks have their own colour and switch, "part of" lines are stronger and mentions fainter, and a busy record keeps up to 8 of its 25 neighbour places for field links.
 - Connectors: choose which inputs name the item a call is about (for Gitea owner, repo and the pull request or issue number). The activity log then saves those values and nothing else, Activity links the call to its project or task, and the live screen shows "PR #21, Personal API" as work instead of a tool. Approving a changed tool warns when such an input is gone.
 - Live screen tells work from tools: a search, a list or a connected tool is a lighter line and a tick on the path, and no longer something being worked on or a block of the day. With a task the path shows its project above and everything else below, and what belongs to another project is marked "not the task".
 - Activity and the Live screen say which digest an agent read ("Daily digest 2026-12-20"); before, only that it read digests.

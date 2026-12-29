@@ -233,7 +233,9 @@ function build(db, screen, now = Date.now()) {
     const may = { titles: screen.titles, personal: screen.personal, notes: screen.notes && screen.titles };
     const { tz, start } = dayStart(db, now);
     const off = new Set(screens.agents(db).filter((a) => !a.shown).map((a) => a.key));
-    const today = eventsOf(db, read(db, Math.min(start, now - WINDOW_MS)), may).filter((e) => !off.has(e.key));
+    // The hour before the last one as well: just after midnight there is no "earlier today" to tell who had been on a thing before
+    const readFrom = Math.min(start, now - 2 * WINDOW_MS);
+    const today = eventsOf(db, read(db, readFrom), may).filter((e) => !off.has(e.key));
     const hour = today.filter((e) => e.at >= now - WINDOW_MS);
     const keys = [...new Set(today.filter((e) => e.key !== 'admin').map((e) => e.key))];
     const known = screens.agentsFor(db, keys);
@@ -274,7 +276,7 @@ function build(db, screen, now = Date.now()) {
             l.dots = l.dots.map((d) => (aside.has(d.id) ? { ...d, aside: true } : d));
         }
         // All of it, pauses too; one that began before what was read here has no counts
-        const during = !began ? own : Date.parse(began) >= Math.min(start, now - WINDOW_MS) ? today.filter((e) => e.key === l.key && e.at >= Date.parse(began)) : null;
+        const during = !began ? own : Date.parse(began) >= readFrom ? today.filter((e) => e.key === l.key && e.at >= Date.parse(began)) : null;
         const from_ = things.find((t) => t.pass && t.pass.to.key === l.key);
         // The newest thing it wrote, on its task or in the log of a project or paper
         const wrote = [...own].reverse().find((e) => e.text);

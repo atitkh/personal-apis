@@ -1,4 +1,6 @@
 process.env.HUB_DB_FILE = ':memory:';
+// In a zone where it is around noon: near midnight "an hour ago" would be yesterday
+process.env.DIGEST_TZ = ((h) => (h < 0 ? `Etc/GMT+${-h}` : `Etc/GMT-${h}`))(12 - new Date().getUTCHours());
 
 // Live screens: the links, what they may open, and what the feed gives away. Every name in this file is invented.
 const express = require('express');
