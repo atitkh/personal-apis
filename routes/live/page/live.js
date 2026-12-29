@@ -119,7 +119,12 @@
     canvas.style.width = canvas.style.height = `${size}px`;
     return { key, r, size, canvas, e: el('span', `face mug ${cls}`, canvas), state: null, since: 0, flash: null, look: 0 };
   }
-  // alone: its helpers stand beside it as faces of their own (the boxes), so this one shows only what it does itself
+  // The face of a helper, the same everywhere: its kind of work, and it thinks between two steps. A row does not say whether a step goes on, work does
+  function helperState(h) {
+    const a = h.running === undefined && data.working.find((w) => w.key === h.key), x = (a && helpersOf(a).find((q) => q.id === h.id)) || h;
+    return x.running === false && now() - x.at >= STEP_MS ? 'thinking' : kindOf(x.kind)[0];
+  }
+  // alone: its helpers have faces of their own (the boxes, the map, the line on a tile), so this one shows only what it does itself
   function stateOf(key, alone) {
     const a = data.working.find((w) => w.key === key);
     if (!a) return 'awake';
@@ -130,7 +135,10 @@
     if (!w) return 'awake';
     if (!alone && helpersOf(a).length) return 'helpers';
     if (w.running || now() - w.at < STEP_MS) return kindOf(w.kind)[0];
-    return idle > PAUSED_MS && idle < THINK_MS ? 'thinking' : 'awake';
+    if (w.waiting) return 'awake';
+    // While it has helpers `last` is theirs too
+    const still = helpersOf(a).length ? now() - Math.max(w.at || 0, a.recent[0] ? a.recent[0].at : 0) : idle;
+    return still > PAUSED_MS && still < THINK_MS ? 'thinking' : 'awake';
   }
   // For a moment, over what it does otherwise. A change is not lost to a read right after it
   function feel(f, state) {
@@ -141,7 +149,7 @@
   // Takes the next state when the last one has had its time; gives the milliseconds until it has to look again
   function settleFace(f, ms) {
     if (f.flash && f.flash.until && ms >= f.flash.until) f.flash = null;
-    const is = f.mate ? kindOf(f.mate)[0] : stateOf(f.key, f.alone);
+    const is = f.helper ? helperState(f.helper) : stateOf(f.key, f.alone);
     if (is === 'needs' || is === 'done') f.flash = null;
     const want = f.flash ? f.flash.state : is, had = ms - f.since;
     const again = want === 'changed' && !f.flash.until; // hops for every change
@@ -152,7 +160,6 @@
   }
   const wake_ = () => { if (mapOn) return; clearTimeout(beat); beat = setTimeout(() => { if (!frameAsked) frameAsked = requestAnimationFrame(paint); }, Math.max(0, BEAT_MS - (performance.now() - painted))); };
   // At most about 30 times a second, and only while a face on show moves; otherwise it looks once a second whether there is another state
-  const helperFaces = (a) => helpersOf(a).map((h) => ({ state: kindOf(h.kind)[0] }));
   function paint() {
     frameAsked = 0;
     if (!data || document.hidden || mapOn) return;
@@ -164,7 +171,7 @@
       wait = Math.min(wait, settleFace(f, ms));
       const t = (ms - f.since) / 1000, next = calm.matches ? Infinity : liveFaces.next(f.state, t);
       const a = f.state === 'helpers' && data.working.find((w) => w.key === f.key);
-      const helpers = a ? helperFaces(a) : [];
+      const helpers = a ? helpersOf(a).map((h) => ({ state: helperState(h) })) : [];
       const sig = [f.state, f.since, k, f.colour, f.ground, f.look, helpers.map((h) => h.state)].join();
       wait = Math.min(wait, next ? next * 1000 : BEAT_MS);
       if (next && f.sig === sig) continue;
@@ -173,7 +180,7 @@
       if (f.canvas.width !== px) f.canvas.width = f.canvas.height = px;
       ctx.setTransform(px / f.size, 0, 0, px / f.size, 0, 0);
       ctx.clearRect(0, 0, f.size, f.size);
-      liveFaces.draw(ctx, { x: f.size / 2, y: f.size / 2, r: f.r, colour: f.colour, ground: f.ground, rim: f.rim, look: [0, f.look], state: f.state, t: calm.matches ? liveFaces.still(f.state) : t, helpers });
+      liveFaces.draw(ctx, { x: f.size / 2, y: f.size / 2, r: f.r, colour: f.colour, ground: f.ground, rim: f.rim, look: [0, f.look], state: f.state, t: calm.matches ? liveFaces.still(f.state) : t, helpers, shape: f.helper && 'square' });
     }
     clearTimeout(beat);
     beat = setTimeout(() => { if (!frameAsked) frameAsked = requestAnimationFrame(paint); }, wait);
@@ -227,8 +234,9 @@
     t.path.face.classList.remove('ticked');
     t.path.face.classList.toggle('sleepy', quiet);
     // The minutes are written in place: rebuilding the tile for them would move everything in it
+    if (!t.help) t.help = { box: el('div', 'helpline'), text: el('span'), faces: new Map() };
     fill(t, JSON.stringify([a.name, title, where, Boolean(text), text]), () => [
-      el('div', 'name', t.mug.e, el('span', '', a.name), el('span', '')), el('h1', '', title), el('div', 'where', where), el('div', 'using'), t.acts || (t.acts = el('div', 'acts')), text && el('div', 'note', el('small', ''), el('p', '', text)), t.path.box].filter(Boolean));
+      el('div', 'name', t.mug.e, el('span', '', a.name), el('span', '')), el('h1', '', title), el('div', 'where', where), el('div', 'using'), t.acts || (t.acts = el('div', 'acts')), t.help.box, text && el('div', 'note', el('small', ''), el('p', '', text)), t.path.box].filter(Boolean));
     // Before anything asks for the layout: a new heading would grow from its first size, and the rows below would be counted meanwhile
     if (low) heading(t, title, wide ? 36 : 28, wide ? 40 : 60);
     else heading(t, title, small ? 30 : wide ? 58 : 40, small ? h - 130 : Math.max(48, Math.min(h - 330, wide ? 130 : 92)));
@@ -248,7 +256,7 @@
   }
 
   /* ---------- the signs of life on a tile ---------- */
-  const ACT_H = 46, THINK_MS = 3 * 60000, QUIET_AFTER_MS = 10 * 60000, TIGHTEST = 4;
+  const ACT_H = 46, THINK_MS = 3 * 60000, QUIET_AFTER_MS = 10 * 60000, TIGHTEST = 4, HELP_H = 58, HELP_FACES = 3, HELP_MS = 380;
   // "Gitea: reading pull request", "Read the project Personal API"
   const did = (e) => { const s = el('span', ''); if (e.doing) s.append(`${e.what}: ${e.doing.charAt(0).toLowerCase()}${e.doing.slice(1)}`); else { s.append(`${e.verb} ${e.what}`); if (e.title) s.append(' ', el('b', '', e.title)); } if (e.via) s.replaceChildren(`${e.verb} `, el('b', '', e.title), ` in ${e.via}`); return s; };
   // Changes only when the words do
@@ -259,11 +267,13 @@
   const actRow = (e, short) => el('div', `act${e.tool ? ' tool' : e.change ? ' w' : ''}`, ...[el('i'), short ? did2(e) : did(e), e.aside ? el('u', '', 'not the task') : short && e.via && el('small', '', e.via), el('em', '')].filter(Boolean));
   // The agent's own work as an action: "Testing in routes/live", and when it is over "Tested in routes/live"
   function stepOf(t, a) {
-    if (!a.work || !a.work.kind) { t.step = null; return null; } // no kind: only its helpers did something
-    const o = t.step || (t.step = {}), w = a.work, [, doing, done, change] = kindOf(w.kind);
-    const current = w.running || now() - w.at < PAUSED_MS, words = current ? doing : done, place = w.folder ? folderName(w.folder, 26) : w.project || '';
-    if (due(o, `${words} ${place}`, draw)) o.show = { verb: `${words[0].toUpperCase()}${words.slice(1)}${place ? ' in' : ''}`, place, change };
-    return { ...o.show, current, running: w.running, at: w.at };
+    const w = a.work, waits = Boolean(w && w.waiting);
+    if (!w || !(w.kind || waits)) { t.step = null; return null; } // no kind: only its helpers did something
+    const o = t.step || (t.step = {}), [, doing, done, change] = kindOf(w.kind);
+    const current = waits || w.running || now() - w.at < PAUSED_MS, words = waits ? 'waiting for' : current ? doing : done;
+    const place = waits ? (w.helperCount > 1 ? 'its helpers' : 'its helper') : w.folder ? folderName(w.folder, 26) : w.project || '';
+    if (due(o, `${words} ${place}`, draw)) o.show = { verb: `${words[0].toUpperCase()}${words.slice(1)}${place && !waits ? ' in' : ''}`, place, change: change && !waits };
+    return { ...o.show, current, running: waits || w.running, at: w.at };
   }
   // What it does at this moment, or nothing
   const usingOf = (a, work) => (work && work.current ? [work.verb, work.place].filter(Boolean).join(' ') : a.tool ? (a.head && a.head.title.endsWith(` ${a.tool.name}`) ? a.tool.text : `${a.tool.name}: ${a.tool.text.charAt(0).toLowerCase()}${a.tool.text.slice(1)}`) : '');
@@ -277,6 +287,31 @@
     if (due(t, text, draw)) t.line = text;
     return t.line;
   }
+  // "Helper building in web/search", under the last actions. It comes and goes while the list above gives up or takes back the same height
+  function helpLine(t, a, on) {
+    const o = t.help, first = o.on === undefined, turned = !first && o.on !== on;
+    if (turned) {
+      const open = { height: `${HELP_H - 12}px`, marginTop: '12px', opacity: 1 }, shut = { height: 0, marginTop: 0, opacity: 0 };
+      if (o.moves) o.moves.cancel();
+      o.moves = play(o.box, on ? [shut, open] : [open, shut], HELP_MS, 0, { fill: 'both' });
+    }
+    o.on = on;
+    if (!on) {
+      const end = () => { if (o.on) return; o.box.hidden = true; o.box.replaceChildren(); o.faces.clear(); };
+      if (turned && o.moves) o.moves.finished.then(end, () => {}); else if (first || !o.moves || o.moves.playState !== 'running') end();
+      return turned;
+    }
+    // Each face takes 52 and a letter about 10. A narrow tile has fewer faces and less of the folder
+    const inner = t.w - 56 - 8, helpers = helpersOf(a), n = a.work.helperCount || helpers.length, h = helpers[0], list = helpers.slice(0, Math.max(1, Math.min(HELP_FACES, Math.floor((inner - 170) / 52))));
+    const doing = `Helper ${kindOf(h.kind)[1]}`, place = h.folder && folderName(h.folder, Math.min(26, Math.floor((inner - 52) / 9.8) - doing.length - 4));
+    const said = n > 1 ? `${n} helpers at work` : place ? `${doing} in ${place}` : doing;
+    if (due(o, said, draw)) write(o.text, said);
+    o.faces = new Map(list.map((x, i) => [x.id ?? i, Object.assign(o.faces.get(x.id ?? i) || mug(a.key, 14), { tile: t, helper: x, colour: '#15130e', ground: hue(t, a.colour) })]));
+    const all = [...[...o.faces.values()].map((f) => { mugs.add(f); return f.e; }), o.text];
+    if (all.length !== o.box.children.length || all.some((e, i) => o.box.children[i] !== e)) o.box.replaceChildren(...all);
+    o.box.hidden = false;
+    return turned;
+  }
   function alive(t, a, small, work) {
     path(t); // it has its height from here on
     // As many of the last actions as fit between the heading and the note: three, more in a very tall tile
@@ -284,11 +319,15 @@
     if (!small && !t.classList.contains('low')) {
       // Measured without the list, and with fixed gaps where the layout would otherwise stretch
       t.classList.add('measuring');
-      const used = () => [...t.children].reduce((n, c) => (c === t.acts || !c.offsetHeight || c.matches('.ghost') ? n : n + c.offsetHeight + parseFloat(getComputedStyle(c).marginTop || 0)), 0);
+      const used = () => [...t.children].reduce((n, c) => (c === t.acts || c === t.help.box || !c.offsetHeight || c.matches('.ghost') ? n : n + c.offsetHeight + parseFloat(getComputedStyle(c).marginTop || 0)), 0);
       // A low tile gives up what matters least, one thing at a time, so that nothing runs into something else (live.css, data-tight)
       for (let tight = 0; tight <= TIGHTEST; tight++) { t.dataset.tight = tight; room = t.h - used() - 64; if (room >= -14) break; }
       t.classList.remove('measuring');
     }
+    // The line about its helpers costs rows of the list, but not the last one and no words of the note. Without it they sit on the big face
+    const line = helpersOf(a).length > 0 && room - HELP_H >= ACT_H, turned = helpLine(t, a, line);
+    if (line) room -= HELP_H;
+    t.mug.alone = line;
     const low = t.classList.contains('low');
     const fits = low ? 1 : Math.max(0, Math.min(t.h > 600 ? 7 : 3, Math.floor(room / ACT_H)));
     const rowH = low ? 30 : ACT_H;
@@ -305,7 +344,9 @@
       return r;
     });
     if (rows.length !== t.acts.children.length || rows.some((r, i) => t.acts.children[i] !== r)) t.acts.replaceChildren(...rows);
-    t.acts.style.height = `${rows.length * rowH}px`;
+    const high = `${rows.length * rowH}px`;
+    if (turned) play(t.acts, [{ height: t.acts.style.height }, { height: high }], HELP_MS);
+    t.acts.style.height = high;
     const note = t.querySelector('.note');
     if (note) note.style.top = low ? `${t.acts.offsetTop}px` : '';
     // the line about the tool in use says the same as the list
@@ -787,7 +828,7 @@
   /* ---------- the same as boxes, one per project ---------- */
   // With data.rooms the list is a box per project with its items as rows. One face per agent stands on the item it touched last, and on its
   // way there it visits every call (data.moves). All places are worked out from these sizes; nothing is measured.
-  const ROW = 48, NAME_H = 36, EDGE = 6, MORE_H = 24, BETWEEN = 10, ROWS_MAX = 3, BOXES_MAX = 3, MATE_W = 31, MATES_MAX = 2;
+  const ROW = 48, NAME_H = 36, EDGE = 6, MORE_H = 24, BETWEEN = 10, ROWS_MAX = 3, BOXES_MAX = 3, FACE_R = 17, HELPER_R = 14;
   // LAG_MS: calls are played this much later, because the hub looks once a second; so they keep the gaps they really had
   const LAG_MS = 1200, STAY_MS = 300, WAIT_MAX = 4, STALE_MS = 8000, FLY_MS = 600, MOTES_MAX = 12;
   let newestMove = null, waiting = [], motes = [], frame = 0, frameAt = 0, arrivals = 0;
@@ -798,11 +839,12 @@
     // The first answer only says where everyone stands
     if (known === null || document.hidden || calm.matches) waiting = []; else waiting.push(...heard.moves);
   }
+  const whose = (m) => m.helper || m.key; // a step of a helper is walked by the helper
   // What is new in a list of moves, and when each is played; known: the newest of before, null at first. For the boxes and the map.
   function fresh(all, known) {
     // Calls and steps of the own work are counted apart: a step is not a row in the hub's database
     const newest = (work) => all.reduce((n, m) => (Boolean(m.kind) === work ? Math.max(n, m.id) : n), (known && known[work ? 1 : 0]) || 0);
-    const moves = known ? all.filter((m) => !m.helper && m.id > known[m.kind ? 1 : 0] && now() - m.at < STALE_MS) : [];
+    const moves = known ? all.filter((m) => m.id > known[m.kind ? 1 : 0] && now() - m.at < STALE_MS) : [];
     const lag = moves.length ? Math.max(LAG_MS, now() - moves[0].at) : 0;
     return { known: [newest(false), newest(true)], moves: moves.map((m) => ({ ...m, due: m.at + lag })) };
   }
@@ -813,21 +855,23 @@
     for (const x of left.values()) { const hole = out.indexOf(null); if (hole < 0) out.push(x); else out[hole] = x; }
     return out.filter(Boolean);
   }
-  // Where each agent stands: on one item only, the one it touched last
+  // Where everyone stands: an agent on one item only, the one it touched last, and each helper where it works. By the agent's key or the helper's id
   function homes() {
     const at = new Map();
     for (const room of data.rooms) for (const x of room.items) for (const a of x.agents) if (!at.has(a.key) || x.at > at.get(a.key).at) at.set(a.key, { at: x.at, item: x.id, colour: a.colour });
+    for (const room of data.rooms) for (const x of room.items) for (const h of x.helpers || []) at.set(h.id, { at: x.at, item: x.id, colour: h.colour, helper: h });
     return at;
   }
-  // Which boxes and how many rows of each fit: those with an agent first, then the newest. Rows and boxes with an agent are never
+  // Which boxes and how many rows of each fit: those with an agent first, then those with a helper, then the newest. Rows and boxes with somebody are never
   // too many, only the height can leave one out: every other row, and the lines with "+2 more", make room before that.
   function plan(places, w, h) {
-    const on = new Set([...homes().values()].map((x) => x.item));
+    const on = new Map(), rank = (x) => on.get(x.id) || 0; // 2: an agent, 1: only helpers
+    for (const x of homes().values()) on.set(x.item, Math.max(on.get(x.item) || 0, x.helper ? 1 : 2));
     const cols = w >= 440 ? 2 : 1, bw = (w - BETWEEN * (cols - 1)) / cols;
     const all = data.rooms.filter((room) => room.items.length).map((room) => {
-      const items = [...room.items].sort((a, b) => on.has(b.id) - on.has(a.id) || b.at - a.at);
+      const items = [...room.items].sort((a, b) => rank(b) - rank(a) || b.at - a.at);
       return { room, items, count: items.length + (room.more || 0), busy: items.filter((x) => on.has(x.id)).length, at: Math.max(...items.map((x) => x.at)), n: 1, tail: false };
-    }).sort((a, b) => (b.busy > 0) - (a.busy > 0) || b.at - a.at);
+    }).sort((a, b) => rank(b.items[0]) - rank(a.items[0]) || b.at - a.at);
     const list = [], inPlace = (some) => keep(places, some, (b) => b.room.id);
     const put = (some) => {
       const ends = Array(cols).fill(0);
@@ -887,7 +931,7 @@
         const top = (b.room.name ? NAME_H : EDGE) + i * ROW;
         r.style.top = `${top}px`;
         if (!v.folder) write(r.firstChild, v.name);
-        t.spots.set(v.id, { r, v, x: b.x + b.w - 42, y: b.y + top + 6, chars: Math.floor((b.w - 68) / 9) });
+        t.spots.set(v.id, { r, v, x: b.x + b.w - 42, y: b.y + top + 6, w: b.w, chars: Math.floor((b.w - 68) / 9) });
         // While a call on it waits to be played, its words wait too
         if (fresh || !waiting.some((m) => m.item === v.id)) says(t, v.id);
       });
@@ -899,65 +943,52 @@
       let s = t.crew.get(key);
       if (!s) {
         if (!t.spots.has(home.item)) continue;
-        const start = waiting.find((m) => m.key === key && t.spots.has(m.item)) || home;
-        s = { key, item: start.item, since: 0, order: ++arrivals, vx: 0, vy: 0, f: mug(key, 17, `roamer c${home.colour}`) };
+        const start = waiting.find((m) => whose(m) === key && t.spots.has(m.item)) || home;
+        s = { key, item: start.item, since: 0, order: ++arrivals, vx: 0, vy: 0, f: mug(home.helper ? home.helper.key : key, home.helper ? HELPER_R : FACE_R, `roamer c${home.colour}`) };
         s.e = s.f.e;
         Object.assign(s.f, { tile: t, ground: '#26262a', rim: 0.18, alone: true });
-        s.mates = [];
         mugs.add(s.f);
         t.crew.set(key, s);
         t.rooms.append(s.e);
         play(s.e, [{ scale: 0 }, { scale: 1 }], 420);
       }
       s.home = home.item;
+      s.f.helper = home.helper;
       if (s.colour !== home.colour) { s.e.classList.replace(`c${s.colour}`, `c${home.colour}`); s.colour = home.colour; s.ink = s.f.colour = hue(s.e, home.colour); }
       if (calm.matches && t.spots.has(s.home)) s.item = s.home;
-      mates(t, s);
     }
     stand(t);
     for (const s of t.crew.values()) if (s.x === undefined || calm.matches) { Object.assign(s, { x: s.tx, y: s.ty, vx: 0, vy: 0 }); pose(s); }
     stir(t);
   }
-  // The helpers of an agent travel with it, as smaller faces on its left
-  function mates(t, s) {
-    const a = data.working.find((w) => w.key === s.key), list = a ? helpersOf(a).slice(0, MATES_MAX) : [];
-    while (s.mates.length > list.length) leave(s.mates.pop().e);
-    list.forEach((h, i) => {
-      let f = s.mates[i];
-      if (!f) {
-        f = s.mates[i] = mug(s.key, 12, 'mate');
-        Object.assign(f, { tile: t, ground: '#26262a', rim: 0.18 });
-        f.e.style.left = `${-MATE_W * (i + 1) - 4}px`;
-        mugs.add(f);
-        s.e.append(f.e);
-        play(f.e, [{ scale: 0 }, { scale: 1 }], 420);
-      }
-      f.mate = h.kind; f.colour = s.ink;
-    });
+  // What is said on a row: where only helpers are it says so, beside an agent they are just there. Of several the faces tell what each one does
+  function rowSays(v) {
+    const n = v.agents.length ? 0 : (v.helpers || []).length;
+    return n > 1 ? `${n} helpers at work` : n ? `helper ${saysOf(v)}` : saysOf(v);
   }
-  // "helper testing", on the item where its agent stands. Of several the faces tell what each one does
-  function helpSays(v) {
-    const at = homes(), kinds = v.agents.filter((x) => at.get(x.key).item === v.id).flatMap((x) => { const a = data.working.find((w) => w.key === x.key); return a ? helpersOf(a) : []; }).map((h) => kindOf(h.kind)[1]);
-    return kinds.length > 1 ? `${kinds.length} helpers at work` : kinds.length ? `helper ${kinds[0]}` : '';
-  }
+  // As much of a folder as the faces on its row leave room for
+  const nameRow = (p, name) => { p.r.says = name; write(p.r.firstChild, folderName(name, p.chars - Math.ceil((p.faces || 0) / 9))); };
   function says(t, id) {
     const p = t.spots.get(id);
     if (!p) return;
-    const help = helpSays(p.v);
-    if ((p.v.folder || help) && !due(p.r, [p.v.name, p.v.kind, p.v.running, help].join(), () => says(t, id))) return;
-    if (p.v.folder) write(p.r.firstChild, folderName(p.v.name, p.chars));
-    write(p.r.lastChild, help || saysOf(p.v));
+    if (p.v.folder && !due(p.r, [p.v.name, p.v.kind, p.v.running, p.v.agents.length, (p.v.helpers || []).length].join(), () => says(t, id))) return;
+    if (p.v.folder) nameRow(p, p.v.name);
+    write(p.r.lastChild, rowSays(p.v));
   }
-  // Who stands where: beside each other on one item, the last to come on the left
+  // Who stands where: beside each other on one item, the last to come on the left, and helpers next to their agent when it is there
   function stand(t) {
-    const on = new Map();
-    for (const s of [...t.crew.values()].sort((a, b) => a.order - b.order)) on.set(s.item, [...(on.get(s.item) || []), s]);
+    const on = new Map(), helps = (s) => Boolean(s.f.helper);
+    const lead = (s) => { const a = helps(s) && t.crew.get(s.f.helper.key); return a && a.item === s.item ? a.order : s.order; };
+    for (const s of [...t.crew.values()].sort((a, b) => lead(a) - lead(b) || helps(a) - helps(b) || a.order - b.order)) on.set(s.item, [...(on.get(s.item) || []), s]);
     for (const [id, p] of t.spots) {
-      const here = on.get(id) || [], apart = here.length > 2 ? 31 : 39;
-      let room = 0;
-      for (const s of here) { s.tx = p.x - room; s.ty = p.y; room += apart + (s.mates.length && s.mates.length * MATE_W + 4); }
+      const here = on.get(id) || [], gap = here.length > 2 ? -3 : 5;
+      let wide = 0;
+      const left = here.map((s, i) => (i ? wide += here[i - 1].f.r + s.f.r + gap : 0)), k = Math.min(1, p.w * 0.4 / (wide || 1)); // many move closer: the name needs its part
+      here.forEach((s, i) => { s.tx = p.x - left[i] * k; s.ty = p.y; });
+      p.faces = wide * k;
+      if (p.v.folder && p.r.says) nameRow(p, p.r.says);
       p.r.classList.toggle('here', here.length > 0);
-      p.r.style.paddingRight = `${46 + Math.max(0, room - apart)}px`;
+      p.r.style.paddingRight = `${46 + p.faces}px`;
     }
   }
   function pose(s) {
@@ -994,7 +1025,7 @@
     frameAt = ms;
     let moving = false;
     for (const s of t.crew.values()) {
-      const due = waiting.filter((m) => m.key === s.key && m.due <= at);
+      const due = waiting.filter((m) => whose(m) === s.key && m.due <= at);
       // Too many to visit them all: the older ones only light up
       for (const m of due.splice(0, Math.max(0, due.length - WAIT_MAX))) { played.add(m); light(t, m.item, s.ink, m.change); }
       for (const m of due) {
@@ -1002,9 +1033,9 @@
         played.add(m);
         visit(t, s, m, ms);
       }
-      if (s.item !== s.home && t.spots.has(s.home) && ms - s.since >= STAY_MS && !waiting.some((m) => m.key === s.key && !played.has(m))) go(t, s, s.home, ms);
+      if (s.item !== s.home && t.spots.has(s.home) && ms - s.since >= STAY_MS && !waiting.some((m) => whose(m) === s.key && !played.has(m))) go(t, s, s.home, ms);
     }
-    waiting = waiting.filter((m) => !played.has(m) && (m.due > at || t.crew.has(m.key)));
+    waiting = waiting.filter((m) => !played.has(m) && (m.due > at || t.crew.has(whose(m))));
     for (const s of t.crew.values()) {
       // On a longer way it swings out to the left
       const steps = Math.ceil(dt * 120), d = dt / steps;
@@ -1066,8 +1097,8 @@
   let mapOn = false, mapHost = null, mapCover = null;
   // What the map shares with the tiles: the states of the faces, the words, the order in which calls are played
   const mapTools = {
-    call, now, calm, fresh, hubCall, folderName, STAY_MS, WAIT_MAX, BEAT_MS,
-    settle: settleFace, helpers: helperFaces, says: lineOf,
+    call, now, calm, fresh, whose, hubCall, folderName, STAY_MS, WAIT_MAX, BEAT_MS,
+    settle: settleFace, helpers: helpersOf, says: lineOf,
     asleep: (a) => !a.done && now() - lastOf(a) > QUIET_AFTER_MS,
     clock: () => clockText(now()), zoom: () => zoom,
     cover: () => mapCover, // [x, y, w, h] of what lies over a part of the map

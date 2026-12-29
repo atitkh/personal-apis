@@ -9,7 +9,7 @@
   'use strict';
   const INK = '#f1f0ec', DARK = '#15130e', BG = '#0d0d0f', FONT = 'Geist, system-ui, sans-serif';
   const HOUR = 3600000, RECENT_MS = 10 * 60000, SEEN_MS = 20000, TRAIL_MS = 2600, RING_MS = 800;
-  const CLOSEST = 2.7, NAMES_FROM = 1.45, MARGIN = 40, RINGS_MAX = 24, TRAIL_MAX = 90, SEEN_MAX = 8, STRIP_MAX = 6;
+  const CLOSEST = 2.7, NAMES_FROM = 1.45, MARGIN = 40, RINGS_MAX = 24, TRAIL_MAX = 90, SEEN_MAX = 8, STRIP_MAX = 6, SMALL = 0.75, MINIS_MAX = 3, MINI_W = 28;
   const DOT_R = [0, 1.7, 2.4, 3.5], PAD = { x: 100, top: 84, bottom: 40 };
   const cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
   const parts = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -24,11 +24,11 @@
   // Kept when he swipes away, so that coming back asks the hub nothing: { rev, areas, dots, bounds }, for what this screen may see
   let places = null, sees = '', asking = false, askAt = 0, askTimer = 0, misses = 0, shows = 0;
   let items = new Map(), links = [], glow = [], spots = [];
-  // Who stands or walks on the map. Everything that draws reads only this list, so that one day a helper can be one of its own.
-  // { key, colour, state..: how the face looks (live.js, settleFace), item: where it is, home: where the hub says it is, at: that place,
+  // Who stands or walks on the map: the agents, and their helpers that have a place, each as one of its own. Everything that draws reads only this list.
+  // { key: of the agent or the id of the helper, helper: only of a helper, minis: the faces of its helpers in the strip, colour, state..: how the face looks (live.js, settleFace), item: where it is, home: where the hub says it is, at: that place,
   //   x, y, vx, vy, tx, ty: on the map, seat: which place beside the item, trail, seen: where it was lately, size: 0 to 1 }
   let actors = [], known = null, waiting = [], rings = [], heat = new Map();
-  let cam = null, goal = null, free = { x: 0, y: 0, w: 1, h: 1 }, strip = null, resting = false;
+  let cam = null, goal = null, free = { x: 0, y: 0, w: 1, h: 1 }, strip = null, resting = false, far = false;
   let labels = new Map(), widths = new Map();
 
   /* ---------- what the hub says ---------- */
@@ -55,7 +55,7 @@
     beat = frame = frameAt = askTimer = 0; picture = '';
     actors = []; known = null; waiting = []; rings = []; links = []; glow = glow.map(() => 0);
     items = new Map(); heat = new Map(); labels = new Map(); widths = new Map();
-    asking = false; misses = 0; askAt = 0;
+    asking = far = false; misses = 0; askAt = 0;
   }
   const redraw = () => { dirty = lowDirty = true; stir(); };
   // What was called while nobody could see it is not played afterwards
@@ -112,25 +112,32 @@
     }
     askPlaces();
     // The page draws often (every step of anyone, and every 20 seconds); only another picture is worth a frame
-    const now_ = JSON.stringify([W, H, K, free, items.size && [...items.values()], links, actors.map((a) => [a.key, a.colour, a.name, a.words, a.item, a.asleep]), Math.floor(page.now() / 60000)]);
+    const now_ = JSON.stringify([W, H, K, free, items.size && [...items.values()], links, actors.map((a) => [a.key, a.colour, a.name, a.words, a.item, a.asleep, a.minis && a.minis.map((m) => m.helper.id)]), Math.floor(page.now() / 60000)]);
     if (now_ !== picture) { picture = now_; dirty = true; }
     stir();
   }
-  // The agents that work now, each on the thing it touched last
+  // The agents that work now, each on the thing it touched last, and their helpers, each where it works
   function crew() {
-    const home = new Map();
+    const home = new Map(), helpers = [];
+    for (const x of items.values()) for (const h of x.helpers || []) helpers.push([h, x]);
     for (const x of items.values()) for (const k of x.agents) if (!home.has(k) || x.at > home.get(k).at) home.set(k, x);
     const keys = new Set();
-    data.working.slice(0, STRIP_MAX).forEach((w) => {
-      keys.add(w.key);
-      let a = actors.find((x) => x.key === w.key);
-      if (!a) { a = { key: w.key, state: null, since: 0, flash: null, item: null, home: null, at: null, spot: 0, x: null, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, came: 0, trail: [], seen: [], size: 0, said: {} }; actors.push(a); }
-      const h = home.get(w.key);
-      Object.assign(a, { agent: w, name: w.name, colour: page.hue(w.colour), gone: false, home: h ? h.id : null, words: page.says(a.said, w), asleep: page.asleep(w), order: keys.size });
+    const actor = (key, h, is) => {
+      keys.add(key);
+      let a = actors.find((x) => x.key === key);
+      if (!a) { a = { key, alone: true, state: null, since: 0, flash: null, item: null, home: null, at: null, spot: 0, x: null, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, came: 0, trail: [], seen: [], size: 0, said: {} }; actors.push(a); }
+      Object.assign(a, is, { gone: false, home: h ? h.id : null });
       if (!a.item && h) go(a, h.id, performance.now()); // the first time, or its first thing
       const here = items.get(a.item);
       if (here) a.at = { x: here.x, y: here.y, area: here.area };
       else if (a.item && h) go(a, h.id, performance.now());
+      return a;
+    };
+    data.working.slice(0, STRIP_MAX).forEach((w, order) => {
+      const colour = page.hue(w.colour), a = actor(w.key, home.get(w.key), { name: w.name, colour, asleep: page.asleep(w), order }), had = a.minis || [];
+      a.words = page.says(a.said, w);
+      a.minis = page.helpers(w).slice(0, MINIS_MAX).map((helper) => Object.assign(had.find((m) => m.helper.id === helper.id) || { state: null, since: 0, flash: null }, { helper }));
+      for (const [helper, x] of helpers) if (helper.key === w.key) actor(helper.id, x, { helper, colour, asleep: false, order });
     });
     for (const a of actors) if (!keys.has(a.key)) a.gone = true;
     const taken = new Set(actors.filter((a) => !a.at && a.spot).map((a) => a.spot));
@@ -163,20 +170,27 @@
     const [x1, y1, x2, y2] = boundsOf();
     return { x: (x1 + x2) / 2, y: (y1 + y2) / 2 + 8, z: Math.min((free.w - 40) / (x2 - x1), (free.h - 60) / (y2 - y1), CLOSEST) };
   }
-  // Around where the agents that are awake were in the last 20 seconds, so that it does not swing between two places
-  function aim(ms) {
-    const all = whole(), box = [Infinity, Infinity, -Infinity, -Infinity], take = (x1, y1, x2, y2) => { box[0] = Math.min(box[0], x1); box[1] = Math.min(box[1], y1); box[2] = Math.max(box[2], x2); box[3] = Math.max(box[3], y2); };
-    for (const a of actors) {
-      if (a.gone || a.asleep || !a.at) continue;
-      a.seen = a.seen.filter((s) => ms - s.ms < SEEN_MS);
-      for (const p of [a.at, ...a.seen]) {
-        const area = places && places.areas[p.area];
-        if (area && area.kind === 'project') take(area.x - area.r, area.y - area.r, area.x + area.r, area.y + area.r); else take(p.x - 40, p.y - 40, p.x + 40, p.y + 40);
-      }
+  // What the camera has to show of these: the projects they are and were in. Null for nobody
+  function around(list) {
+    const box = [Infinity, Infinity, -Infinity, -Infinity], take = (x1, y1, x2, y2) => { box[0] = Math.min(box[0], x1); box[1] = Math.min(box[1], y1); box[2] = Math.max(box[2], x2); box[3] = Math.max(box[3], y2); };
+    for (const a of list) for (const p of [a.at, ...a.seen]) {
+      const area = places && places.areas[p.area];
+      if (area && area.kind === 'project') take(area.x - area.r, area.y - area.r, area.x + area.r, area.y + area.r); else take(p.x - 40, p.y - 40, p.x + 40, p.y + 40);
     }
+    return box[0] > box[2] ? null : box;
+  }
+  // Around where the agents that are awake and the helpers were in the last 20 seconds, so that it does not swing between two places.
+  // Helpers that work far away are left out when with them no name could be read any more: the agents' own places count more.
+  function aim(ms) {
+    const all = whole(), on = actors.filter((a) => !a.gone && !a.asleep && a.at), fit = ([x1, y1, x2, y2]) => cl(Math.min((free.w - PAD.x) / (x2 - x1), (free.h - PAD.top - PAD.bottom) / (y2 - y1)), all.z, Math.max(all.z, CLOSEST));
+    for (const a of on) a.seen = a.seen.filter((s) => ms - s.ms < SEEN_MS);
+    const own = around(on.filter((a) => !a.helper)), every = around(on);
+    // Once left out they have to come clearly nearer, so that the camera does not go back and forth
+    far = Boolean(own && every) && fit(every) < Math.min(NAMES_FROM, fit(own) * 0.8) * (far ? 1.15 : 1);
+    let box = far ? own : every;
     // Who is nowhere yet is no reason to come closer
-    if (box[0] > box[2]) { if (!actors.some((a) => !a.gone && !a.asleep)) return { ...all, rest: true }; take(...boundsOf()); }
-    const [x1, y1, x2, y2] = box, z = cl(Math.min((free.w - PAD.x) / (x2 - x1), (free.h - PAD.top - PAD.bottom) / (y2 - y1)), all.z, Math.max(all.z, CLOSEST));
+    if (!box) { if (!actors.some((a) => !a.gone && !a.asleep)) return { ...all, rest: true }; box = boundsOf(); }
+    const [x1, y1, x2, y2] = box, z = fit(box);
     const [b1, b2, b3, b4] = boundsOf(), hold = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : cl(v, lo, hi)), hw = free.w / 2 / z, hh = free.h / 2 / z;
     return { x: hold((x1 + x2) / 2, b1 - MARGIN + hw, b3 + MARGIN - hw), y: hold((y1 + y2) / 2 - (PAD.top - PAD.bottom) / 2 / z, b2 - MARGIN - 40 + hh, b4 + MARGIN - hh), z, box };
   }
@@ -227,7 +241,7 @@
     const at = page.now(), played = new Set();
     let next = Infinity;
     for (const a of actors) {
-      const mine = waiting.filter((m) => m.key === a.key), due = mine.filter((m) => m.due <= at);
+      const mine = waiting.filter((m) => page.whose(m) === a.key), due = mine.filter((m) => m.due <= at);
       for (const m of due.splice(0, Math.max(0, due.length - page.WAIT_MAX))) { played.add(m); light(a, m, ms, false); dirty = true; }
       for (const m of due) {
         if (m.item !== a.item && items.has(m.item)) { if (ms - a.came < page.STAY_MS) { next = Math.min(next, page.STAY_MS - (ms - a.came)); break; } go(a, m.item, ms); }
@@ -239,30 +253,33 @@
       for (const m of left) next = Math.min(next, Math.max(0, m.due - at));
       if (!left.length && a.home && a.item !== a.home && items.has(a.home)) { if (ms - a.came >= page.STAY_MS) { go(a, a.home, ms); dirty = true; } else next = Math.min(next, page.STAY_MS - (ms - a.came)); }
     }
-    waiting = waiting.filter((m) => !played.has(m) && (m.due > at || actors.some((a) => a.key === m.key)));
+    waiting = waiting.filter((m) => !played.has(m) && (m.due > at || actors.some((a) => a.key === page.whose(m))));
     return next;
   }
-  const faceR = () => cl(19 * Math.sqrt(cam.z), 17, 29);
-  // Beside its item and never on it: the first to come on the left, the next on the right, and none on another
+  const faceR = (a) => cl(19 * Math.sqrt(cam.z), 17, 29) * (a && a.helper ? SMALL : 1);
+  // Beside its item and never on it: the first to come on the left, the next on the right, and none on another. Helpers after their agent
   function seats() {
-    const r = faceR(), on = new Map(), list = actors.filter((a) => !a.gone);
+    const on = new Map(), list = actors.filter((a) => !a.gone);
     for (const a of list) { const id = a.at ? a.item : `spot ${a.spot}`; on.set(id, [...(on.get(id) || []), a]); }
     for (const here of on.values()) {
-      here.sort((a, b) => a.came - b.came || a.order - b.order).forEach((a, i) => {
-        const p = placeOf(a), side = i % 2 ? 1 : -1;
-        a.tx = X(p.x) + (a.at ? side * (1.8 + 2.6 * Math.floor(i / 2)) * r : 0); a.ty = Y(p.y) - (a.at ? 1.3 * r : 0); // what it holds in its hands reaches this far
+      const first = (a) => (a.helper && here.find((b) => b.key === a.helper.key)) || a, helps = (a) => Boolean(a.helper), reach = [faceR() / 2, faceR() / 2];
+      here.map((a) => [a, first(a)]).sort(([a, p], [b, q]) => p.came - q.came || p.order - q.order || helps(a) - helps(b) || a.came - b.came).forEach(([a], i) => {
+        const p = placeOf(a), side = i % 2 ? 1 : -1, r = faceR(a), out = reach[i % 2] + 1.3 * r;
+        reach[i % 2] = out + 1.3 * r;
+        a.tx = X(p.x) + (a.at ? side * out : 0); a.ty = Y(p.y) - (a.at ? 1.3 * r : 0); // what it holds in its hands reaches this far
       });
     }
     for (let n = 0; n < 12; n++) {
       let ok = true;
       for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
-        const [a, b] = [list[i], list[j]], dx = b.tx - a.tx || 0.1, dy = b.ty - a.ty, d = Math.hypot(dx, dy), need = 2.6 * r - d;
-        if (need > 0.5) { ok = false; const u = need / 2 / d; a.tx -= dx * u; a.ty -= dy * u; b.tx += dx * u; b.ty += dy * u; }
+        const [a, b] = [list[i], list[j]], dx = b.tx - a.tx || 0.1, dy = b.ty - a.ty, d = Math.hypot(dx, dy), need = 1.3 * (faceR(a) + faceR(b)) - d;
+        // Between an agent and a helper it is the helper that moves
+        if (need > 0.5) { ok = false; const u = need / d, k = Boolean(a.helper) === Boolean(b.helper) ? 0.5 : a.helper ? 1 : 0; a.tx -= dx * u * k; a.ty -= dy * u * k; b.tx += dx * u * (1 - k); b.ty += dy * u * (1 - k); }
       }
       // and not on the thing of another
       for (const a of list) for (const o of list) {
         if (o === a || !o.at || (a.at && a.item === o.item)) continue;
-        const dx = a.tx - X(o.at.x) || 0.1, dy = a.ty - Y(o.at.y), d = Math.hypot(dx, dy), need = 1.5 * r - d;
+        const dx = a.tx - X(o.at.x) || 0.1, dy = a.ty - Y(o.at.y), d = Math.hypot(dx, dy), need = 1.5 * faceR(a) - d;
         if (need > 0.5) { ok = false; a.tx += dx * need / d; a.ty += dy * need / d; }
       }
       if (ok) break;
@@ -303,9 +320,10 @@
     while (a < b) { const m = Math.ceil((a + b) / 2); if (wide(`${text.slice(0, m).trimEnd()}…`, px, weight) <= most) a = m; else b = m - 1; }
     return `${text.slice(0, a).trimEnd()}…`;
   }
+  const agentsFirst = (a, b) => Boolean(a.helper) - Boolean(b.helper);
   // What wants a name now, the most important first: { id, text, px, weight, alpha, ways: [[x, y of the baseline]] }
   function wishes() {
-    const list = [], now = page.now(), z = cam.z, on = new Set(actors.filter((a) => !a.gone && !a.asleep && a.at).map((a) => a.item)), near = new Set();
+    const list = [], now = page.now(), z = cam.z, on = new Set([...actors].sort(agentsFirst).filter((a) => !a.gone && !a.asleep && a.at).map((a) => a.item)), near = new Set();
     for (const a of actors) if (!a.gone && a.at) near.add(a.at.area);
     for (const x of items.values()) if (now - x.at < RECENT_MS) near.add(x.area);
     const nameItem = (x, strong) => {
@@ -330,9 +348,9 @@
   }
   // Each takes the first way that is free, the one it had before all others. True while a name comes or goes.
   function name(dt) {
-    const r = faceR(), taken = [], edge = { x: free.x + 10, y: free.y + 8, r: free.x + free.w - 10, b: free.y + free.h - 2 };
-    const block = actors.filter((a) => !a.gone).map((a) => [X(a.tx), Y(a.ty)]), corner = { x: 0, y: 0, w: 178, h: 78 };
-    const onFace = (b) => block.some(([x, y]) => Math.hypot(x - cl(x, b.x, b.x + b.w), y - cl(y, b.y, b.y + b.h)) < r * 1.14);
+    const taken = [], edge = { x: free.x + 10, y: free.y + 8, r: free.x + free.w - 10, b: free.y + free.h - 2 };
+    const block = actors.filter((a) => !a.gone).map((a) => [X(a.tx), Y(a.ty), faceR(a) * 1.14]), corner = { x: 0, y: 0, w: 178, h: 78 };
+    const onFace = (b) => block.some(([x, y, r]) => Math.hypot(x - cl(x, b.x, b.x + b.w), y - cl(y, b.y, b.y + b.h)) < r);
     const next = new Map();
     for (const l of wishes()) {
       const old = labels.get(l.id), order = l.ways.map((_, i) => i);
@@ -393,7 +411,7 @@
     if (x.kind === 'pr') { g.fillStyle = BG; const ink = g.strokeStyle; g.fill(); g.strokeStyle = ink; g.lineWidth = r * 0.6; g.stroke(); } else g.fill();
   }
   function drawTop(ms) {
-    const g = T, z = cam.z, now = page.now(), r = faceR(), awake = actors.filter((a) => !a.gone && !a.asleep), calm = page.calm.matches;
+    const g = T, z = cam.z, now = page.now(), below = [...actors].sort((a, b) => agentsFirst(b, a)), awake = below.filter((a) => !a.gone && !a.asleep), calm = page.calm.matches;
     g.setTransform(K, 0, 0, K, 0, 0);
     g.clearRect(0, 0, W, H);
     g.lineCap = g.lineJoin = 'round';
@@ -419,7 +437,7 @@
       const [p, q] = [a.trail[i - 1], a.trail[i]], u = 1 - (ms - q.ms) / TRAIL_MS;
       if (u <= 0 || q.ms - p.ms > 200) continue;
       g.beginPath(); g.moveTo(X(p.x), Y(p.y)); g.lineTo(X(q.x), Y(q.y));
-      g.lineWidth = 1 + 4.5 * u; g.strokeStyle = fade(a.colour, 0.55 * u * u); g.stroke();
+      g.lineWidth = (1 + 4.5 * u) * (a.helper ? 0.6 : 1); g.strokeStyle = fade(a.colour, 0.55 * u * u); g.stroke();
     }
     const at = new Map(awake.filter((a) => a.at).map((a) => [a.item, a]));
     for (const x of [...items.values()].sort((a, b) => a.at - b.at)) {
@@ -441,33 +459,35 @@
       g.fillStyle = fade(INK, l.alpha * (resting ? 0.75 : 1)); g.fillText(l.text, l.x, l.y);
     }
     g.globalAlpha = 1;
-    for (const a of actors) {
+    for (const a of below) {
       if (a.x === null || a.size <= 0) continue;
       const v = [a.vx * z, a.vy * z], walks = Math.hypot(...v) > 25;
-      drawFace(g, a, X(a.x), Y(a.y), r * a.size, a.colour, BG, 0.16, walks ? v.map((q) => cl(q / 1500, -0.2, 0.2)) : [0, 0], ms);
+      drawFace(g, a, X(a.x), Y(a.y), faceR(a) * a.size, a.colour, BG, 0.16, walks ? v.map((q) => cl(q / 1500, -0.2, 0.2)) : [0, 0], ms);
     }
     drawClock(g);
     drawStrip(g, ms);
   }
-  const drawFace = (g, a, x, y, r, colour, ground, rim, look, ms) => liveFaces.draw(g, { x, y, r, colour, ground, rim, look, state: a.state || 'awake', t: page.calm.matches ? liveFaces.still(a.state || 'awake') : (ms - a.since) / 1000, helpers: page.helpers(a.agent) });
+  const drawFace = (g, a, x, y, r, colour, ground, rim, look, ms) => liveFaces.draw(g, { x, y, r, colour, ground, rim, look, state: a.state || 'awake', t: page.calm.matches ? liveFaces.still(a.state || 'awake') : (ms - a.since) / 1000, shape: a.helper && 'square' });
   function drawClock(g) {
     if (!free.clock) return;
     font(g, 38, 600);
     g.fillStyle = INK; g.letterSpacing = '-1px'; g.fillText(page.clock(), 28, 56); g.letterSpacing = '0px';
   }
-  // Who works, and what each does: the same words as on its tile
+  // Who works, and what each does: the same words as on its tile. At the right end its helpers, as many as leave room for the words
   function drawStrip(g, ms) {
     if (!data.working.length) return;
     const shade = g.createLinearGradient(0, strip.y - 44, 0, strip.y - 4); // the map ends softly above it
     shade.addColorStop(0, fade(BG, 0)); shade.addColorStop(1, fade(BG, 0.94));
     g.fillStyle = shade; g.fillRect(0, strip.y - 44, W, H);
-    actors.filter((a) => !a.gone).sort((a, b) => a.order - b.order).forEach((a, i) => {
+    actors.filter((a) => !a.gone && !a.helper).sort((a, b) => a.order - b.order).forEach((a, i) => {
       const { w, h, cols } = strip, x = strip.x + (i % cols) * (w + 10), y = strip.y + Math.floor(i / cols) * (h + 8), r = h > 60 ? 17 : 15;
-      const ground = a.asleep ? mix('#14110f', a.colour, 0.24) : a.colour, ink = a.asleep ? '#d9cfc9' : DARK, room = w - 82;
+      const ground = a.asleep ? mix('#14110f', a.colour, 0.24) : a.colour, ink = a.asleep ? '#d9cfc9' : DARK;
+      const minis = a.minis.slice(0, Math.max(1, Math.floor((w - 220) / MINI_W))), room = w - 82 - (minis.length && minis.length * MINI_W + 8);
       g.save();
       g.beginPath(); g.roundRect(x, y, w, h, 22); g.fillStyle = ground; g.fill();
       g.clip(); // what a face holds stays in its box
       drawFace(g, a, x + 37, y + h / 2, r, ink, ground, 0, [0, 0], ms);
+      minis.forEach((m, n) => drawFace(g, m, x + w - 24 - (minis.length - 1 - n) * MINI_W, y + h / 2, 9.5, ink, ground, 0, [0, 0], ms));
       font(g, 18, 600); g.fillStyle = ink; g.fillText(clip(a.name, 18, 600, room), x + 68, y + h / 2 - 4);
       font(g, 15, 500); g.fillStyle = fade(ink, 0.78); g.fillText(clip(a.words, 15, 500, room), x + 68, y + h / 2 + 16);
       g.restore();
@@ -487,16 +507,18 @@
     steer(ms);
     for (const a of actors) {
       if (a.gone) { moving = true; continue; }
-      const before = `${a.state} ${a.since}`;
-      wait = Math.min(wait, page.settle(a, ms));
-      const next = page.calm.matches ? Infinity : liveFaces.next(a.state, (ms - a.since) / 1000);
-      // It comes to rest: the last picture is drawn once more
-      if (before !== `${a.state} ${a.since}` || !next || a.turning) dirty = true;
-      a.turning = !next;
-      wait = Math.min(wait, next * 1000);
+      const turned = a.turning;
+      a.turning = false;
+      for (const f of [a, ...(a.minis || [])]) {
+        const before = `${f.state} ${f.since}`;
+        wait = Math.min(wait, page.settle(f, ms));
+        const next = page.calm.matches ? Infinity : liveFaces.next(f.state, (ms - f.since) / 1000);
+        if (before !== `${f.state} ${f.since}`) dirty = true;
+        if (!next) a.turning = true;
+        wait = Math.min(wait, next * 1000);
+      }
+      if (a.turning || turned) dirty = true; // it comes to rest: the last picture is drawn once more
       for (const s of a.seen) wait = Math.min(wait, SEEN_MS - (ms - s.ms) + 20);
-      const helps = JSON.stringify(page.helpers(a.agent));
-      if (helps !== a.helps) { a.helps = helps; dirty = true; }
     }
     const m = Math.floor(page.now() / 60000);
     if (m !== minute) { minute = m; dirty = true; }
