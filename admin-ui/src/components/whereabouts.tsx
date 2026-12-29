@@ -1,4 +1,4 @@
-// What the day and the week of the map page share: words, the date line, room for the panels, and the question for a new spot.
+// What the views of the map page share: words, the date line, room for the panels, and the question for a new spot.
 import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -30,19 +30,19 @@ export const isDate = (s: string) => /^20\d\d-\d\d-\d\d$/.test(s) && !Number.isN
 
 /* ---------- the date ---------- */
 
-export function DateLine({ text, what, value, last, today, by, onOpen }: {
-  text: string; what: string; value: string; /** The last day shown. */ last: string; today: string; /** Days to step. */ by: number; onOpen: (date: string) => void;
+export function DateLine({ text, what, value, from, last, today, by, onOpen }: {
+  text: string; what: string; value: string; /** The first day shown: with it, the steps go to the time right before and after. */ from?: string; /** The last day shown. */ last: string; today: string; /** Days to step. */ by: number; onOpen: (date: string) => void;
 }) {
   const open = (to: string) => { if (isDate(to)) onOpen(today && to >= today ? '' : to); };
   return (
     <div className="wa-date wa-dim">
       <label className="wa-pick">
         {text}
-        <input type="date" aria-label={what === 'day' ? 'Day' : 'Week of'} value={value} max={today || undefined} onChange={(e) => open(e.currentTarget.value)}
+        <input type="date" aria-label={what === 'day' ? 'Day' : what === 'week' ? 'Week of' : 'Month of'} value={value} max={today || undefined} onChange={(e) => open(e.currentTarget.value)}
           onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* the field itself still works */ } }} />
       </label>
-      <button type="button" className="wa-step" aria-label={`Previous ${what}`} disabled={!value} onClick={() => open(dayAfter(value, -by))}><IconChevronLeft size={18} /></button>
-      <button type="button" className="wa-step" aria-label={`Next ${what}`} disabled={!value || (!!today && last >= today)} onClick={() => open(dayAfter(value, by))}><IconChevronRight size={18} /></button>
+      <button type="button" className="wa-step" aria-label={`Previous ${what}`} disabled={!value} onClick={() => open(from ? dayAfter(from, -1) : dayAfter(value, -by))}><IconChevronLeft size={18} /></button>
+      <button type="button" className="wa-step" aria-label={`Next ${what}`} disabled={!value || (!!today && last >= today)} onClick={() => open(from ? dayAfter(last, 1) : dayAfter(value, by))}><IconChevronRight size={18} /></button>
     </div>
   );
 }
