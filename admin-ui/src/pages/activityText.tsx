@@ -103,6 +103,8 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'key_created': return [who, ' created key ', keyRef(d), d.scopes ? ` (${d.scopes.map(readableScope).join(', ')})` : ''];
     case 'key_updated': return [who, ' updated key ', keyRef(d), keyChanges(d)];
     case 'key_revoked': return [who, ' revoked key ', keyRef(d)];
+    case 'key_signal_created': return [who, ' made a work signals token for ', strong(d.agent || 'an agent')];
+    case 'key_signal_revoked': return [who, ' revoked a work signals token of ', strong(d.agent || 'an agent')];
     case 'oauth_client_registered': return ['App ', strong(d.name || 'unnamed'), ' registered for OAuth'];
     case 'oauth_grant': return [who, ' connected app ', strong(d.name || 'unnamed'), d.scopes ? ` (${d.scopes.map(readableScope).join(', ')})` : ''];
     case 'oauth_grant_updated': return [who, ' changed what ', strong(d.name || 'an app'), ' may use',

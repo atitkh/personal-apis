@@ -8,6 +8,7 @@ import { ChannelBoard } from '../components/channels';
 import { DetailModal } from '../components/DetailModal';
 import { when } from '../components/records';
 import { EmptyState, PageHeader, SectionCard } from '../components/ui';
+import { WorkSignalsModal } from '../components/WorkSignals';
 import { Key, KeyEditor } from './Keys';
 
 interface Tool { tool: string; title?: string; domain: string; readScope: string; alwaysOn?: boolean; general?: boolean; actions: { name: string; scope: string; write?: boolean }[] }
@@ -67,6 +68,7 @@ export function Agents() {
   const tab = params.get('tab') === 'keys' ? 'keys' : 'access';
   const [cell, setCell] = useState<{ id: number; tool: string } | null>(null);
   const [connCell, setConnCell] = useState<{ id: number; conn: number } | null>(null);
+  const [signals, setSignals] = useState<string | null>(null);
   const error = (q.error || d.error) as Error | null;
   const a = q.data;
   const active = a?.keys.filter((k) => !k.revoked) ?? [];
@@ -138,7 +140,10 @@ export function Agents() {
                         })}
                       </Group>
                     )}
-                    <Text size="xs" c="dimmed" mt="sm">General tools: {general(k)}</Text>
+                    <Group justify="space-between" mt="sm">
+                      <Text size="xs" c="dimmed">General tools: {general(k)}</Text>
+                      <Button variant="subtle" size="compact-xs" aria-label={`Work signals of ${k.name}`} onClick={() => setSignals(k.name)}>Work signals</Button>
+                    </Group>
                   </Card>
                 ))}
               </SimpleGrid>
@@ -172,6 +177,7 @@ export function Agents() {
           </DetailModal>
         ) : null;
       })()}
+      {signals && <WorkSignalsModal agent={signals} name={signals} onClose={() => setSignals(null)} />}
       {!!key && !!tool && (
         <DetailModal onClose={() => setCell(null)} title={`${key.name}: ${tool.title || tool.domain}`} size="min(640px, 94vw)">
         {key && tool && <KeyEditor key={`${key.id}:${tool.tool}`} k={key} only={tool.domain} onSaved={() => setCell(null)} />}

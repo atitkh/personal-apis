@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Work signals: an agent's own tools can report the kind of work they do and the project folder (`POST /hub/signals`, with a token that opens nothing else, made on the Agents and Apps pages; migration 070). Kept in memory for an hour; a folder outside the known project locations is dropped.
 - Links: asking for the links of a record needs access to that record's own domain; before, its title and some links were given anyway.
 - Live screen: just after midnight, an agent coming back to something is no longer said to pick it up from another.
 - Links include what a record's own fields say: a task's project and machine, the trip of a flight or a deadline, a paper's projects. They show in a record's links, the graph, hubs and unlinked, marked with the field they come from; they are changed there, not as a link. Nothing is copied into the links table. On the Graph page tasks have their own colour and switch, "part of" lines are stronger and mentions fainter, and a busy record keeps up to 8 of its 25 neighbour places for field links.

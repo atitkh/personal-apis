@@ -9,6 +9,7 @@ import { Ask, ConfirmModal, useAct, when } from '../components/records';
 import { ScopeSummary } from '../components/ScopeSummary';
 import { Choice, ScopeGroup } from '../components/ScopeGroup';
 import { EmptyState, PageHeader, SectionCard } from '../components/ui';
+import { WorkSignalsModal } from '../components/WorkSignals';
 
 interface Grant { id: number; name: string; redirectHosts: string[]; scopes: string[]; createdAt: string; lastUsedAt?: string | null }
 interface OAuth { enabled: boolean; resource?: string | null; clients: number; maxClients: number; grants: Grant[] }
@@ -54,6 +55,7 @@ function EditAccess({ g, onClose }: { g: Grant; onClose: () => void }) {
 
 export function Apps() {
   const [editing, setEditing] = useState<Grant | null>(null);
+  const [signals, setSignals] = useState<Grant | null>(null);
   const q = useQuery({ queryKey: ['apps'], queryFn: () => api<OAuth>('/oauth/apps') });
   const [ask, setAsk] = useState<Ask | null>(null);
   const act = useAct('apps');
@@ -78,7 +80,7 @@ export function Apps() {
                       {g.redirectHosts.length > 0 && <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>returns to {g.redirectHosts.join(', ')}</Text>}
                       <Text size="xs" c="dimmed">approved {when(g.createdAt)} · last used {g.lastUsedAt ? when(g.lastUsedAt) : 'never'}</Text>
                     </div>
-                    <Group gap="xs"><Button variant="light" size="compact-sm" aria-label={`Edit access for ${g.name}`} onClick={() => setEditing(g)}>Edit access</Button><Button color="red" variant="light" size="compact-sm" aria-label={`Revoke ${g.name}`} onClick={() => revoke(g)}>Revoke</Button></Group>
+                    <Group gap="xs"><Button variant="subtle" size="compact-sm" aria-label={`Work signals of ${g.name}`} onClick={() => setSignals(g)}>Work signals</Button><Button variant="light" size="compact-sm" aria-label={`Edit access for ${g.name}`} onClick={() => setEditing(g)}>Edit access</Button><Button color="red" variant="light" size="compact-sm" aria-label={`Revoke ${g.name}`} onClick={() => revoke(g)}>Revoke</Button></Group>
                   </Group>
                   <ScopeSummary scopes={g.scopes} />
                 </Stack>
@@ -95,6 +97,8 @@ export function Apps() {
           </Group>
         </SectionCard>
       )}
+      {/* The name the activity log uses for an app (services/oauth.js) */}
+      {signals && <WorkSignalsModal agent={`oauth: ${signals.name}`} name={signals.name} onClose={() => setSignals(null)} />}
       {editing && <EditAccess g={editing} onClose={() => setEditing(null)} />}
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
     </Stack>

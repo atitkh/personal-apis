@@ -156,6 +156,8 @@ function revokeGrantRow(conn, grantId, now = Date.now()) {
     const t = iso(now);
     const changed = conn.prepare('UPDATE oauth_grants SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(t, grantId).changes;
     conn.prepare('UPDATE oauth_tokens SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL').run(t, grantId);
+    const app = changed && conn.prepare('SELECT c.name FROM oauth_grants g JOIN oauth_clients c ON c.client_id = g.client_id WHERE g.id = ?').get(grantId);
+    if (app) require('./signalKeys').endFor(conn, `oauth: ${app.name}`);
     conn.prepare('DELETE FROM oauth_codes WHERE grant_id = ?').run(grantId);
     return changed > 0;
 }
