@@ -173,7 +173,7 @@ window.liveScene = (view) => {
   }
 
   /* ---------- drawing ---------- */
-  const drawFace = (g, a, x, y, r, colour, ground, rim, look, ms) => liveFaces.draw(g, { x, y, r, colour, ground, rim, look, state: a.state || 'awake', t: S.page.calm.matches ? liveFaces.still(a.state || 'awake') : (ms - a.since) / 1000, shape: a.helper && 'square' });
+  const drawFace = (g, a, x, y, r, colour, ground, rim, look, ms) => liveFaces.draw(g, { x, y, r, colour, ground, rim, look, state: a.state || 'awake', ...(S.page.calm.matches ? { t: liveFaces.still(a.state || 'awake') } : S.page.faceTime(a, ms)), shape: a.helper && 'square' });
   function drawClock(g) {
     if (!S.free.clock) return;
     font(g, 38, 600);
@@ -218,7 +218,7 @@ window.liveScene = (view) => {
       for (const f of [a, ...(a.minis || [])]) {
         const before = `${f.state} ${f.since}`;
         wait = Math.min(wait, S.page.settle(f, ms));
-        const next = S.page.calm.matches ? Infinity : liveFaces.next(f.state, (ms - f.since) / 1000);
+        const next = S.page.calm.matches ? Infinity : liveFaces.next(f.state, S.page.faceTime(f, ms).t);
         if (before !== `${f.state} ${f.since}`) S.dirty = true;
         if (!next) a.turning = true;
         wait = Math.min(wait, next * 1000);

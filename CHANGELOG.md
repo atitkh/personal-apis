@@ -5,10 +5,12 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Live screen: a face goes on with its animation where it was when a short step in between is over.
+- Live screen, transit: a note or paper that is linked to exactly one project is a station on that project's line.
 - Live screen: three faces loop without a visible end: the paper plane (saving, deploying) circles the face, the bricks (building) are a tower that sinks as it grows, and the terminal (running) scrolls.
 - Live screen: an opened agent shows where it works: a box per project with the folders and things it and its helpers touched in the last hour, and who stands where.
 - Live screen: reading and changing files in a folder plays the same ring or dot as reading and changing something in the hub.
-- Live screen: a third view, Transit: a line for each project with the folders, tasks, papers and pull requests touched in the last 6 working hours as its stations, and the agents ride along the lines to what they touch next. It needs titles on the screen. Swipe to it, or choose it in Settings.
+- Live screen: a third view, Transit: a line for each project with the folders, tasks, papers and pull requests touched in the last 2 working hours as its stations, and the agents ride along the lines to what they touch next. It needs titles on the screen. Swipe to it, or choose it in Settings.
 - Live screen: the hub knows the helpers of an agent apart (work signals take an optional mark, `by`, that never leaves the hub). Each has its own work, folder and place in the boxes and on the map, and an agent's own place no longer follows its helpers. An agent that only waits for its helpers counts as working. On the screen a helper is a small rounded square in its agent's colour, with a row or a place of its own to which it walks by itself; on its agent's tile one line says what the helpers do.
 - Live screen: a screen can show a map view as well as the tiles. Swipe left or right, use the arrow keys or Settings to change it; dots at the bottom show where you are. Everything on the map has a fixed place that the hub keeps, projects as circles with their tasks inside, and a screen gets only the places it may see (migrations 071 and 072). The agents' faces walk to what they work on and leave a trail, a camera follows them calmly, and a strip below says what each one does; when nobody works the whole map is shown and nothing is drawn.
 - Live screen: the faces show what an agent does (reading, searching, typing, testing, thinking and more, helpers beside it). With work signals an agent also moves between the folders of a project, its tile says "Testing in routes/live", and a long test no longer looks like silence.
