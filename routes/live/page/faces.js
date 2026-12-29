@@ -92,23 +92,31 @@
       g.restore(); glass(); g.lineWidth = 0.1; g.strokeStyle = PAPER; g.stroke(); line([[-0.24, -0.62], [0.24, -0.62]], 0.12, PAPER);
       for (let i = 0; i < 2; i++) { const v = (t * 0.7 + i * 0.5) % 1; dot(0.08 * Math.sin(t * 3 + i * 3), -0.72 - 0.4 * v, 0.07, fade(p.light ? INK : BLUE, 1 - v)); }
     }) }),
+    // A tower without an end: a brick lands on top, the tower sinks by one, and the lowest goes into the ground
     building: (t) => {
-      const u = t % 3.2, n = Math.min(3, Math.floor(u / 0.7) + 1);
-      return { x: 0.06, y: u < 2.2 ? 0.12 - 0.05 * n : -0.04, h: 0.5, mode: u > 2.3 && u < 3.1 ? 'smile' : null, fx: -0.14, front: (p) => at(1, -0.02, 1.3, () => {
-        [[-0.32, 0.72, PAPER], [0.22, 0.72, '#ffc9b5'], [-0.05, 0.38, YELLOW]].forEach(([x, y, c], i) => {
-          const a = u - i * 0.7;
-          if (a < 0 || u > 3.05) return;
-          const top = y - (1 - ease(a / 0.35)) * 1.1;
-          box(x - 0.3, top - 0.05, 0.6, 0.4, 0.08, p.line); box(x - 0.25, top, 0.5, 0.3, 0.06, c);
-        });
+      const n = Math.floor(t / 1.2), u = (t / 1.2) % 1, H = 0.34, sink = H * ease((u - 0.45) / 0.45), nth = (list, m) => list[((m % list.length) + list.length) % list.length];
+      return { x: 0.09, y: -0.12 + 0.2 * (ease(u / 0.35) - ease((u - 0.6) / 0.4)), h: 0.5 * blink(t), fx: -0.14, front: (p) => at(1, 0.06, 1.12, () => {
+        g.save(); g.beginPath(); g.rect(-1, -2.4, 2, 3.46); g.clip();
+        for (let m = n - 2; m <= n; m++) {
+          const x = nth([-0.1, 0.1, -0.03, 0.13], m), y = 0.72 - H * (m - n + 2) + sink - (m === n ? 1.1 * (1 - ease(u / 0.35)) : 0);
+          g.save(); if (m === n) alpha(u / 0.12);
+          box(x - 0.3, y - 0.05, 0.6, 0.4, 0.08, p.line); box(x - 0.25, y, 0.5, 0.3, 0.06, nth([PAPER, '#ffc9b5', YELLOW], m)); g.restore();
+        }
+        g.restore(); line([[-0.5, 1.09], [0.5, 1.09]], 0.16, p.line); line([[-0.48, 1.09], [0.48, 1.09]], 0.08, PAPER);
       }) };
     },
+    // A small terminal: a line is typed, then it scrolls up and the next one begins
     running: (t) => ({ x: 0.02, y: -0.06, h: 0.5 * blink(t, 1), fx: -0.1, front: (p) => at(0.62, 0.86, 0.98, () => {
       box(-0.68, -0.48, 1.36, 0.98, 0.2, p.line); box(-0.6, -0.4, 1.2, 0.82, 0.14, PAPER); box(-0.52, -0.32, 1.04, 0.66, 0.08, INK);
-      line([[-0.36, -0.14], [-0.2, 0.01], [-0.36, 0.16]], 0.09, GREEN);
-      const n = (t * 3) % 5, w = 0.108 * Math.min(4, Math.floor(n) + 1);
-      if (n < 4) box(-0.08, 0.1, w, 0.08, 0.03, PAPER);
-      if (t % 0.6 < 0.35) box(-0.06 + w, -0.08, 0.07, 0.26, 0.02, GREEN);
+      const n = Math.floor(t / 1.7), u = (t / 1.7) % 1, up = 0.28 * ease((u - 0.76) / 0.24), long = (m) => [5, 3, 4, 2, 5, 4][((m % 6) + 6) % 6], typed = Math.min(long(n), Math.floor(u / 0.6 * long(n)));
+      g.save(); g.beginPath(); g.rect(-0.52, -0.32, 1.04, 0.66); g.clip();
+      for (let m = n - 2; m <= n + 1; m++) {
+        const y = 0.15 + 0.28 * (m - n) - up, w = 0.108 * (m < n ? long(m) : m === n ? typed : 0);
+        line([[-0.38, y - 0.08], [-0.29, y], [-0.38, y + 0.08]], 0.08, GREEN);
+        if (w) box(-0.16, y - 0.045, w, 0.09, 0.03, PAPER);
+        if (m === (up ? n + 1 : n) && (u < 0.6 || t % 0.5 < 0.3)) box(-0.13 + w, y - 0.1, 0.07, 0.2, 0.02, GREEN);
+      }
+      g.restore();
     }) }),
     looking: (t) => {
       const u = (t % 3) / 3, s = ease(cl(u * 6) - cl((u - 0.75) * 6));
@@ -126,17 +134,20 @@
       for (const [x, y, q] of puffs) dot(x, y, q, PAPER);
       for (let i = 0; i < 3; i++) { const v = Math.max(0, Math.sin(t * 4 - i * 0.9)); dot(cx - 0.3 + i * 0.25, cy + 0.02 - 0.08 * v, 0.075, mix('#8b8880', p.accent, v)); }
     } }),
+    // The paper plane goes round and round the face, behind it above and before it below, so there is no end to see
     shipping: (t) => {
-      const u = (t % 2.6) / 2.6, f = ease(cl((u - 0.3) / 0.6)), bow = (v) => 0.25 * Math.sin(Math.PI * v);
-      return { x: 0.02 + 0.18 * f, y: 0.08 - 0.3 * f, h: 0.58, mode: u > 0.75 ? 'smile' : null, fx: -0.12, front: (p) => {
-        if (f >= 0.98) return;
-        for (let i = 1; i < 6; i++) { const v = f - i * 0.09; if (v > 0) dot(0.78 + 0.85 * v, 0.78 - 2.1 * v - bow(v), 0.05, fade(p.free, 0.5 - 0.08 * i)); }
-        at(0.78 + 0.85 * f, 0.78 - 2.1 * f - bow(f), 1 - 0.35 * f, () => {
-          g.rotate(-0.35 - 0.35 * f); alpha((1 - f) * 5);
+      const a = t * Math.PI * 2 / 3, spot = (b) => { const x = 1.2 * Math.cos(b), y = 0.62 * Math.sin(b); return [x + 0.24 * y, 0.08 + y - 0.24 * x]; };
+      const plane = (p, before) => {
+        for (let i = 5; i > 0; i--) { const b = a - 0.34 - i * 0.2; if (Math.sin(b) > 0 === before) dot(...spot(b), 0.05, fade(p.free, 0.6 - 0.1 * i)); }
+        if (Math.sin(a) > 0 !== before) return;
+        const [x, y] = spot(a), [u, v] = spot(a + 0.01), way = Math.atan2(v - y, u - x);
+        at(x, y, 0.8 + 0.1 * Math.sin(a), () => {
+          g.rotate(way); g.scale(1, Math.max(-1, Math.min(1, 2.5 * Math.cos(way)))); // it rolls over in the turns, and is never upside down
           g.beginPath(); g.moveTo(0.52, -0.04); g.lineTo(-0.42, -0.4); g.lineTo(-0.2, 0); g.lineTo(-0.42, 0.36); g.closePath();
           g.lineWidth = 0.16; g.strokeStyle = p.line; g.stroke(); g.fillStyle = PAPER; g.fill(); line([[-0.2, 0], [0.46, -0.03]], 0.06, fade(INK, 0.44));
         });
-      } };
+      };
+      return { x: 0.17 * Math.cos(a), y: 0.02 + 0.1 * Math.sin(a), h: 0.56 * blink(t), back: (p) => plane(p, false), front: (p) => plane(p, true) };
     },
     changed: (t) => {
       const u = t % 2.4, j = u < 0.55 ? Math.sin(Math.PI * u / 0.55) : 0, q = u > 0.55 && u < 0.75 ? Math.sin(Math.PI * (u - 0.55) / 0.2) * 0.12 : 0;
@@ -187,7 +198,7 @@
     },
   };
   // One picture that tells each state, for a screen that asks for less motion and for the states that come to rest
-  const STILL = { awake: 1, reading: 0.7, searching: 0.6, typing: 1, testing: 0.9, building: 2, running: 1.1, looking: 1.2, thinking: 1, shipping: 0.6, changed: 1, needs: 1.09, done: 2, asleep: 0.9, helpers: 0.8 };
+  const STILL = { awake: 1, reading: 0.7, searching: 0.6, typing: 1, testing: 0.9, building: 2, running: 1.1, looking: 1.2, thinking: 1, shipping: 0.4, changed: 1, needs: 1.09, done: 2, asleep: 0.9, helpers: 0.8 };
   const BLINK_S = 6.3, HOP_S = 1.3, WAVE_S = 6.6, WAVE_AGAIN_S = 11, PARTY_S = 2;
   function next(state, t) {
     if (state === 'awake') return Math.max(0, BLINK_S - 0.2 - (t % BLINK_S));
