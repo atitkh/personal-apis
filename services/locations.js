@@ -87,13 +87,15 @@ function store(db, key, points, now = Date.now()) {
     const out = { received: points.length, stored: 0, duplicates: 0, rejected: 0 };
     if (key.paused) return { ...out, paused: true };
     const insert = db.prepare(`INSERT INTO location_points (${COLUMNS.join(', ')}) VALUES (${COLUMNS.map((c) => `@${c}`).join(', ')}) ON CONFLICT (source, at) DO NOTHING`);
+    const forgotten = db.prepare('SELECT 1 FROM location_forgotten WHERE to_at >= @at AND from_at <= @at LIMIT 1');
     // A visit report in the same second as a plain point: the point learns of it
     const mark = db.prepare('UPDATE location_points SET visit = 1, arrived_at = @arrived_at, left_at = @left_at WHERE source = @source AND at = @at AND visit = 0');
     let earliest = Infinity;
     db.transaction(() => {
         for (const p of points) {
             const row = clean(p, now);
-            if (!row) { out.rejected += 1; continue; }
+            if (!row || forgotten.get({ at: row.at })) { out.rejected += 1; continue; }
+            for (const k of ['arrived_at', 'left_at']) if (row[k] !== null && forgotten.get({ at: row[k] })) row[k] = null;
             row.source = key.source;
             if (insert.run(row).changes || (row.visit && mark.run({ source: row.source, at: row.at, arrived_at: row.arrived_at, left_at: row.left_at }).changes)) {
                 out.stored += 1;
@@ -141,8 +143,13 @@ function countRange(db, from, to) {
     return { location_points: n('location_points'), location_visits: n('location_visits'), location_trips: n('location_trips') };
 }
 
-function forgetRange(db, from, to) {
+// The range is remembered up to now: a whole day picked at noon must not refuse the afternoon. What the visits and trips say about the time
+// around it is worked out again.
+function forgetRange(db, from, to, now = Date.now()) {
     for (const table of ['location_trips', 'location_visits', 'location_points']) db.prepare(`DELETE FROM ${table} WHERE ${INSIDE[table]}`).run(range(from, to));
+    const { lo, hi } = range(from, to);
+    if (lo <= now) db.prepare('INSERT INTO location_forgotten (from_at, to_at) VALUES (?, ?)').run(lo, Math.min(hi, now));
+    locationDays.workOut(db, lo - 1, hi + 1, now);
 }
 
 module.exports = { store, fromOverland, countRange, forgetRange };

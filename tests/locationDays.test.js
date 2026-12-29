@@ -38,6 +38,36 @@ const near = (value, expected, by) => expect(Math.abs(value - expected)).toBeLes
 
 const drive = [...still('08:00', '10:00', 0), ...move('10:01', '10:21', 0, 18000, 'driving'), ...still('10:22', '13:22', 18000)];
 
+describe('a forgotten time', () => {
+    const wipe = () => conn().exec('DELETE FROM location_forgotten; DELETE FROM location_trips; DELETE FROM location_visits; DELETE FROM location_points;');
+    beforeEach(() => { jest.useFakeTimers(); wipe(); });
+    afterEach(() => { jest.runOnlyPendingTimers(); jest.useRealTimers(); wipe(); }); // storing leaves a timer behind
+    const send = (list) => locations.store(conn(), { source: 'overland', paused: false }, list.map((p) => ({ ...p, at: new Date(p.at).toISOString() })), NOW);
+    const forget = (from, to, now = NOW) => locations.forgetRange(conn(), new Date(ms(from)).toISOString(), new Date(ms(to)).toISOString(), now);
+    const spans = () => conn().prepare('SELECT * FROM location_visits ORDER BY start_at').all().map((v) => [hm(v.start_at), hm(v.end_at)]);
+    test('no stay leads across it, and what is sent again stays out', () => {
+        const home = still('08:00', '14:00', 0, {}, 15);
+        send(home);
+        days.workOut(conn(), ms('08:00'), ms('14:00'), NOW);
+        expect(spans()).toEqual([['08:00', '14:00']]);
+        forget('10:00', '11:00');
+        expect(spans()).toEqual([['08:00', '10:00'], ['11:00', '14:00']]);
+        const again = send(home);
+        expect([again.stored, again.rejected]).toEqual([0, 5]);
+        days.workOut(conn(), ms('08:00'), ms('14:00'), NOW);
+        expect(spans()).toEqual([['08:00', '10:00'], ['11:00', '14:00']]);
+        expect(days.dayOf(conn(), DAY, NOW).gaps.some((g) => g.start_at === ms('10:00') && g.end_at === ms('11:00'))).toBe(true);
+    });
+    test('no trip touches it, and a day picked before its end does not refuse the rest', () => {
+        send(drive);
+        days.workOut(conn(), ms('08:00'), ms('13:22'), NOW);
+        forget('10:10', '10:12');
+        expect(conn().prepare('SELECT COUNT(*) AS n FROM location_trips WHERE start_at < ? AND end_at > ?').get(ms('10:12'), ms('10:10')).n).toBe(0);
+        forget('00:00', '23:59', ms('12:00'));
+        expect(send([point('12:30', 0), point('11:30', 0)])).toMatchObject({ stored: 1, rejected: 1 });
+    });
+});
+
 describe('stays and ways', () => {
     test('a drive between two stays', () => {
         const r = work(drive);

@@ -27,7 +27,7 @@ const overland = (locations, more = {}) => post({ locations, ...more }, '/hub/lo
 
 beforeEach(() => {
     keyLimits.reset();
-    conn().exec('DELETE FROM location_source_keys; DELETE FROM location_points; DELETE FROM location_trips; DELETE FROM location_visits; DELETE FROM audit_log;');
+    conn().exec('DELETE FROM location_source_keys; DELETE FROM location_points; DELETE FROM location_trips; DELETE FROM location_visits; DELETE FROM location_forgotten; DELETE FROM audit_log;');
     key = locationKeys.create(conn(), { source: 'overland' });
 });
 

@@ -6,6 +6,7 @@
 //   until it left or since it landed. A single other report is passing through and leaves no row. "wifi-name": named by its access point.
 // A NAME is a radius rule of a place, else a place whose access point it is, else an airport, else none.
 // A TRIP is only what the points show. Two reports with a long time between them say nothing about the way: no row, dayOf() calls it unknown.
+// Nothing leads across a time Atit had the hub forget (location_forgotten).
 // Rows with edited = 1 stay as they are and the others make room. A mode Atit answered (mode_by "atit") stays with its trip.
 //
 // PRIVACY: positions and Wi-Fi are for the admin pages only; dayOf() returns neither and nothing here logs them. All times are UTC milliseconds.
@@ -354,9 +355,10 @@ function tripsOf(path, rules, fromStay, toStay) {
 // points: rows of location_points. rules: radius rules { id, place_id, lat, lon, radius_m, exclude, priority }. airports: { iata, lat, lon }.
 // flights: { id, origin_iata, dest_iata, start, end, distance_km }, completed ones only. kept: { visits, trips } rows that stay: edited ones, and
 // trips whose mode Atit answered. sightings: { bssid, place_id, visit_id } of visits before these points.
+// forgotten: { start, end } of times nothing may be said about.
 // Answers { visits, trips, closed }: rows in the columns of their tables, end_at null = still going on. from and to of a trip are visits of the
 // answer or kept ones. A trip with an id is the answered row it belongs to. closed: { table, id, end_at } for kept rows that were still open.
-function fromPoints({ points, rules = [], airports = [], flights = [], kept = {}, sightings = [], now = Date.now() }) {
+function fromPoints({ points, rules = [], airports = [], flights = [], kept = {}, sightings = [], forgotten = [], now = Date.now() }) {
     const use = usable(points);
     const flew = flown([...flights].sort(byStart), airports, use.points);
     const ctx = { rules, reports: use.reports, flights: flew };
@@ -399,7 +401,8 @@ function fromPoints({ points, rules = [], airports = [], flights = [], kept = {}
         if (best) Object.assign(best, { id: h.id, mode: h.row.mode, mode_by: 'atit', ask: 0 });
         else heldTrips.push(h); // nothing of it is left in the points, but he answered it
     }
-    const held = [...heldVisits, ...heldTrips].sort(byStart);
+    const walls = forgotten.map((w) => ({ start: w.start, end: w.end, kept: true }));
+    const held = [...heldVisits, ...heldTrips, ...walls].sort(byStart);
     const answered = (id) => closed.findIndex((c) => c.table === 'location_trips' && c.id === id);
     for (const t of trips) if (t.id && answered(t.id) >= 0) closed.splice(answered(t.id), 1); // written with its trip
 
@@ -408,7 +411,7 @@ function fromPoints({ points, rules = [], airports = [], flights = [], kept = {}
         if (overlap(p, h) <= 0) return [p];
         return [{ ...p, end: Math.min(p.end, h.start), open: false }, { ...p, start: Math.max(p.start, h.end) }].filter((x) => x.end - x.start >= STAY_MS);
     }), [v]));
-    trips = trips.filter((t) => !held.some((h) => overlap(t, h) * 2 > t.end - t.start)).map((t) => {
+    trips = trips.filter((t) => !walls.some((w) => t.start < w.end && t.end > w.start) && !held.some((h) => overlap(t, h) * 2 > t.end - t.start)).map((t) => {
         const cut = { ...t };
         for (const h of held) {
             if (overlap(cut, h) <= 0) continue;
@@ -486,6 +489,7 @@ function load(db, lo, hi, now) {
         kept: { visits: rows('location_visits', 'edited = 1'), trips: rows('location_trips', "(edited = 1 OR mode_by = 'atit')") },
         sightings: wifis === '[]' ? [] : all(`SELECT DISTINCT p.bssid, v.place_id, v.id AS visit_id FROM location_visits v JOIN location_points p ON p.at BETWEEN v.start_at AND v.end_at
             WHERE v.place_id IS NOT NULL AND v.end_at <= @lo AND v.start_at >= @since AND COALESCE(v.how, '') != 'wifi-name' AND p.bssid IN (SELECT value FROM json_each(@wifis))`, { lo, since: lo - WIFI_DAYS * DAY, wifis }),
+        forgotten: all('SELECT from_at AS start, to_at AS "end" FROM location_forgotten WHERE to_at >= @lo AND from_at <= @hi', { lo, hi }),
         now,
     };
 }
