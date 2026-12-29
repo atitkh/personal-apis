@@ -12,6 +12,8 @@ const seen = (visible, domain) => visible == null || visible.includes(domain);
 function neighbors(db, { domain, id, depth = 1 } = {}, { visible = null } = {}) {
     if (!seen(visible, domain)) throw new HubError(403, 'not_allowed', `This key cannot read ${String(domain).slice(0, 20)}.`);
     const g = graph.neighborhood(db, { domain, id, depth, episodes: true });
+    // The same for an entity that stands for a record this key may not read as for one that is not there
+    if (!seen(visible, g.center.split(':')[0])) throw new HubError(404, 'not_found', `There is no ${String(domain).slice(0, 20)} record ${String(id).slice(0, 40)}.`);
     const shown = new Map(g.nodes.filter((n) => seen(visible, n.domain)).map((n) => [n.key, n]));
     const edges = g.edges.filter((e) => shown.has(e.from) && shown.has(e.to));
     // Keep only what is still connected to the record through readable records.

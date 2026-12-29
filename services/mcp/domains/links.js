@@ -62,8 +62,8 @@ module.exports = {
         }
         case 'unlink':
             // Without an id but with two ends it can only be a link that comes from a field: remove() names the field.
-            return links.remove(db, args.id != null && args.to_id != null ? args.link_id : need(args.link_id, 'link_id'), {
-                visible, ends: { from: { domain: args.domain, id: args.id }, to: { domain: args.to_domain, id: args.to_id } } });
+            if (args.id == null || args.to_id == null) return links.remove(db, need(args.link_id, 'link_id'), { visible });
+            return links.remove(db, args.link_id, { visible, ends: { from: { domain: args.domain, id: args.id }, to: { domain: args.to_domain, id: args.to_id } } });
         default:
             throw new ToolError('bad_action', `Unknown action "${action}".`);
         }
