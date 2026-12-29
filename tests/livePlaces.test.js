@@ -185,6 +185,34 @@ describe('what is touched', () => {
         const next = data().map;
         expect(dir(next, 'tests')).toMatchObject({ x: dir(first, 'tests').x, y: dir(first, 'tests').y, agents: ['fern-bot', 'reed-bot'] });
     });
+    describe('helpers', () => {
+        const help = (id, folder, by, min = 0.02) => signals.record(conn(), { id: 1, agent: 'fern-bot' }, { machine: 'Denbox', events: [{ id, state: 'start', ago: min * 60000, kind: 'testing', folder, sub: true, by }] }, NOW);
+        beforeAll(() => projects.create(conn(), { title: 'Mosswater', status: 'active', locations: [{ host: 'Denbox', path: '/srv/moss' }] }, 'seed'));
+        test('each stands at its own place, beside its agent or in another project, and walks by itself', () => {
+            step('a', 'services', 0.05); help('b', '/srv/den/services', 'aaaa1111', 0.04); help('c', '/srv/moss/web', 'bbbb2222', 0.03);
+            see(); // the new project gets its place
+            const s = data();
+            const [web, beside] = s.working[0].work.helpers;
+            const dir = (name) => s.map.items.find((x) => x.name === name);
+            const { colour } = s.working[0];
+            expect(dir('services')).toMatchObject({ agents: ['fern-bot'], helpers: [{ id: beside.id, key: 'fern-bot', colour, kind: 'testing' }] });
+            expect(dir('web')).toMatchObject({ kind: 'folder', agents: [], helpers: [{ id: web.id, key: 'fern-bot', colour, kind: 'testing' }] });
+            expect(places.view(conn(), ALL, clock).body.areas[dir('web').area].name).toBe('Mosswater');
+            expect(s.map.moves.map((m) => [m.helper, m.item])).toEqual([[undefined, dir('services').id], [beside.id, dir('services').id], [web.id, dir('web').id]]);
+            expect(JSON.stringify(s)).not.toMatch(/aaaa1111|bbbb2222|"by"/);
+            const bare = data({ ...ALL, titles: false });
+            expect(JSON.stringify(bare)).not.toMatch(/services|mosswater|"web"|aaaa1111|bbbb2222/i);
+            expect(bare.map.moves.map((m) => m.item)).toEqual([null, null, null]);
+        });
+        test('the place of a helper is sent, however many newer things there are', () => {
+            help('old', '/srv/moss/far', 'aaaa1111', 2.5);
+            signals.record(conn(), { id: 1, agent: 'fern-bot' }, { machine: 'Denbox', events: [{ id: 'old', state: 'end', ago: 50000 }] }, NOW);
+            for (let i = 0; i < 45; i += 1) call(0.5, 'reed-bot', 'agent_tasks', 'get', { id: task(`Reedling ${i}`, den.id) });
+            const { items } = data().map;
+            expect(items).toHaveLength(40);
+            expect(items.find((x) => x.name === 'far').helpers).toHaveLength(1);
+        });
+    });
     test('a record made a moment ago has a place at once', () => {
         data();
         const id = task('Justborn', den.id);

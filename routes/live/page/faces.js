@@ -1,10 +1,11 @@
 // The faces of the agents: one place that draws a face in any state onto a canvas. It knows nothing about the page around it.
-//   liveFaces.draw(ctx, { x, y, r, colour, state, t, ground, rim, look, helpers })
+//   liveFaces.draw(ctx, { x, y, r, colour, state, t, ground, rim, look, helpers, shape })
 //     x, y, r  the middle and the radius; what a face holds stays within SPACE radii around the middle
 //     colour   of the face; ground is the colour behind it (dark when left out): lines around things and the eyes follow from both
 //     t        seconds since the state began
 //     rim      a ring of the ground around the face, in radii; look: [x, y], where the eyes go, in radii
-//     helpers  [{ state, bare }], for the state "helpers": who works for it (bare: only the face, without what it holds)
+//     shape    'square' for a helper: a rounded square, a little smaller than the circle, so that it looks as big; its rim as well
+//     helpers  [{ state, bare }], for the state "helpers": who works for it, as squares (bare: only the face, without what it holds)
 //   liveFaces.next(state, t)  seconds until the picture changes: 0 while it moves, Infinity when it stays as it is
 //   liveFaces.still(state)    the t of the one picture that tells the state
 (() => {
@@ -182,7 +183,7 @@
       // One stands on the right, two on both sides, a third below; more than three are not told apart at this size
       const spots = [[0.98, 0.86], [-0.98, 0.86], [0, 1.24]], list = helpers.slice(0, spots.length);
       return { x: list.length > 1 ? hold(t, [[-0.16], [0.16]], 1.4)[0] : 0.14, y: 0.12, h: 0.56 * blink(t), fy: -0.16,
-        front: (p) => list.forEach((q, i) => at(...spots[i], 0.42, () => { dot(0, 0, 1.24, p.ground); face(q.state === 'helpers' || !STATES[q.state] ? 'awake' : q.state, t + i, p, { bare: q.bare }); })) };
+        front: (p) => list.forEach((q, i) => at(...spots[i], 0.42, () => { body('square', 1.24, p.ground); face(q.state === 'helpers' || !STATES[q.state] ? 'awake' : q.state, t + i, { ...p, shape: 'square' }, { bare: q.bare }); })) };
     },
   };
   // One picture that tells each state, for a screen that asks for less motion and for the states that come to rest
@@ -195,15 +196,16 @@
     return 0;
   }
 
+  const body = (shape, k, c) => (shape === 'square' ? box(-0.94 * k, -0.94 * k, 1.88 * k, 1.88 * k, 0.5 * k, c) : dot(0, 0, k, c));
   function face(state, t, p, { rim = 0, look = [0, 0], helpers = [], bare = false } = {}) {
     const e = STATES[state](t, helpers), into = ease(t / 0.25), two = (v, d) => (Array.isArray(v) ? v : [v ?? d, v ?? d]);
     const own = e.dim && !p.light ? { ...p, face: mix(p.face, '#141416', e.dim) } : p, before = seen;
     const [w, h] = [two(e.w, 0.27), two(e.h, 0.6)];
     seen = before * into;
     g.save(); g.translate((bare ? 0 : e.fx || 0) * into, (e.fy || 0) * (state === 'changed' ? 1 : into));
-    if (rim) dot(0, 0, 1 + rim, p.ground);
+    if (rim) body(p.shape, 1 + rim, p.ground);
     if (e.back && !bare) { g.save(); alpha(1); e.back(own); g.restore(); }
-    g.save(); g.scale(1 + (e.sq || 0), 1 - (e.sq || 0)); dot(0, 0, 1, own.face);
+    g.save(); g.scale(1 + (e.sq || 0), 1 - (e.sq || 0)); body(p.shape, 1, own.face);
     g.fillStyle = g.strokeStyle = own.eye;
     [-1, 1].forEach((s, i) => {
       const x = s * 0.27 + (e.x || 0) + look[0], y = (e.y || 0) + look[1], tall = Math.max(h[i], 0.07);
@@ -217,11 +219,11 @@
     g.restore();
     seen = before;
   }
-  function draw(ctx, { x, y, r, colour, state, t = 0, ground = '#1a1a1d', rim, look, helpers }) {
+  function draw(ctx, { x, y, r, colour, state, t = 0, ground = '#1a1a1d', rim, look, helpers, shape }) {
     g = ctx; seen = 1;
     const known = STATES[state] ? state : 'awake';
     g.save(); g.translate(x, y); g.scale(r, r); g.lineCap = g.lineJoin = 'round';
-    face(known, next(known, t) > 0 ? STILL[known] : t, paints(colour, ground), { rim, look, helpers });
+    face(known, next(known, t) > 0 ? STILL[known] : t, { ...paints(colour, ground), shape }, { rim, look, helpers });
     g.restore(); g = null;
   }
 

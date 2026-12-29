@@ -877,11 +877,106 @@ describe('own work', () => {
         expect(s.working).toEqual([expect.objectContaining({ key: 'fern-bot', name: 'Fern bot', head: null, recent: [] })]);
         expect(boxes(s)).toEqual([['Badger Den', [['src', ['fern-bot']]]]]);
     });
-    test('helpers: the subagents at work, or the last one while it thinks', () => {
-        step('a', 1, 'testing', { ...at('tests'), sub: true }); step('b', 0.9, 'reading', { sub: true });
-        expect(see().working[0].work.helpers).toEqual([{ kind: 'reading' }, { kind: 'testing' }]);
-        step('a', 0.3, 'testing', { sub: true }, 'end'); step('b', 0.2, 'reading', { sub: true }, 'end');
-        expect(see().working[0].work.helpers).toEqual([{ kind: 'reading' }]);
+    describe('helpers', () => {
+        const by = (mark, dir) => ({ sub: true, by: mark, ...(dir ? at(dir) : {}) });
+        const moss = { folder: '/srv/moss/web/search' };
+        const work = (s = see()) => s.working[0].work;
+        const rows = (s = see()) => Object.fromEntries(s.rooms.flatMap((r) => r.items.filter((x) => x.folder).map((x) => [`${r.name}/${x.name}`, [x.agents.map((a) => a.key), x.helpers.map((h) => h.kind)]])));
+        const row = (s, name) => s.rooms.flatMap((r) => r.items).find((x) => x.name === name);
+        beforeAll(() => projects.create(conn(), { title: 'Mosswater', status: 'active', locations: [{ host: 'Denbox', path: '/srv/moss' }] }, 'seed'));
+
+        test('two in different projects and one beside its agent, whose place is its own', () => {
+            step('a', 1, 'editing', at('routes'));
+            step('b', 0.5, 'reading', by('aaaa1111', 'routes')); step('c', 0.4, 'testing', by('bbbb2222', 'tests')); step('d', 0.3, 'building', { ...by('cccc3333'), ...moss });
+            const s = see();
+            expect(rows(s)).toEqual({ 'Badger Den/routes': [['fern-bot'], ['reading']], 'Badger Den/tests': [[], ['testing']], 'Mosswater/web/search': [[], ['building']] });
+            expect(work(s)).toMatchObject({ kind: 'editing', folder: 'routes', project: 'Badger Den', waiting: false, helperCount: 3 });
+            const id = expect.stringMatching(/^[0-9a-f]{10}$/);
+            expect(work(s).helpers).toEqual([
+                { id, kind: 'building', folder: 'web/search', project: 'Mosswater', at: NOW - 18000, running: true },
+                { id, kind: 'testing', folder: 'tests', project: 'Badger Den', at: NOW - 24000, running: true },
+                { id, kind: 'reading', folder: 'routes', project: 'Badger Den', at: NOW - 30000, running: true },
+            ]);
+            expect(new Set(work(s).helpers.map((h) => h.id)).size).toBe(3);
+            expect(row(s, 'web/search').helpers).toEqual([{ id: work(s).helpers[0].id, key: 'fern-bot', colour: s.working[0].colour, kind: 'building' }]);
+            expect(row(s, 'web/search')).toMatchObject({ kind: 'building', running: true });
+            expect(JSON.stringify(s)).not.toMatch(/aaaa1111|bbbb2222|cccc3333|"by"/);
+        });
+        test('two in one folder share a row, and a helper takes its row along', () => {
+            step('a', 1, 'reading', by('aaaa1111', 'src')); step('b', 0.9, 'testing', by('bbbb2222', 'src'));
+            const one = see();
+            expect(rows(one)).toEqual({ 'Badger Den/src': [[], ['testing', 'reading']] });
+            step('a', 0.6, 'reading', by('aaaa1111'), 'end'); step('c', 0.5, 'editing', by('aaaa1111', 'docs'));
+            const two = see();
+            expect(rows(two)).toEqual({ 'Badger Den/src': [[], ['testing']], 'Badger Den/docs': [[], ['editing']] });
+            expect(row(two, 'docs').id).toBe(row(one, 'src').id);
+            expect(row(two, 'docs').helpers[0].id).toBe(row(one, 'src').helpers[1].id);
+        });
+        test('one that ended stays for a minute, one that lost its end as long as such a step may take', () => {
+            step('own', 0.1, 'editing', at('routes'));
+            step('a', 3, 'testing', by('aaaa1111', 'tests')); step('a', 0.9, 'testing', by('aaaa1111'), 'end');
+            step('b', 1.9, 'reading', by('bbbb2222', 'src'));
+            expect(work().helpers.map((h) => [h.kind, h.running])).toEqual([['reading', true], ['testing', false]]);
+            const later = feed.build(conn(), all, NOW + 0.2 * 60000);
+            expect(work(later)).toMatchObject({ helpers: [], helperCount: 0 });
+            expect(Object.keys(rows(later))).toEqual(['Badger Den/routes']);
+        });
+        test('an old sender without marks: all of them are one', () => {
+            step('a', 1, 'testing', { ...at('tests'), sub: true }); step('b', 0.9, 'reading', { sub: true });
+            expect(work()).toMatchObject({ helperCount: 1, helpers: [{ kind: 'reading' }] });
+            expect(rows()).toEqual({ 'Badger Den/tests': [[], ['reading']] });
+        });
+        test('at most four are sent, those that came last, and their order stays', () => {
+            for (let i = 0; i < 6; i += 1) step(`s${i}`, 1 - i / 10, 'testing', by(`mark${i}`, `dir${i}`));
+            const s = see();
+            const ids = work(s).helpers.map((h) => h.id);
+            expect(work(s).helperCount).toBe(6);
+            expect(work(s).helpers.map((h) => h.folder)).toEqual(['dir5', 'dir4', 'dir3', 'dir2']);
+            expect(Object.keys(rows(s)).sort()).toEqual(['Badger Den/dir2', 'Badger Den/dir3', 'Badger Den/dir4', 'Badger Den/dir5']);
+            step('more', 0.05, 'editing', by('mark3', 'dir3')); step('first', 0.04, 'editing', by('mark0', 'dir0'));
+            expect(work().helpers.map((h) => h.id)).toEqual(ids);
+        });
+        test('an agent that waits for its helpers is at work, with its own last step or none', () => {
+            step('h', 11, 'testing', by('aaaa1111', 'tests'));
+            expect(see().working[0]).toMatchObject({ key: 'fern-bot', last: NOW, work: { kind: null, folder: null, project: null, at: null, running: false, waiting: true, helperCount: 1 } });
+            step('own', 14, 'editing', at('routes')); step('own', 13, 'editing', at('routes'), 'end');
+            expect(see().working[0]).toMatchObject({ last: NOW, work: { kind: 'editing', folder: 'routes', at: NOW - 13 * 60000, waiting: true } });
+            read(30);
+            expect(see().working[0]).toMatchObject({ last: NOW, work: { waiting: true } });
+            read(0.2); // it did something itself
+            expect(work().waiting).toBe(false);
+        });
+        test('an agent that finished its task while a helper goes on does not leave', () => {
+            step('h', 9, 'testing', by('aaaa1111', 'tests'));
+            const id = task('Rake the moss', 'done', 'fern-bot', 5);
+            conn().prepare("INSERT INTO agent_task_log (task_id, at, actor, status) VALUES (?, ?, 'fern-bot', 'done')").run(id, iso(5));
+            log(5, 'fern-bot', 'agent_task_done', { id, key_id: 1 });
+            expect(see().working).toEqual([expect.objectContaining({ key: 'fern-bot', done: null, work: expect.objectContaining({ waiting: true, helperCount: 1 }) })]);
+        });
+        test('a move says which helper it was, and goes to the row of that one', () => {
+            step('a', 0.05, 'editing', at('routes')); step('b', 0.04, 'testing', by('aaaa1111', 'tests')); step('c', 0.03, 'reading', by('bbbb2222', 'routes')); step('d', 0.02, 'running', by('aaaa1111'));
+            const s = see();
+            const [reads, tests] = work(s).helpers.map((h) => h.id);
+            expect(s.moves.map((m) => [m.key, m.kind, m.helper, m.item])).toEqual([
+                ['fern-bot', 'editing', undefined, row(s, 'routes').id], ['fern-bot', 'testing', tests, row(s, 'tests').id], ['fern-bot', 'reading', reads, row(s, 'routes').id], ['fern-bot', 'running', tests, null]]);
+            expect(s.moves.every((m, i) => !i || m.id > s.moves[i - 1].id)).toBe(true);
+        });
+        test('what a screen may not see is not said of helpers either', () => {
+            read(5); step('own', 1, 'editing', at('routes')); step('a', 0.05, 'testing', { ...by('aaaa1111'), ...moss });
+            const quiet = /badger|mosswater|web\/search|routes|"folder":true|aaaa1111/i;
+            for (const personal of [true, false]) {
+                const bare = see({ ...all, titles: false, personal });
+                expect(JSON.stringify(bare)).not.toMatch(quiet);
+                expect(work(bare).helpers).toEqual([{ id: expect.any(String), kind: 'testing', folder: null, project: null, at: NOW - 3000, running: true }]);
+                expect(bare.moves).toEqual([expect.objectContaining({ helper: work(bare).helpers[0].id, item: null })]);
+            }
+            expect(rows(see({ ...all, personal: false, notes: false }))).toHaveProperty(['Mosswater/web/search']);
+            const domains = require('../services/domains');
+            domains.setEnabled(conn(), 'projects', false, 'seed');
+            try { expect(JSON.stringify(see())).not.toMatch(/mosswater|web\/search/i); } finally { domains.setEnabled(conn(), 'projects', true, 'seed'); }
+            screens.setAgent(conn(), 'fern-bot', { shown: false });
+            expect(JSON.stringify(see())).not.toMatch(/fern-bot|mosswater|"helper":|aaaa1111/i);
+        });
     });
     test('steps are moves of their own, a folder outside every project moves nobody, and a search is known as one', () => {
         call(0.05, 'fern-bot', 'hub_search', undefined);
@@ -895,7 +990,7 @@ describe('own work', () => {
     test('without titles only the kind of work, and nothing of an agent that is switched off', () => {
         read(5); step('a', 0.05, 'editing', at('routes/live'));
         const bare = see({ ...all, titles: false });
-        expect(bare.working[0].work).toEqual({ kind: 'editing', folder: null, project: null, at: NOW - 3000, running: true, sub: false, helpers: [] });
+        expect(bare.working[0].work).toEqual({ kind: 'editing', folder: null, project: null, at: NOW - 3000, running: true, helpers: [], helperCount: 0, waiting: false });
         expect(JSON.stringify(bare)).not.toMatch(/badger|routes\/live|"folder":true/i);
         screens.setAgent(conn(), 'fern-bot', { shown: false });
         expect(JSON.stringify(see())).not.toMatch(/fern-bot|badger/i);
