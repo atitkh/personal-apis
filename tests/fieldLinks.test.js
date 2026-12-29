@@ -228,10 +228,17 @@ describe('access: both ends must be readable', () => {
     });
 
     test('the record itself must be readable too, whichever end is asked for', async () => {
-        const viaTrip = (await hub('no-trips', `/hub/links?domain=trips&id=${trip}`).expect(200)).body;
-        expect(viaTrip).toMatchObject({ links: [], hidden: 2 });
-        const viaFlight = await mcp('no-flights', { action: 'related', domain: 'flights', id: flight });
-        expect(viaFlight).toMatchObject({ links: [], hidden: 1 });
+        // The same answer for one that exists and one that does not, and no title in it
+        for (const id of [trip, 99999]) {
+            const viaHub = await hub('no-trips', `/hub/links?domain=trips&id=${id}`).expect(403);
+            expect(JSON.stringify(viaHub.body)).not.toMatch(/lantern/i);
+        }
+        for (const id of [flight, 99999]) {
+            const viaMcp = await text('no-flights', { action: 'related', domain: 'flights', id });
+            expect(viaMcp).toContain('not_allowed');
+            expect(viaMcp).not.toMatch(/SEA|PDX/);
+        }
+        expect((await hub('all', `/hub/links?domain=trips&id=${trip}`).expect(200)).body.record.title).toBe('Lantern coast');
     });
 
     test('a domain that is switched off hides its field links everywhere, for the admin too', async () => {
@@ -240,6 +247,7 @@ describe('access: both ends must be readable', () => {
             expect(links.listFor(conn, 'flights', flight)).toMatchObject({ links: [], hidden: 1 });
             expect(links.listFor(conn, 'trips', trip)).toMatchObject({ links: [], hidden: 2 });
             expect((await hub('all', `/hub/links?domain=flights&id=${flight}`).expect(200)).body).toMatchObject({ links: [], hidden: 1 });
+            await hub('all', `/hub/links?domain=trips&id=${trip}`).expect(403);
             expect(await mcp('all', { action: 'related', domain: 'flights', id: flight })).toMatchObject({ links: [], hidden: 1 });
             expect((await mcp('all', { action: 'neighbors', domain: 'flights', id: flight })).neighbors).toEqual([]);
             const o = graph.overview(conn);

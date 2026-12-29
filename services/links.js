@@ -136,7 +136,11 @@ function remove(db, linkId, { visible = null, ends = null } = {}) {
 // the records whose fields name it (`more` says how many of those did not fit). A pair that is also saved shows as the saved
 // link only. Links to domains the caller cannot read are counted in `hidden`, not shown.
 function listFor(db, domain, id, { visible = null, limit = LIST_MAX } = {}) {
+    // The answer gives the record's title, so it must be readable too. Checked first: a refusal does not say whether the record exists.
+    if (DESCRIBE[domain] && !sees(visible, domain)) throw bad('not_allowed', `This key cannot read ${domain}.`, 403);
     const self = endpoint(db, { domain, id }, 'record');
+    // An entity that is a paper or project now
+    if (!sees(visible, self.domain)) throw bad('not_found', `record: there is no ${domain} record ${String(id).slice(0, 40)}.`, 404);
     const rows = db.prepare(`SELECT * FROM links WHERE (from_domain = ? AND from_id = ?) OR (to_domain = ? AND to_id = ?) ORDER BY id DESC LIMIT ?`)
         .all(self.domain, self.id, self.domain, self.id, Math.min(Math.max(Number(limit) || LIST_MAX, 1), LIST_MAX));
     const isSaved = db.prepare('SELECT 1 FROM links WHERE (from_domain = ? AND from_id = ? AND to_domain = ? AND to_id = ?) OR (to_domain = ? AND to_id = ? AND from_domain = ? AND from_id = ?)');
