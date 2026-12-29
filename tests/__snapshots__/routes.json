@@ -393,6 +393,7 @@
     "GET /admin/api/locations/sources",
     "POST /admin/api/locations/work-out",
     "GET /admin/api/locations/day",
+    "GET /admin/api/locations/week",
     "POST /admin/api/locations/trips/:id/mode",
     "GET /admin/api/locations/spots",
     "POST /admin/api/locations/spots/confirm",

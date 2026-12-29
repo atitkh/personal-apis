@@ -605,8 +605,6 @@ function later(fromMs) {
 
 /* ---------- reading ---------- */
 
-// One local date, in the zone he was in: visits, trips, and the time nobody knows about. Rows that reach over midnight have their real times.
-// `ongoing` rows have no end yet; when the points stopped coming, the row counts until the last of them.
 // A local date as times, in the zone Atit was in that day.
 function dayBounds(db, date, now = Date.now()) {
     const zone = tz.zoneOn(db, date, new Date(now));
@@ -615,8 +613,9 @@ function dayBounds(db, date, now = Date.now()) {
     return { zone, lo, hi };
 }
 
-function dayOf(db, date, now = Date.now()) {
-    const { zone, lo, hi } = dayBounds(db, date, now);
+// From lo to hi: visits, trips, and the time nobody knows about. Rows that reach over the edges have their real times.
+// `ongoing` rows have no end yet; when the points stopped coming, the row counts until the last of them.
+function spanOf(db, lo, hi, now = Date.now()) {
     const last = db.prepare('SELECT MAX(at) AS at FROM location_points').get().at ?? 0;
     const ends = (r, quiet) => {
         const ongoing = r.end_at === null && now - last <= quiet;
@@ -637,7 +636,13 @@ function dayOf(db, date, now = Date.now()) {
         if (start - at >= SHOWN_GAP_MS) gaps.push({ start_at: at, end_at: start, unknown: true });
         at = Math.max(at, r.end_at ?? now);
     }
-    return { date, tz: zone, start_at: lo, end_at: hi, visits, trips, gaps };
+    return { visits, trips, gaps };
 }
 
-module.exports = { fromPoints, workOut, later, dayOf, dayBounds, usable, placeAt, DELAY_MS };
+// One local date, in the zone he was in.
+function dayOf(db, date, now = Date.now()) {
+    const { zone, lo, hi } = dayBounds(db, date, now);
+    return { date, tz: zone, start_at: lo, end_at: hi, ...spanOf(db, lo, hi, now) };
+}
+
+module.exports = { fromPoints, workOut, later, dayOf, spanOf, dayBounds, usable, placeAt, DELAY_MS };

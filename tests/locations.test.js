@@ -261,9 +261,11 @@ describe('the day on the map', () => {
     test('needs a sign-in, and a real date', async () => {
         const get = await request(app).get(`/admin/api/locations/day?date=${DAY}`);
         const set = await request(app).post('/admin/api/locations/trips/1/mode').set('X-Requested-With', 'hub-admin').send({ mode: 'train' });
-        expect([get.status, set.status]).toEqual([401, 401]);
+        const week = await request(app).get(`/admin/api/locations/week?date=${DAY}`);
+        expect([get.status, set.status, week.status]).toEqual([401, 401, 401]);
         const admin = await signedIn();
         for (const date of ['', 'today', '2026-02-31']) expect((await admin('get', `/locations/day?date=${date}`)).status).toBe(400);
+        expect((await admin('get', '/locations/week?date=2026-02-31')).status).toBe(400);
         const today = await admin('get', '/locations/day').expect(200);
         expect(today.body).toMatchObject({ date: today.body.today, visits: [], trips: [] });
     });
@@ -328,5 +330,52 @@ describe('the day on the map', () => {
         expect(trips).toEqual([expect.objectContaining({ id, mode: 'train', mode_by: 'atit', ask: 0 })]);
         const noted = conn().prepare("SELECT detail FROM audit_log WHERE action = 'location_trip_answered'").all();
         expect(noted.map((r) => JSON.parse(r.detail))).toEqual([{ id, mode: 'train' }]);
+    });
+
+    describe('the week', () => {
+        // Chicago, UTC-6: Monday 9 to Sunday 15 November
+        const at = (iso) => Date.parse(iso);
+        const HOUR = 60 * MINUTE;
+        const stay = (from, to, lat, lon, place = null) => {
+            const now = new Date().toISOString();
+            const more = conn().prepare("SELECT name, type FROM pragma_table_info('location_visits') WHERE \"notnull\" = 1 AND dflt_value IS NULL AND pk = 0").all();
+            const row = { ...Object.fromEntries(more.map((c) => [c.name, c.type === 'TEXT' ? now : 0])), how: 'reports', start_at: at(from), end_at: at(to), lat, lon, place_id: place };
+            conn().prepare(`INSERT INTO location_visits (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map((k) => `@${k}`).join(', ')})`).run(row);
+        };
+        const read = async (date = DAY) => (await (await signedIn())('get', `/locations/week?date=${date}`).expect(200)).body;
+
+        test('a stay over midnight is on both days and one visit', async () => {
+            const now = new Date().toISOString();
+            const id = Number(conn().prepare("INSERT INTO places (label, kind, created_at, updated_at, updated_by) VALUES ('Moss Hall', 'home', ?, ?, 'test')").run(now, now).lastInsertRowid);
+            stay('2026-11-11T04:00:00Z', '2026-11-11T14:00:00Z', 12.3, -45.6, id);
+            const week = await read('2026-11-15');
+            expect(week).toMatchObject({ from: '2026-11-09', to: '2026-11-15', totals: { places: 1, steps: null, driven_m: null } });
+            expect(week.days.map((d) => d.segments.filter((s) => s.type === 'place').map((s) => (s.end_at - s.start_at) / HOUR))).toEqual([[], [2], [8], [], [], [], []]);
+            expect(week.days[1].end_at).toBe(at('2026-11-11T06:00:00Z'));
+            expect(week.places).toEqual([expect.objectContaining({ place_id: id, name: 'Moss Hall', ms: 10 * HOUR, visits: 1, lat: 12.3, lon: -45.6, spot: null })]);
+            conn().prepare('DELETE FROM location_visits').run();
+            conn().prepare('DELETE FROM places WHERE id = ?').run(id);
+        });
+
+        test('stays close together without a name are one spot, a far one is another', async () => {
+            stay('2026-11-10T18:00:00Z', '2026-11-10T19:00:00Z', 12.3, -45.6);
+            stay('2026-11-12T18:00:00Z', '2026-11-12T19:00:00Z', 12.3009, -45.6); // 100 m
+            stay('2026-11-13T18:00:00Z', '2026-11-13T18:30:00Z', 12.31, -45.6);
+            const week = await read();
+            expect(week.places.map((p) => [p.type, p.visits, p.ms / HOUR, p.spot.ask])).toEqual([['unnamed', 2, 2, true], ['unnamed', 1, 0.5, false]]);
+            expect(week.days.flatMap((d) => d.segments).filter((s) => s.key === week.places[0].key)).toHaveLength(2);
+        });
+
+        test('steps of each day, and the distance driven', async () => {
+            conn().prepare("INSERT INTO health_hours (at, measure, value, source) VALUES (?, 'steps', 400, 'watch'), (?, 'steps', 250, 'watch'), (?, 'steps', 90, 'watch')")
+                .run(at('2026-11-10T15:00:00Z'), at('2026-11-11T05:00:00Z'), at('2026-11-11T06:00:00Z')); // 11 pm is still Tuesday
+            await send(drive());
+            const week = await read();
+            expect(week.days.map((d) => d.steps)).toEqual([null, 650, 90, null, null, null, null]);
+            expect(week.totals.steps).toBe(740);
+            expect(week.totals.driven_m).toBe(conn().prepare('SELECT distance FROM location_trips').get().distance);
+            expect(week.days[1].segments.filter((s) => s.type === 'trip')).toEqual([expect.objectContaining({ mode: 'drive' })]);
+            conn().prepare('DELETE FROM health_hours').run();
+        });
     });
 });

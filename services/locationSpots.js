@@ -149,4 +149,4 @@ function dismiss(db, input) {
     return {};
 }
 
-module.exports = { placesWithoutSpot, newSpots, confirm, saveAs, partOf, dismiss };
+module.exports = { GROUP_M, centreOf, placesWithoutSpot, newSpots, confirm, saveAs, partOf, dismiss };

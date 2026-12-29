@@ -1,5 +1,5 @@
 // Location sources (services/locationKeys.js): the write-only token of each, what each has sent, and working a day out again.
-// Also the spots of places (services/locationSpots.js): only /locations/spots and /locations/day answer with positions, to the admin; no Wi-Fi name ever leaves.
+// Also the spots of places (services/locationSpots.js): only /locations/spots, /locations/day and /locations/week answer with positions, to the admin; no Wi-Fi name ever leaves.
 const locationKeys = require('../../../services/locationKeys');
 const locationDays = require('../../../services/locationDays');
 const locationSpots = require('../../../services/locationSpots');
@@ -63,6 +63,10 @@ module.exports = (api, ctx) => {
     // Without a date: today, where Atit is
     api.get('/locations/day', handle((req, res, conn) => {
         res.set('Cache-Control', 'no-store').json(locationMap.dayOnMap(conn, req.query.date === undefined ? undefined : dateOf(req.query.date)));
+    }));
+    // The week that holds the date, Monday to Sunday
+    api.get('/locations/week', handle((req, res, conn) => {
+        res.set('Cache-Control', 'no-store').json(locationMap.weekOnMap(conn, req.query.date === undefined ? undefined : dateOf(req.query.date)));
     }));
     api.post('/locations/trips/:id/mode', handle((req, res, conn) => {
         const out = locationMap.setMode(conn, req.params.id, req.body?.mode);
