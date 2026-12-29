@@ -207,12 +207,11 @@ export function Graph() {
     if (edgeKeyOf(l) === edgeKey) return theme.colors.yellow[6];
     const dark = scheme === 'dark';
     const base = l.rel === 'part-of' ? (dark ? theme.colors.dark[1] : theme.colors.gray[6])
-      : l.rel === 'mentions' ? (dark ? theme.colors.dark[4] : theme.colors.gray[3])
-        : dark ? theme.colors.dark[3] : theme.colors.gray[4];
+      : dark ? theme.colors.dark[3] : theme.colors.gray[4];
     if (focus) return touches(l, focus) ? theme.colors[theme.primaryColor][5] : `${base}22`;
     return touches(l, selected) ? theme.colors[theme.primaryColor][5] : base;
   };
-  const lineWidth = (l: GEdge) => (edgeKeyOf(l) === edgeKey ? 3.5 : (l.rel === 'part-of' ? 2 : l.rel === 'mentions' ? 0.6 : 1) + (touches(l, focus) ? 1 : 0));
+  const lineWidth = (l: GEdge) => (edgeKeyOf(l) === edgeKey ? 3.5 : (l.rel === 'part-of' ? 2 : l.rel === 'mentions' ? 0.6 : 1.2) + (touches(l, focus) ? 1 : 0));
   const open = (r: { domain: string; id: string | number }) => { setSelected(''); setQ(''); setEdgeKey(''); setLinkFrom(''); set({ d: r.domain, i: String(r.id), u: '' }); };
   const row = (r: Rec, detail: string) => (
     <Group key={`${r.domain}:${r.id}`} gap="xs" wrap="nowrap">
