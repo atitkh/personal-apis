@@ -4,8 +4,8 @@
 // FOLDERS  a folder counts only when it lies in a location of a project on the sending machine (projects.locations, services/machines.js).
 //          Then the project and the first INSIDE_MAX folders inside it are kept. Any other path is dropped here and only the kind stays:
 //          no path that the hub does not already know is stored, returned or logged.
-// ENDS     an end joins the start with the same id from the same token. A start without an end counts as over after OPEN_MS, of unknown
-//          length. An end without a start (the hub restarted in between) is kept as something that just happened, also of unknown length.
+// ENDS     an end joins the start with the same id from the same token. A start without an end counts as over after OPEN_MS (SHORT_MS for the
+//          kinds that never take long), of unknown length. An end without a start (the hub restarted in between) is kept as something that just happened, also of unknown length.
 // PRIVACY  forScreen follows services/liveFeed.js: a project and a folder are names, so they need `titles`; an agent that is switched off
 //          for the live screens is left out.
 const machines = require('./machines');
@@ -14,6 +14,10 @@ const screens = require('./liveScreens');
 const KINDS = new Set(['editing', 'reading', 'testing', 'running', 'scripting', 'searching', 'browsing', 'looking', 'drawing', 'saving', 'building', 'deploying']);
 const KEEP_MS = 60 * 60 * 1000;
 const OPEN_MS = 15 * 60 * 1000;
+// Only these take long. Any other step that is still open after SHORT_MS has lost its end
+const LONG = new Set(['testing', 'building', 'running', 'drawing', 'deploying']);
+const SHORT_MS = 2 * 60 * 1000;
+const openMs = (kind) => (LONG.has(kind) ? OPEN_MS : SHORT_MS);
 const ENTRIES_MAX = 600;
 const AGENTS_MAX = 50;
 const EVENTS_MAX = 40;
@@ -21,6 +25,8 @@ const INSIDE_MAX = 3;
 const PATH_MAX = 1000;
 
 const work = new Map(); // agent -> Map(token id + event id -> entry)
+let changes = 0; // counts what was recorded, so that a live screen knows when to look again
+let newest = 0; // entries are numbered from the clock on: a screen that stays open over a restart still sees the numbers grow
 
 const lc = (s) => String(s == null ? '' : s).toLowerCase();
 // Control, invisible and direction characters
@@ -91,15 +97,17 @@ function record(db, key, body, now = Date.now()) {
         }
         if (!KINDS.has(ev.kind)) continue;
         if (ev.folder && !roots) roots = rootsOf(db, body.machine);
-        entries.set(id, { kind: ev.kind, sub: ev.sub === true, ...place(roots || [], ev.folder), start: ev.state === 'start' ? at : null, end: ev.state === 'end' ? at : null });
+        newest = Math.max(newest + 1, now);
+        entries.set(id, { n: newest, kind: ev.kind, sub: ev.sub === true, ...place(roots || [], ev.folder), start: ev.state === 'start' ? at : null, end: ev.state === 'end' ? at : null });
     }
     if (entries.size) work.set(key.agent, entries);
+    changes += 1;
     prune(now);
     return true;
 }
 
 function shape(e, now) {
-    return { kind: e.kind, project: e.project, folder: e.folder, sub: e.sub, at: e.start || e.end, ms: e.start && e.end ? e.end - e.start : null, running: !e.end && now - e.start < OPEN_MS };
+    return { n: e.n, kind: e.kind, project: e.project, folder: e.folder, sub: e.sub, at: e.start || e.end, ms: e.start && e.end ? e.end - e.start : null, running: !e.end && now - e.start < openMs(e.kind) };
 }
 
 // The entries of one agent, newest first.
@@ -125,4 +133,4 @@ function forScreen(db, screen, at = Date.now()) {
 
 const reset = () => work.clear();
 
-module.exports = { record, recent, now, agents, forScreen, reset, KINDS, KEEP_MS, OPEN_MS, ENTRIES_MAX, AGENTS_MAX, EVENTS_MAX };
+module.exports = { record, recent, rev: () => changes, now, agents, forScreen, reset, KINDS, KEEP_MS, OPEN_MS, ENTRIES_MAX, AGENTS_MAX, EVENTS_MAX };

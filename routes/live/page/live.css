@@ -64,6 +64,8 @@ button:focus-visible { outline: 3px solid #15130e; outline-offset: 3px; }
 .acts .act.in { animation: act-in .55s cubic-bezier(.2, .8, .2, 1); } @keyframes act-in { from { height: 0; opacity: 0; transform: translateY(-18px); } }
 .acts:not(:empty) ~ .note { margin-top: 12px; }
 .face.happy { animation: hop .55s; } @keyframes hop { 30% { transform: translateY(-9px) scale(1.12); } 60% { transform: translateY(2px); } }
+/* Drawn by faces.js; what the face holds reaches past it */
+.face.mug, .quiet .face.mug { background: none; position: relative; } .mug canvas { position: absolute; left: 50%; top: 50%; translate: -50% -50%; pointer-events: none; } .name .mug { margin-right: 6px; }
 .face.sleepy i { height: 4px; animation: none; }
 /* A low tile (live.js, alive): first one line of the note and no room kept for a tool, then no second line, no note */
 .agent:not([data-tight="0"]) .using:empty { display: none; }
@@ -189,7 +191,8 @@ button:focus-visible { outline: 3px solid #15130e; outline-offset: 3px; }
 .of, .more2 { position: absolute; left: 16px; right: 16px; font-size: 14.5px; font-weight: 500; opacity: .62; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .of { top: 10px; } .more2 { bottom: 9px; font-size: 13px; }
 .piece { position: absolute; left: 6px; right: 6px; height: 46px; border-radius: 16px; padding: 4px 46px 0 10px; opacity: .72; transition: top .5s cubic-bezier(.3, .8, .2, 1), background-color .3s, opacity .3s; } .piece.here { background: #36363b; opacity: 1; }
 .piece b, .piece small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .piece b { font-size: 17.5px; line-height: 21px; font-weight: 600; letter-spacing: -.02em; } .piece small { font-size: 13px; line-height: 16px; opacity: .6; }
-.roamer { position: absolute; left: 0; top: 0; z-index: 1; box-shadow: 0 0 0 3px #26262a; } .roamer i { position: relative; top: var(--eye, 0); }
+.face.roamer { width: 34px; height: 34px; position: absolute; left: 0; top: 0; z-index: 1; }
+.face.mate { width: 24px; height: 24px; position: absolute; top: 7px; margin: 0; }
 .mote { position: absolute; left: 0; top: 0; z-index: 2; width: 11px; height: 11px; border-radius: 50%; border: 3px solid var(--c); opacity: 0; pointer-events: none; } .mote.full { background: var(--c); }
 
 /* The day, when everyone rests */
