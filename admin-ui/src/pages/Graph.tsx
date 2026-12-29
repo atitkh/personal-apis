@@ -7,14 +7,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import ForceGraph2D, { ForceGraphMethods } from 'react-force-graph-2d';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
-import { DOMAIN_WORD, Linked, recordHref, searchRecords } from '../components/notes';
+import { DOMAIN_WORD, fieldWord, Linked, ownerWord, recordHref, searchRecords } from '../components/notes';
 import { useAct } from '../components/records';
 import { EmptyState, PageHeader, SectionCard } from '../components/ui';
 import { GraphLinkModal, LinkEnd } from './GraphLinkModal';
 import { GraphTimeline, linkExists, shownAt, TMode, validDay } from './GraphTimeline';
 
 interface GNode { key: string; domain: string; id: string; title: string; degree?: number; t?: string | null; x?: number; y?: number; vx?: number; vy?: number; fx?: number; fy?: number }
-interface GEdge { id: number; from: string; to: string; rel?: string; note?: string; created_at?: string | null }
+// id is null for a link that comes from a record's field; from is then the record that holds it.
+interface GEdge { id: number | null; from_field?: string; from: string; to: string; rel?: string; note?: string; created_at?: string | null }
+const edgeKeyOf = (e: GEdge) => String(e.id ?? `${e.from}|${e.to}|${e.from_field}`);
 type GLink = GEdge & { source: string | GNode; target: string | GNode };
 const SETTINGS = { arrows: false, linkLabels: false };
 const RING = 9; // screen px: the width of the handle around a node, dragged to start a link
@@ -31,8 +33,10 @@ interface GraphData { nodes: GNode[]; edges: GEdge[]; center?: string; truncated
 interface Rec { domain: string; id: string; title: string; degree?: number; date?: string | null }
 
 const HUES = ['blue', 'teal', 'grape', 'orange', 'cyan', 'pink', 'lime', 'indigo', 'red', 'yellow', 'violet', 'green', 'gray'];
-const DOMAINS = ['entities', 'notes', 'projects', 'papers', 'machines', 'trips', 'flights', 'places', 'deadlines', 'preferences', 'digests', 'lifelog', 'portfolio', 'wardrobe', 'vehicles'];
-const hue = (d: string) => HUES[Math.max(0, DOMAINS.indexOf(d)) % HUES.length];
+const DOMAINS = ['entities', 'notes', 'projects', 'papers', 'machines', 'trips', 'flights', 'places', 'deadlines', 'preferences', 'digests', 'lifelog', 'portfolio', 'wardrobe', 'vehicles', 'agent_tasks'];
+// Every theme colour is taken by the domains above, so tasks get a brown of their own.
+const OWN_HUE: Record<string, string> = { agent_tasks: '#a5754a' };
+const hue = (d: string) => OWN_HUE[d] ?? HUES[Math.max(0, DOMAINS.indexOf(d)) % HUES.length];
 const word = (d: string) => DOMAIN_WORD[d] ?? d;
 
 export function Graph() {
@@ -93,18 +97,18 @@ export function Graph() {
   const [editing, setEditing] = useState(false);
   const [linkFrom, setLinkFrom] = useState('');
   const [linking, setLinking] = useState<{ from: LinkEnd; to?: LinkEnd } | null>(null);
-  const [edgeId, setEdgeId] = useState<number | null>(null);
+  const [edgeKey, setEdgeKey] = useState('');
   const [confirm, setConfirm] = useState(false);
   const act = useAct('links');
-  const edge = graph.data?.edges.find((e) => e.id === edgeId);
+  const edge = graph.data?.edges.find((e) => edgeKeyOf(e) === edgeKey);
   const nodeOf = (key: string) => graph.data?.nodes.find((n) => n.key === key);
   const endOf = (key: string): LinkEnd => { const n = nodeOf(key)!; return { domain: n.domain, id: String(n.id), title: n.title }; };
   const stopEditing = () => { setEditing(false); setLinkFrom(''); setConfirm(false); };
   const toggleEditing = () => (editing ? stopEditing() : setEditing(true));
   const toggleTimeline = () => { setTimeline(!timeline); if (timeline) set({ at: '' }); };
   const removeEdge = async () => {
-    const ok = await act(() => api(`/links/${edgeId}`, { method: 'DELETE', body: JSON.stringify({ confirm: true }) }), 'Link removed');
-    if (ok) { setEdgeId(null); setConfirm(false); }
+    const ok = await act(() => api(`/links/${edge?.id}`, { method: 'DELETE', body: JSON.stringify({ confirm: true }) }), 'Link removed');
+    if (ok) { setEdgeKey(''); setConfirm(false); }
   };
 
   const fg = useRef<ForceGraphMethods<any, any>>();
@@ -180,7 +184,7 @@ export function Graph() {
     if (k === 'l' && editing && from && visible.has(from)) { e.preventDefault(); setLinkFrom(from); }
     else if (k === 'e') { e.preventDefault(); toggleEditing(); }
     else if (k === 't') { e.preventDefault(); toggleTimeline(); }
-    else if (k === 'escape') { if (linkFrom) setLinkFrom(''); else { setSelected(''); setEdgeId(null); } }
+    else if (k === 'escape') { if (linkFrom) setLinkFrom(''); else { setSelected(''); setEdgeKey(''); } }
   };
   useEffect(() => {
     const on = (e: KeyboardEvent) => keys.current(e);
@@ -191,20 +195,25 @@ export function Graph() {
   const present = [...new Set((graph.data?.nodes ?? []).map((n) => n.domain))].sort();
   const pick = graph.data?.nodes.find((n) => n.key === (selected || graph.data?.center));
   const ringKey = editing ? [drag.current?.key, hovered, linkFrom, selected].find((key) => key && visible.has(key)) : undefined;
-  const color = (domain: string) => theme.colors[hue(domain)][5];
+  const color = (domain: string) => theme.colors[hue(domain)]?.[5] ?? hue(domain);
   // The hovered or dragged record lights up with its links and neighbours; the rest dims.
   const focus = [dragged, hovered].find((key) => key && visible.has(key)) ?? '';
   const near = new Set([focus]);
   for (const e of graph.data?.edges ?? []) if (linkShown(e) && (e.from === focus || e.to === focus)) { near.add(e.from); near.add(e.to); }
   const touches = (l: GEdge, key: string) => !!key && (l.from === key || l.to === key);
   const maxDegree = Math.max(1, ...data.nodes.map((n) => n.degree ?? 0));
+  // "Part of" lines are the structure, so they are stronger; mentions are fainter than the rest.
   const linkTint = (l: GEdge) => {
-    if (l.id === edgeId) return theme.colors.yellow[6];
-    const base = scheme === 'dark' ? theme.colors.dark[3] : theme.colors.gray[4];
+    if (edgeKeyOf(l) === edgeKey) return theme.colors.yellow[6];
+    const dark = scheme === 'dark';
+    const base = l.rel === 'part-of' ? (dark ? theme.colors.dark[1] : theme.colors.gray[6])
+      : l.rel === 'mentions' ? (dark ? theme.colors.dark[4] : theme.colors.gray[3])
+        : dark ? theme.colors.dark[3] : theme.colors.gray[4];
     if (focus) return touches(l, focus) ? theme.colors[theme.primaryColor][5] : `${base}22`;
     return touches(l, selected) ? theme.colors[theme.primaryColor][5] : base;
   };
-  const open = (r: { domain: string; id: string | number }) => { setSelected(''); setQ(''); setEdgeId(null); setLinkFrom(''); set({ d: r.domain, i: String(r.id), u: '' }); };
+  const lineWidth = (l: GEdge) => (edgeKeyOf(l) === edgeKey ? 3.5 : (l.rel === 'part-of' ? 2 : l.rel === 'mentions' ? 0.6 : 1) + (touches(l, focus) ? 1 : 0));
+  const open = (r: { domain: string; id: string | number }) => { setSelected(''); setQ(''); setEdgeKey(''); setLinkFrom(''); set({ d: r.domain, i: String(r.id), u: '' }); };
   const row = (r: Rec, detail: string) => (
     <Group key={`${r.domain}:${r.id}`} gap="xs" wrap="nowrap">
       <Badge variant="light" color={hue(r.domain)}>{word(r.domain)}</Badge>
@@ -240,7 +249,7 @@ export function Graph() {
         {editing && (
           <Alert color="yellow" title="Editing links">
             <Group justify="space-between">
-              <Text size="sm">{linkFrom ? `Linking from “${nodeOf(linkFrom)?.title ?? ''}”. Pick the other record. Esc cancels.` : 'Drag from the ring around a record onto another to link them (or press L to link from it), or click a link to remove it. Dragging the record itself moves it.'}</Text>
+              <Text size="sm">{linkFrom ? `Linking from “${nodeOf(linkFrom)?.title ?? ''}”. Pick the other record. Esc cancels.` : 'Drag from the ring around a record onto another to link them (or press L to link from it), or click a link to remove it (one that comes from a field is changed in that field). Dragging the record itself moves it.'}</Text>
               <Group gap={4}>
                 {linkFrom && <Button size="compact-xs" variant="default" onClick={() => setLinkFrom('')}>Cancel</Button>}
                 <Button size="compact-xs" onClick={stopEditing}>Done</Button>
@@ -300,7 +309,7 @@ export function Graph() {
               }}
               linkVisibility={(l) => linkShown(l as unknown as GLink)}
               linkDirectionalArrowLength={settings.arrows ? 4 : 0} linkDirectionalArrowRelPos={1}
-              linkWidth={(l) => { const e = l as unknown as GLink; return e.id === edgeId ? 3 : touches(e, focus) ? 2 : 1; }}
+              linkWidth={(l) => lineWidth(l as unknown as GLink)}
               linkCanvasObjectMode={() => 'after'}
               linkCanvasObject={(raw, ctx, scale) => {
                 const l = raw as unknown as GLink;
@@ -310,7 +319,7 @@ export function Graph() {
                 ctx.fillStyle = scheme === 'dark' ? theme.colors.gray[5] : theme.colors.gray[7];
                 ctx.fillText(l.rel, (a.x! + b.x!) / 2, (a.y! + b.y!) / 2);
               }}
-              onLinkClick={(l) => { setEdgeId((l as unknown as GLink).id); setConfirm(false); setSelected(''); }}
+              onLinkClick={(l) => { setEdgeKey(edgeKeyOf(l as unknown as GLink)); setConfirm(false); setSelected(''); }}
               onNodeDrag={(raw, move) => {
                 const n = raw as GNode;
                 if (drag.current?.key !== n.key) {
@@ -345,11 +354,11 @@ export function Graph() {
               linkColor={(l) => linkTint(l as unknown as GLink)}
               onNodeClick={(n) => {
                 const key = (n as GNode).key;
-                setEdgeId(null);
+                setEdgeKey('');
                 if (editing && linkFrom && linkFrom !== key) { setLinking({ from: endOf(linkFrom), to: endOf(key) }); setLinkFrom(''); return; }
                 setSelected(key);
               }}
-              onBackgroundClick={() => { setSelected(''); setEdgeId(null); }}
+              onBackgroundClick={() => { setSelected(''); setEdgeKey(''); }}
               nodeCanvasObject={(raw, ctx, scale) => {
                 const n = raw as GNode;
                 const r = size(n);
@@ -385,12 +394,12 @@ export function Graph() {
         )}
         {edge && (
           <SectionCard title="Selected link" description={`${nodeOf(edge.from)?.title} —${edge.rel}→ ${nodeOf(edge.to)?.title}`} h="auto" action={
-            <Button size="compact-sm" variant="default" onClick={() => setEdgeId(null)}>Close</Button>
+            <Button size="compact-sm" variant="default" onClick={() => setEdgeKey('')}>Close</Button>
           }>
             <Stack gap={4}>
               {[edge.from, edge.to].map((k) => { const n = nodeOf(k); return n ? row(n, '') : null; })}
               {edge.note && <Text size="sm">{edge.note}</Text>}
-              {!editing ? <Text size="xs" c="dimmed">Turn on Edit links to remove it.</Text> : confirm ? (
+              {edge.from_field ? <Text size="xs" c="dimmed">Comes from the {fieldWord(edge.from_field)} field of the {ownerWord(edge.from.split(':')[0])}.</Text> : !editing ? <Text size="xs" c="dimmed">Turn on Edit links to remove it.</Text> : confirm ? (
                 <Group gap={4}>
                   <Text size="sm">Remove this link? It cannot be undone.</Text>
                   <Button size="compact-sm" color="red" onClick={removeEdge}>Remove</Button>

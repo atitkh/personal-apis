@@ -180,6 +180,32 @@ describe('the graph', () => {
     });
 });
 
+describe('a busy record', () => {
+    test('keeps places for its field links among the 25 neighbours, and gives unused ones back', () => {
+        projects.create(conn, { title: 'Beehive', slug: 'beehive' }, 't');
+        const made = [];
+        for (let n = 0; n < 30; n += 1) {
+            const id = entities.create(conn, { kind: 'topic', name: `Hive topic ${n}` }, 't').id;
+            made.push(links.add(conn, { from: rec('projects', 'beehive'), to: rec('entities', id) }, 't').id);
+        }
+        const near = () => {
+            const g = graph.neighborhood(conn, { domain: 'projects', id: 'beehive' });
+            const of = (d) => g.nodes.filter((n) => n.domain === d).length;
+            return { saved: of('entities'), field: of('agent_tasks'), hidden: g.nodes[0].hidden, truncated: g.truncated };
+        };
+        expect(near()).toEqual({ saved: 25, field: 0, hidden: 5, truncated: true });
+        const add = (n) => tasks.create(conn, { title: `Hive job ${n}`, project_id: projectRow('beehive') }, ADMIN).id;
+        const ids = [add(1), add(2), add(3)];
+        expect(near()).toEqual({ saved: 22, field: 3, hidden: 8, truncated: true });
+        for (let n = 4; n <= 12; n += 1) ids.push(add(n));
+        expect(near()).toEqual({ saved: 17, field: 8, hidden: 17, truncated: true });
+        for (const l of made.slice(5)) links.remove(conn, l);
+        expect(near()).toEqual({ saved: 5, field: 12, hidden: 0, truncated: false });
+        for (const l of made.slice(0, 5)) links.remove(conn, l);
+        for (const id of ids) conn.prepare('DELETE FROM agent_tasks WHERE id = ?').run(id);
+    });
+});
+
 describe('access: both ends must be readable', () => {
     test('hub API and MCP: a key without one of the two domains only gets a count', async () => {
         const all = (await hub('all', `/hub/links?domain=flights&id=${flight}`).expect(200)).body;

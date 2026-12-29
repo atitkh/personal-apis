@@ -143,13 +143,21 @@ function neighborhood(db, { domain, id, depth = 1, episodes = false } = {}) {
         cache.set(n.key, { saved, said });
         return cache.get(n.key);
     };
+    // Neighbours a record could not show; one that a later pass or another record brings in is not counted.
+    const missed = new Map();
+    const left = (from, to) => missed.set(from, (missed.get(from) || new Set()).add(to));
     const edgeKey = (r, e) => (r.id == null ? `${pairOf(e)}|${r.from_field}` : r.id);
+    const FIELD_PLACES = 8;
     for (let level = 1; level <= hops; level += 1) {
         const next = [];
         const shownBy = new Map();
-        // Saved links of the whole level first: a project's many tasks take only the room that is left.
-        for (const [k, part] of ['saved', 'said'].flatMap((p) => frontier.map((f) => [f, p]))) {
+        // Saved links of the whole level first, but they leave a few places for field links, so a busy project still shows
+        // some of its tasks. The last pass hands the places the field links did not use back to the saved ones.
+        const passes = [['saved', true], ['said', false], ['saved', false]];
+        for (const [k, part, reserve] of passes.flatMap(([p, r]) => frontier.map((f) => [f, p, r]))) {
             const n = nodes.get(k);
+            const other = (e) => (key(e.a[0], e.a[1]) === k ? key(e.b[0], e.b[1]) : key(e.a[0], e.a[1]));
+            const kept = reserve ? Math.min(FIELD_PLACES, new Set(rowsOf(n).said.map((x) => other(x.e)).filter((o) => !nodes.has(o))).size) : 0;
             let shown = shownBy.get(k) || 0;
             for (const { r, e } of rowsOf(n)[part]) {
                 const mine = key(e.a[0], e.a[1]) === k;
@@ -157,9 +165,9 @@ function neighborhood(db, { domain, id, depth = 1, episodes = false } = {}) {
                 const ok = key(od, oi);
                 const seen = nodes.has(ok);
                 if (!seen) {
-                    if (shown >= PER_NODE_CAP || nodes.size >= NODE_CAP) { n.hidden += 1; truncated = true; continue; }
+                    if (shown >= PER_NODE_CAP - kept || nodes.size >= NODE_CAP) { left(k, ok); continue; }
                     const d = describe(db, od, oi);
-                    if (!d) { n.hidden += 1; continue; }
+                    if (!d) { left(k, ok); continue; }
                     nodes.set(ok, { ...node(od, oi, d), depth: level, hidden: 0 });
                     next.push(ok);
                     shown += 1;
@@ -177,6 +185,11 @@ function neighborhood(db, { domain, id, depth = 1, episodes = false } = {}) {
         for (const { r, e } of [...saved, ...said]) {
             if (nodes.has(key(...e.a)) && nodes.has(key(...e.b))) edges.set(edgeKey(r, e), edge(r, e));
         }
+    }
+    for (const [k, others] of missed) {
+        const gone = [...others].filter((o) => !nodes.has(o)).length;
+        nodes.get(k).hidden += gone;
+        if (gone) truncated = true;
     }
     const deg = new Map();
     for (const e of edges.values()) { deg.set(e.from, (deg.get(e.from) || 0) + 1); deg.set(e.to, (deg.get(e.to) || 0) + 1); }
