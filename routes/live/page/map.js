@@ -19,7 +19,7 @@
 
   /* ---------- what the hub says ---------- */
   function take(d) {
-    if (hand && S.page.cover()) follow(); // something waits for him or is shown
+    if (hand && !S.focus && S.page.cover()) follow(); // something waits for him or is shown
     const s = JSON.stringify(d.screen && d.screen.sees);
     if (s !== sees) { closeCard(); if (sees) { places = null; labels = new Map(); askAt = 0; } sees = s; }
     if (!d.map) return null; // it failed, or a swipe is just being saved: everything stays where it was
@@ -150,7 +150,7 @@
     const hw = S.free.w / 2 / z * 0.6, hh = S.free.h / 2 / z * 0.6;
     return { x: hold(x, b1 - MARGIN + hw, b3 + MARGIN - hw), y: hold(y, b2 - MARGIN + hh, b4 + MARGIN - hh), z };
   }
-  function touched() { clearTimeout(idle); idle = setTimeout(() => { closeCard(); follow(); }, IDLE_MS); }
+  function touched() { clearTimeout(idle); idle = setTimeout(() => { closeCard(); if (!S.focus) follow(); }, IDLE_MS); }
   function byHand() {
     touched();
     if (hand) return;
@@ -175,17 +175,20 @@
     if (glide && !S.page.calm.matches) { goal = at; cam.on = true; } else Object.assign(cam, at, { vx: 0, vy: 0, vz: 0, on: false });
     redraw();
   }
-  // A tap on an agent in the strip: the map goes there and stays with it while it walks, until he moves the map himself
+  // A tap on an agent in the strip: the map goes there and stays with it while it walks, until he moves the map
+  // himself, taps the same one again or the button, or it is gone; no time ends that
   function focusOn(a) {
     if (!cam) return;
-    closeCard(); byHand();
+    closeCard();
+    if (S.focus === a.key) { follow(); return; }
+    byHand();
     S.focus = a.key;
     put({ ...placeOf(a), z: Math.max(cam.z, FOCUS) }, true);
   }
   function stay() {
     if (!S.focus) return;
     const a = S.actors.find((q) => q.key === S.focus && !q.gone);
-    if (!a) { S.focus = null; S.dirty = true; return; }
+    if (!a) { S.focus = null; S.dirty = true; touched(); return; }
     const held = cam.on && goal ? goal : cam, to = within({ ...placeOf(a), z: held.z });
     if (Math.hypot(to.x - held.x, to.y - held.y) * to.z < 1) return;
     if (S.page.calm.matches) { Object.assign(cam, to); S.lowDirty = true; } else { goal = to; cam.on = true; }
