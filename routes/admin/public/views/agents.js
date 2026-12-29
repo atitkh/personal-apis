@@ -14,7 +14,7 @@ const verbOf = (scope) => scope.split(':')[1];
 const hasScope = (granted, required) => {
     const domain = required.split(':')[0];
     // As services/apiKeys.js: "*" does not reach the sensitive domains (lifelog, papers).
-    return granted.some((g) => (g === '*' && !['lifelog', 'papers'].includes(domain)) || g === required || g === `${domain}:*`);
+    return granted.some((g) => (g === '*' && !['lifelog', 'health', 'papers'].includes(domain)) || g === required || g === `${domain}:*`);
 };
 const callName = (c) => `${c.tool || 'unknown'}${c.action ? `.${c.action}` : ''}`;
 
