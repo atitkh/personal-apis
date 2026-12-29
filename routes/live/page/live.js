@@ -147,6 +147,10 @@
     wake_();
   }
   // Takes the next state when the last one has had its time; gives the milliseconds until it has to look again
+  // What goes round goes on where it was when it comes back, so that short steps in between do not show its first second again and again
+  const LOOPS = new Set(['reading', 'searching', 'typing', 'testing', 'building', 'running', 'looking', 'thinking', 'shipping', 'helpers']);
+  // t: how long the state has run in all; age: since it came this time. In seconds
+  function faceTime(f, ms) { const age = (ms - f.since) / 1000; return { t: age + ((f.ran && f.ran[f.state]) || 0), age }; }
   function settleFace(f, ms) {
     if (f.flash && f.flash.until && ms >= f.flash.until) f.flash = null;
     const is = f.helper ? helperState(f.helper) : stateOf(f.key, f.alone);
@@ -154,7 +158,10 @@
     const want = f.flash ? f.flash.state : is, had = ms - f.since;
     const again = want === 'changed' && !f.flash.until; // hops for every change
     if ((want !== f.state || again) && f.state && had < HOLD_MS) return HOLD_MS - had;
-    if (want !== f.state || again) Object.assign(f, { state: want, since: ms });
+    if (want !== f.state || again) {
+      if (LOOPS.has(f.state)) (f.ran || (f.ran = {}))[f.state] = faceTime(f, ms).t;
+      Object.assign(f, { state: want, since: ms });
+    }
     if (f.flash && !f.flash.until) f.flash.until = ms + FLASH_MS[want];
     return f.flash ? f.flash.until - ms : 1000;
   }
@@ -169,7 +176,7 @@
       if (!f.e.isConnected) { mugs.delete(f); continue; }
       if ((covered && f.tile !== front) || f.tile.classList.contains('hid')) continue;
       wait = Math.min(wait, settleFace(f, ms));
-      const t = (ms - f.since) / 1000, next = calm.matches ? Infinity : liveFaces.next(f.state, t);
+      const { t, age } = faceTime(f, ms), next = calm.matches ? Infinity : liveFaces.next(f.state, t);
       const a = f.state === 'helpers' && data.working.find((w) => w.key === f.key);
       const helpers = a ? helpersOf(a).map((h) => ({ state: helperState(h) })) : [];
       const sig = [f.state, f.since, k, f.colour, f.ground, f.look, helpers.map((h) => h.state)].join();
@@ -180,7 +187,7 @@
       if (f.canvas.width !== px) f.canvas.width = f.canvas.height = px;
       ctx.setTransform(px / f.size, 0, 0, px / f.size, 0, 0);
       ctx.clearRect(0, 0, f.size, f.size);
-      liveFaces.draw(ctx, { x: f.size / 2, y: f.size / 2, r: f.r, colour: f.colour, ground: f.ground, rim: f.rim, look: [0, f.look], state: f.state, t: calm.matches ? liveFaces.still(f.state) : t, helpers, shape: f.helper && 'square' });
+      liveFaces.draw(ctx, { x: f.size / 2, y: f.size / 2, r: f.r, colour: f.colour, ground: f.ground, rim: f.rim, look: [0, f.look], state: f.state, t: calm.matches ? liveFaces.still(f.state) : t, age: calm.matches ? 1 : age, helpers, shape: f.helper && 'square' });
     }
     clearTimeout(beat);
     beat = setTimeout(() => { if (!frameAsked) frameAsked = requestAnimationFrame(paint); }, wait);
@@ -1122,7 +1129,7 @@
   // What the map shares with the tiles: the states of the faces, the words, the order in which calls are played
   const mapTools = {
     call, now, calm, fresh, whose, hubCall, folderName, STAY_MS, WAIT_MAX, BEAT_MS,
-    settle: settleFace, helpers: helpersOf, says: lineOf,
+    settle: settleFace, faceTime, helpers: helpersOf, says: lineOf,
     asleep: (a) => !a.done && now() - lastOf(a) > QUIET_AFTER_MS,
     clock: () => clockText(now()), zoom: () => zoom,
     cover: () => mapCover, // [x, y, w, h] of what lies over a part of the map

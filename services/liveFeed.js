@@ -60,7 +60,7 @@ const FOLDER_MS = 3 * 60 * 1000; // a folder row stays this long after the last 
 const MAP_ITEMS_MAX = 40;
 const MAP_LINKS_MAX = 12; // of one item
 const HALF_MS = 30 * 60 * 1000;
-const TRANSIT_HALVES = 12; // a station leaves after this many half hours in which anything happened: a night does not empty the map
+const TRANSIT_HALVES = 4; // a station leaves after this many half hours in which anything happened: a night does not empty the map
 const LINES_MAX = 5;
 const STATIONS_MAX = 35;
 const TRANSIT_ROWS = 80; // looked up at most: some have no station
@@ -507,7 +507,7 @@ function mapOf(db, screen, hour, who, now, stand, here, may, own, memo) {
     };
 }
 
-// When the longer window of the lines began: the start of the 12th half hour, counted back, in which an agent did anything
+// When the longer window of the lines began: the start of the last of TRANSIT_HALVES half hours, counted back, in which an agent did anything
 function workingSince(db, now, trail) {
     const before = db.prepare("SELECT at FROM audit_log WHERE at < ? AND actor != 'admin' AND actor NOT IN (SELECT key_name FROM live_agents WHERE shown = 0) ORDER BY at DESC LIMIT 1");
     const halves = [...new Set(trail.flatMap((f) => [...f.halves]))].sort((a, b) => b - a);

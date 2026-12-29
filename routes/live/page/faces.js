@@ -3,6 +3,7 @@
 //     x, y, r  the middle and the radius; what a face holds stays within SPACE radii around the middle
 //     colour   of the face; ground is the colour behind it (dark when left out): lines around things and the eyes follow from both
 //     t        seconds since the state began
+//     age      seconds since it came this time, for what fades in; t when left out
 //     rim      a ring of the ground around the face, in radii; look: [x, y], where the eyes go, in radii
 //     shape    'square' for a helper: a rounded square, a little smaller than the circle, so that it looks as big; its rim as well
 //     helpers  [{ state, bare }], for the state "helpers": who works for it, as squares (bare: only the face, without what it holds)
@@ -208,8 +209,8 @@
   }
 
   const body = (shape, k, c) => (shape === 'square' ? box(-0.94 * k, -0.94 * k, 1.88 * k, 1.88 * k, 0.5 * k, c) : dot(0, 0, k, c));
-  function face(state, t, p, { rim = 0, look = [0, 0], helpers = [], bare = false } = {}) {
-    const e = STATES[state](t, helpers), into = ease(t / 0.25), two = (v, d) => (Array.isArray(v) ? v : [v ?? d, v ?? d]);
+  function face(state, t, p, { rim = 0, look = [0, 0], helpers = [], bare = false, age = t } = {}) {
+    const e = STATES[state](t, helpers), into = ease(age / 0.25), two = (v, d) => (Array.isArray(v) ? v : [v ?? d, v ?? d]);
     const own = e.dim && !p.light ? { ...p, face: mix(p.face, '#141416', e.dim) } : p, before = seen;
     const [w, h] = [two(e.w, 0.27), two(e.h, 0.6)];
     seen = before * into;
@@ -230,11 +231,12 @@
     g.restore();
     seen = before;
   }
-  function draw(ctx, { x, y, r, colour, state, t = 0, ground = '#1a1a1d', rim, look, helpers, shape }) {
+  function draw(ctx, { x, y, r, colour, state, t = 0, ground = '#1a1a1d', rim, look, helpers, shape, age = t }) {
     g = ctx; seen = 1;
     const known = STATES[state] ? state : 'awake';
     g.save(); g.translate(x, y); g.scale(r, r); g.lineCap = g.lineJoin = 'round';
-    face(known, next(known, t) > 0 ? STILL[known] : t, { ...paints(colour, ground), shape }, { rim, look, helpers });
+    const rests = next(known, t) > 0;
+    face(known, rests ? STILL[known] : t, { ...paints(colour, ground), shape }, { rim, look, helpers, age: rests ? 1 : age });
     g.restore(); g = null;
   }
 

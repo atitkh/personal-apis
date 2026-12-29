@@ -874,10 +874,10 @@ describe('transit', () => {
         touch(1, Number(conn().prepare("SELECT id FROM agent_tasks WHERE title = 'Mossy gate'").get().id));
         expect(names(lines())).toEqual(['Mossy gate', 'Reed roof', 'Loose plank']);
     });
-    test('twelve half hours with work count, a night does not', () => {
+    test('four half hours with work count, a night does not', () => {
         const night = 20 * HALF;
-        for (let i = 0; i < 14; i += 1) touch(i * HALF + (i > 3 ? night : 0), own(`Stone ${i}`));
-        expect(names(lines()).sort()).toEqual(Array.from({ length: 12 }, (_, i) => `Stone ${i}`).sort());
+        for (let i = 0; i < 6; i += 1) touch(i * HALF + (i > 1 ? night : 0), own(`Stone ${i}`));
+        expect(names(lines()).sort()).toEqual(Array.from({ length: 4 }, (_, i) => `Stone ${i}`).sort());
     });
     test('at most 35 stations and 5 lines, the oldest leave, never one somebody stands on', () => {
         touch(50, own('Old bench'), 'reed-bot');
