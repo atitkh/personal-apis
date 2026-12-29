@@ -211,7 +211,7 @@ export function Graph() {
     if (focus) return touches(l, focus) ? theme.colors[theme.primaryColor][5] : `${base}22`;
     return touches(l, selected) ? theme.colors[theme.primaryColor][5] : base;
   };
-  const lineWidth = (l: GEdge) => (edgeKeyOf(l) === edgeKey ? 3.5 : (l.rel === 'part-of' ? 2 : l.rel === 'mentions' ? 0.6 : 1.2) + (touches(l, focus) ? 1 : 0));
+  const lineWidth = (l: GEdge) => (edgeKeyOf(l) === edgeKey ? 3.5 : (l.rel === 'part-of' ? 2 : l.rel === 'mentions' ? 0.9 : 1.3) + (touches(l, focus) ? 1 : 0));
   const open = (r: { domain: string; id: string | number }) => { setSelected(''); setQ(''); setEdgeKey(''); setLinkFrom(''); set({ d: r.domain, i: String(r.id), u: '' }); };
   const row = (r: Rec, detail: string) => (
     <Group key={`${r.domain}:${r.id}`} gap="xs" wrap="nowrap">
