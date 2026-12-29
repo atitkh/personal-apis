@@ -230,3 +230,103 @@ describe('the personal data settings', () => {
         for (const date of [undefined, 'today', '2026-02-31', '2999-01-01']) expect((await admin('post', '/locations/work-out').send({ date })).status).toBe(400);
     });
 });
+
+describe('the day on the map', () => {
+    const locationDays = require('../services/locationDays');
+    const signedIn = async () => {
+        const login = await request(app).post('/admin/api/login').set('X-Requested-With', 'hub-admin').send({ key: process.env.ADMIN_KEY });
+        const cookie = login.headers['set-cookie'];
+        return (method, url) => request(app)[method](`/admin/api${url}`).set('Cookie', cookie).set('X-Requested-With', 'hub-admin');
+    };
+    const START = ms('15:00:00');
+    const MINUTE = 60 * 1000;
+    // Half an hour at one spot, a drive of 20 minutes with a bend, half an hour at another
+    const drive = (every = 2000) => {
+        const at = (t, lat, lon, speed, motion) => ({ at: new Date(t).toISOString(), lat, lon, speed, motion });
+        const out = [];
+        for (let m = 0; m <= 30; m += 5) out.push(at(START + m * MINUTE, 12.3, -45.6, 0, 'stationary'));
+        const way = 20 * MINUTE;
+        for (let t = every; t < way; t += every) {
+            const f = t / way;
+            out.push(at(START + 30 * MINUTE + t, 12.3 + Math.min(f, 0.5) * 0.2, -45.6 + Math.max(0, f - 0.5) * 0.2 + Math.sin(t) * 0.00002, 18, 'driving'));
+        }
+        for (let m = 50; m <= 80; m += 5) out.push(at(START + m * MINUTE, 12.4, -45.5, 0, 'stationary'));
+        return out;
+    };
+    const send = async (points) => {
+        await post({ points }).expect(200);
+        locationDays.workOut(conn(), START, START + 90 * MINUTE, START + 100 * MINUTE);
+    };
+
+    test('needs a sign-in, and a real date', async () => {
+        const get = await request(app).get(`/admin/api/locations/day?date=${DAY}`);
+        const set = await request(app).post('/admin/api/locations/trips/1/mode').set('X-Requested-With', 'hub-admin').send({ mode: 'train' });
+        expect([get.status, set.status]).toEqual([401, 401]);
+        const admin = await signedIn();
+        for (const date of ['', 'today', '2026-02-31']) expect((await admin('get', `/locations/day?date=${date}`)).status).toBe(400);
+        const today = await admin('get', '/locations/day').expect(200);
+        expect(today.body).toMatchObject({ date: today.body.today, visits: [], trips: [] });
+    });
+
+    test('says where each stay was and the way between them, thinned', async () => {
+        const points = drive();
+        await send(points);
+        const res = await (await signedIn())('get', `/locations/day?date=${DAY}`).expect(200);
+        expect(res.headers['cache-control']).toBe('no-store');
+        const { visits, trips: [trip, ...others] } = res.body;
+        expect(others).toEqual([]);
+        expect(visits.map((v) => [v.name, v.lat, v.lon, v.spot.ask])).toEqual([[null, 12.3, -45.6, false], [null, 12.4, -45.5, false]]);
+        expect(trip).toMatchObject({ mode: 'drive', exact: true, airports: null });
+        expect(trip.line.length).toBeGreaterThan(2);
+        expect(trip.line.length).toBeLessThan(points.length / 5);
+        expect(trip.line.some(([lon, lat]) => Math.abs(lat - 12.4) < 0.001 && Math.abs(lon + 45.6) < 0.001)).toBe(true); // the bend is still there
+        const times = trip.line.map((p) => p[2]);
+        expect(times).toEqual([...times].sort((a, b) => a - b));
+        expect([times[0], times[times.length - 1]]).toEqual([trip.start_at, trip.end_at]);
+    });
+
+    test('a few far points are no route', async () => {
+        await send(drive(9 * MINUTE));
+        const { trips } = (await (await signedIn())('get', `/locations/day?date=${DAY}`)).body;
+        expect(trips).toEqual([expect.objectContaining({ mode: 'drive', exact: false })]);
+    });
+
+    test('a name just given shows before the day is worked out again', async () => {
+        await send(drive());
+        const admin = await signedIn();
+        const read = async () => (await admin('get', `/locations/day?date=${DAY}`)).body.visits[0];
+        const { ask, ...circle } = (await read()).spot;
+        const made = await admin('post', '/locations/spots/save').send({ ...circle, label: 'Moss Hall', kind: 'other' }).expect(201);
+        expect(await read()).toMatchObject({ place_id: made.body.id, name: 'Moss Hall', place_kind: 'other', spot: null });
+        conn().prepare('DELETE FROM places WHERE id = ?').run(made.body.id);
+    });
+
+    test('a flight has its two airports', async () => {
+        const [a, b] = conn().prepare('SELECT iata, name, lat, lon FROM airports WHERE lat IS NOT NULL AND lon IS NOT NULL ORDER BY iata LIMIT 2').all();
+        const now = new Date().toISOString();
+        const flight = conn().prepare("SELECT name FROM pragma_table_info('flights') WHERE \"notnull\" = 1 AND dflt_value IS NULL AND pk = 0").all().map((c) => c.name);
+        const values = { origin_iata: a.iata, dest_iata: b.iata, sched_dep: `${DAY}T15:00:00.000Z`, airline_iata: 'ZZ', flight_number: '1' };
+        const id = Number(conn().prepare(`INSERT INTO flights (${flight.join(', ')}) VALUES (${flight.map(() => '?').join(', ')})`).run(flight.map((c) => values[c] ?? now)).lastInsertRowid);
+        conn().prepare("INSERT INTO location_trips (start_at, end_at, mode, mode_by, flight_id, created_at, updated_at) VALUES (?, ?, 'flight', 'flight', ?, ?, ?)").run(START, START + 90 * MINUTE, id, now, now);
+        const admin = await signedIn();
+        const [trip] = (await admin('get', `/locations/day?date=${DAY}`)).body.trips;
+        expect(trip).toMatchObject({ mode: 'flight', line: [], airports: { from: a, to: b } });
+        await admin('post', `/locations/trips/${trip.id}/mode`).send({ mode: 'train' }).expect(409);
+        conn().prepare('DELETE FROM flights WHERE id = ?').run(id);
+    });
+
+    test('the answer how he went stays when the day is worked out again, and is noted without positions', async () => {
+        await send(drive());
+        const admin = await signedIn();
+        const { id } = conn().prepare('SELECT id FROM location_trips').get();
+        conn().prepare('UPDATE location_trips SET ask = 1').run();
+        for (const mode of [undefined, 'flight', 'rocket']) await admin('post', `/locations/trips/${id}/mode`).send({ mode }).expect(400);
+        await admin('post', '/locations/trips/999999/mode').send({ mode: 'train' }).expect(404);
+        expect((await admin('post', `/locations/trips/${id}/mode`).send({ mode: 'train' }).expect(200)).body).toEqual({ id, mode: 'train' });
+        locationDays.workOut(conn(), START, START + 90 * MINUTE, START + 100 * MINUTE);
+        const { trips } = (await admin('get', `/locations/day?date=${DAY}`)).body;
+        expect(trips).toEqual([expect.objectContaining({ id, mode: 'train', mode_by: 'atit', ask: 0 })]);
+        const noted = conn().prepare("SELECT detail FROM audit_log WHERE action = 'location_trip_answered'").all();
+        expect(noted.map((r) => JSON.parse(r.detail))).toEqual([{ id, mode: 'train' }]);
+    });
+});

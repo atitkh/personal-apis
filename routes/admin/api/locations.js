@@ -1,8 +1,9 @@
 // Location sources (services/locationKeys.js): the write-only token of each, what each has sent, and working a day out again.
-// Also the spots of places (services/locationSpots.js): only /locations/spots answers with positions, to the admin; no Wi-Fi name ever leaves.
+// Also the spots of places (services/locationSpots.js): only /locations/spots and /locations/day answer with positions, to the admin; no Wi-Fi name ever leaves.
 const locationKeys = require('../../../services/locationKeys');
 const locationDays = require('../../../services/locationDays');
 const locationSpots = require('../../../services/locationSpots');
+const locationMap = require('../../../services/locationMap');
 const places = require('../../../services/places');
 const { publicUrl } = require('../../../services/oauth');
 const tz = require('../../../services/lib/tz');
@@ -10,6 +11,12 @@ const { HubError } = require('../../../services/errors');
 
 const KNOWN = ['overland', 'home-assistant']; // always listed, set up or not
 const iso = (ms) => (ms === null || ms === undefined ? null : new Date(ms).toISOString());
+
+function dateOf(date) {
+    const at = typeof date === 'string' && /^\d{4}-\d\d-\d\d$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : NaN;
+    if (Number.isNaN(at) || iso(at).slice(0, 10) !== date) throw Object.assign(new HubError(400, 'bad_request', 'Send { date } as YYYY-MM-DD.'), { field: 'date' });
+    return date;
+}
 
 function overview(conn, now = new Date()) {
     const zone = tz.hubTz(conn, now);
@@ -45,15 +52,22 @@ module.exports = (api, ctx) => {
     };
     api.get('/locations/sources', handle((req, res, conn) => res.json(overview(conn))));
     api.post('/locations/work-out', handle((req, res, conn) => {
-        const date = req.body?.date;
-        const at = typeof date === 'string' && /^\d{4}-\d\d-\d\d$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : NaN;
-        if (Number.isNaN(at) || iso(at).slice(0, 10) !== date) throw Object.assign(new HubError(400, 'bad_request', 'Send { date } as YYYY-MM-DD.'), { field: 'date' });
+        const date = dateOf(req.body?.date);
         const now = Date.now();
         const { lo, hi } = locationDays.dayBounds(conn, date, now);
         if (lo > now) throw Object.assign(new HubError(400, 'bad_request', 'That day has not started yet.'), { field: 'date' });
         const counts = locationDays.workOut(conn, lo, Math.min(hi, now), now);
         audit.record(conn, 'admin', 'location_day_worked_out', { date }, req.ip);
         res.json({ date, ...counts });
+    }));
+    // Without a date: today, where Atit is
+    api.get('/locations/day', handle((req, res, conn) => {
+        res.set('Cache-Control', 'no-store').json(locationMap.dayOnMap(conn, req.query.date === undefined ? undefined : dateOf(req.query.date)));
+    }));
+    api.post('/locations/trips/:id/mode', handle((req, res, conn) => {
+        const out = locationMap.setMode(conn, req.params.id, req.body?.mode);
+        audit.record(conn, 'admin', 'location_trip_answered', out, req.ip);
+        res.json(out);
     }));
     api.get('/locations/spots', handle((req, res, conn) => {
         res.set('Cache-Control', 'no-store').json({ places: locationSpots.placesWithoutSpot(conn), spots: locationSpots.newSpots(conn) });

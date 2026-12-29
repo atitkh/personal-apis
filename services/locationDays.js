@@ -640,4 +640,4 @@ function dayOf(db, date, now = Date.now()) {
     return { date, tz: zone, start_at: lo, end_at: hi, visits, trips, gaps };
 }
 
-module.exports = { fromPoints, workOut, later, dayOf, dayBounds, DELAY_MS };
+module.exports = { fromPoints, workOut, later, dayOf, dayBounds, usable, placeAt, DELAY_MS };
