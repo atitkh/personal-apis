@@ -2,18 +2,21 @@
 // visits and trips out of them, a little after new ones came in.
 //
 // A POINT { at (ISO time with a zone), lat, lon, accuracy (m), altitude (m), speed (m/s), course (degrees), motion (word or list), wifi, bssid,
-//   pressure (kPa), battery (percent), trip_mode, visit (true for an arrival or a leaving), arrived_at, left_at }. Only at, lat and lon are needed.
+//   pressure (kPa), battery (percent), trip_mode, visit (true for an arrival or a leaving), arrived_at, left_at, address (up to 300 characters) }.
+//   Only at, lat and lon are needed. An address is matched with the saved places at once: only the place id is kept (place_hint), never the text.
 //   Without a believable position or time it is refused; any other field that makes no sense is left empty. One point per source and time:
 //   sent again it is a duplicate.
 //
 // PRIVACY: exact points are for the admin pages only, never /hub or MCP. Nothing here puts a coordinate, a Wi-Fi name or a time in an error or a
 // log; what goes back to the source is counts.
 const locationDays = require('./locationDays');
+const places = require('./places');
 
 const FUTURE_MS = 60 * 60 * 1000; // a clock may be a little ahead
 const OLDEST = Date.UTC(2010, 0, 1); // older than any source: a clock that was never set
 const TIME_RE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})$/i;
-const COLUMNS = ['source', 'at', 'lat', 'lon', 'accuracy', 'altitude', 'speed', 'course', 'motion', 'wifi', 'bssid', 'pressure', 'battery', 'trip_mode', 'visit', 'arrived_at', 'left_at'];
+const COLUMNS = ['source', 'at', 'lat', 'lon', 'accuracy', 'altitude', 'speed', 'course', 'motion', 'wifi', 'bssid', 'pressure', 'battery', 'trip_mode', 'visit', 'arrived_at', 'left_at', 'place_hint'];
+const MAX_ADDRESS = 300;
 
 /* ---------- cleaning ---------- */
 
@@ -79,6 +82,13 @@ function clean(p, now) {
     };
 }
 
+// The saved place whose rules the address matches, or null. The address goes no further than this.
+function placeOf(db, address, seen) {
+    if (typeof address !== 'string' || !address.trim() || address.length > MAX_ADDRESS) return null;
+    if (!seen.has(address)) seen.set(address, places.resolve(db, { geocode: address }).match?.id ?? null);
+    return seen.get(address);
+}
+
 /* ---------- storing ---------- */
 
 // All of a batch or, when the database fails, none of it (it throws). A bad point is counted and the others are stored.
@@ -90,6 +100,8 @@ function store(db, key, points, now = Date.now()) {
     const forgotten = db.prepare('SELECT 1 FROM location_forgotten WHERE to_at >= @at AND from_at <= @at LIMIT 1');
     // A visit report in the same second as a plain point: the point learns of it
     const mark = db.prepare('UPDATE location_points SET visit = 1, arrived_at = @arrived_at, left_at = @left_at WHERE source = @source AND at = @at AND visit = 0');
+    const learn = db.prepare('UPDATE location_points SET place_hint = @place_hint WHERE source = @source AND at = @at AND place_hint IS NULL');
+    const addresses = new Map();
     let earliest = Infinity;
     db.transaction(() => {
         for (const p of points) {
@@ -97,10 +109,14 @@ function store(db, key, points, now = Date.now()) {
             if (!row || forgotten.get({ at: row.at })) { out.rejected += 1; continue; }
             for (const k of ['arrived_at', 'left_at']) if (row[k] !== null && forgotten.get({ at: row[k] })) row[k] = null;
             row.source = key.source;
+            row.place_hint = placeOf(db, p.address, addresses);
             if (insert.run(row).changes || (row.visit && mark.run({ source: row.source, at: row.at, arrived_at: row.arrived_at, left_at: row.left_at }).changes)) {
                 out.stored += 1;
                 earliest = Math.min(earliest, row.at, row.arrived_at ?? row.at);
-            } else out.duplicates += 1;
+            } else {
+                if (row.place_hint !== null) learn.run({ source: row.source, at: row.at, place_hint: row.place_hint });
+                out.duplicates += 1;
+            }
         }
     })();
     if (out.stored) locationDays.later(Math.max(earliest, OLDEST)); // an arrival may be no date at all

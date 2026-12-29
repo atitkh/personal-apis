@@ -1,7 +1,9 @@
 // Location sources (services/locationKeys.js): the write-only token of each, what each has sent, and working a day out again.
-// No position and no Wi-Fi name leaves these routes.
+// Also the spots of places (services/locationSpots.js): only /locations/spots answers with positions, to the admin; no Wi-Fi name ever leaves.
 const locationKeys = require('../../../services/locationKeys');
 const locationDays = require('../../../services/locationDays');
+const locationSpots = require('../../../services/locationSpots');
+const places = require('../../../services/places');
 const { publicUrl } = require('../../../services/oauth');
 const tz = require('../../../services/lib/tz');
 const { HubError } = require('../../../services/errors');
@@ -37,7 +39,7 @@ module.exports = (api, ctx) => {
     const { db, audit } = ctx;
     const handle = (fn) => (req, res, next) => {
         try { fn(req, res, db.get()); } catch (err) {
-            if (err instanceof HubError) return res.status(err.status).json({ error: err.message, code: err.code, ...(err.field ? { field: err.field } : {}) });
+            if (err instanceof HubError || err instanceof places.PlaceError) return res.status(err.status).json({ error: err.message, code: err.code, ...(err.field ? { field: err.field } : {}) });
             next(err);
         }
     };
@@ -52,6 +54,30 @@ module.exports = (api, ctx) => {
         const counts = locationDays.workOut(conn, lo, Math.min(hi, now), now);
         audit.record(conn, 'admin', 'location_day_worked_out', { date }, req.ip);
         res.json({ date, ...counts });
+    }));
+    api.get('/locations/spots', handle((req, res, conn) => {
+        res.set('Cache-Control', 'no-store').json({ places: locationSpots.placesWithoutSpot(conn), spots: locationSpots.newSpots(conn) });
+    }));
+    // The audit rows: a place id and counts, never a position
+    api.post('/locations/spots/confirm', handle((req, res, conn) => {
+        const out = locationSpots.confirm(conn, req.body?.place_id, 'admin');
+        audit.record(conn, 'admin', 'location_spot_confirmed', { id: out.id, points: out.points }, req.ip);
+        res.json({ id: out.id, label: out.label });
+    }));
+    api.post('/locations/spots/save', handle((req, res, conn) => {
+        const out = locationSpots.saveAs(conn, req.body || {}, 'admin');
+        audit.record(conn, 'admin', 'location_spot_saved', { id: out.id }, req.ip);
+        res.status(201).json({ id: out.id, label: out.label });
+    }));
+    api.post('/locations/spots/part-of', handle((req, res, conn) => {
+        const out = locationSpots.partOf(conn, req.body || {}, 'admin');
+        audit.record(conn, 'admin', 'location_spot_added', { id: out.id }, req.ip);
+        res.json({ id: out.id, label: out.label });
+    }));
+    api.post('/locations/spots/dismiss', handle((req, res, conn) => {
+        const out = locationSpots.dismiss(conn, req.body || {});
+        audit.record(conn, 'admin', 'location_spot_dismissed', out, req.ip);
+        res.json({ status: 'dismissed' });
     }));
     api.get('/location-keys', handle((req, res, conn) => res.json({ keys: locationKeys.list(conn) })));
     // The token is in this answer and never again. The actions start with key_ like those of API keys: the live screens leave these out.

@@ -67,7 +67,7 @@ describe('our own format', () => {
         const p = point('10:00:00', { accuracy: 14.2, altitude: 101.26, speed: 1.23, course: 359.8, motion: 'Walking', wifi: ' Moss Net ', bssid: '3C:2:fb:1a:0:11', pressure: 101.3251, battery: 80 });
         expect((await post({ points: [p] })).body).toEqual({ received: 1, stored: 1, duplicates: 0, rejected: 0 });
         expect((await post({ points: [p, p] })).body).toEqual({ received: 2, stored: 0, duplicates: 2, rejected: 0 });
-        expect(rows()).toEqual([{ source: 'overland', at: ms('10:00:00'), lat: 12.345678, lon: -45.678912, accuracy: 14, altitude: 101.3, speed: 1.2, course: 0, motion: 'walking', wifi: 'Moss Net', bssid: '3c:02:fb:1a:00:11', pressure: 101.325, battery: 80, trip_mode: null, visit: 0, arrived_at: null, left_at: null }]);
+        expect(rows()).toEqual([{ source: 'overland', at: ms('10:00:00'), lat: 12.345678, lon: -45.678912, accuracy: 14, altitude: 101.3, speed: 1.2, course: 0, motion: 'walking', wifi: 'Moss Net', bssid: '3c:02:fb:1a:00:11', pressure: 101.325, place_hint: null, battery: 80, trip_mode: null, visit: 0, arrived_at: null, left_at: null }]);
     });
     test('another source keeps its own point of the same time', async () => {
         await post({ points: [point('10:00:00')] });
