@@ -694,9 +694,10 @@ describe('route', () => {
         expect(page.headers['x-frame-options']).toBe('SAMEORIGIN');
         expect(page.headers['content-security-policy']).toContain("frame-ancestors 'self'");
         expect(page.headers['content-security-policy']).toContain("default-src 'none'");
-        expect(page.text).not.toMatch(/<script(?! src="live\.js\?v=)/);
+        expect(page.text).not.toMatch(/<script(?! src="(?:faces|live)\.js\?v=)/);
         const v = page.text.match(/live\.js\?v=([0-9a-f]{12})"/)[1];
         expect(page.text).toContain(`live.css?v=${v}`);
+        expect(page.text).toContain(`faces.js?v=${v}`);
         expect(page.headers['cache-control']).toBe('no-cache');
         expect(r.body.version).toBe(v);
         await request(app).get(`/live/live.js?v=${v}`).expect(200);
@@ -755,7 +756,7 @@ describe('route', () => {
         });
     });
     test('the page script parses (it is served as it is, without a build)', () => {
-        for (const name of ['live.js', 'shell.js']) {
+        for (const name of ['faces.js', 'live.js', 'shell.js']) {
             const file = require('path').join(__dirname, '../routes/live/page', name);
             expect(() => new (require('vm').Script)(require('fs').readFileSync(file, 'utf8'))).not.toThrow();
         }
