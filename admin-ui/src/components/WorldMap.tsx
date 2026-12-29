@@ -1,12 +1,15 @@
 // The street map of the world, from our own server. MapLibre and the style are loaded only when this is shown.
-// The parent gives the height. Children are drawn over the map; onReady hands out the map to add routes and markers.
+// The parent gives the height. Children are drawn over the map; onReady hands out the map and the library, to add routes and markers.
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import type * as MapLibre from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-csp-worker.js?url';
 
+/** What a page needs of the library, which is loaded with the map. */
+export type MapLibrary = Pick<typeof MapLibre, 'Marker' | 'LngLatBounds'>;
+
 export interface WorldMapProps {
   children?: ReactNode;
-  onReady?: (map: MapLibre.Map) => void;
+  onReady?: (map: MapLibre.Map, library: MapLibrary) => void;
   /** [[west, south], [east, north]], used when the map is made. */
   bounds?: MapLibre.LngLatBoundsLike;
   padding?: number | MapLibre.PaddingOptions;
@@ -57,7 +60,7 @@ export default function WorldMap({ children, onReady, bounds, padding = 0, style
         ...(at.bounds ? { bounds: at.bounds, fitBoundsOptions: { padding: at.padding } } : { center: [0, 20], zoom: 1 }),
       });
       const made = map;
-      made.once('load', () => { if (!gone) ready.current?.(made); });
+      made.once('load', () => { if (!gone) ready.current?.(made, maplibre); });
     }).catch((err) => {
       library = undefined; // try again next time
       console.error('The map could not start', err);
