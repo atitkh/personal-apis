@@ -37,11 +37,13 @@ function revoke(db, id) {
     return { id: r.id, agent: r.agent, label: r.label };
 }
 
-// { id, agent } for a live token, or null.
+// { id, agent } for a live token. { ended: true } for one of ours that was revoked, or whose agent has no active key or sign-in any more: it opens
+// nothing, but it is no guess either. null for anything else.
 function verify(db, token, now = Date.now()) {
     if (typeof token !== 'string' || !token.startsWith(PREFIX) || token.length > 80) return null;
-    const r = db.prepare('SELECT id, agent, last_used_at FROM signal_keys WHERE key_hash = ? AND revoked_at IS NULL').get(hash(token));
+    const r = db.prepare('SELECT id, agent, last_used_at, revoked_at FROM signal_keys WHERE key_hash = ?').get(hash(token));
     if (!r) return null;
+    if (r.revoked_at || !isAgent(db, r.agent)) return { ended: true };
     if (!r.last_used_at || now - Date.parse(r.last_used_at) > TOUCH_EVERY_MS) db.prepare('UPDATE signal_keys SET last_used_at = ? WHERE id = ?').run(new Date(now).toISOString(), r.id);
     return { id: r.id, agent: r.agent };
 }

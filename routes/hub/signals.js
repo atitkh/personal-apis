@@ -26,8 +26,9 @@ function requireSignalKey(req, res, next) {
     } catch (err) {
         return fail(res, 503, 'Unavailable', 'Key store unavailable');
     }
-    if (!req.signalKey) {
-        keyLimits.recordFailure(req.ip);
+    if (!req.signalKey || req.signalKey.ended) {
+        // A forgotten token that goes on sending must not lock the other agents of its address out
+        if (!req.signalKey) keyLimits.recordFailure(req.ip);
         return fail(res, 401, 'Unauthorized', 'Invalid or revoked signal token');
     }
     next();

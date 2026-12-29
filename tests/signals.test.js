@@ -70,6 +70,16 @@ describe('who may send', () => {
         expect(apiKeys.verify(conn(), token)).toBeNull();
         expect(oauth.keyForAccessToken(conn(), token)).toBeNull();
     });
+    test('a token follows its key: renamed with it, over when it ends, and an ended one never locks the address out', async () => {
+        const k = apiKeys.create(conn(), { name: 'lark', scopes: ['notes:read'] });
+        const { token } = signalKeys.create(conn(), { agent: 'lark', label: 'fernbox' });
+        apiKeys.update(conn(), k.id, { name: 'lark two' });
+        await post(token).expect(204);
+        expect(signals.agents()).toEqual(['lark two']);
+        apiKeys.revoke(conn(), k.id);
+        for (let i = 0; i < 25; i += 1) await post(token).expect(401);
+        await post(make().token).expect(204);
+    });
     test('a revoked token stops at once', async () => {
         const k = make();
         expect((await post(k.token)).status).toBe(204);

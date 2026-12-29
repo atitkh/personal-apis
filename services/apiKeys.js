@@ -126,6 +126,8 @@ function update(db, id, { name, scopes, confirmAll } = {}) {
         const res = db.prepare('UPDATE api_keys SET name = ?, scopes = ? WHERE id = ? AND revoked_at IS NULL')
             .run(nextName, JSON.stringify(nextScopes), id);
         if (res.changes === 0) throw fail(409, 'A revoked key cannot be edited. Create a new key instead.');
+        // Its signal tokens go by the name (services/signalKeys.js)
+        if (nextName !== before.name) db.prepare('UPDATE signal_keys SET agent = ? WHERE agent = ?').run(nextName, before.name);
     } catch (err) {
         if (/UNIQUE/i.test(err.message)) throw fail(409, `A key named "${nextName}" is already active.`);
         throw err;
