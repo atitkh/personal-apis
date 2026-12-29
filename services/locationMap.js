@@ -60,7 +60,8 @@ function isRoute(points) {
     return points.length > 1 && jumps <= all * MAX_JUMPS;
 }
 
-function lineOf(db, trip, now) {
+// The points of a trip from its start to its end, and whether they are the route he took
+function pathOf(db, trip, now) {
     const end = trip.end_at ?? now;
     const near = db.prepare('SELECT * FROM location_points WHERE at >= ? AND at <= ? ORDER BY at').all(trip.start_at - AROUND_MS, end + AROUND_MS);
     const points = locationDays.usable(near).points.filter((p) => p.at >= trip.start_at && p.at <= end);
@@ -71,7 +72,12 @@ function lineOf(db, trip, now) {
     };
     if (!points.length || points[0].at > trip.start_at) points.unshift(...centre(trip.from_visit_id, trip.start_at));
     if (trip.end_at !== null && points.length && points[points.length - 1].at < end) points.push(...centre(trip.to_visit_id, end));
-    return { line: thin(points).map((p) => [Number(p.lon.toFixed(5)), Number(p.lat.toFixed(5)), p.at]), exact: isRoute(points) };
+    return { points, exact: isRoute(points) };
+}
+
+function lineOf(db, trip, now) {
+    const { points, exact } = pathOf(db, trip, now);
+    return { line: thin(points).map((p) => [Number(p.lon.toFixed(5)), Number(p.lat.toFixed(5)), p.at]), exact };
 }
 
 function airportsOf(db, flightId) {
@@ -196,4 +202,4 @@ function setMode(db, tripId, mode) {
     return { id: trip.id, mode };
 }
 
-module.exports = { dayOnMap, weekOnMap, setMode, thin };
+module.exports = { JUMP, dayOnMap, weekOnMap, setMode, thin, pathOf, placed, placesOf };
