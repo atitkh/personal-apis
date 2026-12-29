@@ -923,6 +923,36 @@ describe('own work', () => {
         step('long', 1, 'testing', at('tests')); step('short', 0.5, 'reading', at('src')); step('short', 0.4, 'reading', at('src'), 'end');
         expect(boxes()).toEqual([['Badger Den', [['tests', ['fern-bot']]]]]);
     });
+    test('a list of steps: two numbers of the one that changed last, gone when it is finished, cleared, old or not a number', () => {
+        const card = (min, done, total, by = 'aa11') => signals.record(conn(), { id: 1, agent: 'fern-bot' }, { machine: 'Denbox', events: [{ id: `c${min}`, state: 'end', ago: min * 60000, kind: 'steps', done, total, by }] }, NOW);
+        const steps = (now = NOW) => { const w = feed.build(conn(), all, now).working.find((x) => x.key === 'fern-bot'); return w && w.steps; };
+        step('w', 0.1, 'testing');
+        expect(steps()).toBeNull();
+        card(9, 2, 6); card(8, 0, 4, 'bb22');
+        expect(steps()).toEqual({ done: 0, total: 4 });
+        card(7, 4, 4, 'bb22');
+        expect(steps()).toEqual({ done: 2, total: 6 });
+        card(7.5, 3, 4, 'bb22'); // late: it was finished since
+        expect(steps()).toEqual({ done: 2, total: 6 });
+        card(6, 7, 6); card(5, 'x', 6); card(4, 1, 6, 'No mark!'); card(10, 1, 6);
+        expect(steps()).toEqual({ done: 2, total: 6 });
+        expect(signals.progress('fern-bot', NOW + 52 * 60000)).toBeNull();
+        card(3, 0, 0);
+        expect(steps()).toBeNull();
+        expect(signals.recent('fern-bot', NOW)).toHaveLength(1);
+    });
+    test('the timeline: when an agent worked by itself, its tests apart, also for one that made no call to the hub', () => {
+        for (const [id, from, to, kind] of [['a', 40, 38, 'editing'], ['b', 37, 35, 'testing'], ['c', 20, 19, 'reading']]) { step(id, from, kind); step(id, to, kind, {}, 'end'); }
+        step('d', 4, 'building');
+        const ago = (list) => list.map(([x, y, on]) => [(NOW - x) / 60000, (NOW - y) / 60000, on]);
+        const lane = see({ ...all, titles: false }).lanes.find((l) => l.key === 'fern-bot');
+        expect(ago(lane.work)).toEqual([[40, 35, false], [20, 19, false], [4, 0, true]]);
+        expect(ago(lane.long)).toEqual([[37, 35, false], [4, 0, true]]);
+        expect(lane.bars.map((b) => [(NOW - b.from) / 60000, (NOW - b.to) / 60000, b.on])).toEqual([[40, 35, false], [20, 19, false], [4, 0, true]]);
+        conn().prepare("INSERT INTO live_agents (key_name, shown, colour) VALUES ('fern-bot', 0, 0) ON CONFLICT (key_name) DO UPDATE SET shown = 0").run();
+        expect(JSON.stringify(see())).not.toMatch(/fern-bot/);
+        conn().prepare("UPDATE live_agents SET shown = 1 WHERE key_name = 'fern-bot'").run();
+    });
     test('an opened agent: its own boxes with every folder of the hour, its helper where it works, and nobody else', () => {
         for (const [i, d] of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].entries()) { step(`x${d}`, 30 - i, 'reading', at(d)); step(`x${d}`, 29.5 - i, 'reading', at(d), 'end'); }
         step('m', 0.2, 'editing', at('src')); step('s', 0.1, 'testing', { ...at('tests'), sub: true, by: 'h1' }); step('o', 0.1, 'reading', at('other'), 'start', 'oak-bot');

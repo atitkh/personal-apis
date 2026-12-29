@@ -277,6 +277,25 @@ function helpersOf(key, steps, may, now) {
         .sort((a, b) => b.first.at - a.first.at || b.first.n - a.first.n);
 }
 
+// The own work of the last hour for the timeline: [from, to, whether it goes on]. `work`: when it or a helper was at it at all, short pauses left
+// out; `long`: the tests, builds and deploys in it.
+const PAUSE_MS = 90 * 1000;
+const LONG_KINDS = new Set(['testing', 'building', 'deploying']);
+function stretches(steps, now, pause) {
+    const out = [];
+    for (const e of [...steps].sort((a, b) => a.at - b.at)) {
+        const end = over(e, now), last = out[out.length - 1];
+        if (last && e.at - last[1] <= pause) last[1] = Math.max(last[1], end); else out.push([e.at, end, false]);
+    }
+    const last = out[out.length - 1];
+    if (last && now - last[1] <= pause / 2) { last[1] = now; last[2] = true; }
+    return out;
+}
+function workBands(key, now) {
+    const steps = signals.steps(key, now).filter((e) => over(e, now) >= now - WINDOW_MS);
+    return { work: stretches(steps, now, PAUSE_MS), long: stretches(steps.filter((e) => LONG_KINDS.has(e.kind)), now, 10 * 1000) };
+}
+
 // The own work of one agent and its helpers, or null when none of them sent anything lately. `alive`: when one of them last did something, now
 // while a step goes on. `did`: the same for the agent alone.
 function ownWork(key, may, now) {
@@ -634,15 +653,16 @@ function build(db, screen, now = Date.now(), memo = {}) {
     const own_ = new Map(signals.agents(now).filter((key) => !off.has(key)).map((key) => [key, ownWork(key, may, now)]).filter(([, w]) => w));
     const hour = today.filter((e) => e.at >= now - WINDOW_MS);
     const keys = [...new Set(today.filter((e) => e.key !== 'admin').map((e) => e.key))];
-    const known = screens.agentsFor(db, [...new Set([...keys, ...own_.keys()])]);
+    const known = screens.agentsFor(db, [...new Set([...keys, ...own_.keys(), ...signals.agents(now).filter((key) => !off.has(key))])]);
     // `ask`: only whether it may be named here, for an agent that did nothing today
     const who = (key, ask) => (key === 'admin' ? { name: 'You', colour: -1 } : ask ? !off.has(key) && known.has(key) : { name: known.get(key).name, colour: known.get(key).colour });
 
+    const inPlace = (a, b) => (a.key === 'admin') - (b.key === 'admin') || a.colour - b.colour || (a.key < b.key ? -1 : 1); // fixed: nothing jumps when somebody does something
     const lanes = [...new Set(hour.map((e) => e.key))].map((key) => {
         const own = hour.filter((e) => e.key === key);
         const seen = new Map(); // the things of this lane, numbered as they came
         return { key, ...who(key), last: own[own.length - 1].at, bars: barsOf(db, own, key, may, now), dots: own.map((e) => { if (e.tool) return { id: e.id, at: e.at, change: e.change, tool: true }; if (!seen.has(e[THING])) seen.set(e[THING], seen.size); return { id: e.id, at: e.at, change: e.change, thing: seen.get(e[THING]) }; }) };
-    }).sort((a, b) => (a.key === 'admin') - (b.key === 'admin') || a.colour - b.colour || (a.key < b.key ? -1 : 1)); // fixed places: nothing jumps when somebody does something
+    }).sort(inPlace);
 
     const before = new Set(today.filter((e) => e.at < now - WINDOW_MS).map((e) => `${e.key} ${e[THING]}`));
     const things = thingsOf(db, hour, who, now, before);
@@ -697,6 +717,24 @@ function build(db, screen, now = Date.now(), memo = {}) {
         working.push({ key, ...who(key), work: workOf(w, 0, now), since: row ? Date.parse(row.claimed_at) : Math.min(...w.steps.map((e) => e.at)), task: row ? taskShape(row, may) : null, head: null, tool: null, note: null, last: w.alive, picked: null, done: null, reads: 0, changes: 0, areas: 0, recent: [] });
     }
     working.sort((a, b) => a.since - b.since);
+    for (const w of working) w.steps = w.done ? null : signals.progress(w.key, now); // { done, total } of its own list of steps
+    // Who did nothing in the hub for an hour, but worked, has a row as well
+    for (const key of signals.agents(now)) {
+        if (off.has(key)) continue;
+        const bands = workBands(key, now);
+        if (!bands.work.length) continue;
+        let lane = lanes.find((l) => l.key === key);
+        if (!lane) {
+            const w = working.find((x) => x.key === key), bars = []; // a long pause ends a bar, as it does for calls
+            for (const [from, to] of bands.work) { const bar = bars[bars.length - 1]; if (bar && from - bar.to <= WORKING_MS) bar.to = to; else bars.push({ from, to, on: false, title: null }); }
+            const bar = bars[bars.length - 1];
+            Object.assign(bar, { on: Boolean(w), title: w && w.task ? w.task.title : null });
+            lane = { key, ...who(key), last: bar.to, bars, dots: [] };
+            lanes.push(lane);
+        }
+        Object.assign(lane, bands);
+    }
+    lanes.sort(inPlace);
 
     const needs = db.prepare(`${TASKS} WHERE t.status IN ('proposed', 'blocked') ORDER BY t.updated_at DESC LIMIT 20`).all().map((r) => {
         const at = Date.parse(r.updated_at);
@@ -705,6 +743,9 @@ function build(db, screen, now = Date.now(), memo = {}) {
         return { ...taskShape(r, may), kind: r.status, by: !by ? null : by === 'admin' ? 'You' : known.get(by)?.name || screens.agentsFor(db, [by]).get(by).name, at, fresh: now - at <= FRESH_MS, note: reason ? clip(reason.text, NOTE_MAX) : null };
     });
 
+    // Finished tasks whose pull request is still open
+    const prs = db.prepare("SELECT COUNT(DISTINCT x.repo || '#' || x.number) AS n FROM task_prs x JOIN agent_tasks t ON t.id = x.task_id WHERE x.state = 'open' AND t.status = 'done'").get().n;
+
     const inDay = today.filter((e) => e.at >= start);
     const done = db.prepare(`SELECT COUNT(DISTINCT task_id) AS n FROM agent_task_log WHERE status = 'done' AND at >= ? AND actor NOT IN (SELECT key_name FROM live_agents WHERE shown = 0)`).get(new Date(start).toISOString()).n;
     const here = new Set(working.map((w) => w.key));
@@ -712,7 +753,7 @@ function build(db, screen, now = Date.now(), memo = {}) {
     return {
         now, tz, rev: today.length ? today[today.length - 1].id : 0, window: WINDOW_MS, screen: { name: screen.name },
         ...(memo.only ? { ownRooms: ownRooms(db, memo.only, hour, who, now, here, may, own_, memo) } : {}),
-        working, needs, lanes, things, ...roomsOf(db, hour, who, now, stand, here, may, own_),
+        working, needs, prs, lanes, things, ...roomsOf(db, hour, who, now, stand, here, may, own_),
         ...(screen.view === 'map' ? { map: safely(mapOf, db, screen, hour, who, now, stand, here, may, own_, memo) } : {}),
         ...(screen.view === 'transit' && may.titles ? { transit: safely(transitOf, db, screen, hour, who, now, stand, here, may, own_, memo, { today, readFrom, off }) } : {}),
         feed: hour.slice(-6).reverse().map((e) => ({ ...e, ...who(e.key) })),

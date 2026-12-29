@@ -135,20 +135,46 @@
       for (const [x, y, q] of puffs) dot(x, y, q, PAPER);
       for (let i = 0; i < 3; i++) { const v = Math.max(0, Math.sin(t * 4 - i * 0.9)); dot(cx - 0.3 + i * 0.25, cy + 0.02 - 0.08 * v, 0.075, mix('#8b8880', p.accent, v)); }
     } }),
-    // The paper plane goes round and round the face, behind it above and before it below, so there is no end to see
-    shipping: (t) => {
-      const a = t * Math.PI * 2 / 3, spot = (b) => { const x = 1.2 * Math.cos(b), y = 0.62 * Math.sin(b); return [x + 0.24 * y, 0.08 + y - 0.24 * x]; };
-      const plane = (p, before) => {
-        for (let i = 5; i > 0; i--) { const b = a - 0.34 - i * 0.2; if (Math.sin(b) > 0 === before) dot(...spot(b), 0.05, fade(p.free, 0.6 - 0.1 * i)); }
-        if (Math.sin(a) > 0 !== before) return;
-        const [x, y] = spot(a), [u, v] = spot(a + 0.01), way = Math.atan2(v - y, u - x);
-        at(x, y, 0.8 + 0.1 * Math.sin(a), () => {
-          g.rotate(way); g.scale(1, Math.max(-1, Math.min(1, 2.5 * Math.cos(way)))); // it rolls over in the turns, and is never upside down
-          g.beginPath(); g.moveTo(0.52, -0.04); g.lineTo(-0.42, -0.4); g.lineTo(-0.2, 0); g.lineTo(-0.42, 0.36); g.closePath();
-          g.lineWidth = 0.16; g.strokeStyle = p.line; g.stroke(); g.fillStyle = PAPER; g.fill(); line([[-0.2, 0], [0.46, -0.03]], 0.06, fade(INK, 0.44));
-        });
-      };
-      return { x: 0.17 * Math.cos(a), y: 0.02 + 0.1 * Math.sin(a), h: 0.56 * blink(t), back: (p) => plane(p, false), front: (p) => plane(p, true) };
+    // A belt moves on by one parcel, stands still for the stamp, and moves on: every parcel is another one
+    saving: (t) => {
+      const T = 1.5, n = Math.floor(t / T), u = (t / T) % 1, go = ease(u / 0.5), D = 0.95, X = 0.88, down = ease((u - 0.56) / 0.12) * (1 - ease((u - 0.76) / 0.16)), run = (n + go) * D;
+      const nth = (list, m) => list[((m % list.length) + list.length) % list.length];
+      return { x: 0.06 - 0.24 * Math.sin(Math.PI * cl(u / 0.5)), y: 0.1 + 0.04 * down, h: 0.48 * blink(t), fy: -0.26 + 0.03 * down, front: (p) => {
+        box(-1.42, 0.92, 2.84, 0.36, 0.18, p.line); box(-1.35, 0.98, 2.7, 0.24, 0.12, PAPER);
+        g.save(); g.beginPath(); g.roundRect(-1.35, 0.98, 2.7, 0.24, 0.12); g.clip(); for (let i = -1; i < 9; i++) { const x = -1.5 + i * 0.38 + (run % 0.38); line([[x, 1.24], [x + 0.1, 0.96]], 0.05, fade(INK, 0.35)); } g.restore();
+        for (let k = -4; k < 2; k++) {
+          const x = X + (k + go) * D, id = n - k, big = nth([0.52, 0.44, 0.56, 0.48], id), high = nth([0.42, 0.5, 0.36, 0.46], id), there = cl((1.42 - Math.abs(x)) / 0.3);
+          if (!there) continue;
+          const y = 0.96 - high, stamped = k >= 0 || (k === -1 && u > 0.68);
+          g.save(); alpha(there);
+          box(x - big / 2 - 0.05, y - 0.05, big + 0.1, high + 0.08, 0.08, p.line); box(x - big / 2, y, big, high, 0.05, nth(['#d9a066', '#e3b27c', '#cf9559'], id)); box(x - 0.06, y, 0.12, high * 0.42, 0.01, '#f4dcb0');
+          if (stamped) { dot(x + big * 0.2, y + high * 0.68, 0.085, GREEN); }
+          g.restore();
+        }
+        const top = 0.96 - nth([0.42, 0.5, 0.36, 0.46], n + 1), y = 0.12 + (top - 0.12) * down;
+        box(X - 0.22, y - 0.17, 0.44, 0.19, 0.06, p.line); box(X - 0.12, y - 0.44, 0.24, 0.34, 0.09, p.line); box(X - 0.07, y - 0.4, 0.14, 0.3, 0.05, PAPER); box(X - 0.17, y - 0.13, 0.34, 0.12, 0.03, GREEN);
+        hand(X, y - 0.42, p);
+      } };
+    },
+    // A small ship on endless waves. Nothing in it begins or ends: only slow swings
+    deploying: (t) => {
+      const roll = 0.07 * Math.sin(t * 1.9), lift = 0.06 * Math.sin(t * 1.9 + 1.2), fx = -0.1 + roll * 0.9, fy = -0.24 + lift;
+      return { x: 0.13 + 0.05 * Math.sin(t * 0.8), y: -0.04 + 0.03 * Math.sin(t * 1.1), h: 0.54 * blink(t), fx, fy, back: (p) => {
+        g.save(); g.translate(-fx, -fy + lift); g.rotate(roll);
+        for (let i = 0; i < 3; i++) { const v = (t * 0.32 + i / 3) % 1; dot(-1.14 - 0.55 * v, -0.5 - 0.75 * v + 0.05 * Math.sin(t * 2 + i), 0.1 + 0.13 * v, fade(p.free, 0.55 * Math.sin(Math.PI * v))); }
+        box(-1.29, -0.42, 0.34, 1.2, 0.05, p.line); box(-1.23, -0.36, 0.22, 1.1, 0.03, PAPER); box(-1.23, -0.24, 0.22, 0.15, 0, '#e2574c');
+        g.restore();
+      }, front: (p) => {
+        g.save(); g.translate(-fx, -fy + lift); g.rotate(roll);
+        const hull = () => { g.beginPath(); g.moveTo(-1.42, 0.46); g.lineTo(1.62, 0.36); g.quadraticCurveTo(1.36, 1.02, 0.98, 1.3); g.lineTo(-1.06, 1.3); g.quadraticCurveTo(-1.36, 1, -1.42, 0.46); g.closePath(); };
+        hull(); g.lineWidth = 0.14; g.strokeStyle = p.line; g.stroke(); g.fillStyle = PAPER; g.fill();
+        g.save(); hull(); g.clip(); g.fillStyle = '#e2574c'; g.fillRect(-2, 0.86, 4, 1); g.restore();
+        for (const x of [-0.62, 0, 0.62]) { dot(x, 0.66, 0.1, INK); dot(x, 0.66, 0.06, BLUE); }
+        g.restore(); g.save(); g.translate(-fx, -fy);
+        const wave = (y, a, k, speed, c) => { g.beginPath(); for (let i = 0; i <= 40; i++) { const x = -1.8 + i * 0.09, edge = Math.sqrt(Math.max(0, 1 - (x / 1.8) ** 2)); g.lineTo(x, y + 0.34 * (1 - edge) + a * edge * Math.sin(x * k + t * speed)); } g.quadraticCurveTo(1.2, 1.78, 0, 1.78); g.quadraticCurveTo(-1.2, 1.78, -1.8, y + 0.34); g.closePath(); g.lineWidth = 0.1; g.strokeStyle = p.line; g.stroke(); g.fillStyle = c; g.fill(); };
+        wave(1.02, 0.08, 4.2, 2.6, '#4f9fe0'); wave(1.2, 0.07, 4.8, 3.4, BLUE);
+        g.restore();
+      } };
     },
     changed: (t) => {
       const u = t % 2.4, j = u < 0.55 ? Math.sin(Math.PI * u / 0.55) : 0, q = u > 0.55 && u < 0.75 ? Math.sin(Math.PI * (u - 0.55) / 0.2) * 0.12 : 0;
@@ -199,7 +225,7 @@
     },
   };
   // One picture that tells each state, for a screen that asks for less motion and for the states that come to rest
-  const STILL = { awake: 1, reading: 0.7, searching: 0.6, typing: 1, testing: 0.9, building: 2, running: 1.1, looking: 1.2, thinking: 1, shipping: 0.4, changed: 1, needs: 1.09, done: 2, asleep: 0.9, helpers: 0.8 };
+  const STILL = { awake: 1, reading: 0.7, searching: 0.6, typing: 1, testing: 0.9, building: 2, running: 1.1, looking: 1.2, thinking: 1, saving: 1, deploying: 1, changed: 1, needs: 1.09, done: 2, asleep: 0.9, helpers: 0.8 };
   const BLINK_S = 6.3, HOP_S = 1.3, WAVE_S = 6.6, WAVE_AGAIN_S = 11, PARTY_S = 2;
   function next(state, t) {
     if (state === 'awake') return Math.max(0, BLINK_S - 0.2 - (t % BLINK_S));

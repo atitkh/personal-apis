@@ -88,7 +88,7 @@
     editing: ['typing', 'editing', 'edited', true], scripting: ['typing', 'writing a script', 'wrote a script', true], reading: ['reading', 'reading', 'read'],
     searching: ['searching', 'searching', 'searched'], browsing: ['searching', 'browsing', 'browsed'], testing: ['testing', 'testing', 'tested'],
     building: ['building', 'building', 'built'], running: ['running', 'running', 'ran'], looking: ['looking', 'looking at pictures', 'looked at pictures'],
-    drawing: ['looking', 'drawing', 'drew', true], saving: ['shipping', 'saving', 'saved', true], deploying: ['shipping', 'deploying', 'deployed', true],
+    drawing: ['looking', 'drawing', 'drew', true], saving: ['saving', 'saving', 'saved', true], deploying: ['deploying', 'deploying', 'deployed', true],
   };
   const kindOf = (kind) => KINDS[kind] || ['running', 'working', 'worked'];
   const helpersOf = (a) => (a.work && a.work.helpers) || [];
@@ -148,7 +148,7 @@
   }
   // Takes the next state when the last one has had its time; gives the milliseconds until it has to look again
   // What goes round goes on where it was when it comes back, so that short steps in between do not show its first second again and again
-  const LOOPS = new Set(['reading', 'searching', 'typing', 'testing', 'building', 'running', 'looking', 'thinking', 'shipping', 'helpers']);
+  const LOOPS = new Set(['reading', 'searching', 'typing', 'testing', 'building', 'running', 'looking', 'thinking', 'saving', 'deploying', 'helpers']);
   // t: how long the state has run in all; age: since it came this time. In seconds
   function faceTime(f, ms) { const age = (ms - f.since) / 1000; return { t: age + ((f.ran && f.ran[f.state]) || 0), age }; }
   function settleFace(f, ms) {
@@ -238,8 +238,6 @@
     mugOn(t, a, quiet && !a.done);
     if (a.done) return finished(t, a, small || low);
     t.ended = 0;
-    t.path.face.classList.remove('ticked');
-    t.path.face.classList.toggle('sleepy', quiet);
     // The minutes are written in place: rebuilding the tile for them would move everything in it
     if (!t.help) t.help = { box: el('div', 'helpline'), text: el('span'), faces: new Map() };
     fill(t, JSON.stringify([a.name, title, where, Boolean(text), text]), () => [
@@ -280,7 +278,7 @@
     const current = waits || w.running || now() - w.at < PAUSED_MS, words = waits ? 'waiting for' : current ? doing : done;
     const place = waits ? (w.helperCount > 1 ? 'its helpers' : 'its helper') : w.folder ? folderName(w.folder, 26) : w.project || '';
     if (due(o, `${words} ${place}`, draw)) o.show = { verb: `${words[0].toUpperCase()}${words.slice(1)}${place && !waits ? ' in' : ''}`, place, change: change && !waits };
-    return { ...o.show, current, running: waits || w.running, at: w.at };
+    return { ...o.show, current, running: waits || w.running, at: w.at, since: !waits && w.running ? w.at : 0 }; // since: how long this step goes on
   }
   // What it does at this moment, or nothing
   const usingOf = (a, work) => (work && work.current ? [work.verb, work.place].filter(Boolean).join(' ') : a.tool ? (a.head && a.head.title.endsWith(` ${a.tool.name}`) ? a.tool.text : `${a.tool.name}: ${a.tool.text.charAt(0).toLowerCase()}${a.tool.text.slice(1)}`) : '');
@@ -341,7 +339,7 @@
     const newest = a.recent[0];
     const have = new Map([...t.acts.children].map((r) => [Number(r.dataset.id), r]));
     const list = [...a.recent];
-    if (work) { const i = work.running ? 0 : list.findIndex((e) => e.at <= work.at); list.splice(i < 0 ? list.length : i, 0, { id: 0, verb: work.verb, what: '', title: work.place, change: work.change, at: work.current ? now() : work.at, work: true }); }
+    if (work) { const i = work.running ? 0 : list.findIndex((e) => e.at <= work.at); list.splice(i < 0 ? list.length : i, 0, { id: 0, verb: work.verb, what: '', title: work.place, change: work.change, at: work.since || (work.current ? now() : work.at), work: true }); }
     const rows = list.slice(0, fits).map((e) => {
       const said = JSON.stringify([e.verb, e.what, e.title, e.doing, e.change, e.tool, e.aside, e.via, low]);
       let r = have.get(e.id);
@@ -358,81 +356,48 @@
     if (note) note.style.top = low ? `${t.acts.offsetTop}px` : '';
     // the line about the tool in use says the same as the list
     t.querySelector('.using').hidden = rows.length > 0;
-    if (newest && t.seen_id && newest.id > t.seen_id) { hubCall(t.mug, newest); react(t.path.face, newest.change); }
+    if (newest && t.seen_id && newest.id > t.seen_id) hubCall(t.mug, newest);
     if (newest) t.seen_id = Math.max(t.seen_id || 0, newest.id);
     path(t);
   }
   // A tool says too little to show more than a search
   const hubCall = (f, e) => { if (e.change) feel(f, 'changed'); else if (isSearch(e)) feel(f, 'searching'); else if (!e.tool) feel(f, 'reading'); };
-  // The walker looks around when it reads, and hops when it changed something
-  function react(face, change) {
-    if (change) { face.classList.remove('happy'); face.getBoundingClientRect(); face.classList.add('happy'); return; }
-    [['-4px', 0], ['4px', 220], ['-3px', 440], ['0px', 660]].forEach(([x, ms]) => setTimeout(() => face.querySelectorAll('i').forEach((i) => { i.style.translate = x; }), ms));
-  }
 
   // Once: a class left behind would play again whenever the tile around it is rebuilt
   stage.addEventListener('animationend', (e) => e.target.classList.remove('happy', 'new'));
 
   /* ---------- the path ---------- */
-  // The last ten minutes of an agent as a line it walks: time goes to the right, a dot is something it did (filled: a change), a tick a tool it
-  // used, dots without a line are quiet time. With a task the upper height is the task's project and the lower one is something else;
-  // without one another thing is another height. A tool never changes the height. It stands at the end, which is now.
-  const PATH_MS = 10 * 60000, SLOT = 18, PAUSE_MS = 2 * 60000, SVG = 'http://www.w3.org/2000/svg';
-  const svg = (tag, attrs) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
-  function walk() {
-    const lines = svg('svg', {});
-    const face = el('span', 'face walker', el('i'), el('i'));
-    return { box: el('div', 'path', lines, face), lines, face, newest: 0 };
-  }
+  // One thin bar at the bottom of a tile. With a list of steps: how many are done. Without: the last ten minutes, like the timeline below: thin when
+  // the agent worked or called the hub, thick for tests and builds, a faint line when it was quiet.
+  const PATH_MS = 10 * 60000, PAUSE_MS = 90000;
+  const walk = () => ({ box: el('div', 'path') });
   function path(t) {
     if (!data || !t.path || !t.path.box.isConnected) return;
-    const lane = data.lanes.find((l) => l.key === t.key);
-    const flat = t.classList.contains('low') || t.classList.contains('small');
-    const home = Boolean(lane && lane.home);
-    const width = t.w - 56, levels = flat || home ? 2 : 3, gap = flat ? 21 : home ? 38 : 19, R = 18, kind = `${levels}${home}`;
-    const end = width - R, x0 = 8, k = (end - x0) / PATH_MS, at = t.ended || now(), from = at - PATH_MS;
-    // What is close together in time is one dot; the slots stand still in time, so the dots glide instead of jumping
-    const slot = SLOT / k, dots = [];
-    // A dot keeps the height it got: worked out afresh, the whole line would jump whenever its oldest dot leaves
-    if (t.path.kind !== kind) { t.path.kind = kind; t.path.heights = new Map(); }
-    const heights = new Map();
-    let level = 0, thing = null;
-    for (const d of (lane ? lane.dots : [])) {
-      if (d.at < from || d.at > at) continue;
-      if (t.path.heights.has(d.id)) level = t.path.heights.get(d.id);
-      else if (d.tool) { /* stays where it is */ } else if (home) level = d.aside ? 1 : 0;
-      else if (thing !== null && d.thing !== thing) { const next = d.thing % levels; level = next === level ? (level + 1) % levels : next; } else if (thing === null) level = d.thing % levels;
-      if (!d.tool) thing = d.thing;
-      heights.set(d.id, level);
-      const n = Math.floor(d.at / slot), last = dots[dots.length - 1];
-      const change = d.change && !d.tool, tool = Boolean(d.tool);
-      if (last && last.n === n) { last.level = level; last.change = last.change || change; last.tool = last.tool && tool; last.id = d.id; } else dots.push({ n, at: d.at, level, change, tool, id: d.id });
+    const a = data.working.find((w) => w.key === t.key), steps = !t.ended && a && a.steps;
+    const parts = steps ? stepBar(t, steps) : recentBar(t);
+    if (!parts) return;
+    t.path.box.classList.toggle('steps', Boolean(steps));
+    t.path.box.replaceChildren(...parts);
+  }
+  // Nothing when it would look the same
+  const barAgain = (t, sig) => { const same = t.path.sig === sig; t.path.sig = sig; return !same; };
+  function stepBar(t, { done, total }) {
+    if (!barAgain(t, `${done}/${total}`)) return null;
+    return [el('div', `segs${total > 12 ? ' many' : ''}`, ...Array.from({ length: total }, (_, i) => el('i', i < done ? 'full' : i === done ? 'cur' : ''))), el('span', '', `Step ${done + 1} of ${total}`)];
+  }
+  function recentBar(t) {
+    const lane = data.lanes.find((l) => l.key === t.key) || {}, at = t.ended || now(), from = at - PATH_MS, w = t.w - 56;
+    const runs = [];
+    for (const [a, b, on] of [...(lane.work || []), ...(lane.dots || []).map((d) => [d.at, d.at])].sort((x, y) => x[0] - y[0])) {
+      const end = on ? at : Math.min(b, at), last = runs[runs.length - 1];
+      if (end < from || a > at) continue;
+      if (last && a - last[1] <= PAUSE_MS) last[1] = Math.max(last[1], end); else runs.push([a, end]);
     }
-    t.path.heights = heights;
-    const y = (l) => R + l * gap;
-    for (const d of dots) { d.x = Math.max(x0, Math.min(x0 + ((d.n + 0.5) * slot - from) * k, end - R - 9)); d.y = y(d.level); }
-    // The last one stands right before the face; one that would touch it gives way
-    while (dots.length > 1 && dots[dots.length - 1].x - dots[dots.length - 2].x < 15) { const [a, b] = dots.slice(-2); b.change = a.change || b.change; b.tool = a.tool && b.tool; dots.splice(-2, 1); }
-    // Drawn again only when something would look different: a second drawing would take a new dot's entrance away
-    const sig = JSON.stringify([width, levels, dots.map((d) => [Math.round(d.x * 2), d.level, d.change, d.tool])]);
-    const last = dots[dots.length - 1], seen = t.path.newest;
-    if (last) t.path.newest = Math.max(seen, last.id);
-    if (sig === t.path.sig) return;
-    t.path.sig = sig;
-    const parts = [];
-    const line = (d, quiet, faint) => parts.push(svg('path', { d, class: `${quiet ? 'quiet' : ''}${faint ? ' faint' : ''}` }));
-    const endY = last ? last.y : t.path.y || R;
-    if (!last) line(`M${x0} ${endY}H${end - R}`, true);
-    else {
-      if (dots[0].x > 34) line(`M${x0} ${dots[0].y}H${dots[0].x - 16}`, true, true);
-      for (let i = 1; i < dots.length; i++) { const [a, b] = [dots[i - 1], dots[i]], m = (a.x + b.x) / 2; line(a.y === b.y ? `M${a.x} ${a.y}H${b.x}` : `M${a.x} ${a.y}C${m} ${a.y} ${m} ${b.y} ${b.x} ${b.y}`, b.at - a.at > PAUSE_MS); }
-      line(`M${last.x} ${last.y}H${end}`, end - last.x > 48);
-    }
-    for (const d of dots) parts.push(d.tool ? svg('path', { d: `M${d.x} ${d.y - 8}V${d.y + 8}`, class: `tick${seen && d.id > seen ? ' new' : ''}` }) : svg('circle', { cx: d.x, cy: d.y, r: 7, class: `${d.change ? 'full' : ''}${seen && d.id > seen ? ' new' : ''}` }));
-    t.path.y = endY;
-    t.path.box.style.height = `${R * 2 + (levels - 1) * gap}px`;
-    t.path.lines.replaceChildren(...parts);
-    Object.assign(t.path.face.style, { left: `${end - R}px`, top: `${endY - R}px` });
+    const long = (lane.long || []).map(([a, b, on]) => [a, on ? at : Math.min(b, at)]).filter(([a, b]) => b >= from && a <= at);
+    const place = ([a, b]) => { const x = Math.max(0, Math.round((a - from) / PATH_MS * w)), wide = Math.max(5, Math.round((b - from) / PATH_MS * w) - x); return [Math.min(x, w - 5), wide]; };
+    const list = [...runs.map((r) => ['', ...place(r)]), ...long.map((r) => ['long', ...place(r)])];
+    if (!barAgain(t, JSON.stringify([w, list]))) return null;
+    return [el('i', 'base'), ...list.map(([cls, x, wide]) => { const e = el('i', cls); Object.assign(e.style, { left: `${x}px`, width: `${wide}px` }); return e; })];
   }
   setInterval(() => { for (const [id, t] of tiles) if (id.startsWith('a:') && !t.classList.contains('hid')) path(t); }, 5000);
 
@@ -452,7 +417,6 @@
     const sums = t.querySelector('.sums');
     if (short) write(sums, said); else facts.forEach(([n], i) => write(sums.children[i].firstChild, String(n)));
     heading(t, title, short ? 26 : 32, short ? 58 : 72);
-    t.path.face.classList.add('ticked');
     path(t);
     if (first) t.querySelectorAll('.did b, h1, .sums').forEach((e, i) => rise(e, 200 + i * 120));
   }
@@ -727,7 +691,8 @@
     const all = rest ? data.day.lanes : data.lanes;
     const lanes = all.slice(0, Math.max(1, Math.floor((h - 44) / (rest ? 50 : 62))));
     const pitch = Math.min(rest ? 58 : 76, (h - 46) / Math.max(lanes.length, 1));
-    const top = (i) => 50 + i * pitch;
+    // Under each bar when its agent worked, and below that its calls; when all rest there is only the bar
+    const barH = Math.min(42, pitch - (rest ? 20 : 34)), top = (i) => 50 + i * pitch;
     const X = (v) => (v - from) * k + 118;
     const rv = el('div', 'river');
     const step = rest ? 3 * HOUR : 600000;
@@ -741,8 +706,16 @@
         const wide = Math.max(right - left, 12);
         const bar = el('div', `bar c${l.colour}${b.on && !rest ? ' on' : ''}${wide < 90 || !b.title ? ' short' : ''}`, wide >= 90 && b.title ? b.title : '');
         if (b.on && !rest) bar.dataset.on = left;
-        Object.assign(bar.style, { left: `${left}px`, width: `${wide}px`, top: `${top(i)}px`, height: `${Math.min(42, pitch - 20)}px`, lineHeight: `${Math.min(42, pitch - 20)}px` });
+        Object.assign(bar.style, { left: `${left}px`, width: `${wide}px`, top: `${top(i)}px`, height: `${barH}px`, lineHeight: `${barH}px` });
         rv.append(bar);
+      }
+      if (!rest) for (const [cls, list] of [['', l.work], [' long', l.long]]) for (const [a, b, on] of list || []) {
+        const left = Math.max(X(a), 40), wide = Math.max(4, (on ? nowX : X(b)) - left);
+        if (X(b) < 40) continue;
+        const e = el('i', `band c${l.colour}${cls}`);
+        if (on) e.dataset.on = left;
+        Object.assign(e.style, { left: `${left}px`, width: `${wide}px`, top: `${top(i) + barH + (cls ? 3 : 5)}px` });
+        rv.append(e);
       }
       // Points too close to tell apart are one; a change is never hidden behind a read.
       let last = null;
@@ -750,17 +723,17 @@
         const px = X(d.at) - 6;
         if (last && px - last.px < 12) { if (d.change) last.e.classList.add('full'); last.id = d.id; if (d.id > seenPoint && seenPoint) last.e.classList.add('new'); newest = Math.max(newest, d.id); continue; }
         const e = el('i', `point c${l.colour}${d.change ? ' full' : ''}${d.id > seenPoint && seenPoint ? ' new' : ''}`);
-        Object.assign(e.style, { left: `${px}px`, top: `${top(i) + Math.min(42, pitch - 20) + 5}px` });
+        Object.assign(e.style, { left: `${px}px`, top: `${top(i) + barH + 17}px` });
         rv.append(e);
         last = { px, e };
         newest = Math.max(newest, d.id);
       }
     });
     seenPoint = Math.max(newest, 1);
-    const names = el('div', 'names', ...lanes.map((l, i) => { const s = el('span', '', l.name); s.style.top = `${top(i) + Math.min(42, pitch - 20) / 2 - 10}px`; return s; }));
+    const names = el('div', 'names', ...lanes.map((l, i) => { const s = el('span', '', l.name); s.style.top = `${top(i) + barH / 2 - 10}px`; return s; }));
     const line = el('div', 'now');
     line.style.left = `${nowX}px`;
-    const key = !rest && w >= 700 && el('div', 'key', el('span', '', el('i', 'dot'), 'read'), el('span', '', el('i', 'dot full'), 'changed'));
+    const key = !rest && w >= 700 && el('div', 'key', el('span', '', el('i', 'dot'), 'read'), el('span', '', el('i', 'dot full'), 'changed'), lanes.some((l) => l.work) && el('span', '', el('i', 'band'), 'at work'), lanes.some((l) => l.long && l.long.length) && el('span', '', el('i', 'band long'), 'test, build'));
     t.replaceChildren(...[rv, names, line, key].filter(Boolean));
     river = { rv, k, at, rest };
   }
@@ -769,13 +742,14 @@
     if (!river || river.rest) return;
     const s = (now() - river.at) * river.k;
     river.rv.style.transform = `translateX(${-s}px)`;
-    for (const b of river.rv.querySelectorAll('[data-on]')) b.style.width = `${Math.max(12, parseFloat(b.style.width) + river.k * 1000)}px`;
+    for (const b of river.rv.querySelectorAll('[data-on]')) b.style.width = `${parseFloat(b.style.width) + river.k * 1000}px`;
   }, 1000);
 
   /* ---------- clock and list ---------- */
   // How many things fit: beside the clock in a wide tile, under it in a narrow one. listH is the height that so many need.
   const listFits = (w, h) => Math.max(0, w > 560 ? Math.floor((h - 24) / 74) : Math.floor((h - 178) / 74));
   const listH = (w, rows) => (w > 560 ? 28 + rows * 76 : 182 + rows * 74);
+  const waitRows = () => (data.needs.length > 0) + (data.prs > 0); // lines under the clock about what waits for him
   function clock(x, y, w, h, rest, quiet = false, story = false) {
     const t = tile('clock', 'clock dark');
     const boxed = Boolean(data.rooms), listed = !rest && w >= 240;
@@ -791,17 +765,18 @@
     const size = Math.min(rest ? 300 : 118, ((n && w > 560 ? w * 0.42 : w) - 70) / 2.6, rest ? h * 0.62 : n && w <= 560 ? 92 : h * 0.5);
     t.time.style.fontSize = `${size}px`;
     t.sum.style.top = n ? `${28 + size + 12}px` : '';
-    const d = data.day, waits = data.needs.length;
+    const d = data.day, waits = data.needs.length, asks = waitRows() * 24;
     const parts = [];
     if (story) parts.push(el('strong', '', 'Everyone is resting'), d.last ? `since ${clockText(d.last)}` : '');
     else if (rest) parts.push('Everyone is resting.', ' ', d.done ? `${many(d.done, 'task')} done today` : d.changes ? `${many(d.changes, 'change')} today` : 'A quiet day so far', d.agents ? ` by ${many(d.agents, 'agent')}.` : '.', d.last ? ` Last activity ${ago(d.last)}.` : '');
     else parts.push(d.done ? `${many(d.done, 'task')} done today` : `${many(d.changes, 'change')} today`);
+    if (data.prs) parts.push(el('br'), el('b', '', `${many(data.prs, 'PR')} to merge`));
     if (waits) parts.push(el('br'), el('b', '', `${waits} waiting for you`));
     t.sum.replaceChildren(...parts);
     things(t, boxed ? 0 : n);
     if (!boxed || !n) noRooms(t);
     else if (w > 560) rooms(t, w * 0.38, 14, w * 0.62 - 14, h - 28, true);
-    else rooms(t, 12, 28 + size + 26 + (waits ? 48 : 24), w - 24, h - size - (waits ? 114 : 90));
+    else rooms(t, 12, 28 + size + 26 + 24 + asks, w - 24, h - size - 90 - asks);
     t.classList.toggle('taps', Boolean(waits && data.screen.approve));
     t.onclick = waits && data.screen.approve ? () => openTask(data.needs[0]) : null;
   }
@@ -812,7 +787,7 @@
   const little = (a, cls = '') => el('span', `face little c${a.colour} ${cls}`, el('i'), el('i'));
   const onNow = (x) => now() - x.at < 90000;
   function saysOf(x) {
-    if (x.folder) { const [, doing, done] = kindOf(x.kind); return x.running ? `${doing} now` : `${done} ${ago(x.at).replace('just now', 'now')}`; }
+    if (x.folder) { const [, doing, done] = kindOf(x.kind); const m = minutes(now() - x.at); return x.running ? (m === 'just now' ? `${doing} now` : `${doing}, ${m}`) : `${done} ${ago(x.at).replace('just now', 'now')}`; }
     if (x.pass && now() - x.pass.at < PASS_SHOWN_MS) return x.pass.certain ? `${x.pass.from.name} passed it to ${x.pass.to.name}` : `${x.pass.to.name} is on it now`;
     if (x.together && onNow(x)) return x.agents.length === 2 ? 'both on it now' : `${x.agents.length} on it now`;
     return `${x.change ? 'changed' : 'read'} ${ago(x.at).replace('just now', 'now')}`;
@@ -923,7 +898,7 @@
   }
   // The height of the clock tile above the agents: in a few steps, so that they do not change size with every row
   function roomsHead(w, top) {
-    const beside = w > 560, around = beside ? 28 : 92 + (data.needs.length ? 114 : 90);
+    const beside = w > 560, around = beside ? 28 : 182 + waitRows() * 24;
     // Two rows of agents need the room more
     const most = beside && data.working.length > 2 ? Math.min(250, top * 0.36) : Math.max(170, top * (beside ? 0.36 : 0.42)), t = tiles.get('clock');
     const need = around + plan((t && t.places) || [], beside ? w * 0.62 - 14 : w - 24, most - around).h;
