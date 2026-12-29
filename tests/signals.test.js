@@ -276,3 +276,10 @@ test('a folder that comes only with a late start still counts, and a drive lette
     projects.create(conn(), { title: 'Drive Moss', status: 'active', locations: [{ host: 'Fernbox', path: 'C:\\Moss' }] }, 'seed');
     expect(at('c:\\Moss\\src')).toMatchObject({ project: { title: 'Drive Moss' }, folder: 'src' });
 });
+
+test('a short step that lost its end is not believed for long, a test is', () => {
+    signals.reset();
+    send([ev('a', { kind: 'editing' }), ev('b', { kind: 'testing' })]);
+    const running = (min) => signals.recent('quill', T + min * MIN).filter((e) => e.running).map((e) => e.kind).sort();
+    expect([running(1), running(3), running(16)]).toEqual([['editing', 'testing'], ['testing'], []]);
+});
