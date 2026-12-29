@@ -6,6 +6,10 @@
 //          so an agent on a task can be silent here for a while). The task is the one it claimed; without one the card goes by what it touches.
 // QUIET    an agent with a claimed task and no sign for WORKING_MS (the page shows it asleep); it leaves after QUIET_MS.
 // THINGS   what the agents touched in the last hour, one row each, with who is on it. A thing goes by an opaque id, never by its record.
+// ROOMS    the things again, as boxes: one per project, a row for each thing in it, and a small box without a name for what has no project. The project
+//          is the nearest one the thing is part of (graph.partOf); a pull request goes with its task, else with its repo. The project's own record is
+//          two rows, Log and Details. An agent stands only on the thing it touched last, and that row is always sent; `more` counts the ones that are not.
+// MOVES    the calls of the last seconds, for the faces to walk along. The page skips the ids it has had, so a kept answer does not play them again.
 // TOOLS    a call that names no record (a search, a list, a connected tool) is a tool in use, not work on something: it is said, but it is no thing,
 //          no block of the day and no height on the path. What it was for is not known, so it is never guessed.
 //          A connected tool whose call named its item (services/connectors.js, item_inputs) is work on that item.
@@ -14,10 +18,14 @@
 // NEEDS    tasks that wait for the admin (proposed, blocked). `fresh` for the first FRESH_MS: only those take over the screen.
 // PRIVACY  decided here, before anything is sent. A screen without `personal` gets no name and no domain of a personal record, one without
 //          `titles` gets no names at all, and notes need both `notes` and `titles`. A connector counts as personal when its switch says so.
+//          Boxes tell what belongs together, so without `titles` there are none: each thing is a small box of its own. "Something personal" never says its
+//          project, and no project is reached through a personal record.
 //          An agent that is switched off is left out of everything, except that a task of its own that waits for the admin still shows.
 const crypto = require('crypto');
 const { attach } = require('./activityItems');
 const screens = require('./liveScreens');
+const graph = require('./graph');
+const domains = require('./domains');
 const { headline, toolNow, doing, REC, THING, ANY_TOOL } = require('./liveHeadline');
 const { hubTz, todayIn, startOfDay } = require('./lib/tz');
 
@@ -31,6 +39,10 @@ const FRESH_MS = 30 * 60 * 1000;
 const PASS_MS = 5 * 60 * 1000; // how long an agent is said to have picked something up
 const TOGETHER_MS = 3 * 60 * 1000; // both did something to it this recently: they are on it together
 const THINGS_MAX = 6;
+const ROOMS_MAX = 6;
+const ROOM_ITEMS_MAX = 6;
+const MOVES_MS = 5 * 1000; // longer than a screen goes without an answer, also one that asks instead of listening
+const MOVES_MAX = 60;
 const BLOCKS_MAX = 4;
 const ROWS_MAX = 3000;
 const NOTE_MAX = 170;
@@ -76,7 +88,22 @@ const toolWords = (tool, prefix) => clip(String(tool || '').replace(new RegExp(`
 const SALT = crypto.randomBytes(16);
 const opaque = (s) => crypto.createHmac('sha256', SALT).update(s).digest('hex').slice(0, 10);
 const ABOUT = Symbol('about'); // the project { id, title } of what a connected tool was used on, or {}
+const PLACE = Symbol('place'); // where it goes in the boxes, see placeOf; only with titles
 const upper = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+
+// The row of an event in the boxes: its `key`, the `name` it has inside the box of `project`, and `rec`, the record that says which project that is
+const LOG_ACTIONS = new Set(['note', 'log', 'activity']);
+function placeOf(e, item, about) {
+    const project = item ? item.domain === 'projects' && item.id : about && !about.number && about.project && about.project.slug;
+    if (project) {
+        const name = e.action === 'project_logged' || (e.action === 'mcp_call' && e.detail.tool === 'projects' && LOG_ACTIONS.has(e.detail.action)) ? 'Log' : 'Details';
+        return { key: `projects:${project}#${name}`, name, project };
+    }
+    if (item) return { key: `${item.domain}:${item.id}`, rec: { domain: item.domain, id: item.id } };
+    if (!about) return null;
+    const where = about.project ? `, ${about.project.title}` : null;
+    return { key: `about:${about.key}`, name: where && about.title.endsWith(where) ? clip(about.title.slice(0, -where.length), 90) : null, project: about.project ? about.project.slug : null, rec: about.task ? { domain: 'agent_tasks', id: about.task } : null };
+}
 
 // Rows -> events, oldest first, with everything the screen may not show already gone.
 function eventsOf(db, rows, may) {
@@ -105,7 +132,7 @@ function eventsOf(db, rows, may) {
         if (domain === 'screens' && change) what = 'something on the screens';
         const written = change && !d.connector ? writtenIn(db, e) : null;
         if (written && LOG_VERB[written.type]) verb = LOG_VERB[written.type];
-        out.push({ ...base, area: domain, tool, verb, what, title, text: written && may.notes ? clip(written.text, NOTE_MAX) : null, how: connector && may.titles ? toolWords(d.tool, connector.prefix) : null, via: title && about ? what : null, doing: connector && may.titles && !about ? doing(toolWords(d.tool, connector.prefix) || 'tool') : null, [REC]: item ? `${item.domain}:${item.id}` : null, [ABOUT]: about ? about.project || {} : null, [THING]: item ? `${item.domain}:${item.id}` : about ? (about.project && !about.number ? `projects:${about.project.slug}` : `about:${about.key}`) : `${domain}:${domain === 'connector' ? d.connector : ''}` });
+        out.push({ ...base, area: domain, tool, verb, what, title, text: written && may.notes ? clip(written.text, NOTE_MAX) : null, how: connector && may.titles ? toolWords(d.tool, connector.prefix) : null, via: title && about ? what : null, doing: connector && may.titles && !about ? doing(toolWords(d.tool, connector.prefix) || 'tool') : null, [REC]: item ? `${item.domain}:${item.id}` : null, [ABOUT]: about ? about.project || {} : null, [PLACE]: may.titles ? placeOf(e, item, about) : null, [THING]: item ? `${item.domain}:${item.id}` : about ? (about.project && !about.number ? `projects:${about.project.slug}` : `about:${about.key}`) : `${domain}:${domain === 'connector' ? d.connector : ''}` });
     }
     return out.sort((a, b) => a.at - b.at || a.id - b.id);
 }
@@ -153,44 +180,115 @@ function barsOf(db, events, key, may, now) {
     });
 }
 
-// What was touched, the newest first and what several agents are on now before the rest. The admin's own changes are left out: he knows.
-function thingsOf(db, hour, who, now, before) {
-    const known = new Set(before.map((e) => `${e.key} ${e[THING]}`)); // on it earlier today: coming back is not picking it up
+// What was touched, by whom and when, one entry for each `of(event)`. The admin's own changes are left out: he knows.
+const onThing = (e) => e.key !== 'admin' && !e.tool && !NO_THING.has(e.area);
+function touched(hour, of) {
     const things = new Map();
-    for (const e of hour) {
-        if (e.key === 'admin' || e.tool || NO_THING.has(e.area)) continue;
-        const t = things.get(e[THING]) || { thing: e[THING], agents: new Map() };
+    hour.forEach((e, order) => {
+        if (!onThing(e)) return;
+        const key = of(e);
+        const t = things.get(key) || { key, thing: e[THING], agents: new Map() };
         const a = t.agents.get(e.key) || { first: e.at, changed: null };
         a.last = e.at;
         if (e.change) a.changed = e.at;
         t.agents.set(e.key, a);
-        Object.assign(t, { area: e.area, record: Boolean(e[REC] || e[ABOUT]), name: e.title || (e.area === 'personal' ? 'Something personal' : upper(e.what)), at: e.at, verb: e.verb, change: e.change });
-        things.set(e[THING], t);
+        Object.assign(t, { area: e.area, record: Boolean(e[REC] || e[ABOUT]), place: e[PLACE], name: e.title || (e.area === 'personal' ? 'Something personal' : upper(e.what)), at: e.at, verb: e.verb, change: e.change, order });
+        things.set(key, t);
+    });
+    return [...things.values()];
+}
+
+// Who went on with it after whom. known: who had been on what earlier today; coming back is not picking it up.
+function passOf(db, t, who, now, known) {
+    const on = [...t.agents].sort((a, b) => b[1].last - a[1].last);
+    const [to, mine] = on[0];
+    const from = on.slice(1).find(([, a]) => a.changed && a.changed <= mine.first && mine.first - a.changed <= WORKING_MS);
+    let pass = null;
+    // Only on one real record: a whole tool, a list or "something personal" may be two unrelated things
+    if (t.record && from && now - mine.first <= PASS_MS && !known.has(`${to} ${t.thing}`)) pass = { from: from[0], to, at: mine.first, certain: false };
+    // On a task the hub knows for sure: the last agent left a handoff, and this one claimed it
+    if (t.area === 'agent_tasks' && /^\w+:\d+$/.test(t.thing)) {
+        const id = Number(t.thing.split(':')[1]);
+        // The claim itself is on the task: a note writes a log row with the status 'claimed' too
+        const claim = db.prepare("SELECT claimed_by AS actor, claimed_at AS at FROM agent_tasks WHERE id = ? AND status = 'claimed' AND claimed_by != 'admin' AND claimed_at >= ?").get(id, new Date(now - PASS_MS).toISOString());
+        const left = claim && db.prepare("SELECT id, actor FROM agent_task_log WHERE task_id = ? AND at <= ? AND text LIKE 'Handoff' || char(10) || '%' ORDER BY id DESC LIMIT 1").get(id, claim.at);
+        // Somebody had it in between: then it was not passed from one to the other
+        const between = left && db.prepare("SELECT 1 FROM agent_task_log WHERE task_id = ? AND id > ? AND at < ? AND status = 'claimed' AND actor NOT IN (?, 'admin')").get(id, left.id, claim.at, left.actor);
+        if (left && left.actor !== claim.actor && !between && who(left.actor, true) && who(claim.actor, true)) pass = { from: left.actor, to: claim.actor, at: Date.parse(claim.at), certain: true };
     }
-    return [...things.values()].map((t) => {
+    return pass && { at: pass.at, certain: pass.certain, from: { key: pass.from, ...who(pass.from) }, to: { key: pass.to, ...who(pass.to) } };
+}
+const byColour = (a, b) => a.colour - b.colour; // fixed places: two agents taking turns do not swap faces
+
+// The newest first and what several agents are on now before the rest
+function thingsOf(db, hour, who, now, known) {
+    return touched(hour, (e) => e[THING]).map((t) => {
         const on = [...t.agents].sort((a, b) => b[1].last - a[1].last);
-        const [to, mine] = on[0];
-        const from = on.slice(1).find(([, a]) => a.changed && a.changed <= mine.first && mine.first - a.changed <= WORKING_MS);
-        let pass = null;
-        // Only on one real record: a whole tool, a list or "something personal" may be two unrelated things
-        if (t.record && from && now - mine.first <= PASS_MS && !known.has(`${to} ${t.thing}`)) pass = { from: from[0], to, at: mine.first, certain: false };
-        // On a task the hub knows for sure: the last agent left a handoff, and this one claimed it
-        if (t.area === 'agent_tasks' && /^\w+:\d+$/.test(t.thing)) {
-            const id = Number(t.thing.split(':')[1]);
-            // The claim itself is on the task: a note writes a log row with the status 'claimed' too
-            const claim = db.prepare("SELECT claimed_by AS actor, claimed_at AS at FROM agent_tasks WHERE id = ? AND status = 'claimed' AND claimed_by != 'admin' AND claimed_at >= ?").get(id, new Date(now - PASS_MS).toISOString());
-            const left = claim && db.prepare("SELECT id, actor FROM agent_task_log WHERE task_id = ? AND at <= ? AND text LIKE 'Handoff' || char(10) || '%' ORDER BY id DESC LIMIT 1").get(id, claim.at);
-            // Somebody had it in between: then it was not passed from one to the other
-            const between = left && db.prepare("SELECT 1 FROM agent_task_log WHERE task_id = ? AND id > ? AND at < ? AND status = 'claimed' AND actor NOT IN (?, 'admin')").get(id, left.id, claim.at, left.actor);
-            if (left && left.actor !== claim.actor && !between && who(left.actor, true) && who(claim.actor, true)) pass = { from: left.actor, to: claim.actor, at: Date.parse(claim.at), certain: true };
-        }
         const near = on.filter(([, a]) => now - a.last <= WORKING_MS);
         return {
             id: opaque(t.thing), name: t.name, verb: t.verb, change: t.change, at: t.at, together: t.record && on.filter(([, a]) => now - a.last <= TOGETHER_MS).length > 1,
-            agents: (near.length ? near : on.slice(0, 1)).slice(0, 3).map(([key]) => ({ key, ...who(key) })).sort((a, b) => a.colour - b.colour), // fixed places: two agents taking turns do not swap faces
-            pass: pass && { at: pass.at, certain: pass.certain, from: { key: pass.from, ...who(pass.from) }, to: { key: pass.to, ...who(pass.to) } },
+            agents: (near.length ? near : on.slice(0, 1)).slice(0, 3).map(([key]) => ({ key, ...who(key) })).sort(byColour),
+            pass: passOf(db, t, who, now, known),
         };
     }).sort((a, b) => b.together - a.together || b.at - a.at).slice(0, THINGS_MAX);
+}
+
+// The things as boxes, and the last calls. `here`: the agents that have a tile, the only ones that stand somewhere.
+function roomsOf(db, hour, who, now, known, here, may) {
+    const rowOf = (e) => (e[PLACE] ? e[PLACE].key : e[THING]);
+    const visible = may.personal ? null : domains.names().filter((d) => !PERSONAL.has(d));
+    // The nearest project above a record. An old entity that is a project now is that project's record. One step first: it is nearly always enough,
+    // and to look further up reads everything that names the project.
+    const above = (rec) => {
+        try {
+            for (const depth of [1, undefined]) {
+                const { record, parents } = graph.partOf(db, { ...rec, depth }, { visible });
+                if (record.domain === 'projects') return { project: record.id, name: 'Details' };
+                const p = parents.find((x) => x.domain === 'projects');
+                if (p || !parents.length) return p ? { project: p.id } : null;
+            }
+            return null;
+        } catch (err) { return null; } // gone, or its domain is switched off
+    };
+    const title = db.prepare('SELECT title FROM projects WHERE slug = ?');
+    const last = new Map(); // where each agent stands
+    for (const e of hour) if (here.has(e.key) && onThing(e)) last.set(e.key, rowOf(e));
+    const boxes = new Map();
+    for (const t of touched(hour, rowOf)) {
+        const place = t.place || {};
+        const up = place.rec ? above(place.rec) : null;
+        const project = up ? up.project : place.project || null;
+        // "PR #7" says enough only in the box of its own repo
+        const name = (up && up.name) || (project && project === place.project && place.name) || t.name;
+        const agents = [...t.agents].filter(([key]) => last.get(key) === t.key);
+        const pass = passOf(db, t, who, now, known);
+        const item = {
+            id: opaque(`row:${t.key}`), name, at: t.at, change: t.change,
+            agents: agents.map(([key]) => ({ key, ...who(key) })).sort(byColour),
+            together: t.record && agents.length > 1 && agents.every(([, a]) => now - a.last <= TOGETHER_MS),
+            pass: pass && (pass.certain || last.get(pass.to.key) === t.key) ? pass : null, // "is on it now" is not said of one that went on
+        };
+        const key = project ? `project:${project}` : t.key;
+        const b = boxes.get(key) || { id: opaque(`box:${key}`), name: project ? clip(title.get(project).title, 60) : null, rows: [] };
+        b.rows.push({ item, order: t.order });
+        boxes.set(key, b);
+    }
+    // By the last event and not by its time, so that two of the same moment never change places
+    const first = (a, b) => (b.item.agents.length > 0) - (a.item.agents.length > 0) || b.order - a.order;
+    const most = (list, busy, max) => list.slice(0, Math.max(max, list.filter(busy).length));
+    for (const b of boxes.values()) b.rows.sort(first);
+    const newest = (b) => Math.max(...b.rows.map((r) => r.order));
+    const busy = (b) => b.rows[0].item.agents.length > 0;
+    const rooms = most([...boxes.values()].sort((a, b) => busy(b) - busy(a) || newest(b) - newest(a)), busy, ROOMS_MAX).map((b) => {
+        const items = most(b.rows, (r) => r.item.agents.length > 0, ROOM_ITEMS_MAX).map((r) => r.item);
+        return { id: b.id, name: b.name, items, more: b.rows.length - items.length };
+    });
+    const sent = new Set(rooms.flatMap((b) => b.items.map((x) => x.id)));
+    const moves = hour.filter((e) => e.key !== 'admin' && e.at >= now - MOVES_MS).slice(-MOVES_MAX).map((e) => {
+        const item = onThing(e) ? opaque(`row:${rowOf(e)}`) : null;
+        return { id: e.id, at: e.at, key: e.key, item: sent.has(item) ? item : null, change: e.change };
+    });
+    return { rooms, moves };
 }
 
 // The day in blocks: the projects (or parts of the hub) with the most changes, by whom, and how many tasks were finished there.
@@ -248,7 +346,8 @@ function build(db, screen, now = Date.now()) {
         return { key, ...who(key), last: own[own.length - 1].at, bars: barsOf(db, own, key, may, now), dots: own.map((e) => { if (e.tool) return { id: e.id, at: e.at, change: e.change, tool: true }; if (!seen.has(e[THING])) seen.set(e[THING], seen.size); return { id: e.id, at: e.at, change: e.change, thing: seen.get(e[THING]) }; }) };
     }).sort((a, b) => (a.key === 'admin') - (b.key === 'admin') || a.colour - b.colour || (a.key < b.key ? -1 : 1)); // fixed places: nothing jumps when somebody does something
 
-    const things = thingsOf(db, hour, who, now, today.filter((e) => e.at < now - WINDOW_MS));
+    const before = new Set(today.filter((e) => e.at < now - WINDOW_MS).map((e) => `${e.key} ${e[THING]}`));
+    const things = thingsOf(db, hour, who, now, before);
 
     const working = lanes.filter((l) => l.key !== 'admin').flatMap((l) => {
         const row = db.prepare(`${TASKS} WHERE t.claimed_by = ? AND t.status = 'claimed' AND t.updated_at >= ? ORDER BY t.updated_at DESC LIMIT 1`).get(l.key, new Date(now - TASK_MS).toISOString());
@@ -302,7 +401,7 @@ function build(db, screen, now = Date.now()) {
     const done = db.prepare(`SELECT COUNT(DISTINCT task_id) AS n FROM agent_task_log WHERE status = 'done' AND at >= ? AND actor NOT IN (SELECT key_name FROM live_agents WHERE shown = 0)`).get(new Date(start).toISOString()).n;
     return {
         now, tz, rev: today.length ? today[today.length - 1].id : 0, window: WINDOW_MS, screen: { name: screen.name },
-        working, needs, lanes, things,
+        working, needs, lanes, things, ...roomsOf(db, hour, who, now, before, new Set(working.map((w) => w.key)), may),
         feed: hour.slice(-6).reverse().map((e) => ({ ...e, ...who(e.key) })),
         day: { start, done, blocks: blocksOf(db, inDay, who, may, new Date(start).toISOString()), changes: inDay.filter((e) => e.change).length, agents: new Set(inDay.filter((e) => e.key !== 'admin').map((e) => e.key)).size, last: today.length ? today[today.length - 1].at : null,
             lanes: keys.map((key) => ({ key, ...who(key), bars: barsOf(db, inDay.filter((e) => e.key === key), key, { titles: false }, now).map(({ from, to }) => ({ from, to })) })).filter((l) => l.bars.length) },

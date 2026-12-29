@@ -677,28 +677,31 @@
     for (const room of data.rooms) for (const x of room.items) for (const a of x.agents) if (!at.has(a.key) || x.at > at.get(a.key).at) at.set(a.key, { at: x.at, item: x.id, colour: a.colour });
     return at;
   }
-  // Which boxes and how many rows of each fit: those with an agent first, then the newest
+  // Which boxes and how many rows of each fit: those with an agent first, then the newest. Rows and boxes with an agent are never
+  // too many, only the height can leave one out: every other row, and the lines with "+2 more", make room before that.
   function plan(places, w, h) {
     const on = new Set([...homes().values()].map((x) => x.item));
     const cols = w >= 440 ? 2 : 1, bw = (w - BETWEEN * (cols - 1)) / cols;
     const all = data.rooms.filter((room) => room.items.length).map((room) => {
       const items = [...room.items].sort((a, b) => on.has(b.id) - on.has(a.id) || b.at - a.at);
-      return { room, items, count: items.length + (room.more || 0), busy: items.filter((x) => on.has(x.id)).length, at: Math.max(...items.map((x) => x.at)), n: 1 };
+      return { room, items, count: items.length + (room.more || 0), busy: items.filter((x) => on.has(x.id)).length, at: Math.max(...items.map((x) => x.at)), n: 1, tail: false };
     }).sort((a, b) => (b.busy > 0) - (a.busy > 0) || b.at - a.at);
     const list = [], inPlace = (some) => keep(places, some, (b) => b.room.id);
     const put = (some) => {
       const ends = Array(cols).fill(0);
       for (const b of inPlace(some)) {
         const c = ends.indexOf(Math.min(...ends));
-        Object.assign(b, { x: c * (bw + BETWEEN), y: ends[c] && ends[c] + BETWEEN, w: bw, h: (b.room.name ? NAME_H : EDGE) + b.n * ROW + (b.count > b.n ? MORE_H : 0) + EDGE });
+        Object.assign(b, { x: c * (bw + BETWEEN), y: ends[c] && ends[c] + BETWEEN, w: bw, h: (b.room.name ? NAME_H : EDGE) + b.n * ROW + (b.tail && b.count > b.n ? MORE_H : 0) + EDGE });
         ends[c] = b.y + b.h;
       }
       return Math.max(...ends);
     };
-    const add = (b) => { for (b.n = Math.min(ROWS_MAX, Math.max(1, b.busy)); b.n; b.n--) if (put([...list, b]) <= h) { list.push(b); return; } };
+    const add = (b) => { for (b.n = Math.max(1, b.busy); b.n; b.n--) if (put([...list, b]) <= h) { list.push(b); return; } };
     const grow = () => { for (let more = true; more;) { more = false; for (const b of inPlace(list)) if (b.n < Math.min(ROWS_MAX, b.items.length)) { b.n++; if (put(list) <= h) more = true; else b.n--; } } };
-    const least = Math.max(2, Math.min(BOXES_MAX, all.filter((b) => b.busy).length));
-    all.slice(0, least).forEach(add); grow();
+    const busy = all.filter((b) => b.busy).length, least = Math.max(2, busy);
+    all.slice(0, busy).forEach(add);
+    for (const b of all) { b.tail = true; if (list.includes(b) && put(list) > h) b.tail = false; }
+    all.slice(busy, least).forEach(add); grow();
     all.slice(least, BOXES_MAX).forEach(add); grow();
     return { h: list.length ? put(list) : 0, list: inPlace(list) };
   }
@@ -730,7 +733,7 @@
       const isNew = !box;
       if (isNew) { box = { name: el('b', 'of'), more: el('span', 'more2'), rows: new Map(), places: [] }; box.e = el('div', 'room', box.name, box.more); t.boxes.set(b.room.id, box); }
       write(box.name, b.room.name || '');
-      write(box.more, b.count > b.n ? `+${b.count - b.n} more` : '');
+      write(box.more, b.tail && b.count > b.n ? `+${b.count - b.n} more` : '');
       Object.assign(box.e.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
       const shown = keep(box.places, b.items.slice(0, b.n), (v) => v.id);
       box.places = shown.map((v) => v.id);
@@ -749,12 +752,12 @@
       if (isNew) { t.rooms.append(box.e); if (!first) rise(box.e); }
     }
     const at = homes();
-    for (const [key, s] of t.crew) if (!at.has(key) || !(t.spots.has(at.get(key).item) || t.spots.has(s.item))) { leave(s.e); t.crew.delete(key); }
+    for (const [key, s] of t.crew) if (!at.has(key) || !t.spots.has(at.get(key).item)) { leave(s.e); t.crew.delete(key); }
     for (const [key, home] of at) {
       let s = t.crew.get(key);
       if (!s) {
+        if (!t.spots.has(home.item)) continue;
         const start = waiting.find((m) => m.key === key && t.spots.has(m.item)) || home;
-        if (!t.spots.has(start.item)) continue;
         s = { key, item: start.item, since: 0, order: ++arrivals, vx: 0, vy: 0, e: little(home, 'roamer') };
         t.crew.set(key, s);
         t.rooms.append(s.e);
