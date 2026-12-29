@@ -19,6 +19,7 @@ const papers = require('../services/papers');
 const projects = require('../services/projects');
 const tasks = require('../services/agentTasks');
 const trips = require('../services/trips');
+const graphAccess = require('../services/graphAccess');
 const { DATA_NOTE } = require('../services/mcp/util');
 const app = require('../app');
 
@@ -241,6 +242,44 @@ describe('access: both ends must be readable', () => {
         expect((await hub('all', `/hub/links?domain=trips&id=${trip}`).expect(200)).body.record.title).toBe('Lantern coast');
     });
 
+    test('an entity that stands for a project: nobody learns that without both domains', () => {
+        const ent = entities.create(conn, { kind: 'project', name: 'Orchard shade' }, 't').id;
+        const t = tasks.create(conn, { title: 'Rake the leaves', project_id: projectRow('orchard') }, ADMIN).id;
+        conn.prepare("UPDATE projects SET entity_id = ? WHERE slug = 'orchard'").run(ent);
+        const got = (fn) => { try { return fn(); } catch (e) { return `${e.status} ${e.message}`; } };
+        const none = { domain: 'entities', id: '99999' };
+        const own = { domain: 'entities', id: String(ent) };
+        try {
+            for (const ask of [(r, v) => graph.partOf(conn, r, { visible: v }), (r, v) => graphAccess.neighbors(conn, r, { visible: v })]) {
+                const noProjects = got(() => ask(own, ['entities', 'agent_tasks']));
+                expect(noProjects).toMatch(/^404/);
+                expect(noProjects.replace(ent, 'N')).toBe(got(() => ask(none, ['entities', 'agent_tasks'])).replace('99999', 'N'));
+                expect(got(() => ask(own, ['projects']))).toMatch(/^403 .*entities/);
+                expect(typeof got(() => ask(own, ['entities', 'projects']))).toBe('object');
+            }
+        } finally { conn.prepare('UPDATE projects SET entity_id = NULL WHERE entity_id = ?').run(ent); conn.prepare('DELETE FROM agent_tasks WHERE id = ?').run(t); }
+    });
+    test('an old entity that became a project gives nothing away when adding or removing', () => {
+        const spy = jest.spyOn(require('../services/entityRedirects'), 'canon').mockImplementation((db_, d, i) => (d === 'entities' && String(i) === '777' ? ['projects', 'glasshouse'] : [d, i]));
+        const visible = ['entities', 'agent_tasks'];
+        const ends = (id) => ({ from: rec('agent_tasks', task), to: rec('entities', id) });
+        const says = (fn) => { try { fn(); return 'ok'; } catch (e) { return `${e.status} ${e.message.replace(/777|99999/, 'N')}`; } };
+        try {
+            for (const act of [(e) => links.remove(conn, undefined, { visible, ends: e }), (e) => links.add(conn, e, 't', { visible })]) {
+                expect(says(() => act(ends(777)))).toMatch(/^404/);
+                expect(says(() => act(ends(777)))).toBe(says(() => act(ends(99999))));
+            }
+            expect(says(() => links.remove(conn, undefined, { visible: [...visible, 'projects'], ends: ends(777) }))).toMatch(/^409 .*project_id/);
+        } finally { spy.mockRestore(); }
+    });
+    test('unlink with an id that is no number and no ends is just not found', async () => {
+        expect(await text('all', { action: 'unlink', link_id: 999999 })).toContain('not_found');
+        expect(() => links.remove(conn, 'abc', { visible: ['trips'] })).toThrow('There is no link abc.');
+    });
+    test('a small graph is not called cut short because a linked record is switched off', () => {
+        domains.setEnabled(conn, 'trips', false);
+        try { expect(graph.neighborhood(conn, { domain: 'flights', id: flight })).toMatchObject({ truncated: false, nodes: [{ hidden: 1 }] }); } finally { domains.setEnabled(conn, 'trips', true); }
+    });
     test('a domain that is switched off hides its field links everywhere, for the admin too', async () => {
         domains.setEnabled(conn, 'trips', false);
         try {
