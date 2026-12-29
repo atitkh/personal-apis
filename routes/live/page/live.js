@@ -343,7 +343,7 @@
     const rows = list.slice(0, fits).map((e) => {
       const said = JSON.stringify([e.verb, e.what, e.title, e.doing, e.change, e.tool, e.aside, e.via, low]);
       let r = have.get(e.id);
-      if (!r || r.dataset.said !== said) { r = actRow(e, true); r.dataset.id = e.id; r.dataset.said = said; if (t.seen_id && e.id > t.seen_id) { r.classList.add('in'); r.addEventListener('animationend', () => r.classList.remove('in'), { once: true }); } }
+      if (!r || r.dataset.said !== said) { r = actRow(e, true); r.dataset.id = e.id; r.dataset.said = said; if (t.seen_id && e.id > t.seen_id) { r.classList.add('arrives'); r.addEventListener('animationend', () => r.classList.remove('arrives'), { once: true }); } }
       const ago_ = minutes(now() - e.at).replace('just now', 'now');
       const em = r.querySelector('em'); if (em.textContent !== ago_) em.textContent = ago_;
       return r;

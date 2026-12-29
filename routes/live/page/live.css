@@ -73,7 +73,7 @@ button:focus-visible { outline: 3px solid #15130e; outline-offset: 3px; }
 .act.tool span, .act.tool i, .act.tool em { opacity: .6; } .act.tool span { font-size: .9em; } .act.tool i { width: 3.5px; height: 14px; border: 0; border-radius: 3px; background: var(--ink); margin: 0 4.25px; }
 .act small { flex: none; font-size: 15px; opacity: .6; margin-left: -4px; } .low .act small { display: none; }
 .act u { flex: none; text-decoration: none; font-size: 14px; margin-left: -4px; padding: 2px 9px; border-radius: 99px; background: #15130e17; }
-.acts .act.in { animation: act-in .55s cubic-bezier(.2, .8, .2, 1); } @keyframes act-in { from { height: 0; opacity: 0; transform: translateY(-18px); } }
+.acts .act.arrives { animation: act-in .55s cubic-bezier(.2, .8, .2, 1); } @keyframes act-in { from { height: 0; opacity: 0; transform: translateY(-18px); } }
 .acts:not(:empty) ~ .note { margin-top: 12px; }
 /* Its helpers, under the last actions (live.js, helpLine; 58 high with the margin) */
 .helpline { display: flex; align-items: center; gap: 24px; flex: none; height: 46px; margin-top: 12px; padding: 0 0 0 8px; border-top: 2px solid #15130e22; font-size: 19px; font-weight: 550; white-space: nowrap; }
