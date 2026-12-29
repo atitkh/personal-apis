@@ -144,8 +144,9 @@ function neighborhood(db, { domain, id, depth = 1, episodes = false } = {}) {
         return cache.get(n.key);
     };
     // Neighbours a record could not show; one that a later pass or another record brings in is not counted.
+    // `cut`: there was no room. A record that is gone or switched off is only hidden, the picture is not cut short by it.
     const missed = new Map();
-    const left = (from, to) => missed.set(from, (missed.get(from) || new Set()).add(to));
+    const left = (from, to, cut) => missed.set(from, (missed.get(from) || new Map()).set(to, cut));
     const edgeKey = (r, e) => (r.id == null ? `${pairOf(e)}|${r.from_field}` : r.id);
     const FIELD_PLACES = 8;
     for (let level = 1; level <= hops; level += 1) {
@@ -165,9 +166,9 @@ function neighborhood(db, { domain, id, depth = 1, episodes = false } = {}) {
                 const ok = key(od, oi);
                 const seen = nodes.has(ok);
                 if (!seen) {
-                    if (shown >= PER_NODE_CAP - kept || nodes.size >= NODE_CAP) { left(k, ok); continue; }
+                    if (shown >= PER_NODE_CAP - kept || nodes.size >= NODE_CAP) { left(k, ok, true); continue; }
                     const d = describe(db, od, oi);
-                    if (!d) { left(k, ok); continue; }
+                    if (!d) { left(k, ok, false); continue; }
                     nodes.set(ok, { ...node(od, oi, d), depth: level, hidden: 0 });
                     next.push(ok);
                     shown += 1;
@@ -187,9 +188,9 @@ function neighborhood(db, { domain, id, depth = 1, episodes = false } = {}) {
         }
     }
     for (const [k, others] of missed) {
-        const gone = [...others].filter((o) => !nodes.has(o)).length;
-        nodes.get(k).hidden += gone;
-        if (gone) truncated = true;
+        const gone = [...others].filter(([o]) => !nodes.has(o));
+        nodes.get(k).hidden += gone.length;
+        if (gone.some(([, cut]) => cut)) truncated = true;
     }
     const deg = new Map();
     for (const e of edges.values()) { deg.set(e.from, (deg.get(e.from) || 0) + 1); deg.set(e.to, (deg.get(e.to) || 0) + 1); }
@@ -333,10 +334,12 @@ function unlinked(db, { domain, limit = 50 } = {}) {
 const PARENT_DEPTH = 5;
 function partOf(db, { domain, id, depth = PARENT_DEPTH } = {}, { visible = null } = {}) {
     const sees = (d) => !visible || visible.includes(d);
-    [domain, id] = canon(db, domain, id);
     if (!sees(domain)) throw bad('not_allowed', `This key cannot read ${String(domain).slice(0, 20)}.`, 403);
-    const d0 = describe(db, domain, id);
-    if (!d0) throw bad('not_found', `There is no ${String(domain).slice(0, 20)} record ${String(id).slice(0, 40)}.`, 404);
+    const asked = `There is no ${String(domain).slice(0, 20)} record ${String(id).slice(0, 40)}.`;
+    [domain, id] = canon(db, domain, id);
+    // An entity that stands for a project the caller may not read: the answer does not say so
+    const d0 = sees(domain) ? describe(db, domain, id) : null;
+    if (!d0) throw bad('not_found', asked, 404);
     const met = new Set([key(domain, id)]);
     const parents = [];
     let hidden = 0;

@@ -92,14 +92,22 @@ const fieldLinkBetween = (db, a, b) => fieldLinksOf(db, a.domain, a.id).find((r)
 const useTheField = (r) => bad('from_field', `This link comes from the ${r.from_field} field of ${r.from_domain} ${r.from_id}. Change that field instead.`, 409);
 
 const sees = (visible, domain) => !visible || visible.includes(domain);
+// An endpoint the caller may read. Its domain is checked before the record is looked up, so a refusal does not say whether it exists.
+// An old entity that is a paper or project now is "not there" for a caller who may not read those: the answer must not say what it became.
+function readable(db, ref, what, visible) {
+    const domain = String((ref && ref.domain) || '');
+    if (DESCRIBE[domain] && !sees(visible, domain)) throw bad('not_allowed', `This key cannot read ${domain}.`, 403);
+    const e = endpoint(db, ref, what);
+    if (!sees(visible, e.domain)) throw bad('not_found', `${what}: there is no ${domain} record ${String(ref.id).slice(0, 40)}.`, 404);
+    return e;
+}
 
 // A link from a to b (both must be readable by the caller). Same pair and relation, in either direction, is a duplicate.
 function add(db, input, actor, { visible = null } = {}) {
     const given = input || {};
-    const a = endpoint(db, given.from, 'from');
-    const b = endpoint(db, given.to, 'to');
+    const a = readable(db, given.from, 'from', visible);
+    const b = readable(db, given.to, 'to', visible);
     if (a.domain === b.domain && a.id === b.id) throw bad('bad_request', 'A record cannot be linked to itself.');
-    for (const e of [a, b]) if (!sees(visible, e.domain)) throw bad('not_allowed', `This key cannot read ${e.domain}, so it cannot link it.`, 403);
     const rel = given.rel == null || given.rel === '' ? 'related' : String(given.rel).trim().toLowerCase();
     if (!REL_RE.test(rel)) throw bad('bad_rel', 'rel is a short lowercase word such as for, about, during or related.');
     const note = given.note == null || given.note === '' ? null : clip(given.note, 200);
@@ -119,8 +127,7 @@ function add(db, input, actor, { visible = null } = {}) {
 // `ends` ({ from, to }) instead, the answer names the field to change.
 function remove(db, linkId, { visible = null, ends = null } = {}) {
     if (ends && ends.from && ends.to && !/^\d+$/.test(String(linkId))) {
-        for (const e of [ends.from, ends.to]) if (!sees(visible, String(e.domain))) throw bad('not_allowed', 'This key cannot read both ends of that link.', 403);
-        const said = fieldLinkBetween(db, endpoint(db, ends.from, 'from'), endpoint(db, ends.to, 'to'));
+        const said = fieldLinkBetween(db, readable(db, ends.from, 'from', visible), readable(db, ends.to, 'to', visible));
         if (said) throw useTheField(said);
         throw bad('bad_request', 'Give the link id to remove a saved link.');
     }
@@ -136,11 +143,8 @@ function remove(db, linkId, { visible = null, ends = null } = {}) {
 // the records whose fields name it (`more` says how many of those did not fit). A pair that is also saved shows as the saved
 // link only. Links to domains the caller cannot read are counted in `hidden`, not shown.
 function listFor(db, domain, id, { visible = null, limit = LIST_MAX } = {}) {
-    // The answer gives the record's title, so it must be readable too. Checked first: a refusal does not say whether the record exists.
-    if (DESCRIBE[domain] && !sees(visible, domain)) throw bad('not_allowed', `This key cannot read ${domain}.`, 403);
-    const self = endpoint(db, { domain, id }, 'record');
-    // An entity that is a paper or project now
-    if (!sees(visible, self.domain)) throw bad('not_found', `record: there is no ${domain} record ${String(id).slice(0, 40)}.`, 404);
+    // The answer gives the record's title, so it must be readable too.
+    const self = readable(db, { domain, id }, 'record', visible);
     const rows = db.prepare(`SELECT * FROM links WHERE (from_domain = ? AND from_id = ?) OR (to_domain = ? AND to_id = ?) ORDER BY id DESC LIMIT ?`)
         .all(self.domain, self.id, self.domain, self.id, Math.min(Math.max(Number(limit) || LIST_MAX, 1), LIST_MAX));
     const isSaved = db.prepare('SELECT 1 FROM links WHERE (from_domain = ? AND from_id = ? AND to_domain = ? AND to_id = ?) OR (to_domain = ? AND to_id = ? AND from_domain = ? AND from_id = ?)');
