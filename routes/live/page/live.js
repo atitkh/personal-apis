@@ -343,7 +343,7 @@
     const rows = list.slice(0, fits).map((e) => {
       const said = JSON.stringify([e.verb, e.what, e.title, e.doing, e.change, e.tool, e.aside, e.via, low]);
       let r = have.get(e.id);
-      if (!r || r.dataset.said !== said) { r = actRow(e, true); r.dataset.id = e.id; r.dataset.said = said; if (t.seen_id && e.id > t.seen_id) { r.classList.add('in'); r.addEventListener('animationend', () => r.classList.remove('in'), { once: true }); } }
+      if (!r || r.dataset.said !== said) { r = actRow(e, true); r.dataset.id = e.id; r.dataset.said = said; if (t.seen_id && e.id > t.seen_id) { r.classList.add('arrives'); r.addEventListener('animationend', () => r.classList.remove('arrives'), { once: true }); } }
       const ago_ = minutes(now() - e.at).replace('just now', 'now');
       const em = r.querySelector('em'); if (em.textContent !== ago_) em.textContent = ago_;
       return r;
@@ -1106,7 +1106,7 @@
     call, now, calm, fresh, whose, hubCall, folderName, STAY_MS, WAIT_MAX, BEAT_MS,
     settle: settleFace, faceTime, helpers: helpersOf, says: lineOf,
     asleep: (a) => !a.done && now() - lastOf(a) > QUIET_AFTER_MS,
-    clock: () => clockText(now()), zoom: () => zoom,
+    clock: () => clockText(now()), zoom: () => zoom, ago,
     cover: () => mapCover, // [x, y, w, h] of what lies over a part of the map
     covered: () => covered, // all of it is hidden
     hue(colour) { if (hues.has(colour)) return hues.get(colour); const e = el('i', `c${colour}`); mapHost.append(e); const c = hue(e, colour); e.remove(); return c; },
@@ -1393,7 +1393,7 @@
   addEventListener('pointercancel', () => { press = null; });
   addEventListener('pointerup', (e) => {
     const p = press; press = null;
-    if (!p || p.id !== e.pointerId || !canSwipe()) return;
+    if (!p || p.id !== e.pointerId || !canSwipe() || (mapOn && mapOn.byHand && mapOn.byHand())) return; // on the map that he moves himself it is a drag
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     if (performance.now() - p.at > 900 || Math.abs(dx) < 80 || Math.abs(dx) < 2.5 * Math.abs(dy)) return;
     swiped = performance.now();

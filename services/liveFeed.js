@@ -812,4 +812,4 @@ function detail(db, screen, key, now = Date.now()) {
     };
 }
 
-module.exports = { detail, build, current, peek, present, WINDOW_MS, WORKING_MS, FRESH_MS, PERSONAL };
+module.exports = { NOUN, detail, build, current, peek, present, WINDOW_MS, WORKING_MS, FRESH_MS, PERSONAL };

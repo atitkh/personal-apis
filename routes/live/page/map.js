@@ -5,8 +5,8 @@
 // Places are in the units of the hub's map ("world"); names, faces and lines are measured on the stage, so they keep their size.
 (() => {
   'use strict';
-  const scene = window.liveScene({ take, taken: askPlaces, mark: () => links, go, look: steer, ready: () => cam, paint, leave, SEEN_MS: 20000 });
-  const { S, INK, BG, RING_MS, STRIP_MAX, SMALL, cl, mix, fade, font, wide, clip, circle, agentsFirst, sizes, redraw, drawFace, drawClock, drawStrip, show, update, hide } = scene;
+  const scene = window.liveScene({ shown, take, taken: askPlaces, mark: () => links, go, look: steer, ready: () => cam, paint, leave, SEEN_MS: 20000 });
+  const { S, INK, BG, RING_MS, STRIP_MAX, SMALL, cl, mix, fade, font, wide, clip, circle, agentsFirst, sizes, redraw, drawFace, drawClock, drawStrip, stripAt, show, update, hide } = scene;
   const HOUR = 3600000, RECENT_MS = 10 * 60000, SEEN_MS = 20000, TRAIL_MS = 2600;
   const CLOSEST = 2.7, NAMES_FROM = 1.45, MARGIN = 40, TRAIL_MAX = 90, SEEN_MAX = 8;
   const DOT_R = [0, 1.7, 2.4, 3.5], PAD = { x: 100, top: 84, bottom: 40 };
@@ -19,15 +19,17 @@
 
   /* ---------- what the hub says ---------- */
   function take(d) {
+    if (hand && !S.focus && S.page.cover()) follow(); // something waits for him or is shown
     const s = JSON.stringify(d.screen && d.screen.sees);
-    if (s !== sees) { if (sees) { places = null; labels = new Map(); askAt = 0; } sees = s; }
+    if (s !== sees) { closeCard(); if (sees) { places = null; labels = new Map(); askAt = 0; } sees = s; }
     if (!d.map) return null; // it failed, or a swipe is just being saved: everything stays where it was
     S.items = new Map(d.map.items.map((x) => [x.id, x]));
     links = d.map.links || [];
     return d.map.moves || [];
   }
   function leave() {
-    clearTimeout(askTimer);
+    clearTimeout(askTimer); clearTimeout(idle); noTap(); asks++; // an answer about a dot that is still on its way is for nobody
+    hand = pin = button = card = S.focus = null; fingers.clear();
     cam = goal = null; links = []; glow = glow.map(() => 0); labels = new Map();
     asking = far = false; misses = askAt = askTimer = 0;
   }
@@ -47,6 +49,7 @@
     askAt = Date.now() + (misses ? Math.min(60000, 4000 * 2 ** (misses - 1)) : 10000);
     if (!misses) {
       if (!places) cam = null; // the first picture is simply there
+      if (places && places.rev !== got.rev) closeCard();
       places = got; glow = got.areas.map(() => 0); labels = new Map(); S.spots = standing();
       redraw();
     }
@@ -98,6 +101,7 @@
     return { x: hold((x1 + x2) / 2, b1 - MARGIN + hw, b3 + MARGIN - hw), y: hold((y1 + y2) / 2 - (PAD.top - PAD.bottom) / 2 / z, b2 - MARGIN - 40 + hh, b4 + MARGIN - hh), z, box };
   }
   function steer(ms) {
+    if (hand) { stay(); return; } // he moves it himself
     const next = aim(ms), size = `${S.free.x},${S.free.y},${S.free.w},${S.free.h},${places && places.rev}`;
     if (goal && goal.size === size && Boolean(goal.rest) === Boolean(next.rest)) {
       if (next.rest) return;
@@ -113,7 +117,7 @@
     S.dirty = true;
   }
   function pan(dt) {
-    if (!cam.on) return;
+    if (!cam.on || !goal) return;
     const k = S.resting ? 1.4 : 7, c = 2 * Math.sqrt(k), steps = Math.ceil(dt * 120), d = dt / steps;
     let z = Math.log(cam.z);
     for (let i = 0; i < steps; i++) {
@@ -123,6 +127,171 @@
     cam.z = Math.exp(z);
     if ((Math.abs(goal.x - cam.x) + Math.abs(goal.y - cam.y)) * cam.z < 0.4 && Math.abs(goal.z / cam.z - 1) < 0.001 && (Math.abs(cam.vx) + Math.abs(cam.vy)) * cam.z < 1) Object.assign(cam, { x: goal.x, y: goal.y, z: goal.z, vx: 0, vy: 0, vz: 0, on: false });
     S.lowDirty = true;
+  }
+
+  /* ---------- by hand ---------- */
+  // Two fingers, a double tap or the wheel zoom in where they are, and from then on one finger drags the map: the camera lets go. It follows the agents
+  // again after IDLE_MS without a touch, or with the button. A tap says what lies there. Not zoomed by hand, one finger swipes between the views (live.js).
+  const IDLE_MS = 20000, NEAREST = 4, FOCUS = 2.2, TAP_MS = 400, TWICE_MS = 300, SLIP = 10;
+  const fingers = new Map(); // on the map now: id -> { x, y, x0, y0, ms }, on the stage
+  let hand = false, idle = 0, single = 0, lastTap = null, moved = false, button = null, card = null, pin = null, asks = 0;
+  function shown() {
+    const on = (name, f) => S.host.addEventListener(name, f, { passive: false }); // the host is taken away with them
+    on('pointerdown', down); on('pointermove', drag); on('pointerup', up); on('pointercancel', (e) => { fingers.delete(e.pointerId); });
+    on('wheel', (e) => { e.preventDefault(); const [x, y] = point(e); zoomAt(x, y, Math.exp(-cl(e.deltaY, -240, 240) * 0.0022)); });
+    on('gesturestart', (e) => e.preventDefault()); // Safari zooms the page otherwise
+  }
+  // A tap waits a moment for a second one; whatever else he does meanwhile takes it back
+  function noTap() { clearTimeout(single); lastTap = null; }
+  const point = (e) => { const r = S.host.getBoundingClientRect(), k = S.page.zoom(); return [(e.clientX - r.left) / k, (e.clientY - r.top) / k]; };
+  const world = (x, y) => [cam.x + (x - S.free.x - S.free.w / 2) / cam.z, cam.y + (y - S.free.y - S.free.h / 2) / cam.z];
+  // Never out of sight of the map, and between all of it and near enough to read
+  function within({ x, y, z }) {
+    const [b1, b2, b3, b4] = boundsOf(), hold = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : cl(v, lo, hi));
+    z = cl(z, whole().z, Math.max(whole().z, NEAREST));
+    const hw = S.free.w / 2 / z * 0.6, hh = S.free.h / 2 / z * 0.6;
+    return { x: hold(x, b1 - MARGIN + hw, b3 + MARGIN - hw), y: hold(y, b2 - MARGIN + hh, b4 + MARGIN - hh), z };
+  }
+  function touched() { clearTimeout(idle); idle = setTimeout(() => { closeCard(); if (!S.focus) follow(); }, IDLE_MS); }
+  function byHand() {
+    touched();
+    if (hand) return;
+    hand = true;
+    S.resting = false; S.low.classList.remove('dim');
+    button = document.createElement('button');
+    button.type = 'button'; button.className = 'map-follow'; button.textContent = 'Follow';
+    button.addEventListener('click', (e) => { e.stopPropagation(); closeCard(); follow(); });
+    S.host.append(button);
+  }
+  function follow() {
+    if (!hand) return;
+    clearTimeout(idle); noTap();
+    S.focus = null; hand = false; goal = null; // the next look finds one and glides there
+    if (cam) Object.assign(cam, { vx: 0, vy: 0, vz: 0, on: false });
+    if (button) button.remove();
+    button = null;
+    redraw();
+  }
+  function put(to, glide) {
+    const at = within(to);
+    if (glide && !S.page.calm.matches) { goal = at; cam.on = true; } else Object.assign(cam, at, { vx: 0, vy: 0, vz: 0, on: false });
+    redraw();
+  }
+  // A tap on an agent in the strip: the map goes there and stays with it while it walks, until he moves the map
+  // himself, taps the same one again or the button, or it is gone; no time ends that
+  function focusOn(a) {
+    if (!cam) return;
+    closeCard();
+    if (S.focus === a.key) { follow(); return; }
+    byHand();
+    S.focus = a.key;
+    put({ ...placeOf(a), z: Math.max(cam.z, FOCUS) }, true);
+  }
+  function stay() {
+    if (!S.focus) return;
+    const a = S.actors.find((q) => q.key === S.focus && !q.gone);
+    if (!a) { S.focus = null; S.dirty = true; touched(); return; }
+    const held = cam.on && goal ? goal : cam, to = within({ ...placeOf(a), z: held.z });
+    if (Math.hypot(to.x - held.x, to.y - held.y) * to.z < 1) return;
+    if (S.page.calm.matches) { Object.assign(cam, to); S.lowDirty = true; } else { goal = to; cam.on = true; }
+    S.dirty = true;
+  }
+  // What is under x, y stays there
+  function zoomAt(x, y, by, glide) {
+    if (!cam) return;
+    noTap(); byHand(); S.focus = null;
+    const [wx, wy] = world(x, y), z = within({ ...cam, z: cam.z * by }).z;
+    put({ x: wx - (x - S.free.x - S.free.w / 2) / z, y: wy - (y - S.free.y - S.free.h / 2) / z, z }, glide);
+  }
+  const middle = () => { const [a, b] = [...fingers.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, far: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)) }; };
+  function down(e) {
+    if (!cam || e.target.closest('button') || fingers.size === 2) return;
+    const [x, y] = point(e);
+    if (!fingers.size) moved = false; else { moved = true; noTap(); } // two are no tap
+    fingers.set(e.pointerId, { x, y, x0: x, y0: y, ms: performance.now() });
+    try { S.host.setPointerCapture(e.pointerId); } catch (err) { /* it is gone already */ }
+    if (hand) touched();
+  }
+  function drag(e) {
+    const f = fingers.get(e.pointerId);
+    if (!f || !cam) return;
+    const [x, y] = point(e), was = fingers.size === 2 ? middle() : null, dx = x - f.x, dy = y - f.y;
+    if (Math.hypot(x - f.x0, y - f.y0) > SLIP) { moved = true; noTap(); }
+    if (!was) { if (hand && moved) { touched(); S.focus = null; put({ x: cam.x - dx / cam.z, y: cam.y - dy / cam.z, z: cam.z }); f.x = x; f.y = y; } return; }
+    f.x = x; f.y = y;
+    const is = middle();
+    zoomAt(was.x, was.y, is.far / was.far);
+    put({ x: cam.x - (is.x - was.x) / cam.z, y: cam.y - (is.y - was.y) / cam.z, z: cam.z });
+  }
+  function up(e) {
+    const f = fingers.get(e.pointerId);
+    fingers.delete(e.pointerId);
+    if (!f || moved || fingers.size || performance.now() - f.ms > TAP_MS) return;
+    const who = stripAt(f.x0, f.y0);
+    if (who) { noTap(); focusOn(who); return; }
+    if (f.y0 > S.free.y + S.free.h) return; // beside the strip lies no map
+    const ms = performance.now();
+    if (lastTap && ms - lastTap.ms < TWICE_MS && Math.hypot(f.x0 - lastTap.x, f.y0 - lastTap.y) < 40) { closeCard(); zoomAt(f.x0, f.y0, 2, true); return; }
+    lastTap = { x: f.x0, y: f.y0, ms };
+    clearTimeout(single);
+    single = setTimeout(() => { if (S.host && cam) tap(f.x0, f.y0); }, TWICE_MS); // unless a second one comes
+  }
+
+  /* ---------- what lies there ---------- */
+  function closeCard() { asks++; if (!pin) return; pin = null; if (card) card.remove(); card = null; S.dirty = true; if (S.host) redraw(); }
+  function tap(x, y) {
+    const had = pin;
+    closeCard();
+    if (!places) return;
+    const reach = 26 / S.page.zoom(), d = places.dots;
+    let best = null;
+    const nearer = (wx, wy, what) => { const far = Math.hypot(X(wx) - x, Y(wy) - y); if (far <= reach && (!best || far < best.far - 0.5)) best = { far, x: wx, y: wy, ...what }; };
+    for (const i of S.items.values()) if (i.name) nearer(i.x, i.y, { item: i });
+    for (let i = 0; i < d.length; i += 3) nearer(d[i], d[i + 1], { dot: true });
+    if (best && had && had.x === best.x && had.y === best.y) return; // a second tap closes it
+    if (best && best.item) {
+      const i = best.item, area = places.areas[i.area];
+      openCard(best, [i.name, [i.kind === 'pr' ? 'pull request' : i.kind, area && area.kind === 'project' && area.name], `${i.kind === 'folder' ? 'worked in' : i.change ? 'changed' : 'read'} ${S.page.ago(i.at)}`]);
+    } else if (best) askDot(best);
+    else {
+      const [wx, wy] = world(x, y), a = places.areas.find((q) => Math.hypot(q.x - wx, q.y - wy) <= q.r);
+      if (!a || (had && had.x === a.x && had.y === a.y)) return;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 3) if (Math.hypot(d[i] - a.x, d[i + 1] - a.y) <= a.r) n++;
+      const count = a.kind === 'project' ? `${n} ${n === 1 ? 'task' : 'tasks'}` : `${n} ${n === 1 ? 'thing' : 'things'}`;
+      openCard({ x: a.x, y: a.y, area: true }, a.name ? [a.name, [a.kind === 'project' ? 'project' : null], count] : [count, [], '']);
+    }
+  }
+  async function askDot(at) {
+    const mine = ++asks;
+    pin = { x: at.x, y: at.y }; redraw(); // the ring at once, the words when they are here
+    touched();
+    let got = null;
+    try { got = (await S.page.call(`places/at?rev=${places.rev}&x=${at.x}&y=${at.y}`)).dot; } catch (e) { /* as if nothing lay there */ }
+    if (mine !== asks || !S.host) return;
+    if (!got || got.changed) { closeCard(); return; }
+    const kind = got.kind[0].toUpperCase() + got.kind.slice(1);
+    openCard(at, got.name ? [got.name, [got.kind, got.project], [got.state, got.changed_at && `changed ${S.page.ago(got.changed_at)}`].filter(Boolean).join(', ')] : [kind, [], '']);
+  }
+  function openCard(at, [title, about, when]) {
+    touched();
+    if (card) card.remove();
+    pin = { x: at.x, y: at.y, area: at.area };
+    card = document.createElement('div');
+    card.className = 'map-card';
+    const words = about.filter(Boolean).join(' in ');
+    for (const [tag, text] of [['b', title], ['span', words && words[0].toUpperCase() + words.slice(1)], ['span', when]]) if (text) { const e = document.createElement(tag); e.textContent = text; card.append(e); }
+    S.host.append(card);
+    pin.w = card.offsetWidth; pin.h = card.offsetHeight;
+    redraw();
+  }
+  // Beside its place, on the side with room; it goes with the map
+  function placeCard() {
+    if (!card) return;
+    const [x, y] = [X(pin.x), Y(pin.y)], side = x + 20 + pin.w < S.free.x + S.free.w - 12 ? x + 20 : x - 20 - pin.w;
+    const seen = x > S.free.x && x < S.free.x + S.free.w && y > S.free.y && y < S.free.y + S.free.h;
+    card.style.visibility = seen ? '' : 'hidden';
+    card.style.transform = `translate(${Math.round(cl(side, S.free.x + 12, S.free.x + S.free.w - 12 - pin.w))}px, ${Math.round(cl(y - pin.h / 2, S.free.y + 12, S.free.y + S.free.h - pin.h - 4))}px)`;
   }
 
   /* ---------- the agents ---------- */
@@ -303,6 +472,7 @@
       g.fillStyle = g.strokeStyle = on ? on.colour : mix(BG, S.heat.get(x.id) || '#c9c7c0', v);
       mark(g, x, (on ? 5 : 3.6) * z ** 0.4);
     }
+    if (pin && !pin.area) { circle(g, X(pin.x), Y(pin.y), 11 * Math.max(1, z ** 0.3)); g.lineWidth = 2.5; g.strokeStyle = INK; g.stroke(); }
     S.rings = S.rings.filter((o) => ms - o.from < RING_MS);
     for (const o of S.rings) {
       const u = (ms - o.from) / RING_MS, x = S.items.get(o.item);
@@ -333,7 +503,8 @@
     if (name(dt)) moving = true;
     if (S.lowDirty) drawLow();
     drawTop(ms);
+    placeCard();
     return moving;
   }
-  window.liveMap = { show, update, hide };
+  window.liveMap = { show, update, hide, byHand: () => hand };
 })();

@@ -206,6 +206,7 @@ function view(db, screen, now = Date.now(), recs = []) {
     if (s.views.has(kind)) return s.views.get(kind);
     const areas = [];
     const dots = [];
+    const at = new Map(); // where a dot lies -> its record; stays here
     const index = new Map();
     for (const [key, a] of [...s.areas].sort((x, y) => (x[0] < y[0] ? -1 : 1))) {
         const [type, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
@@ -213,7 +214,7 @@ function view(db, screen, now = Date.now(), recs = []) {
         const shown = [...s.slots.get(key)].filter(([rec]) => may.has(domainOf(rec))).sort((x, y) => x[1] - y[1]);
         if (type !== 'project' && !shown.length) continue;
         const { size } = styleOf(key);
-        for (const [, slot] of shown) dots.push(...pointOf(key, a, slot), size);
+        for (const [rec, slot] of shown) { const p = pointOf(key, a, slot); dots.push(...p, size); at.set(p.join(), { rec, project: type === 'project' ? key : null }); }
         index.set(key, areas.length);
         const title = () => s.titles.get(key) || NAMES[key] || [id, ...Object.keys(TOGETHER).filter((d) => TOGETHER[d] === id)].filter((d) => may.has(d)).map((d, i) => (i ? domains.REGISTRY[d].title.toLowerCase() : domains.REGISTRY[d].title)).join(' and ');
         areas.push({ kind: type === 'project' ? 'project' : 'domain', name: screen.titles ? title().replace(/\s+/g, ' ').trim().slice(0, 60) : null, x: a.x, y: a.y, r: a.r });
@@ -223,7 +224,7 @@ function view(db, screen, now = Date.now(), recs = []) {
     const map = { areas, dots, bounds };
     // Of what is sent and nothing else, so it changes with that only, and is the same after a restart
     const rev = crypto.createHash('sha256').update(JSON.stringify(map)).digest('hex').slice(0, 12);
-    const out = { body: { rev, ...map }, index, may };
+    const out = { body: { rev, ...map }, index, may, at };
     s.views.set(kind, out);
     return out;
 }
@@ -279,6 +280,31 @@ function ringPlaces(db, screen, map, items, now = Date.now()) {
     return out;
 }
 
+// What the dot at x, y is, for a tap on it: only what lies on the map this screen has (`rev`). Null when there is none, { changed } when the map is
+// another one by now. Without titles only the kind.
+const TABLES = { lifelog: 'lifelog_episodes', wardrobe: 'wardrobe_items' }; // the others go by their domain
+function dotAt(db, screen, { rev, x, y }, now = Date.now()) {
+    const { NOUN } = require('./liveFeed');
+    const map = view(db, screen, now);
+    if (rev !== map.body.rev) return { changed: true };
+    const hit = map.at.get([Number(x), Number(y)].join());
+    if (!hit) return null;
+    const [part, domain] = [hit.rec.slice(0, hit.rec.indexOf(':')), domainOf(hit.rec)];
+    const id = hit.rec.slice(part.length + 1);
+    const kind = part === 'outfit' ? 'outfit' : NOUN[domain] || 'record';
+    if (!screen.titles) return { kind, name: null, state: null, project: null, changed_at: null };
+    let row;
+    if (part === 'outfit') row = db.prepare('SELECT name AS title, updated_at FROM wardrobe_outfits WHERE id = ?').get(id);
+    else if (domain === 'digests') row = db.prepare("SELECT kind || ' ' || period AS title, updated_at FROM digests WHERE kind || '/' || period = ? ORDER BY updated_at DESC").get(id);
+    else {
+        const key = domain === 'projects' || domain === 'papers' ? 'slug' : 'id';
+        const found = graph.LISTERS[domain](db).find((r) => String(r.id) === id);
+        row = found && { title: found.title, state: domain === 'agent_tasks' || domain === 'papers' ? found.kind : null, ...db.prepare(`SELECT updated_at FROM ${TABLES[domain] || domain} WHERE ${key} = ?`).get(id) };
+    }
+    if (!row) return null; // gone since the map was read
+    return { kind, name: String(row.title || '').replace(/\s+/g, ' ').trim().slice(0, 120) || null, state: row.state || null, project: (hit.project && stateOf(db).titles.get(hit.project)) || null, changed_at: Date.parse(row.updated_at) || null };
+}
+
 const version = (db) => stateOf(db).version;
 
-module.exports = { sees, view, placeOf, projectAt, ringPlaces, version, SEATS, GAP, RING_SLOTS, LOOK_MS };
+module.exports = { sees, view, dotAt, placeOf, projectAt, ringPlaces, version, SEATS, GAP, RING_SLOTS, LOOK_MS };
