@@ -151,8 +151,9 @@
     if (f.flash && !f.flash.until) f.flash.until = ms + FLASH_MS[want];
     return f.flash ? f.flash.until - ms : 1000;
   }
-  const wake_ = () => { clearTimeout(beat); beat = setTimeout(() => { if (!frameAsked) frameAsked = requestAnimationFrame(paint); }, Math.max(0, BEAT_MS - (performance.now() - painted))); };
+  const wake_ = () => { if (mapOn) return; clearTimeout(beat); beat = setTimeout(() => { if (!frameAsked) frameAsked = requestAnimationFrame(paint); }, Math.max(0, BEAT_MS - (performance.now() - painted))); };
   // At most about 30 times a second, and only while a face on show moves; otherwise it looks once a second whether there is another state
+  const helperFaces = (a) => helpersOf(a).map((h) => ({ state: kindOf(h.kind)[0] }));
   function paint() {
     frameAsked = 0;
     if (!data || document.hidden || mapOn) return;
@@ -164,7 +165,7 @@
       wait = Math.min(wait, settleFace(f, ms));
       const t = (ms - f.since) / 1000, next = calm.matches ? Infinity : liveFaces.next(f.state, t);
       const a = f.state === 'helpers' && data.working.find((w) => w.key === f.key);
-      const helpers = a ? helpersOf(a).map((h) => ({ state: kindOf(h.kind)[0] })) : [];
+      const helpers = a ? helperFaces(a) : [];
       const sig = [f.state, f.since, k, f.colour, f.ground, f.look, helpers.map((h) => h.state)].join();
       wait = Math.min(wait, next ? next * 1000 : BEAT_MS);
       if (next && f.sig === sig) continue;
@@ -236,7 +237,7 @@
     write(t.querySelector('.note small'), small2);
     // Tools can change several times a second: each stays long enough to be read
     const work = stepOf(t, a);
-    const tool = work && work.current ? [work.verb, work.place].filter(Boolean).join(' ') : a.tool ? (a.head && a.head.title.endsWith(` ${a.tool.name}`) ? a.tool.text : `${a.tool.name}: ${a.tool.text.charAt(0).toLowerCase()}${a.tool.text.slice(1)}`) : '';
+    const tool = usingOf(a, work);
     if (tool !== t.tool && !(Date.now() - t.toolAt < TOOL_HOLD_MS)) { t.tool = tool; t.toolAt = Date.now(); t.fresh = true; }
     if (tool !== t.tool) { clearTimeout(t.toolLater); t.toolLater = setTimeout(draw, TOOL_HOLD_MS); }
     const line = t.querySelector('.using');
@@ -264,6 +265,18 @@
     const current = w.running || now() - w.at < PAUSED_MS, words = current ? doing : done, place = w.folder ? folderName(w.folder, 26) : w.project || '';
     if (due(o, `${words} ${place}`, draw)) o.show = { verb: `${words[0].toUpperCase()}${words.slice(1)}${place ? ' in' : ''}`, place, change };
     return { ...o.show, current, running: w.running, at: w.at };
+  }
+  // What it does at this moment, or nothing
+  const usingOf = (a, work) => (work && work.current ? [work.verb, work.place].filter(Boolean).join(' ') : a.tool ? (a.head && a.head.title.endsWith(` ${a.tool.name}`) ? a.tool.text : `${a.tool.name}: ${a.tool.text.charAt(0).toLowerCase()}${a.tool.text.slice(1)}`) : '');
+  // One line for the map: what it does, or else what it did last
+  function lineOf(t, a) {
+    const work = stepOf(t, a), last = a.recent && a.recent[0];
+    let text = usingOf(a, work);
+    if (a.done) text = `Done${a.done.title ? `: ${a.done.title}` : ''}`;
+    else if (now() - lastOf(a) > QUIET_AFTER_MS) text = `quiet for ${minutes(now() - lastOf(a))}`;
+    else if (!text) text = work && (!last || work.at >= last.at) ? [work.verb, work.place].filter(Boolean).join(' ') : last ? did2(last).textContent : 'Working';
+    if (due(t, text, draw)) t.line = text;
+    return t.line;
   }
   function alive(t, a, small, work) {
     path(t); // it has its height from here on
@@ -781,15 +794,18 @@
   let newestMove = null, waiting = [], motes = [], frame = 0, frameAt = 0, arrivals = 0;
   function hear() {
     if (!data.rooms || mapOn) return;
-    // Calls and steps of the own work are counted apart: a step is not a row in the hub's database
-    const all = data.moves || [], known = newestMove, newest = (work) => all.reduce((n, m) => (Boolean(m.kind) === work ? Math.max(n, m.id) : n), (known && known[work ? 1 : 0]) || 0);
-    newestMove = [newest(false), newest(true)];
+    const known = newestMove, heard = fresh(data.moves || [], known);
+    newestMove = heard.known;
     // The first answer only says where everyone stands
-    if (known === null || document.hidden || calm.matches) { waiting = []; return; }
-    const fresh = all.filter((m) => m.id > known[m.kind ? 1 : 0] && now() - m.at < STALE_MS);
-    if (!fresh.length) return;
-    const lag = Math.max(LAG_MS, now() - fresh[0].at);
-    waiting.push(...fresh.map((m) => ({ ...m, due: m.at + lag })));
+    if (known === null || document.hidden || calm.matches) waiting = []; else waiting.push(...heard.moves);
+  }
+  // What is new in a list of moves, and when each is played; known: the newest of before, null at first. For the boxes and the map.
+  function fresh(all, known) {
+    // Calls and steps of the own work are counted apart: a step is not a row in the hub's database
+    const newest = (work) => all.reduce((n, m) => (Boolean(m.kind) === work ? Math.max(n, m.id) : n), (known && known[work ? 1 : 0]) || 0);
+    const moves = known ? all.filter((m) => m.id > known[m.kind ? 1 : 0] && now() - m.at < STALE_MS) : [];
+    const lag = moves.length ? Math.max(LAG_MS, now() - moves[0].at) : 0;
+    return { known: [newest(false), newest(true)], moves: moves.map((m) => ({ ...m, due: m.at + lag })) };
   }
   // What was there keeps its place; what is new takes the place of what left
   function keep(places, list, id) {
@@ -1048,7 +1064,17 @@
   }
   // The map view: the map is the background. Over it come only what waits for him, the sheet and what is shown. The tiles and the timeline are
   // not drawn at all, so their animations and the frames of the figures do not run.
-  let mapOn = false, mapHost = null;
+  let mapOn = false, mapHost = null, mapCover = null;
+  // What the map shares with the tiles: the states of the faces, the words, the order in which calls are played
+  const mapTools = {
+    call, now, calm, fresh, hubCall, folderName, STAY_MS, WAIT_MAX, BEAT_MS,
+    settle: settleFace, helpers: helperFaces, says: lineOf,
+    asleep: (a) => !a.done && now() - lastOf(a) > QUIET_AFTER_MS,
+    clock: () => clockText(now()), zoom: () => zoom,
+    cover: () => mapCover, // [x, y, w, h] of what lies over a part of the map
+    covered: () => covered, // all of it is hidden
+    hue(colour) { if (hues.has(colour)) return hues.get(colour); const e = el('i', `c${colour}`); mapHost.append(e); const c = hue(e, colour); e.remove(); return c; },
+  };
   function enterMap() {
     mapOn = true;
     opened = null; clearTimeout(closing);
@@ -1056,7 +1082,7 @@
     for (const [id, t] of tiles) if (id !== 'ask' && id !== 'sheet' && id !== 'show') { tiles.delete(id); t.remove(); }
     mapHost = el('div', 'map-host');
     stage.prepend(mapHost);
-    window.liveMap.show(mapHost, data);
+    window.liveMap.show(mapHost, data, mapTools);
   }
   function leaveMap() {
     mapOn = false;
@@ -1065,22 +1091,24 @@
     newestMove = null; // the next answer only says where everyone stands
   }
   function drawMap() {
-    if (!mapOn) enterMap();
-    window.liveMap.update(data);
-    for (const t of tiles.values()) t.seen = false;
     const tall = H > W, inner = W - PAD * 2;
     const may = data.screen.approve;
     const over = sheet && sheet.step !== 'done';
     const ask = sheet ? sheet.need : data.needs.find((n) => n.fresh && now() - n.at < HOUR / 2 && !later.has(mark(n)));
-    asking = new Set();
+    asking = askers(ask, data.working);
     const show = !ask && showing()[0];
-    if (show) drawShow(show, tall ? [PAD, PAD, inner, H * 0.5] : [PAD, PAD, inner * 0.645, H - PAD * 2]);
+    const box = tall ? [PAD, PAD, inner, H * 0.5] : ask ? [PAD, PAD, Math.min(inner, 600), Math.min(H - PAD * 2, 420)] : [PAD, PAD, inner * 0.645, H - PAD * 2];
+    mapCover = ask || show ? box : null;
+    covered = Boolean(over || (show && big));
+    if (mapOn) window.liveMap.update(data); else enterMap();
+    for (const t of tiles.values()) t.seen = false;
+    if (show) drawShow(show, box);
     if (ask) {
-      const box = tall ? [PAD, PAD, inner, H * 0.5] : [PAD, PAD, Math.min(inner, 600), Math.min(H - PAD * 2, 420)];
       if (sheet && !over) drawSheet(sheet, box);
       askCard(ask, box, may);
     }
     if (over) drawSheet(sheet, [PAD, PAD, inner, H - PAD * 2]);
+    if (covered !== Boolean(over || (show && big))) { covered = !covered; window.liveMap.update(data); } // a show that just became large, or small
     // What is not drawn now (a task answered, a show gone) goes; the map stays
     for (const [id, t] of tiles) if (!t.seen) { tiles.delete(id); t.remove(); }
   }
@@ -1099,6 +1127,8 @@
     fill(t, [title, from, text, more, may, minutes(now() - ask.at)].join('|'), () => [el('div', 'name', el('span', '', `Waiting for you${more > 0 ? `, and ${more} more` : ''}`), el('span', '', minutes(now() - ask.at))), el('h1', '', title), el('div', 'note', el('small', '', from), text && el('p', '', text)), may && el('div', 'hint', ask.kind === 'blocked' ? 'Tap to read it' : 'Tap to read and approve')].filter(Boolean));
     heading(t, title, 74, box[3] - 220);
   }
+  // The agents whose own task waits for him
+  const askers = (ask, work) => new Set(ask ? work.filter((a) => ask.by === a.name && (!a.task || a.task.id === ask.id)).map((a) => a.key) : []);
   function draw() {
     if (!data) return;
     if (viewNow() === 'map') return drawMap();
@@ -1109,7 +1139,7 @@
     const over = sheet && sheet.step !== 'done'; // the open task covers everything
     const ask = sheet ? sheet.need : data.needs.find((n) => n.fresh && now() - n.at < HOUR / 2 && !later.has(mark(n)));
     const work = data.working.slice(0, 6), n = work.length;
-    asking = new Set(ask ? work.filter((a) => ask.by === a.name && (!a.task || a.task.id === ask.id)).map((a) => a.key) : []);
+    asking = askers(ask, work);
     const shows = showing();
     const show = !ask && shows[0]; // a task that waits for him goes first
     const rest = !n && !ask && !show;

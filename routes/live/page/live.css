@@ -8,7 +8,7 @@ body.idle { cursor: none; }
 #stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; touch-action: pan-y; }
 /* The map view sits behind the tiles that come over it */
 .map-host { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: -1; }
-.map-canvas { position: absolute; inset: 0; display: grid; place-content: center; font-size: 48px; color: #55555c; }
+.map-canvas { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity 2s; } .map-canvas.dim { opacity: .75; }
 /* Small dots at the bottom: which view is shown; they fade after a few seconds */
 #views { position: fixed; left: 50%; bottom: 14px; translate: -50% 0; display: flex; gap: 12px; opacity: 0; transition: opacity .6s; pointer-events: none; z-index: 4; }
 #views.on { opacity: 1; }

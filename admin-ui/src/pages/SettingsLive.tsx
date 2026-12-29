@@ -59,7 +59,7 @@ function ScreenForm({ existing: s, onDone }: { existing: Screen | null; onDone: 
         <TextInput label="Name" placeholder="Desk tablet" maxLength={60} autoComplete="off" value={name} onChange={(e) => setName(e.currentTarget.value)} error={error?.field === 'name' ? error.message : undefined} />
         {!s && <Select label="The link works for" allowDeselect={false} data={LASTS} value={days} onChange={(v) => setDays(v ?? '')} />}
         <Shows value={show} onChange={setShow} />
-        <Select label="View" description="What the screen shows. Tiles: the agents, the clock and what was done. Map: the projects as areas. The map is still being built, so for now it shows only the word Map." allowDeselect={false} data={VIEW_OPTIONS} value={view} onChange={(v) => setView(v ?? 'tiles')} />
+        <Select label="View" description="What the screen shows. Tiles: the agents, the clock and what was done. Map: everything in the hub at its place, and the camera follows the agents. You can also swipe on the screen." allowDeselect={false} data={VIEW_OPTIONS} value={view} onChange={(v) => setView(v ?? 'tiles')} />
         <Checkbox label="Can approve tasks" description="The one thing a screen can change: a waiting task can be read there and approved with a tap. Needs titles. Leave it off on a screen that others can reach, or use a PIN." disabled={!show.titles} checked={approve && show.titles} onChange={(e) => setApprove(e.currentTarget.checked)} />
         {approve && show.titles && (
           <Stack gap="xs" pl="xl">
