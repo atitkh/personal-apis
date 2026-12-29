@@ -121,7 +121,7 @@ window.liveScene = (view) => {
   const light = (a, m, ms, ring) => {
     if (!S.items.has(m.item)) return;
     S.heat.set(m.item, a.colour);
-    if (!ring || m.kind || S.page.calm.matches) return; // the own work comes in many steps, and the face shows it
+    if (!ring || m.quiet || S.page.calm.matches) return;
     S.rings.push({ item: m.item, colour: a.colour, change: m.change, from: ms + (ms - a.came < S.page.STAY_MS ? 160 : 0) });
     if (S.rings.length > RINGS_MAX) S.rings.shift();
   };

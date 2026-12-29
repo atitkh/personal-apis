@@ -117,7 +117,7 @@
   }
   // A station where somebody already stands; on arrival it lights up by itself
   function light(a, m, ms, ring) {
-    if (!ring || m.kind || a.item !== m.item || a.came >= ms || S.page.calm.matches) return;
+    if (!ring || m.quiet || a.item !== m.item || a.came >= ms || S.page.calm.matches) return;
     S.rings.push({ item: m.item, colour: a.colour, change: m.change, from: ms });
   }
   function still() { lit = []; for (const a of S.actors) if (a.ride) { a.ride = null; a.came = Math.min(a.came, performance.now()); } }
