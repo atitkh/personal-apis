@@ -189,3 +189,44 @@ test('the admin makes, pauses and revokes a token; it is shown once and never lo
     expect((await post({ points: [point('11:00:00')] }, '/hub/locations', made.token)).status).toBe(401);
     expect(JSON.stringify(conn().prepare('SELECT * FROM audit_log').all())).not.toContain(made.token);
 });
+
+describe('the personal data settings', () => {
+    const signedIn = async () => {
+        const login = await request(app).post('/admin/api/login').set('X-Requested-With', 'hub-admin').send({ key: process.env.ADMIN_KEY });
+        const cookie = login.headers['set-cookie'];
+        return (method, url) => request(app)[method](`/admin/api${url}`).set('Cookie', cookie).set('X-Requested-With', 'hub-admin');
+    };
+    afterEach(() => { delete process.env.HUB_PUBLIC_URL; });
+
+    test('needs a sign-in', async () => {
+        const get = await request(app).get('/admin/api/locations/sources');
+        const run = await request(app).post('/admin/api/locations/work-out').set('X-Requested-With', 'hub-admin').send({ date: DAY });
+        expect([get.status, run.status]).toEqual([401, 401]);
+    });
+
+    test('says what each source sent, without positions or Wi-Fi', async () => {
+        await post({ points: [point('10:00:00', { wifi: 'Invented Net', bssid: '02:00:00:00:00:01' }), point('10:30:00')] }).expect(200);
+        const admin = await signedIn();
+        const res = await admin('get', '/locations/sources').expect(200);
+        const [over, ha] = res.body.sources;
+        expect(over).toMatchObject({ source: 'overland', key: { id: key.id, paused: false }, last_point_at: `${DAY}T10:30:00.000Z`, total: 2 });
+        expect(ha).toMatchObject({ source: 'home-assistant', key: null, last_point_at: null, today: 0, total: 0 });
+        expect(res.body).toMatchObject({ points: 2, first_date: DAY, overland_url: null });
+        expect(res.text).not.toMatch(/12\.34|45\.67|Invented Net|02:00:00|key_hash|loc_/);
+        process.env.HUB_PUBLIC_URL = 'https://hub.example.test/';
+        expect((await admin('get', '/locations/sources')).body.overland_url).toBe('https://hub.example.test/hub/locations/overland');
+        process.env.HUB_PUBLIC_URL = 'http://hub.example.test';
+        expect((await admin('get', '/locations/sources')).body.overland_url).toBeNull();
+    });
+
+    test('works a day out again and notes only the date', async () => {
+        await post({ points: [point('10:00:00', { wifi: 'Invented Net' }), point('10:30:00', { wifi: 'Invented Net' })] }).expect(200);
+        const admin = await signedIn();
+        const res = await admin('post', '/locations/work-out').send({ date: DAY }).expect(200);
+        expect(Object.keys(res.body).sort()).toEqual(['date', 'removed', 'trips', 'visits']);
+        expect(res.text).not.toMatch(/12\.34|45\.67|Invented Net/);
+        const row = conn().prepare("SELECT detail FROM audit_log WHERE action = 'location_day_worked_out'").get();
+        expect(JSON.parse(row.detail)).toEqual({ date: DAY });
+        for (const date of [undefined, 'today', '2026-02-31', '2999-01-01']) expect((await admin('post', '/locations/work-out').send({ date })).status).toBe(400);
+    });
+});

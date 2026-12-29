@@ -1,6 +1,37 @@
-// Location sources (services/locationKeys.js): the write-only token of each. The points, visits and trips get their own routes with the pages.
+// Location sources (services/locationKeys.js): the write-only token of each, what each has sent, and working a day out again.
+// No position and no Wi-Fi name leaves these routes.
 const locationKeys = require('../../../services/locationKeys');
+const locationDays = require('../../../services/locationDays');
+const { publicUrl } = require('../../../services/oauth');
+const tz = require('../../../services/lib/tz');
 const { HubError } = require('../../../services/errors');
+
+const KNOWN = ['overland', 'home-assistant']; // always listed, set up or not
+const iso = (ms) => (ms === null || ms === undefined ? null : new Date(ms).toISOString());
+
+function overview(conn, now = new Date()) {
+    const zone = tz.hubTz(conn, now);
+    const today = tz.startOfDay(tz.todayIn(zone, now), zone);
+    const sent = new Map(conn.prepare('SELECT source, MAX(at) AS last, COUNT(*) AS total, SUM(at >= ?) AS today FROM location_points GROUP BY source').all(today).map((r) => [r.source, r]));
+    const keys = new Map(locationKeys.list(conn).filter((k) => !k.revoked_at).map((k) => [k.source, k]));
+    const sources = [...new Set([...KNOWN, ...keys.keys(), ...sent.keys()])].map((source) => {
+        const k = keys.get(source);
+        const p = sent.get(source);
+        return {
+            source, key: k ? { id: k.id, paused: k.paused, last_used_at: k.last_used_at } : null,
+            last_point_at: iso(p?.last), today: p?.today ?? 0, total: p?.total ?? 0,
+        };
+    });
+    const count = (table) => conn.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
+    const first = conn.prepare('SELECT MIN(at) AS at FROM location_points').get().at;
+    const base = publicUrl();
+    return {
+        timezone: zone, sources, points: count('location_points'), visits: count('location_visits'), trips: count('location_trips'),
+        first_date: first === null ? null : tz.todayIn(zone, new Date(first)),
+        // The token travels with every request to it, so only https
+        overland_url: base?.startsWith('https:') ? `${base}/hub/locations/overland` : null,
+    };
+}
 
 module.exports = (api, ctx) => {
     const { db, audit } = ctx;
@@ -10,6 +41,18 @@ module.exports = (api, ctx) => {
             next(err);
         }
     };
+    api.get('/locations/sources', handle((req, res, conn) => res.json(overview(conn))));
+    api.post('/locations/work-out', handle((req, res, conn) => {
+        const date = req.body?.date;
+        const at = typeof date === 'string' && /^\d{4}-\d\d-\d\d$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : NaN;
+        if (Number.isNaN(at) || iso(at).slice(0, 10) !== date) throw Object.assign(new HubError(400, 'bad_request', 'Send { date } as YYYY-MM-DD.'), { field: 'date' });
+        const now = Date.now();
+        const { lo, hi } = locationDays.dayBounds(conn, date, now);
+        if (lo > now) throw Object.assign(new HubError(400, 'bad_request', 'That day has not started yet.'), { field: 'date' });
+        const counts = locationDays.workOut(conn, lo, Math.min(hi, now), now);
+        audit.record(conn, 'admin', 'location_day_worked_out', { date }, req.ip);
+        res.json({ date, ...counts });
+    }));
     api.get('/location-keys', handle((req, res, conn) => res.json({ keys: locationKeys.list(conn) })));
     // The token is in this answer and never again. The actions start with key_ like those of API keys: the live screens leave these out.
     api.post('/location-keys', handle((req, res, conn) => {

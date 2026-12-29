@@ -390,6 +390,8 @@
     "GET /admin/api/signal-keys",
     "POST /admin/api/signal-keys",
     "DELETE /admin/api/signal-keys/:id",
+    "GET /admin/api/locations/sources",
+    "POST /admin/api/locations/work-out",
     "GET /admin/api/location-keys",
     "POST /admin/api/location-keys",
     "PATCH /admin/api/location-keys/:id",

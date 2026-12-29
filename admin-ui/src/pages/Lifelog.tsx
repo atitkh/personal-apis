@@ -9,6 +9,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Linked } from '../components/notes';
 import { api } from '../api';
 import { Field, RecordForm, Values } from '../components/fields';
+import { Counts, Forget, ForgetModal, forgetDoomed, fromLocal, toLocal } from '../components/forgetRange';
 import { Ask, ConfirmModal, DeleteModal, Doomed,  Revision, toast, useAct, when, HistoryCompare } from '../components/records';
 import { guard } from '../components/dirty';
 import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui';
@@ -20,12 +21,6 @@ interface Page { observations: Line[]; total: number }
 interface Stats { observations: number; episodes: number; links: number; sources: number; approx_bytes: number; oldest: string | null; newest: string | null }
 interface Source { label: string; count: number; first_seen: string; last_seen: string }
 
-// Times are shown and typed in the hub's time zone, not the browser's.
-const toLocal = (iso: string, tz: string) => new Date(iso).toLocaleString('sv-SE', { timeZone: tz }).slice(0, 16).replace(' ', 'T');
-const fromLocal = (v: string, tz: string) => {
-  const guess = Date.parse(`${v}Z`);
-  return new Date(guess - (Date.parse(`${toLocal(new Date(guess).toISOString(), tz)}Z`) - guess)).toISOString();
-};
 const shift = (date: string, days: number) => new Date(Date.parse(`${date}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 
 const DayStrip = lazy(() => import('./LifelogCharts').then((m) => ({ default: m.DayStrip })));
@@ -74,48 +69,6 @@ function LinkLines({ episode, tz, onLink }: { episode: Episode; tz: string; onLi
         <Button size="compact-sm" variant="subtle" onClick={close}>Cancel</Button>
       </Group>
     </Stack>
-  );
-}
-
-interface Forget { from: string; to: string; source?: string }
-interface Counts { observations: number; episodes: number; links: number; location_points: number; location_visits: number; location_trips: number }
-const whereabouts = (c: Counts) => c.location_points + c.location_visits + c.location_trips;
-const whereaboutsText = (c: Counts) => `${plural(c.location_points, 'location point')}, ${plural(c.location_visits, 'visit')} and ${plural(c.location_trips, 'trip')}`;
-
-// Pick a range, see what it holds, then confirm in the delete dialog. Nothing is deleted here.
-function ForgetModal({ date, tz, sources, onClose, onPick }: { date: string; tz: string; sources: Source[]; onClose: () => void; onPick: (range: Forget, counts: Counts) => void }) {
-  const [from, setFrom] = useState(`${date}T00:00`);
-  const [to, setTo] = useState(`${date}T23:59`);
-  const [source, setSource] = useState('');
-  let range: Forget | null = null;
-  let problem = '';
-  if (!from || !to) problem = 'Pick both a start and an end.';
-  else {
-    const lo = fromLocal(from, tz);
-    const hi = new Date(Date.parse(fromLocal(to, tz)) + 59999).toISOString(); // the end minute counts in full
-    if (hi < lo) problem = 'The end is before the start.';
-    else range = { from: lo, to: hi, ...(source ? { source } : {}) };
-  }
-  const pre = useQuery({ queryKey: ['lifelog', 'forget-preview', range], enabled: !!range, gcTime: 0, queryFn: () => api<{ counts: Counts }>(`/lifelog/forget-preview?${new URLSearchParams({ ...range! })}`) });
-  const c = range ? pre.data?.counts : undefined;
-  const empty = !!c && !c.observations && !c.episodes && !whereabouts(c);
-  return (
-    <Modal opened onClose={onClose} title="Forget a time range">
-      <Stack gap="sm">
-        <Text size="sm">Pick the range to remove. Nothing is deleted yet: the next step shows what goes and asks you to confirm.</Text>
-        <TextInput type="datetime-local" label="From" description={`Time in ${tz}.`} value={from} onChange={(e) => setFrom(e.currentTarget.value)} />
-        <TextInput type="datetime-local" label="To" description="This minute is included." value={to} onChange={(e) => setTo(e.currentTarget.value)} />
-        <NativeSelect label="Only this source (optional)" value={source} onChange={(e) => setSource(e.currentTarget.value)}
-          data={[{ value: '', label: 'All sources' }, ...sources.filter((x) => x.label).map((x) => ({ value: x.label, label: x.label }))]} />
-        <Text size="sm" role="status" c={problem || pre.error ? 'red' : 'dimmed'}>{problem || (pre.error ? (pre.error as Error).message
-          : !c ? 'Checking what it would remove.' : empty ? 'There is nothing in that range.'
-          : `This range holds ${plural(c.observations, 'raw line')}, ${plural(c.episodes, 'episode')} lying fully inside it and ${plural(c.links, 'link')}.${whereabouts(c) ? ` Also ${whereaboutsText(c)}.` : ''}`)}</Text>
-        <Group justify="flex-end">
-          <Button variant="default" onClick={onClose}>Cancel</Button>
-          <Button color="red" disabled={!c || empty} onClick={() => onPick(range!, c!)}>Continue</Button>
-        </Group>
-      </Stack>
-    </Modal>
   );
 }
 
@@ -195,14 +148,7 @@ export function Lifelog() {
   };
   const forget = (range: Forget, c: Counts) => {
     setForgetting(false);
-    setDoomed({
-      path: '/lifelog/observations', extra: range, title: 'Forget this time range?', backup: true,
-      goes: [plural(c.observations, 'raw line'), `${plural(c.episodes, 'episode')} lying fully inside the range`, `${plural(c.links, 'link')} between lines and episodes`, 'Their entries in search',
-        ...(whereabouts(c) ? [`${whereaboutsText(c)} (visits and trips that only touch the range go too)`] : [])],
-      stays: ['Episodes that only overlap the range (they stay, without the links to lines that go)', 'Anything outside the range or, when a source is chosen, from other sources'],
-      warn: `Range: ${when(range.from)} to ${when(range.to)}${range.source ? `, only lines from ${range.source}` : ''}.`,
-      done: (out) => `Forgot ${plural(out.counts.observations, 'raw line')}, ${plural(out.counts.episodes, 'episode')} and ${plural(out.counts.links, 'link')}${whereabouts(out.counts) ? `, and ${whereaboutsText(out.counts)}` : ''}`, after: () => set({ id: '' }),
-    });
+    setDoomed(forgetDoomed(range, c, () => set({ id: '' })));
   };
   const row = (e: Episode, showDate = false) => (
     <Group key={e.id} justify="space-between" wrap="nowrap" align="flex-start">
