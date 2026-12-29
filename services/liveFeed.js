@@ -725,8 +725,11 @@ function build(db, screen, now = Date.now(), memo = {}) {
         if (!bands.work.length) continue;
         let lane = lanes.find((l) => l.key === key);
         if (!lane) {
-            const w = working.find((x) => x.key === key), end = bands.work[bands.work.length - 1][1];
-            lane = { key, ...who(key), last: end, bars: [{ from: bands.work[0][0], to: end, on: Boolean(w), title: w && w.task ? w.task.title : null }], dots: [] };
+            const w = working.find((x) => x.key === key), bars = []; // a long pause ends a bar, as it does for calls
+            for (const [from, to] of bands.work) { const bar = bars[bars.length - 1]; if (bar && from - bar.to <= WORKING_MS) bar.to = to; else bars.push({ from, to, on: false, title: null }); }
+            const bar = bars[bars.length - 1];
+            Object.assign(bar, { on: Boolean(w), title: w && w.task ? w.task.title : null });
+            lane = { key, ...who(key), last: bar.to, bars, dots: [] };
             lanes.push(lane);
         }
         Object.assign(lane, bands);

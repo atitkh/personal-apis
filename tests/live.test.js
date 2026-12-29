@@ -932,6 +932,8 @@ describe('own work', () => {
         expect(steps()).toEqual({ done: 0, total: 4 });
         card(7, 4, 4, 'bb22');
         expect(steps()).toEqual({ done: 2, total: 6 });
+        card(7.5, 3, 4, 'bb22'); // late: it was finished since
+        expect(steps()).toEqual({ done: 2, total: 6 });
         card(6, 7, 6); card(5, 'x', 6); card(4, 1, 6, 'No mark!'); card(10, 1, 6);
         expect(steps()).toEqual({ done: 2, total: 6 });
         expect(signals.progress('fern-bot', NOW + 52 * 60000)).toBeNull();
@@ -946,7 +948,7 @@ describe('own work', () => {
         const lane = see({ ...all, titles: false }).lanes.find((l) => l.key === 'fern-bot');
         expect(ago(lane.work)).toEqual([[40, 35, false], [20, 19, false], [4, 0, true]]);
         expect(ago(lane.long)).toEqual([[37, 35, false], [4, 0, true]]);
-        expect(lane.bars.length).toBeGreaterThan(0);
+        expect(lane.bars.map((b) => [(NOW - b.from) / 60000, (NOW - b.to) / 60000, b.on])).toEqual([[40, 35, false], [20, 19, false], [4, 0, true]]);
         conn().prepare("INSERT INTO live_agents (key_name, shown, colour) VALUES ('fern-bot', 0, 0) ON CONFLICT (key_name) DO UPDATE SET shown = 0").run();
         expect(JSON.stringify(see())).not.toMatch(/fern-bot/);
         conn().prepare("UPDATE live_agents SET shown = 1 WHERE key_name = 'fern-bot'").run();

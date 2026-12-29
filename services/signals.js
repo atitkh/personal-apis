@@ -46,7 +46,8 @@ function remember(agent, e) {
 const trail = () => [...folders.values()];
 
 // How far an agent is with a list of steps it keeps for itself (OpenClaw's progress card): two numbers, never the words. It has a list for each
-// of its chats, told apart by a mark like the helpers'. A finished or cleared list is dropped, one that does not change for CARD_MS as well.
+// of its chats, told apart by a mark like the helpers'. A finished or cleared list is kept but not given, so
+// that an older signal that comes late does not bring it back; neither is one that did not change for CARD_MS.
 const CARD_MS = 60 * 60 * 1000;
 const CARDS_MAX = 20;
 const STEPS_MAX = 50;
@@ -57,14 +58,15 @@ function recordCard(agent, ev, at) {
     const own = cards.get(agent) || new Map();
     if ((own.get(ev.by) || { at: 0 }).at > at) return; // an older one that came late
     own.delete(ev.by);
-    if (ev.done < ev.total) own.set(ev.by, { done: ev.done, total: ev.total, at });
+    own.set(ev.by, { done: ev.done, total: ev.total, at });
     if (own.size > CARDS_MAX) own.delete(own.keys().next().value);
-    if (own.size) cards.set(agent, own); else cards.delete(agent);
+    cards.delete(agent); // the one heard of last is at the end
+    cards.set(agent, own);
     if (cards.size > AGENTS_MAX) cards.delete(cards.keys().next().value);
 }
 // The list that changed last, or null
 function progress(agent, at = Date.now()) {
-    const last = [...(cards.get(agent) || new Map()).values()].filter((c) => at - c.at <= CARD_MS).sort((a, b) => b.at - a.at)[0];
+    const last = [...(cards.get(agent) || new Map()).values()].filter((c) => c.done < c.total && at - c.at <= CARD_MS).sort((a, b) => b.at - a.at)[0];
     return last ? { done: last.done, total: last.total } : null;
 }
 let changes = 0; // counts what was recorded, so that a live screen knows when to look again
