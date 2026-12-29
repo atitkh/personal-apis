@@ -1092,8 +1092,9 @@
     }
     return out;
   }
-  // The map view: the map is the background. Over it come only what waits for him, the sheet and what is shown. The tiles and the timeline are
+  // The map and the transit view: the map or the lines are the background. mapOn: the one that is shown, or false. Over it come only what waits for him, the sheet and what is shown. The tiles and the timeline are
   // not drawn at all, so their animations and the frames of the figures do not run.
+  const MAPS = { map: 'liveMap', transit: 'liveTransit' };
   let mapOn = false, mapHost = null, mapCover = null;
   // What the map shares with the tiles: the states of the faces, the words, the order in which calls are played
   const mapTools = {
@@ -1106,17 +1107,17 @@
     hue(colour) { if (hues.has(colour)) return hues.get(colour); const e = el('i', `c${colour}`); mapHost.append(e); const c = hue(e, colour); e.remove(); return c; },
   };
   function enterMap() {
-    mapOn = true;
+    mapOn = window[MAPS[viewNow()]];
     opened = null; clearTimeout(closing);
     cancelAnimationFrame(frame); frame = 0; motes = []; waiting = [];
     for (const [id, t] of tiles) if (id !== 'ask' && id !== 'sheet' && id !== 'show') { tiles.delete(id); t.remove(); }
     mapHost = el('div', 'map-host');
     stage.prepend(mapHost);
-    window.liveMap.show(mapHost, data, mapTools);
+    mapOn.show(mapHost, data, mapTools);
   }
   function leaveMap() {
+    mapOn.hide();
     mapOn = false;
-    window.liveMap.hide();
     mapHost.remove(); mapHost = null;
     newestMove = null; // the next answer only says where everyone stands
   }
@@ -1130,7 +1131,8 @@
     const box = tall ? [PAD, PAD, inner, H * 0.5] : ask ? [PAD, PAD, Math.min(inner, 600), Math.min(H - PAD * 2, 420)] : [PAD, PAD, inner * 0.645, H - PAD * 2];
     mapCover = ask || show ? box : null;
     covered = Boolean(over || (show && big));
-    if (mapOn) window.liveMap.update(data); else enterMap();
+    if (mapOn && mapOn !== window[MAPS[viewNow()]]) leaveMap();
+    if (mapOn) mapOn.update(data); else enterMap();
     for (const t of tiles.values()) t.seen = false;
     if (show) drawShow(show, box);
     if (ask) {
@@ -1138,7 +1140,7 @@
       askCard(ask, box, may);
     }
     if (over) drawSheet(sheet, [PAD, PAD, inner, H - PAD * 2]);
-    if (covered !== Boolean(over || (show && big))) { covered = !covered; window.liveMap.update(data); } // a show that just became large, or small
+    if (covered !== Boolean(over || (show && big))) { covered = !covered; mapOn.update(data); } // a show that just became large, or small
     // What is not drawn now (a task answered, a show gone) goes; the map stays
     for (const [id, t] of tiles) if (!t.seen) { tiles.delete(id); t.remove(); }
   }
@@ -1161,7 +1163,7 @@
   const askers = (ask, work) => new Set(ask ? work.filter((a) => ask.by === a.name && (!a.task || a.task.id === ask.id)).map((a) => a.key) : []);
   function draw() {
     if (!data) return;
-    if (viewNow() === 'map') return drawMap();
+    if (MAPS[viewNow()]) return drawMap();
     if (mapOn) leaveMap();
     for (const t of tiles.values()) t.seen = false;
     const tall = H > W, inner = W - PAD * 2;

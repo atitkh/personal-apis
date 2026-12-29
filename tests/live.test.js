@@ -683,7 +683,7 @@ describe('route', () => {
         await request(app).get(`/live/data?token=${s.token}`).expect(401);
         const r = await request(app).get('/live/data').set('X-Live-Token', s.token).expect(200);
         expect(r.headers['cache-control']).toBe('no-store');
-        expect(r.body.screen).toEqual({ name: 'Desk', sees: '110', approve: false, pin: false, locked: false, view: 'tiles', views: ['tiles', 'map'] });
+        expect(r.body.screen).toEqual({ name: 'Desk', sees: '110', approve: false, pin: false, locked: false, view: 'tiles', views: ['tiles', 'map', 'transit'] });
         screens.remove(conn(), s.id);
         await request(app).get('/live/data').set('X-Live-Token', s.token).expect(401);
         // The page that stays open, and the screen it holds in a frame
@@ -697,7 +697,7 @@ describe('route', () => {
         expect(page.headers['x-frame-options']).toBe('SAMEORIGIN');
         expect(page.headers['content-security-policy']).toContain("frame-ancestors 'self'");
         expect(page.headers['content-security-policy']).toContain("default-src 'none'");
-        expect(page.text).not.toMatch(/<script(?! src="(?:faces|map|live)\.js\?v=)/);
+        expect(page.text).not.toMatch(/<script(?! src="(?:faces|scene|map|layout|transit|live)\.js\?v=)/);
         expect(page.text).toContain(`map.js?v=${page.text.match(/live\.js\?v=([0-9a-f]{12})"/)[1]}`);
         const v = page.text.match(/live\.js\?v=([0-9a-f]{12})"/)[1];
         expect(page.text).toContain(`live.css?v=${v}`);
@@ -729,7 +729,7 @@ describe('route', () => {
             const screen = screens.create(conn(), { name: 'Hall' });
             const s = listen(screen.token);
             await until(() => s.lines.length === 1);
-            expect(s.lines[0].screen).toMatchObject({ view: 'tiles', views: ['tiles', 'map'] });
+            expect(s.lines[0].screen).toMatchObject({ view: 'tiles', views: ['tiles', 'map', 'transit'] });
             screens.update(conn(), screen.id, { view: 'map' });
             await until(() => s.lines.length === 2);
             expect(s.lines[1].screen.view).toBe('map');
@@ -772,7 +772,7 @@ describe('route', () => {
         });
     });
     test('the page script parses (it is served as it is, without a build)', () => {
-        for (const name of ['faces.js', 'map.js', 'live.js', 'shell.js']) {
+        for (const name of ['faces.js', 'scene.js', 'map.js', 'layout.js', 'transit.js', 'live.js', 'shell.js']) {
             const file = require('path').join(__dirname, '../routes/live/page', name);
             expect(() => new (require('vm').Script)(require('fs').readFileSync(file, 'utf8'))).not.toThrow();
         }
@@ -797,26 +797,33 @@ describe('route', () => {
 describe('views', () => {
     const app = express().use('/live', require('../routes/live'));
     const keep = (r) => { const { view, last_seen_at, ...rest } = r; return rest; };
-    test('a screen shows tiles at first; only tiles and map can be chosen', () => {
+    test('a screen shows tiles at first; only a view that exists can be chosen', () => {
         const s = screens.create(conn(), { name: 'Desk' });
-        expect(s).toMatchObject({ view: 'tiles', views: ['tiles', 'map'] });
+        expect(s).toMatchObject({ view: 'tiles', views: ['tiles', 'map', 'transit'] });
         expect(screens.update(conn(), s.id, { view: 'map' }).view).toBe('map');
         expect(screens.update(conn(), s.id, { name: 'Desk 2' }).view).toBe('map');
-        for (const v of ['transit', 'junk', '', 3, null]) {
-            expect(() => screens.update(conn(), s.id, { view: v })).toThrow(/tiles or map/);
-            expect(() => screens.create(conn(), { name: 'Bad', view: v })).toThrow(/tiles or map/);
+        for (const v of ['junk', '', 3, null]) {
+            expect(() => screens.update(conn(), s.id, { view: v })).toThrow(/tiles, map or transit/);
+            expect(() => screens.create(conn(), { name: 'Bad', view: v })).toThrow(/tiles, map or transit/);
         }
         expect(conn().prepare('SELECT view FROM live_screens WHERE id = ?').get(s.id).view).toBe('map');
         // Tiles and map are both fine without titles
         expect(screens.create(conn(), { name: 'Quiet', titles: false, view: 'map' }).view).toBe('map');
         expect(screens.update(conn(), s.id, { titles: false, view: 'tiles' })).toMatchObject({ view: 'tiles', titles: false });
     });
+    test('transit needs titles: without them it is refused, not offered, and falls back to tiles', () => {
+        const s = screens.create(conn(), { name: 'Desk', view: 'transit' });
+        expect(s.view).toBe('transit');
+        expect(screens.update(conn(), s.id, { titles: false })).toMatchObject({ view: 'tiles', views: ['tiles', 'map'] });
+        expect(() => screens.update(conn(), s.id, { view: 'transit' })).toThrow(/needs titles/);
+        expect(() => screens.create(conn(), { name: 'Quiet', titles: false, view: 'transit' })).toThrow(/needs titles/);
+    });
     test('the POST saves the view with the screen’s token and changes nothing else', async () => {
         const s = screens.create(conn(), { name: 'Desk', pin: '0427' });
         const before = conn().prepare('SELECT * FROM live_screens WHERE id = ?').get(s.id);
         await request(app).post('/live/view').send({ view: 'map' }).expect(401);
         await request(app).post('/live/view').set('X-Live-Token', 'live_nope').send({ view: 'map' }).expect(401);
-        await request(app).post('/live/view').set('X-Live-Token', s.token).send({ view: 'transit' }).expect(400);
+        await request(app).post('/live/view').set('X-Live-Token', s.token).send({ view: 'junk' }).expect(400);
         await request(app).post('/live/view').set('X-Live-Token', s.token).type('json').send('{').expect(400);
         expect(conn().prepare('SELECT view FROM live_screens WHERE id = ?').get(s.id).view).toBe('tiles');
         const r = await request(app).post('/live/view').set('X-Live-Token', s.token).send({ view: 'map', name: 'Other', show_titles: 0, can_approve: 1 }).expect(200);
@@ -834,6 +841,67 @@ describe('views', () => {
         expect(feed.peek(conn(), sa).data).not.toHaveProperty('map');
         expect(feed.peek(conn(), sb).data).toHaveProperty('map.rev');
         expect(feed.peek(conn(), sb)).toBe(feed.peek(conn(), sb));
+    });
+});
+
+describe('transit', () => {
+    const T = { ...all, view: 'transit' };
+    const lines = (screen = T, now = NOW) => feed.build(conn(), screen, now).transit;
+    const names = (t) => t.lines.flatMap((l) => l.stations.map((s) => s.name));
+    const touch = (min, id, actor = 'fern-bot') => call(min, actor, 'agent_tasks', 'get', { ref: { id } });
+    const own = (title, project_id = project.id) => { const id = task(title, 'open', 'seed', 5000); conn().prepare('UPDATE agent_tasks SET project_id = ? WHERE id = ?').run(project_id, id); return id; };
+    const HALF = 30;
+
+    test('a line for each project, first touched first, with who stands there; only for this view', () => {
+        touch(9, own('Mossy gate')); touch(5, own('Loose plank', null)); touch(2, own('Reed roof'));
+        const t = lines();
+        expect(t.lines.map((l) => [l.name, l.stations.map((s) => s.name)])).toEqual([['Quillfern Tools', ['Mossy gate', 'Reed roof']], ['Papers and notes', ['Loose plank']]]);
+        expect(t.lines[0].stations[1]).toMatchObject({ kind: 'task', agents: ['fern-bot'], helpers: [], change: false });
+        expect(JSON.stringify(t)).not.toMatch(/agent_tasks|"rec"|"key"/);
+        expect(see()).not.toHaveProperty('transit');
+        expect(see({ ...all, view: 'map' })).not.toHaveProperty('transit');
+        expect(see(T)).not.toHaveProperty('map');
+        // Touched again it keeps its place
+        touch(1, Number(conn().prepare("SELECT id FROM agent_tasks WHERE title = 'Mossy gate'").get().id));
+        expect(names(lines())).toEqual(['Mossy gate', 'Reed roof', 'Loose plank']);
+    });
+    test('twelve half hours with work count, a night does not', () => {
+        const night = 20 * HALF;
+        for (let i = 0; i < 14; i += 1) touch(i * HALF + (i > 3 ? night : 0), own(`Stone ${i}`));
+        expect(names(lines()).sort()).toEqual(Array.from({ length: 12 }, (_, i) => `Stone ${i}`).sort());
+    });
+    test('at most 35 stations and 5 lines, the oldest leave, never one somebody stands on', () => {
+        touch(50, own('Old bench'), 'reed-bot');
+        signals.record(conn(), { id: 1, agent: 'reed-bot' }, { machine: 'Nowhere', events: [{ id: 'a', state: 'start', ago: 1000, kind: 'testing' }] }, NOW);
+        for (let i = 0; i < 40; i += 1) touch(45 - i, own(`Pebble ${i}`));
+        const t = names(lines());
+        expect(t).toHaveLength(35);
+        expect(t).toEqual(expect.arrayContaining(['Old bench', 'Pebble 39']));
+        expect(t).not.toContain('Pebble 3');
+        for (let i = 0; i < 6; i += 1) touch(0.5, own(`Leaf ${i}`, projects.create(conn(), { title: `Grove ${i}`, status: 'active' }, 'seed').id));
+        expect(lines().lines).toHaveLength(5);
+        expect(names(lines())).toContain('Old bench');
+    });
+    test('folders stay after their steps are forgotten', () => {
+        machines.create(conn(), { name: 'Transitbox', kind: 'device' }, 'seed');
+        projects.create(conn(), { title: 'Fernway', status: 'active', locations: [{ host: 'Transitbox', path: '/srv/fernway' }] }, 'seed');
+        signals.record(conn(), { id: 1, agent: 'fern-bot' }, { machine: 'Transitbox', events: [{ id: 'a', state: 'start', ago: 0, kind: 'editing', folder: '/srv/fernway/bridge' }] }, NOW);
+        expect(lines().lines[0]).toMatchObject({ name: 'Fernway', stations: [{ name: 'bridge', kind: 'folder', agents: ['fern-bot'] }] });
+        expect(names(lines(T, NOW + 3 * 3600000))).toEqual(['bridge']);
+        conn().prepare("INSERT INTO live_agents (key_name, shown, colour) VALUES ('fern-bot', 0, 0) ON CONFLICT (key_name) DO UPDATE SET shown = 0").run();
+        expect(lines().lines).toEqual([]);
+    });
+    test('privacy: nothing without titles, nothing personal, nothing of a hidden agent', () => {
+        touch(5, own('Mossy gate')); touch(4, own('Hidden hatch'), 'reed-bot');
+        call(3, 'fern-bot', 'trips', 'get', { ref: { id: trip } });
+        expect(JSON.stringify(lines())).toMatch(/Fern valley/);
+        const t = JSON.stringify(lines({ ...T, personal: false }));
+        expect(t).toMatch(/Mossy gate/);
+        expect(t).not.toMatch(/Fern valley|trip|personal/i);
+        expect(see({ ...T, titles: false })).not.toHaveProperty('transit');
+        screens.agentsFor(conn(), ['reed-bot']);
+        conn().prepare("UPDATE live_agents SET shown = 0 WHERE key_name = 'reed-bot'").run();
+        expect(JSON.stringify(lines())).not.toMatch(/Hidden hatch|reed-bot/);
     });
 });
 

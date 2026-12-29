@@ -19,9 +19,9 @@ const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src '
 // The script and styles are asked for with their version: a proxy may tell browsers to keep them for hours. The data carries the version too,
 // so a screen that has been open for weeks loads the new page by itself.
 const PAGE = path.join(__dirname, 'page');
-const [html, ...files] = ['screen.html', 'faces.js', 'map.js', 'live.js', 'live.css'].map((f) => fs.readFileSync(path.join(PAGE, f), 'utf8'));
+const [html, ...files] = ['screen.html', 'faces.js', 'scene.js', 'map.js', 'layout.js', 'transit.js', 'live.js', 'live.css'].map((f) => fs.readFileSync(path.join(PAGE, f), 'utf8'));
 const VERSION = crypto.createHash('sha256').update([html, ...files].join('\0')).digest('hex').slice(0, 12);
-const SCREEN = html.replace(/(src|href)="((?:faces|live|map)\.(?:js|css))"/g, `$1="$2?v=${VERSION}"`);
+const SCREEN = html.replace(/(src|href)="((?:faces|scene|map|layout|transit|live)\.(?:js|css))"/g, `$1="$2?v=${VERSION}"`);
 // The page around it, which stays open and is not part of the version: reloading it would let the display sleep (page/shell.js).
 const SHELL = fs.readFileSync(path.join(PAGE, 'index.html'), 'utf8')
     .replace(/(src|href)="(shell\.(?:js|css))"/g, (m, attr, f) => `${attr}="${f}?v=${crypto.createHash('sha256').update(fs.readFileSync(path.join(PAGE, f))).digest('hex').slice(0, 12)}"`);

@@ -10,12 +10,12 @@ const SEEN_EVERY_MS = 60 * 1000;
 const COLOURS = 6;
 const PIN_TRIES = 5;
 const FLAGS = { titles: 'show_titles', notes: 'show_notes', personal: 'show_personal', approve: 'can_approve' };
-// The views a screen may show now. transit is not one yet: its task adds it. A view listed in VIEW_TITLES needs titles on the screen.
-const VIEWS = ['tiles', 'map'];
-const VIEW_TITLES = new Set();
+// The views a screen may show now. A view listed in VIEW_TITLES needs titles on the screen.
+const VIEWS = ['tiles', 'map', 'transit'];
+const VIEW_TITLES = new Set(['transit']);
 const viewsOf = (r) => VIEWS.filter((v) => r.show_titles === 1 || !VIEW_TITLES.has(v));
 function viewOf(v, titles) {
-    if (!VIEWS.includes(v)) throw bad('view', 'The view is tiles or map.');
+    if (!VIEWS.includes(v)) throw bad('view', 'The view is tiles, map or transit.');
     if (VIEW_TITLES.has(v) && !titles) throw bad('view', `The ${v} view needs titles on this screen.`);
     return v;
 }
