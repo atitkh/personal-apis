@@ -72,12 +72,13 @@ function newSpots(db, now = new Date()) {
         else { g.stays.push(s); g.centre = centreOf(g.stays); }
     }
     const rules = radiusRules(db);
+    const asked = placesWithoutSpot(db, now); // the same spot is not asked about twice
     const dismissed = db.prepare('SELECT lat, lon, radius_m FROM location_spots_dismissed').all();
     const during = db.prepare('SELECT lat, lon FROM location_points WHERE at >= ? AND at <= ? AND (accuracy IS NULL OR accuracy <= ?) LIMIT ?');
     return groups
         .filter((g) => g.stays.length >= 2 || g.stays.some((s) => s.end_at - s.start_at > LONG_STAY_MS))
         // A stay is worked out again a little after it got a name: its spot is gone at once
-        .filter((g) => !dismissed.some((d) => dist(g.centre, d) <= d.radius_m) && !rules.some((r) => dist(g.centre, r) <= r.radius_m))
+        .filter((g) => !dismissed.some((d) => dist(g.centre, d) <= d.radius_m) && ![...rules, ...asked].some((r) => dist(g.centre, r) <= r.radius_m))
         .map((g) => {
             const lengths = g.stays.map((s) => s.end_at - s.start_at);
             const points = g.stays.flatMap((s) => during.all(s.start_at, s.end_at, BAD_ACCURACY_M, MAX_DOTS)).filter((p) => dist(g.centre, p) <= MAX_RADIUS_M);
