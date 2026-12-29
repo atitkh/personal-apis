@@ -88,7 +88,7 @@
     editing: ['typing', 'editing', 'edited', true], scripting: ['typing', 'writing a script', 'wrote a script', true], reading: ['reading', 'reading', 'read'],
     searching: ['searching', 'searching', 'searched'], browsing: ['searching', 'browsing', 'browsed'], testing: ['testing', 'testing', 'tested'],
     building: ['building', 'building', 'built'], running: ['running', 'running', 'ran'], looking: ['looking', 'looking at pictures', 'looked at pictures'],
-    drawing: ['looking', 'drawing', 'drew', true], saving: ['shipping', 'saving', 'saved', true], deploying: ['shipping', 'deploying', 'deployed', true],
+    drawing: ['looking', 'drawing', 'drew', true], saving: ['saving', 'saving', 'saved', true], deploying: ['deploying', 'deploying', 'deployed', true],
   };
   const kindOf = (kind) => KINDS[kind] || ['running', 'working', 'worked'];
   const helpersOf = (a) => (a.work && a.work.helpers) || [];
@@ -148,7 +148,7 @@
   }
   // Takes the next state when the last one has had its time; gives the milliseconds until it has to look again
   // What goes round goes on where it was when it comes back, so that short steps in between do not show its first second again and again
-  const LOOPS = new Set(['reading', 'searching', 'typing', 'testing', 'building', 'running', 'looking', 'thinking', 'shipping', 'helpers']);
+  const LOOPS = new Set(['reading', 'searching', 'typing', 'testing', 'building', 'running', 'looking', 'thinking', 'saving', 'deploying', 'helpers']);
   // t: how long the state has run in all; age: since it came this time. In seconds
   function faceTime(f, ms) { const age = (ms - f.since) / 1000; return { t: age + ((f.ran && f.ran[f.state]) || 0), age }; }
   function settleFace(f, ms) {

@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Live screen: saving has a face at a conveyor belt that stamps parcels, deploying one on a small ship; before, both had a paper plane.
 - Live screen: a face goes on with its animation where it was when a short step in between is over.
 - Live screen, transit: a note or paper that is linked to exactly one project is a station on that project's line.
 - Live screen: three faces loop without a visible end: the paper plane (saving, deploying) circles the face, the bricks (building) are a tower that sinks as it grows, and the terminal (running) scrolls.
