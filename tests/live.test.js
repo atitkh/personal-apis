@@ -391,6 +391,144 @@ describe('headline of an agent without a task', () => {
         expect(see().lanes[0].home).toBeUndefined();
         expect(marks(see()).some(Boolean)).toBe(false);
     });
+    describe('project boxes', () => {
+        const names = (r) => r.rooms.map((b) => [b.name, b.items.map((x) => x.name)]);
+        const items = (r) => r.rooms.flatMap((b) => b.items);
+        const on = (r) => Object.fromEntries(items(r).flatMap((x) => x.agents.map((a) => [a.key, x.name])));
+        const noted = (min, by, p = project) => log(min, by, 'project_logged', { id: p.id, slug: p.slug, key_id: 1, via: 'mcp' });
+        const touch = (min, by, id) => call(min, by, 'agent_tasks', 'get', { ref: { id } });
+        const note = (title) => Number(conn().prepare("INSERT INTO notes (title, body, created_at, created_by, updated_at, updated_by) VALUES (?, '', ?, 'seed', ?, 'seed')").run(title, iso(1), iso(1)).lastInsertRowid);
+        const partOf = (domain, id, p = project) => conn().prepare("INSERT INTO links (from_domain, from_id, to_domain, to_id, rel, created_at, actor) VALUES (?, ?, 'projects', ?, 'part-of', ?, 'seed')").run(domain, String(id), p.slug, iso(1));
+        const paper = (slug, title, ...ps) => {
+            const id = Number(conn().prepare("INSERT INTO papers (slug, title, status, created_at, updated_at, updated_by) VALUES (?, ?, 'drafting', ?, ?, 'seed')").run(slug, title, iso(1), iso(1)).lastInsertRowid);
+            for (const p of ps) conn().prepare('INSERT INTO paper_projects (paper_id, project_id) VALUES (?, ?)').run(id, p.id);
+        };
+        const forge = (min, by, ref) => call(min, by, 'fernforge_read', 'call', { connector: 'fernforge', ref });
+        const pr = (n) => ({ place: 'sam/ferns', number: n, input: 'pull_number' });
+        beforeEach(() => {
+            conn().exec('DELETE FROM links; DELETE FROM notes; DELETE FROM paper_projects; DELETE FROM papers; DELETE FROM task_prs;');
+            connector('fernforge', 'Fern Forge', 0);
+            conn().prepare("UPDATE connectors SET item_inputs = ? WHERE name = 'fernforge'").run(JSON.stringify({ place: ['owner', 'repo'], numbers: [{ input: 'pull_number', label: 'PR' }] }));
+            conn().prepare('UPDATE projects SET repos = ? WHERE id = ?').run(JSON.stringify([{ url: 'https://x.invalid/sam/ferns', host: 'gitea', owner: 'sam', name: 'ferns' }]), project.id);
+        });
+        afterAll(() => { conn().exec("DELETE FROM links; DELETE FROM notes; DELETE FROM paper_projects; DELETE FROM papers; DELETE FROM task_prs; UPDATE projects SET repos = '[]'; UPDATE connectors SET personal = 1"); });
+
+        test('what belongs to a project stands in its box: by a field and by a saved link; the rest is a box without a name', () => {
+            const id = task('Sort the ferns', 'open', 'moss-bot', 60);
+            const n = note('Fern soil'); partOf('notes', n);
+            paper('spores', 'On spores', other(), project);
+            touch(5, 'fern-bot', id); call(4, 'fern-bot', 'notes', 'get', { ref: { id: n } }); call(3, 'fern-bot', 'papers', 'get', { ref: { slug: 'spores' } }); call(2, 'fern-bot', 'trips', 'get', { ref: { id: trip } });
+            // The paper is in two projects: always in the first one
+            expect(names(see())).toEqual([[null, ['Fern valley']], ['Quillfern Tools', ['On spores', 'Fern soil', 'Sort the ferns']]]);
+        });
+        test('a pull request goes with its task, else with its repo, and says its project only where the box does not', () => {
+            const id = task('Sort the ferns', 'open', 'moss-bot', 60);
+            conn().prepare('UPDATE agent_tasks SET project_id = ? WHERE id = ?').run(other().id, id);
+            conn().prepare("INSERT INTO task_prs (task_id, repo, number, head, state, checked_at) VALUES (?, 'sam/ferns', 8, 'fern-branch', 'open', ?)").run(id, iso(1));
+            forge(5, 'fern-bot', pr(7)); forge(4, 'fern-bot', pr(8)); forge(3, 'fern-bot', { place: 'sam/unknown' }); forge(2, 'fern-bot', { place: 'sam/ferns' });
+            expect(names(see())).toEqual([['Quillfern Tools', ['Details', 'PR #7']], [null, ['sam/unknown']], ['Mosswick', ['PR #8, Quillfern Tools']]]);
+        });
+        test("the project's own record is two rows, its log and the rest, for reads and changes", () => {
+            reads(project.slug, 6); call(5, 'fern-bot', 'projects', 'log', { ref: { slug: project.slug } });
+            expect(names(see())).toEqual([['Quillfern Tools', ['Log', 'Details']]]);
+            noted(4, 'fern-bot'); log(3, 'fern-bot', 'project_updated', { id: project.id, slug: project.slug, key_id: 1, via: 'mcp' });
+            expect(items(see()).map((x) => [x.name, x.change])).toEqual([['Details', true], ['Log', true]]);
+            call(1, 'fern-bot', 'projects', 'activity', { ref: { slug: project.slug } });
+            expect(items(see()).map((x) => [x.name, x.change])).toEqual([['Log', false], ['Details', true]]);
+        });
+        test('an agent stands on what it touched last, as long as it has a tile', () => {
+            const a = task('Sort the ferns', 'open', 'x', 60); const b = task('Water the ferns', 'open', 'x', 60);
+            touch(5, 'fern-bot', a); touch(4, 'moss-bot', a); touch(3, 'fern-bot', b); call(1, 'fern-bot', 'projects', 'list'); // a tool does not move it
+            expect(on(see())).toEqual({ 'fern-bot': 'Water the ferns', 'moss-bot': 'Sort the ferns' });
+            expect(items(see()).map((x) => [x.name, x.together])).toEqual([['Water the ferns', false], ['Sort the ferns', false]]);
+            touch(2, 'moss-bot', b);
+            expect(items(see())[0]).toMatchObject({ name: 'Water the ferns', together: true, agents: [{ key: 'fern-bot', name: 'Fern bot', colour: 0 }, { key: 'moss-bot' }] });
+            touch(20, 'reed-bot', a); // rests: no tile, no face
+            expect(on(see())['reed-bot']).toBeUndefined();
+        });
+        test('picked up from another: said on the row, not of an agent that went on', () => {
+            const a = task('Sort the ferns', 'open', 'x', 60);
+            log(4, 'fern-bot', 'agent_task_noted', { id: a, key_id: 1, via: 'mcp' }); touch(2, 'moss-bot', a);
+            expect(items(see())[0].pass).toMatchObject({ certain: false, from: { key: 'fern-bot' }, to: { key: 'moss-bot' } });
+            reads(project.slug, 1); call(1, 'moss-bot', 'projects', 'get', { ref: { slug: project.slug } });
+            expect(items(see()).every((x) => !x.pass)).toBe(true);
+        });
+        test("an agent's row is always sent and comes first; the others are counted", () => {
+            const old = task('The old fern', 'open', 'x', 60); touch(9, 'moss-bot', old);
+            for (let i = 0; i < 9; i += 1) touch(8 - i / 2, 'fern-bot', task(`Fern ${i}`, 'open', 'x', 60));
+            const [box] = see().rooms;
+            expect(box.items.map((x) => x.name)).toEqual(['Fern 8', 'The old fern', 'Fern 7', 'Fern 6', 'Fern 5', 'Fern 4']);
+            expect(box.more).toBe(4);
+            // More agents than rows, and more boxes than there are places
+            conn().exec('DELETE FROM audit_log');
+            for (let i = 0; i < 8; i += 1) { touch(5, `bot-${i}`, task(`Own ${i}`, 'open', 'x', 60)); call(5, `far-${i}`, 'notes', 'get', { ref: { id: note(`Loose ${i}`) } }); }
+            const r = see();
+            expect(Object.keys(on(r))).toHaveLength(16);
+            expect(r.rooms).toHaveLength(9);
+        });
+        test('the order stays while nothing happens, also for calls of the same moment', () => {
+            for (let i = 0; i < 5; i += 1) { touch(5, 'fern-bot', task(`Same ${i}`, 'open', 'x', 60)); call(5, 'fern-bot', 'notes', 'get', { ref: { id: note(`Loose ${i}`) } }); }
+            const shape = (r) => JSON.stringify(r.rooms.map((b) => [b.id, b.more, b.items.map((x) => x.id)]));
+            const first = shape(see());
+            for (const s of [1, 20, 60]) expect(shape(feed.build(conn(), all, NOW + s * 1000))).toBe(first);
+        });
+        test('moves: the calls of the last seconds, oldest first; a tool has no item, and who is hidden or the admin has none', () => {
+            const a = task('Sort the ferns', 'open', 'x', 60);
+            const s = (sec) => sec / 60;
+            touch(s(9), 'fern-bot', a); touch(s(4), 'fern-bot', a); noted(s(3), 'moss-bot'); call(s(2), 'fern-bot', 'hub_search', 'search'); touch(s(1), 'reed-bot', a);
+            log(s(1), 'admin', 'project_updated', { id: project.id, slug: project.slug });
+            see(); screens.setAgent(conn(), 'reed-bot', { shown: false });
+            const r = see(); const id = (n) => items(r).find((x) => x.name === n).id;
+            expect(r.moves.map((m) => [m.key, m.item, m.change])).toEqual([['fern-bot', id('Sort the ferns'), false], ['moss-bot', id('Log'), true], ['fern-bot', null, false]]);
+            expect(r.moves.map((m) => m.id)).toEqual([...r.moves.map((m) => m.id)].sort((x, y) => x - y));
+            expect(conn().prepare('SELECT actor FROM audit_log WHERE id = ?').get(r.moves[0].id).actor).toBe('fern-bot');
+            expect(JSON.stringify([r.rooms, r.moves])).not.toMatch(/reed|admin/i);
+        });
+        test('an answer that is kept is a new one as soon as a call arrives', () => {
+            const now = Date.now(); // peek goes by what is recorded, not by NOW
+            touch(1, 'fern-bot', task('Sort the ferns', 'open', 'x', 60));
+            feed.peek(conn(), all, now); // the first look files the agent
+            const kept = feed.peek(conn(), all, now);
+            expect(feed.peek(conn(), all, now + 700)).toBe(kept);
+            audit.record(conn(), 'fern-bot', 'mcp_call', { tool: 'projects', action: 'get', ok: true, ref: { slug: project.slug } });
+            const next = feed.peek(conn(), all, now + 1400);
+            expect(next).not.toBe(kept);
+            expect(next.data.moves).toHaveLength(1);
+        });
+        test('nothing leaks, whatever the screen may show', () => {
+            const a = task('Zebrafern task', 'open', 'x', 60);
+            const n = note('Zebrafern note'); partOf('notes', n, other());
+            const m = note('Zebrafern bridge'); partOf('notes', m, other());
+            paper('zebrafern-paper', 'Zebrafern paper');
+            conn().prepare("INSERT INTO links (from_domain, from_id, to_domain, to_id, rel, created_at, actor) VALUES ('papers', 'zebrafern-paper', 'notes', ?, 'part-of', ?, 'seed')").run(String(m), iso(1));
+            const s = (sec) => sec / 60;
+            touch(s(4.5), 'fern-bot', a); call(s(4), 'fern-bot', 'papers', 'get', { ref: { slug: 'zebrafern-paper' } }); forge(s(3), 'fern-bot', pr(7)); noted(s(2), 'moss-bot');
+            call(s(1), 'fern-bot', 'trips', 'get', { ref: { id: trip } }); call(s(0.5), 'fern-bot', 'notes', 'get', { ref: { id: n } });
+            for (const titles of [true, false]) for (const personal of [true, false]) for (const notes of [true, false]) {
+                const r = see({ name: 's', titles, personal, notes });
+                const text = JSON.stringify(r);
+                const ids = [...r.rooms.map((b) => b.id), ...items(r).map((x) => x.id)];
+                expect(new Set(ids).size).toBe(ids.length);
+                expect(ids.every((x) => /^[0-9a-f]{10}$/.test(x))).toBe(true);
+                expect(r.moves).toHaveLength(6);
+                expect(r.moves.every((x) => x.item === null || ids.includes(x.item))).toBe(true);
+                expect(JSON.stringify([r.rooms, r.moves])).not.toMatch(/"(slug|domain|rec|project)"|notes:|trips:|projects:/);
+                if (!titles) {
+                    expect(text).not.toMatch(/zebrafern|quillfern|mosswick|fern valley|fern forge|sam\/|PR #/i);
+                    expect(r.rooms.every((b) => b.name === null && b.items.length === 1 && b.more === 0)).toBe(true); // nor what belongs together
+                }
+                if (!personal) {
+                    expect(text).not.toMatch(/zebrafern (note|bridge)|fern valley|mosswick/i); // the project of the notes, and of the paper only through one
+                    expect(r.rooms.filter((b) => b.items.some((x) => x.name === 'Something personal'))).toMatchObject([{ name: null, more: 0, items: [{ agents: [{ key: 'fern-bot' }], together: false, pass: null }] }]);
+                    expect(new Set(r.moves.slice(-2).map((x) => x.item)).size).toBe(1);
+                }
+                if (titles) expect(r.rooms.find((b) => b.name === 'Quillfern Tools').items.map((x) => x.name).sort()).toEqual(['Log', 'PR #7', 'Zebrafern task']);
+                if (titles && personal) expect(r.rooms.find((b) => b.name === 'Mosswick').items.map((x) => x.name)).toEqual(['Zebrafern note', 'Zebrafern paper']);
+            }
+            conn().prepare("UPDATE connectors SET personal = 1 WHERE name = 'fernforge'").run();
+            expect(JSON.stringify(see({ ...all, personal: false }))).not.toMatch(/PR #|fern forge/i);
+        });
+    });
     test('an agent that is switched off is nowhere, except for a task that waits', () => {
         task('Which fern', 'proposed', 'fern-bot', 5);
         task('Old work', 'done', 'fern-bot', 4);
