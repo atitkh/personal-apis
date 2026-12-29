@@ -1,0 +1,630 @@
+// Visits and trips (migration 073), worked out from the location points by fixed rules, no model. fromPoints() is the whole of it and knows no
+// database; workOut() reads what it needs and stores the difference; later() is called when points came in; dayOf() reads one local date.
+//
+// A STAY is, best first (`how`): "reported" arrival and leaving from Overland; "reports" close together over 20 minutes; "silence" of Overland,
+//   which only sends a point an hour while he is still; "wifi", one position and the same access point for 20 minutes; "flight", at the airport
+//   until it left or since it landed. A single other report is passing through and leaves no row. "wifi-name": named by its access point.
+// A NAME is a radius rule of a place, else a place whose access point it is, else an airport, else none.
+// A TRIP is only what the points show. Two reports with a long time between them say nothing about the way: no row, dayOf() calls it unknown.
+// Rows with edited = 1 stay as they are and the others make room. A mode Atit answered (mode_by "atit") stays with its trip.
+//
+// PRIVACY: positions and Wi-Fi are for the admin pages only; dayOf() returns neither and nothing here logs them. All times are UTC milliseconds.
+const places = require('./places');
+const tz = require('./lib/tz');
+
+const MIN = 60 * 1000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+const MAIN = 'overland';               // comes first; any other source fills its gaps
+const BAD_ACCURACY_M = 200;            // a cell tower or a guess: would move him streets away
+const STAY_RADIUS_M = 200;             // a building and its car park, plus what GPS is off indoors
+const STAY_MS = 20 * MIN;              // rule 1: longer than fuel or a long red light
+const REPORTED_MS = 5 * MIN;           // the phone itself said arrived and left, so shorter counts too
+const MAIN_GAP_MS = 135 * MIN;         // Overland sends one point an hour while still: one lost is fine, two are missing data
+const OTHER_GAP_MS = 3 * HOUR;         // half the reports of Home Assistant are more than 75 minutes apart
+const COVERED_MS = 75 * MIN;           // Overland points this close leave no gap for another source to fill
+const SAME_TIME_MS = 5 * MIN;          // another source this near to an Overland point tells the same, a little late
+const EXCURSION_MS = 5 * MIN;          // away and back within this is GPS, not a trip
+const DENSE_MS = 2 * MIN;              // points this close follow a movement
+const SILENCE_M = 2000;                // Overland wakes up within this distance of where he was still
+const LEG_MS = 10 * MIN;               // points this close together show a way
+const LONG_LEG_MS = 60 * MIN;          // further apart they do only when he had to keep moving to get there:
+const LONG_LEG_SPEED = 5;              // m/s in a straight line
+const TRIP_M = 250;                    // less is moving about the same spot
+const FLICKER_MS = 2 * MIN;            // the phone's guess changes for a moment at a light or a turn
+const STEP_M = 20;                     // shorter steps are GPS noise and would add up to a longer way
+const DRIVE_SPEED = 3;                 // m/s: faster than walking, so not a part of a stay
+const MAX_SPEED = { walk: 3.5, run: 7, bike: 15 }; // m/s: faster, and the phone's word is wrong (walking in a train)
+const AIRPORT_M = 2000;                // without a flight: small, or everything near an airport is one
+const AIRPORT_FLIGHT_M = 6000;         // with a flight: the coordinates are the middle of the field, terminals are far from it
+const AIRPORT_TIME_MS = 6 * HOUR;      // how long before leaving or after landing a flight speaks for its airport
+const FLIGHT_SPEED = 80;               // m/s: in the air
+const WIFI_VISITS = 2;                 // visits of one place that must have seen an access point
+const WIFI_DAYS = 180;                 // access points get replaced, and older visits make the search slow
+// A drive that may be a train. A steady motorway drive looks the same, so ask only when it is far too fast for a car, or when it is steady and
+// fast, he walked to it and away from it, and neither end is a saved place, where a car would be. Slow and short trains are missed.
+const ASK = { tooFast: 50, tooFastPoints: 3, distance: 15000, ms: 20 * MIN, speed: 20, points: 10, steady: 0.75, walk: 4 * MIN };
+
+const MARGIN_MS = 12 * HOUR;           // looked at on both sides of the window, doubled while something reaches the edge
+const MAX_MARGIN_MS = 512 * DAY;
+const DELAY_MS = 60 * 1000;            // a phone that empties its queue sends many batches in a row
+const SHOWN_GAP_MS = 5 * MIN;          // a shorter hole in a day is not worth a line
+
+const MOTIONS = [[/driving|automotive/, 'drive'], [/cycling/, 'bike'], [/running/, 'run'], [/walking/, 'walk']]; // the first that fits: "driving,stationary" is a red light
+const TRIP_MODES = {
+    walk: 'walk', walking: 'walk', run: 'run', running: 'run', bicycle: 'bike', bike: 'bike', cycling: 'bike', car: 'drive', drive: 'drive', driving: 'drive', taxi: 'drive',
+    train: 'train', tram: 'train', metro: 'train', subway: 'train', monorail: 'train', bus: 'bus', plane: 'flight', flight: 'flight',
+};
+const CONFIDENCE = { reported: 0.95, flight: 0.9, reports: 0.8, silence: 0.7, wifi: 0.7, 'wifi-name': 0.6 };
+
+/* ---------- small helpers ---------- */
+
+const dist = (a, b) => places.haversine(a.lat, a.lon, b.lat, b.lon);
+const motionOf = (p) => (MOTIONS.find(([re]) => re.test(p.motion || '')) || [])[1] || null; // stationary and unknown say nothing about the way
+const handMode = (p) => (p.trip_mode ? TRIP_MODES[p.trip_mode] || 'unknown' : null);
+const fits = (mode, speed) => !(speed > (MAX_SPEED[mode] || Infinity));
+const moving = (p) => p.speed > DRIVE_SPEED || (motionOf(p) === 'drive' && !/stationary/.test(p.motion) && p.speed !== 0);
+const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
+const overlap = (a, b) => Math.min(a.end, b.end) - Math.max(a.start, b.start);
+const byStart = (a, b) => a.start - b.start || a.end - b.end;
+
+/* ---------- which points count ---------- */
+
+// Good positions in time order: Overland's, the others' in its gaps, and bad ones that share the access point of a good one near in time.
+function usable(points) {
+    const sorted = [...points].sort((a, b) => a.at - b.at || (a.source === MAIN ? -1 : 1));
+    const good = sorted.filter((p) => !(p.accuracy > BAD_ACCURACY_M));
+    const main = good.filter((p) => p.source === MAIN && !p.visit);
+    let i = 0;
+    const kept = good.filter((p) => {
+        if (p.source === MAIN) return true;
+        while (i < main.length && main[i].at <= p.at) i += 1;
+        const [before, after] = [i ? main[i - 1].at : -Infinity, i < main.length ? main[i].at : Infinity];
+        return after - before > COVERED_MS && p.at - before > SAME_TIME_MS && after - p.at > SAME_TIME_MS;
+    });
+    const plain = kept.filter((p) => !p.visit);
+    const byWifi = [];
+    let j = 0;
+    for (const p of sorted) {
+        while (j < plain.length && plain[j].at <= p.at) j += 1;
+        if (!(p.accuracy > BAD_ACCURACY_M) || p.visit || !(p.bssid || p.wifi)) continue;
+        const same = (g) => g && Math.abs(g.at - p.at) <= OTHER_GAP_MS && (p.bssid && g.bssid ? p.bssid === g.bssid : p.wifi && p.wifi === g.wifi) && dist(g, p) <= p.accuracy + STAY_RADIUS_M;
+        const anchor = [plain[j - 1], plain[j]].find(same);
+        if (anchor) byWifi.push({ ...p, lat: anchor.lat, lon: anchor.lon, speed: null, motion: null, byWifi: true });
+    }
+    const reports = kept.filter((p) => p.visit).map((p) => report(p, plain)).filter(Boolean);
+    const ends = reports.flatMap((r) => [...new Set([r.start, r.end])].map((at) => ({ source: MAIN, at, lat: r.lat, lon: r.lon, speed: 0, reported: true })));
+    return { points: [...plain, ...byWifi, ...ends].sort((a, b) => a.at - b.at), reports };
+}
+
+// A visit report comes late, so its own time says nothing once he has left. The phone rounds both times: where points show him elsewhere at
+// an end, the end moves to the first or last point that is there.
+function report(p, plain) {
+    const sane = (t) => (t != null && t <= p.at + LEG_MS && t > p.at - 60 * DAY ? t : null);
+    const [arrived, left] = [sane(p.arrived_at), sane(p.left_at)];
+    let end = left ?? p.at;
+    let start = Math.min(arrived ?? end, end);
+    const inside = plain.filter((q) => q.at >= start && q.at <= end);
+    const there = inside.filter((q) => dist(p, q) <= STAY_RADIUS_M);
+    if (inside.length && !there.length) return null;
+    if (inside.length && inside[0] !== there[0]) start = there[0].at;
+    if (inside.length && inside[inside.length - 1] !== there[there.length - 1]) end = there[there.length - 1].at;
+    return { start, end, lat: p.lat, lon: p.lon, full: arrived !== null && left !== null };
+}
+
+/* ---------- names ---------- */
+
+// The place whose radius rule fits best, in the order of services/places.js: priority, the smaller circle, the older one.
+function placeAt(p, rules) {
+    const hits = rules.filter((r) => dist(p, r) <= r.radius_m);
+    const out = new Set(hits.filter((r) => r.exclude).map((r) => r.place_id));
+    const best = hits.filter((r) => !out.has(r.place_id)).sort((a, b) => b.priority - a.priority || a.radius_m - b.radius_m || a.place_id - b.place_id || a.id - b.id)[0];
+    return best ? best.place_id : null;
+}
+
+// The airport of a flight that left or landed around that time.
+function flightAirport(p, start, end, flights) {
+    for (const f of flights) {
+        if (dist(p, f.from) <= AIRPORT_FLIGHT_M && start <= f.end && end >= f.start - AIRPORT_TIME_MS) return f.from.iata;
+        if (dist(p, f.to) <= AIRPORT_FLIGHT_M && start <= f.end + AIRPORT_TIME_MS && end >= f.start) return f.to.iata;
+    }
+    return null;
+}
+
+function nearestAirport(p, airports) {
+    let best = null;
+    for (const a of airports) {
+        if (Math.abs(a.lat - p.lat) > 0.05) continue; // cheap: there are thousands
+        const d = dist(p, a);
+        if (d <= AIRPORT_M && (!best || d < best.d)) best = { d, iata: a.iata };
+    }
+    return best && best.iata;
+}
+
+// The one place that earlier visits know an access point from.
+function placeOfWifi(bssids, seen) {
+    const found = new Set();
+    for (const b of bssids) for (const [place, visits] of seen.get(b) || []) if (visits.size >= WIFI_VISITS) found.add(place);
+    return found.size === 1 ? [...found][0] : null;
+}
+
+/* ---------- flights ---------- */
+
+// Flights that took place, with their times. A point on the ground at either airport knows better than a timetable. Left out when he was still
+// around the origin after it landed: a flight in the hub counts as flown by its times alone.
+function flown(flights, airports, points) {
+    const at = new Map(airports.map((a) => [a.iata, a]));
+    const out = [];
+    for (const f of flights) {
+        const [from, to] = [at.get(f.origin_iata), at.get(f.dest_iata)];
+        let { start, end } = f;
+        if (!from || !to || !(end > start)) continue;
+        const near = (p, a) => dist(p, a) <= AIRPORT_FLIGHT_M && !(p.speed > 20);
+        const inside = points.filter((p) => p.at > start && p.at < end);
+        const last = inside.filter((p) => near(p, from)).pop();
+        if (last) start = last.at;
+        const first = inside.find((p) => p.at > start && near(p, to));
+        if (first) end = first.at;
+        const next = points.find((p) => p.at >= end);
+        if (next && next.at - end <= OTHER_GAP_MS && dist(next, from) < dist(next, to)) continue;
+        if (out.length && start < out[out.length - 1].end) continue;
+        const air = points.filter((p) => p.at > start && p.at < end && p.speed != null).map((p) => p.speed);
+        out.push({ id: f.id, start, end, from, to, distance: Math.round(f.distance_km ? f.distance_km * 1000 : dist(from, to)), top_speed: air.length ? Math.max(...air) : null });
+    }
+    return out;
+}
+
+/* ---------- stays ---------- */
+
+// Stays among points without a flight between them; `before` and `after` are the flights around them.
+function staysOf(pts, ctx, before, after) {
+    const { rules, reports, flights } = ctx;
+    const gapFine = (a, b) => b.at - a.at <= (a.source === MAIN && b.source === MAIN ? MAIN_GAP_MS : OTHER_GAP_MS) || reports.some((r) => r.start <= a.at && r.end >= b.at);
+    const siteOf = (p) => placeAt(p, rules) ?? flightAirport(p, p.at, p.at, flights);
+    const near = (a, b) => dist(a, b) <= STAY_RADIUS_M || (a.site !== null && a.site === b.site); // walking about a campus or a terminal is one stay
+
+    // Groups of points around one spot. i0 and i1 are its first and last point
+    const groups = [];
+    pts.forEach((p, i) => {
+        const q = { lat: p.lat, lon: p.lon, site: siteOf(p) };
+        const g = groups[groups.length - 1];
+        if (g && near(g, q) && gapFine(pts[i - 1], p)) {
+            const n = g.members.push(p);
+            g.lat += (p.lat - g.lat) / n;
+            g.lon += (p.lon - g.lon) / n;
+            g.i1 = i;
+        } else groups.push({ ...q, members: [p], i0: i, i1: i });
+    });
+
+    // Away for a moment and back is one stay. So is a lone Overland point elsewhere between two at the spot: a real way has many
+    const merged = [];
+    for (const g of groups) {
+        for (let k = merged.length - 1; k >= 0; k -= 1) {
+            const [last, first] = [pts[merged[k].i1], pts[g.i0]];
+            const lone = g.i0 - merged[k].i1 === 2 && [last, pts[g.i0 - 1], first].every((p) => p.source === MAIN) && gapFine(last, first);
+            if (first.at - last.at > EXCURSION_MS && !lone) {
+                if (k === merged.length - 1) continue; // it may be the lone one
+                break;
+            }
+            if (!near(merged[k], g)) continue;
+            merged[k].members.push(...g.members);
+            merged[k].i1 = g.i1;
+            merged.length = k + 1;
+            g.done = true;
+            break;
+        }
+        if (!g.done) merged.push(g);
+    }
+
+    const out = [];
+    merged.forEach((g, k) => {
+        // Driving in and out belongs to the way
+        while (g.i0 < g.i1 && moving(pts[g.i0]) && pts[g.i0 + 1].at - pts[g.i0].at <= DENSE_MS) g.i0 += 1;
+        while (g.i1 > g.i0 && moving(pts[g.i1]) && pts[g.i1].at - pts[g.i1 - 1].at <= DENSE_MS) g.i1 -= 1;
+        const [first, last, prev, next] = [pts[g.i0], pts[g.i1], pts[g.i0 - 1], pts[g.i1 + 1]];
+        const members = g.members.filter((p) => p.at >= first.at && p.at <= last.at);
+        const centre = { lat: median(members.map((p) => p.lat)), lon: median(members.map((p) => p.lon)) };
+        const s = { start: first.at, end: last.at, ...centre, first, last };
+        const positions = members.filter((p) => !p.byWifi);
+        s.how = reports.some((r) => r.full && r.end - r.start >= REPORTED_MS && r.start >= s.start && r.end <= s.end && dist(r, centre) <= STAY_RADIUS_M) ? 'reported' : 'reports';
+        if (s.how === 'reports' && (!positions.length || positions[positions.length - 1].at - positions[0].at < STAY_MS)) s.how = 'wifi';
+
+        // Overland is silent while he is still, so the time to the point where it woke up is the stay's, but for the way there
+        const quiet = (a, b) => a && b && a.source === MAIN && b.source === MAIN && b.at - a.at > LEG_MS && b.at - a.at <= MAIN_GAP_MS && dist(a, b) <= SILENCE_M;
+        const way = (a, b, p) => (dist(a, b) / Math.max(p.speed || 0, motionOf(p) === 'drive' ? 8 : 1.4)) * 1000;
+        const short = s.end - s.start < STAY_MS;
+        if (!moving(last) && quiet(last, next)) s.end = Math.round(Math.max(s.end, next.at - way(last, next, next)));
+        if (!moving(first) && prev && moving(prev) && quiet(prev, first)) s.start = Math.round(Math.min(s.start, prev.at + way(prev, first, prev)));
+        if (short && s.how !== 'reported' && s.end - s.start >= STAY_MS) s.how = 'silence';
+
+        // At the airport until the flight left, and from its landing on
+        const reaches = (ms) => s.end - s.start < STAY_MS && ms > 0;
+        if (after && k === merged.length - 1 && dist(centre, after.from) <= AIRPORT_FLIGHT_M && after.start - s.end <= OTHER_GAP_MS) {
+            if (reaches(after.start - s.end)) s.how = 'flight';
+            s.end = after.start;
+        }
+        if (before && k === 0 && dist(centre, before.to) <= AIRPORT_FLIGHT_M && s.start - before.end <= OTHER_GAP_MS) {
+            if (reaches(s.start - before.end)) s.how = 'flight';
+            s.start = before.end;
+        }
+        if (s.end - s.start < (s.how === 'reported' ? REPORTED_MS : STAY_MS)) return;
+        if (members.every((p) => p.speed > FLIGHT_SPEED)) return;
+        s.points = members.filter((p) => !p.reported).length;
+        s.spread = Math.round(Math.max(...members.map((p) => dist(p, centre))));
+        s.bssids = [...new Set(members.map((p) => p.bssid).filter(Boolean))];
+        s.index = [g.i0, g.i1];
+        out.push(s);
+    });
+    return out;
+}
+
+/* ---------- trips ---------- */
+
+function pathLength(path) {
+    let [from, sum] = [path[0], 0];
+    path.forEach((p, i) => {
+        const d = dist(from, p);
+        if (d >= STEP_M || i === path.length - 1) { sum += d; from = p; }
+    });
+    return Math.round(sum);
+}
+
+// Legs in a row that went the same way: [{ mode, hand, legs }]. `hand` = the mode was set on the phone.
+function runsOf(legs) {
+    let runs = [];
+    const join = () => {
+        runs = runs.reduce((out, r) => {
+            const last = out[out.length - 1];
+            if (last && last.mode === r.mode && last.hand === r.hand) last.legs.push(...r.legs);
+            else out.push({ ...r, legs: [...r.legs] });
+            return out;
+        }, []);
+    };
+    const took = (r) => r.legs[r.legs.length - 1].b.at - r.legs[0].a.at;
+    const speed = (r) => (r.legs.reduce((n, l) => n + l.d, 0) / Math.max(took(r), 1)) * 1000;
+    for (const l of legs) {
+        const hand = handMode(l.b);
+        const mode = hand || [motionOf(l.b), motionOf(l.a)].find((m) => m && fits(m, l.speed)) || null;
+        runs.push({ mode, hand: Boolean(hand), legs: [l] });
+    }
+    join();
+    runs.forEach((r, i) => { // no information: as before, or as after, when the speed allows it
+        if (r.mode) return;
+        const from = [runs[i - 1], runs[i + 1]].find((n) => n && n.mode && !n.hand && fits(n.mode, speed(r)));
+        if (from) r.mode = from.mode;
+    });
+    join();
+    for (;;) {
+        const brief = runs.filter((r) => !r.hand && took(r) < FLICKER_MS).sort((a, b) => took(a) - took(b))[0];
+        if (!brief || runs.length < 2) return runs;
+        const i = runs.indexOf(brief);
+        const into = [runs[i - 1], runs[i + 1]].filter(Boolean).sort((a, b) => a.hand - b.hand || took(b) - took(a))[0];
+        Object.assign(brief, { mode: into.mode, hand: into.hand });
+        join();
+    }
+}
+
+function maybeTrain(t, run, runs, i, rules) {
+    const speeds = run.legs.map((l) => l.b.speed).filter((s) => s != null);
+    if (speeds.filter((s) => s > ASK.tooFast).length >= ASK.tooFastPoints) return true;
+    const walked = (r) => r && r.mode === 'walk' && r.legs[r.legs.length - 1].b.at - r.legs[0].a.at >= ASK.walk;
+    return t.distance >= ASK.distance && t.end - t.start >= ASK.ms && speeds.length >= ASK.points
+        && speeds.filter((s) => s >= ASK.speed).length >= ASK.steady * speeds.length
+        && walked(runs[i - 1]) && walked(runs[i + 1])
+        && placeAt(run.legs[0].a, rules) === null && placeAt(run.legs[run.legs.length - 1].b, rules) === null;
+}
+
+// The ways along `path`, cut where the points do not show what happened.
+function tripsOf(path, rules, fromStay, toStay) {
+    const chains = [];
+    path.forEach((b, i) => {
+        const a = path[i - 1];
+        const leg = a && { a, b, d: dist(a, b), ms: b.at - a.at };
+        if (leg && leg.ms <= 0) return;
+        if (leg) leg.speed = b.speed || (leg.d / leg.ms) * 1000;
+        const shown = leg && (leg.ms <= LEG_MS || (leg.ms <= LONG_LEG_MS && leg.d / (leg.ms / 1000) >= LONG_LEG_SPEED));
+        if (shown && chains.length) chains[chains.length - 1].push(leg);
+        else chains.push([]);
+    });
+    const out = [];
+    chains.forEach((legs, k) => {
+        const still = (l) => l.d < STEP_M && !handMode(l.b);
+        if (!(fromStay && k === 0)) while (legs.length && still(legs[0])) legs.shift();
+        if (!(toStay && k === chains.length - 1)) while (legs.length && still(legs[legs.length - 1])) legs.pop();
+        if (!legs.length) return;
+        const away = legs.map((l) => dist(legs[0].a, l.b));
+        if (Math.max(...away) < TRIP_M) return;
+        if (away[away.length - 1] < TRIP_M && away.filter((d) => d >= TRIP_M).length < 2) return; // one report elsewhere and back
+        const runs = runsOf(legs);
+        runs.forEach((run, i) => {
+            const nodes = [run.legs[0].a, ...run.legs.map((l) => l.b)];
+            const mode = run.mode || 'unknown';
+            const speeds = run.legs.map((l) => (l.b.speed != null ? l.b.speed : (l.ms >= 30000 ? l.d / (l.ms / 1000) : 0))).filter((s) => run.hand || fits(mode, s));
+            const t = { start: nodes[0].at, end: nodes[nodes.length - 1].at, distance: pathLength(nodes), top_speed: speeds.length ? Number(Math.max(...speeds).toFixed(1)) : null, mode, mode_by: run.mode ? 'phone' : null, ask: 0, flight_id: null };
+            if (mode === 'drive' && !run.hand && maybeTrain(t, run, runs, i, rules)) t.ask = 1;
+            out.push(t);
+        });
+    });
+    return out;
+}
+
+/* ---------- all of it ---------- */
+
+// points: rows of location_points. rules: radius rules { id, place_id, lat, lon, radius_m, exclude, priority }. airports: { iata, lat, lon }.
+// flights: { id, origin_iata, dest_iata, start, end, distance_km }, completed ones only. kept: { visits, trips } rows that stay: edited ones, and
+// trips whose mode Atit answered. sightings: { bssid, place_id, visit_id } of visits before these points.
+// Answers { visits, trips, closed }: rows in the columns of their tables, end_at null = still going on. from and to of a trip are visits of the
+// answer or kept ones. A trip with an id is the answered row it belongs to. closed: { table, id, end_at } for kept rows that were still open.
+function fromPoints({ points, rules = [], airports = [], flights = [], kept = {}, sightings = [], now = Date.now() }) {
+    const use = usable(points);
+    const flew = flown([...flights].sort(byStart), airports, use.points);
+    const ctx = { rules, reports: use.reports, flights: flew };
+    let visits = [];
+    let trips = flew.map((f) => ({ start: f.start, end: f.end, distance: f.distance, top_speed: f.top_speed, mode: 'flight', mode_by: 'flight', ask: 0, flight_id: f.id }));
+    for (let i = 0; i <= flew.length; i += 1) {
+        const [before, after] = [flew[i - 1], flew[i]];
+        const pts = use.points.filter((p) => (!before || p.at >= before.end) && (!after || p.at <= after.start));
+        const stays = staysOf(pts, ctx, before, after);
+        for (let k = 0; k <= stays.length; k += 1) {
+            const [a, b] = [stays[k - 1], stays[k]];
+            const between = pts.slice(a ? a.index[1] + 1 : 0, b ? b.index[0] : pts.length);
+            const node = (p, at) => ({ lat: p.lat, lon: p.lon, at });
+            trips.push(...tripsOf([...(a ? [node(a.last, a.end)] : []), ...between, ...(b ? [{ ...b.first, at: b.start }] : [])], rules, a, b));
+        }
+        visits.push(...stays);
+    }
+
+    // What is still going on
+    const newest = use.points.length ? use.points[use.points.length - 1].at : null;
+    for (const v of visits) v.open = v.last.at === newest && v.end === newest && now - newest <= OTHER_GAP_MS;
+    for (const t of trips) t.open = !t.flight_id && t.end === newest && now - newest <= LEG_MS && !visits.some((v) => v.start === t.end);
+
+    // Rows that stay: an open one ends where the points say so
+    const closed = [];
+    const hold = (table, rows, made) => (rows || []).map((r) => {
+        const h = { id: r.id, start: r.start_at, end: r.end_at, place_id: r.place_id, row: r, kept: true };
+        if (h.end !== null) return h;
+        const same = made.find((m) => m.start < h.start + LEG_MS && m.end > h.start);
+        const next = [...visits, ...trips].filter((m) => m.start > h.start).sort(byStart)[0];
+        const end = same ? (same.open ? null : same.end) : (next ? next.start : null);
+        if (end !== null) closed.push({ table, id: h.id, end_at: end });
+        return { ...h, end: end ?? Math.max(now, h.start), open: end === null };
+    });
+    const heldVisits = hold('location_visits', kept.visits, visits);
+    const allTrips = hold('location_trips', kept.trips, trips);
+    const heldTrips = allTrips.filter((t) => t.row.edited);
+    for (const h of allTrips.filter((t) => !t.row.edited)) {
+        const best = trips.filter((t) => !t.id && !t.flight_id && overlap(t, h) * 2 >= h.end - h.start && overlap(t, h) > 0).sort((a, b) => overlap(b, h) - overlap(a, h))[0];
+        if (best) Object.assign(best, { id: h.id, mode: h.row.mode, mode_by: 'atit', ask: 0 });
+        else heldTrips.push(h); // nothing of it is left in the points, but he answered it
+    }
+    const held = [...heldVisits, ...heldTrips].sort(byStart);
+    const answered = (id) => closed.findIndex((c) => c.table === 'location_trips' && c.id === id);
+    for (const t of trips) if (t.id && answered(t.id) >= 0) closed.splice(answered(t.id), 1); // written with its trip
+
+    // The others make room for them
+    visits = visits.flatMap((v) => held.reduce((parts, h) => parts.flatMap((p) => {
+        if (overlap(p, h) <= 0) return [p];
+        return [{ ...p, end: Math.min(p.end, h.start), open: false }, { ...p, start: Math.max(p.start, h.end) }].filter((x) => x.end - x.start >= STAY_MS);
+    }), [v]));
+    trips = trips.filter((t) => !held.some((h) => overlap(t, h) * 2 > t.end - t.start)).map((t) => {
+        const cut = { ...t };
+        for (const h of held) {
+            if (overlap(cut, h) <= 0) continue;
+            if (h.start <= cut.start) cut.start = h.end; else { cut.end = h.start; cut.open = false; }
+        }
+        return cut;
+    }).filter((t) => t.end > t.start);
+
+    // Names, in time order: a visit teaches its access points to later ones, unless one of them named it
+    const seen = new Map();
+    const learn = (bssid, place, visit) => {
+        if (!seen.has(bssid)) seen.set(bssid, new Map());
+        const of = seen.get(bssid);
+        if (!of.has(place)) of.set(place, new Set());
+        of.get(place).add(visit);
+    };
+    for (const s of sightings) learn(s.bssid, s.place_id, s.visit_id);
+    for (const v of [...visits, ...heldVisits].sort(byStart)) {
+        if (v.kept) {
+            if (v.place_id) for (const p of points) if (p.bssid && p.at >= v.start && p.at <= v.end) learn(p.bssid, v.place_id, v);
+            continue;
+        }
+        v.confidence = CONFIDENCE[v.how];
+        v.place_id = placeAt(v, rules);
+        v.airport_iata = null;
+        if (v.place_id !== null) { for (const b of v.bssids) learn(b, v.place_id, v); continue; }
+        v.place_id = placeOfWifi(v.bssids, seen);
+        if (v.place_id !== null) { v.how = 'wifi-name'; v.confidence = CONFIDENCE['wifi-name']; continue; }
+        v.airport_iata = flightAirport(v, v.start, v.end, flew);
+        if (v.airport_iata) continue;
+        v.airport_iata = nearestAirport(v, airports);
+        if (v.airport_iata) v.confidence = 0.5;
+    }
+
+    // A trip leads from the visit right before it to the one right after it
+    const shape = (r) => ({ start_at: r.start, end_at: r.open ? null : r.end });
+    const done = new Map(visits.map((v) => [v, {
+        ...shape(v), place_id: v.place_id, airport_iata: v.airport_iata, lat: Number(v.lat.toFixed(6)), lon: Number(v.lon.toFixed(6)), spread: v.spread, points: v.points, how: v.how, confidence: v.confidence,
+    }]));
+    for (const h of heldVisits) done.set(h, h.row);
+    const line = [...visits, ...trips, ...held].sort(byStart);
+    const rows = line.map((t, i) => {
+        if (t.kept || !t.mode) return null;
+        const reach = t.flight_id ? OTHER_GAP_MS : LEG_MS;
+        const [a, b] = [line[i - 1], line[i + 1]];
+        return {
+            ...(t.id ? { id: t.id } : {}), ...shape(t), distance: t.distance, top_speed: t.top_speed, mode: t.mode, mode_by: t.mode_by, ask: t.ask, flight_id: t.flight_id,
+            from: a && done.has(a) && t.start - a.end <= reach ? done.get(a) : null, to: b && done.has(b) && b.start - t.end <= reach ? done.get(b) : null,
+        };
+    });
+    return { visits: visits.sort(byStart).map((v) => done.get(v)), trips: rows.filter(Boolean), closed };
+}
+
+/* ---------- storing ---------- */
+
+const VISIT = ['start_at', 'end_at', 'place_id', 'airport_iata', 'lat', 'lon', 'spread', 'points', 'how', 'confidence'];
+const TRIP = ['from_visit_id', 'to_visit_id', 'start_at', 'end_at', 'distance', 'top_speed', 'mode', 'mode_by', 'ask', 'flight_id'];
+const TOUCHES = 'start_at < @hi AND COALESCE(end_at, @hi) > @lo';
+const OWN = { location_visits: 'edited = 0', location_trips: "edited = 0 AND COALESCE(mode_by, '') != 'atit'" };
+const span = (r) => ({ start: r.start_at, end: r.end_at ?? Infinity });
+
+function load(db, lo, hi, now) {
+    const all = (sql, args = {}) => db.prepare(sql).all(args);
+    const rows = (table, where) => all(`SELECT * FROM ${table} WHERE ${where} AND ${TOUCHES} ORDER BY start_at, id`, { lo, hi });
+    const points = all('SELECT * FROM location_points WHERE at >= @lo AND at <= @hi', { lo, hi });
+    const wifis = JSON.stringify([...new Set(points.map((p) => p.bssid).filter(Boolean))]);
+    return {
+        points,
+        rules: all("SELECT id, place_id, lat, lon, radius_m, exclude, priority FROM place_rules WHERE type = 'radius' AND lat IS NOT NULL AND lon IS NOT NULL"),
+        airports: all('SELECT iata, lat, lon FROM airports'),
+        flights: all(`SELECT id, origin_iata, dest_iata, distance_km, COALESCE(actual_dep, est_dep, sched_dep) AS dep, COALESCE(actual_arr, est_arr, sched_arr) AS arr FROM flights
+            WHERE status != 'cancelled' AND (status = 'completed' OR COALESCE(actual_arr, est_arr, sched_arr, sched_dep) < @now) AND sched_dep >= @from AND sched_dep <= @to`,
+        { now: new Date(now).toISOString(), from: new Date(lo - 2 * DAY).toISOString(), to: new Date(hi + DAY).toISOString() })
+            .map((f) => ({ ...f, start: Date.parse(f.dep), end: Date.parse(f.arr) })).filter((f) => f.end > lo && f.start < hi),
+        kept: { visits: rows('location_visits', 'edited = 1'), trips: rows('location_trips', "(edited = 1 OR mode_by = 'atit')") },
+        sightings: wifis === '[]' ? [] : all(`SELECT DISTINCT p.bssid, v.place_id, v.id AS visit_id FROM location_visits v JOIN location_points p ON p.at BETWEEN v.start_at AND v.end_at
+            WHERE v.place_id IS NOT NULL AND v.end_at <= @lo AND v.start_at >= @since AND COALESCE(v.how, '') != 'wifi-name' AND p.bssid IN (SELECT value FROM json_each(@wifis))`, { lo, since: lo - WIFI_DAYS * DAY, wifis }),
+        now,
+    };
+}
+
+// Which old row a new one is: the one it shares most time with, when that is at least half of the shorter. Another place or flight is another row.
+// An old row without an end is the first one from its start on, not the longest since.
+function match(made, old, same) {
+    const pairs = [];
+    const first = (o) => made.filter((m) => same(m, o) && m.start_at <= o.start_at + HOUR && span(m).end > o.start_at).sort((a, b) => a.start_at - b.start_at)[0];
+    for (const m of made) {
+        for (const o of old) {
+            if (o.end_at === null) {
+                if (!m.id && first(o) === m) pairs.push({ m, o, shared: Infinity });
+                continue;
+            }
+            const [a, b] = [span(m), span(o)];
+            const shared = overlap(a, b);
+            if (!m.id && same(m, o) && shared > 0 && shared * 2 >= Math.min(a.end - a.start, b.end - b.start)) pairs.push({ m, o, shared });
+        }
+    }
+    const ids = new Map(made.filter((m) => m.id).map((m) => [m, m.id]));
+    const used = new Set(ids.values());
+    for (const { m, o } of pairs.sort((a, b) => (a.shared === b.shared ? 0 : b.shared - a.shared) || a.o.id - b.o.id)) {
+        if (ids.has(m) || used.has(o.id)) continue;
+        ids.set(m, o.id);
+        used.add(o.id);
+    }
+    return ids;
+}
+
+// Works out again everything that touches the window, and stores what changed. Counts of rows written: { visits, trips, removed }.
+function workOut(db, fromMs, toMs, now = Date.now()) {
+    return db.transaction(() => {
+        const beyond = (sql, at) => db.prepare(sql).get(at) === undefined;
+        const own = (table, lo, hi) => db.prepare(`SELECT * FROM ${table} WHERE ${OWN[table]} AND ${TOUCHES}`).all({ lo, hi });
+        let made;
+        let [lo, hi] = [fromMs, toMs];
+        for (let margin = MARGIN_MS; ; margin *= 2) {
+            const [first, last] = [fromMs - margin, toMs + margin];
+            made = fromPoints(load(db, first, last, now));
+            // Rows reach out of the window, and rows they replace reach further
+            [lo, hi] = [fromMs, toMs];
+            for (let grew = true; grew;) {
+                grew = false;
+                for (const r of [...made.visits, ...made.trips, ...own('location_visits', lo, hi), ...own('location_trips', lo, hi)]) {
+                    const s = { start: r.start_at, end: r.end_at ?? Math.max(now, r.start_at) };
+                    if (overlap(s, { start: lo, end: hi }) <= 0 || (s.start >= lo && s.end <= hi)) continue;
+                    [lo, hi, grew] = [Math.min(lo, s.start), Math.max(hi, s.end), true];
+                }
+            }
+            const whole = (lo - first > OTHER_GAP_MS || beyond('SELECT 1 FROM location_points WHERE at < ? LIMIT 1', first))
+                && (last - hi > OTHER_GAP_MS || beyond('SELECT 1 FROM location_points WHERE at > ? LIMIT 1', last));
+            if (whole || margin >= MAX_MARGIN_MS) break;
+        }
+
+        const stamp = new Date(now).toISOString();
+        const inside = (r) => overlap(span(r), { start: lo, end: hi }) > 0;
+        const out = { visits: 0, trips: 0, removed: 0 };
+        const put = (table, columns, rows, same, fill = (r) => r) => {
+            const old = own(table, lo, hi);
+            const ids = match(rows, old, same);
+            for (const r of rows) {
+                const row = fill(Object.fromEntries(columns.map((c) => [c, r[c] ?? null])), r);
+                const id = ids.get(r);
+                const was = id && db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id);
+                if (was && columns.every((c) => was[c] === row[c])) continue;
+                out[table.slice(9)] += 1;
+                if (was) db.prepare(`UPDATE ${table} SET ${columns.map((c) => `${c} = @${c}`).join(', ')}, updated_at = @stamp WHERE id = @id`).run({ ...row, stamp, id });
+                else ids.set(r, Number(db.prepare(`INSERT INTO ${table} (${columns.join(', ')}, created_at, updated_at) VALUES (${columns.map((c) => `@${c}`).join(', ')}, @stamp, @stamp)`).run({ ...row, stamp }).lastInsertRowid));
+            }
+            const stay = new Set(ids.values());
+            for (const o of old) if (!stay.has(o.id)) out.removed += db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(o.id).changes;
+            return ids;
+        };
+        const ids = put('location_visits', VISIT, made.visits.filter(inside), (m, o) => !m.place_id || !o.place_id || m.place_id === o.place_id);
+        // A visit outside the window was not written, but its row is there from before
+        const idOf = (v) => (v ? v.id || ids.get(v) || (db.prepare('SELECT id FROM location_visits WHERE start_at = ? AND edited = 0').get(v.start_at) || {}).id || null : null);
+        put('location_trips', TRIP, made.trips.filter(inside), (m, o) => m.flight_id === o.flight_id, (row, t) => ({ ...row, from_visit_id: idOf(t.from), to_visit_id: idOf(t.to) }));
+        for (const c of made.closed) db.prepare(`UPDATE ${c.table} SET end_at = ?, updated_at = ? WHERE id = ? AND end_at IS NULL`).run(c.end_at, stamp, c.id);
+        return out;
+    })();
+}
+
+/* ---------- when points come in ---------- */
+
+let waiting = null; // the earliest new point not worked out yet
+let timer = null;
+
+function run() {
+    timer = null;
+    const from = waiting;
+    waiting = null;
+    try {
+        const db = require('../db').get(); // not the one of the request: a restore replaces it
+        const now = Date.now();
+        // From the last visit on, or everything when there is none: a restart loses what was waiting
+        const last = db.prepare('SELECT COALESCE((SELECT MAX(start_at) FROM location_visits WHERE start_at <= @now), (SELECT MIN(at) FROM location_points)) AS at').get({ now }).at;
+        workOut(db, Math.min(from, last ?? from), Math.max(now, from), now);
+    } catch (err) {
+        waiting = Math.min(from, waiting ?? from); // with the next points
+        console.error('location days failed:', err.code || err.name); // not the message: it may be about a row
+    }
+}
+
+// Points from `fromMs` on are new. Batches of the next minute are worked out together.
+function later(fromMs) {
+    waiting = Math.min(fromMs, waiting ?? fromMs);
+    if (!timer) timer = setTimeout(run, DELAY_MS).unref();
+}
+
+/* ---------- reading ---------- */
+
+// One local date, in the zone he was in: visits, trips, and the time nobody knows about. Rows that reach over midnight have their real times.
+// `ongoing` rows have no end yet; when the points stopped coming, the row counts until the last of them.
+function dayOf(db, date, now = Date.now()) {
+    const zone = tz.zoneOn(db, date, new Date(now));
+    const lo = tz.startOfDay(date, zone);
+    const hi = tz.startOfDay(new Date(Date.parse(`${date}T00:00:00Z`) + DAY).toISOString().slice(0, 10), zone);
+    const last = db.prepare('SELECT MAX(at) AS at FROM location_points').get().at ?? 0;
+    const ends = (r, quiet) => {
+        const ongoing = r.end_at === null && now - last <= quiet;
+        return { ...r, end_at: ongoing ? null : r.end_at ?? Math.max(last, r.start_at), ongoing };
+    };
+    const touches = (r) => r.start_at < hi && (r.end_at ?? now) > lo;
+    const visits = db.prepare(`SELECT v.id, v.start_at, v.end_at, v.place_id, p.label AS place, p.kind AS place_kind, v.airport_iata, a.name AS airport, v.how, v.confidence, v.edited
+        FROM location_visits v LEFT JOIN places p ON p.id = v.place_id LEFT JOIN airports a ON a.iata = v.airport_iata
+        WHERE v.start_at < @hi AND COALESCE(v.end_at, @hi) > @lo ORDER BY v.start_at, v.id`).all({ lo, hi })
+        .map((v) => ends({ ...v, name: v.place || v.airport || null }, OTHER_GAP_MS)).filter(touches);
+    const trips = db.prepare(`SELECT id, from_visit_id, to_visit_id, start_at, end_at, distance, top_speed, mode, mode_by, ask, flight_id, edited FROM location_trips
+        WHERE start_at < @hi AND COALESCE(end_at, @hi) > @lo ORDER BY start_at, id`).all({ lo, hi }).map((t) => ends(t, LEG_MS)).filter(touches);
+    const gaps = [];
+    const until = Math.min(hi, now);
+    let at = lo;
+    for (const r of [...visits, ...trips, { start_at: until, end_at: until }].sort((a, b) => a.start_at - b.start_at)) {
+        const start = Math.min(r.start_at, until);
+        if (start - at >= SHOWN_GAP_MS) gaps.push({ start_at: at, end_at: start, unknown: true });
+        at = Math.max(at, r.end_at ?? now);
+    }
+    return { date, tz: zone, start_at: lo, end_at: hi, visits, trips, gaps };
+}
+
+module.exports = { fromPoints, workOut, later, dayOf, DELAY_MS };

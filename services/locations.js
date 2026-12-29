@@ -1,5 +1,5 @@
-// Location points: checked and stored as the sources send them (routes/hub/locations.js), kept for good. Visits and trips have their tables
-// (migration 073) but nothing works them out yet.
+// Location points: checked and stored as the sources send them (routes/hub/locations.js), kept for good. services/locationDays.js works
+// visits and trips out of them, a little after new ones came in.
 //
 // A POINT { at (ISO time with a zone), lat, lon, accuracy (m), altitude (m), speed (m/s), course (degrees), motion (word or list), wifi, bssid,
 //   pressure (kPa), battery (percent), trip_mode, visit (true for an arrival or a leaving), arrived_at, left_at }. Only at, lat and lon are needed.
@@ -8,6 +8,8 @@
 //
 // PRIVACY: exact points are for the admin pages only, never /hub or MCP. Nothing here puts a coordinate, a Wi-Fi name or a time in an error or a
 // log; what goes back to the source is counts.
+const locationDays = require('./locationDays');
+
 const FUTURE_MS = 60 * 60 * 1000; // a clock may be a little ahead
 const OLDEST = Date.UTC(2010, 0, 1); // older than any source: a clock that was never set
 const TIME_RE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})$/i;
@@ -87,15 +89,19 @@ function store(db, key, points, now = Date.now()) {
     const insert = db.prepare(`INSERT INTO location_points (${COLUMNS.join(', ')}) VALUES (${COLUMNS.map((c) => `@${c}`).join(', ')}) ON CONFLICT (source, at) DO NOTHING`);
     // A visit report in the same second as a plain point: the point learns of it
     const mark = db.prepare('UPDATE location_points SET visit = 1, arrived_at = @arrived_at, left_at = @left_at WHERE source = @source AND at = @at AND visit = 0');
+    let earliest = Infinity;
     db.transaction(() => {
         for (const p of points) {
             const row = clean(p, now);
             if (!row) { out.rejected += 1; continue; }
             row.source = key.source;
-            if (insert.run(row).changes || (row.visit && mark.run({ source: row.source, at: row.at, arrived_at: row.arrived_at, left_at: row.left_at }).changes)) out.stored += 1;
-            else out.duplicates += 1;
+            if (insert.run(row).changes || (row.visit && mark.run({ source: row.source, at: row.at, arrived_at: row.arrived_at, left_at: row.left_at }).changes)) {
+                out.stored += 1;
+                earliest = Math.min(earliest, row.at, row.arrived_at ?? row.at);
+            } else out.duplicates += 1;
         }
     })();
+    if (out.stored) locationDays.later(Math.max(earliest, OLDEST)); // an arrival may be no date at all
     return out;
 }
 
