@@ -28,6 +28,22 @@ const PATH_MAX = 1000;
 const BY = /^[a-z0-9]{1,16}$/;
 
 const work = new Map(); // agent -> Map(token id + event id -> entry)
+// The folders somebody worked in, longer than the steps are kept, for the lines of a live screen: agent, project and folder -> when. Only in memory:
+// after a restart a folder comes back when it is used. The one used last is at the end.
+const FOLDERS_MAX = 300;
+const HALF_MS = 30 * 60 * 1000;
+const folders = new Map();
+function remember(agent, e) {
+    if (!e.project) return;
+    const key = JSON.stringify([agent, e.project.slug, e.folder || '']);
+    const f = folders.get(key) || { agent, first: lastSign(e), last: 0, halves: new Set() };
+    folders.delete(key);
+    for (const at of [e.start, e.end]) if (at) { f.first = Math.min(f.first, at); f.last = Math.max(f.last, at); f.halves.add(Math.floor(at / HALF_MS)); }
+    if (f.halves.size > 24) f.halves = new Set([...f.halves].sort((a, b) => b - a).slice(0, 24));
+    folders.set(key, Object.assign(f, { project: e.project, folder: e.folder }));
+    if (folders.size > FOLDERS_MAX) folders.delete(folders.keys().next().value);
+}
+const trail = () => [...folders.values()];
 let changes = 0; // counts what was recorded, so that a live screen knows when to look again
 let newest = 0; // entries are numbered from the clock on: a screen that stays open over a restart still sees the numbers grow
 
@@ -96,12 +112,14 @@ function record(db, key, body, now = Date.now()) {
                 known.start = Math.min(at, known.end);
                 if (!known.project && ev.folder) Object.assign(known, place(roots || (roots = rootsOf(db, body.machine)), ev.folder));
             }
+            remember(key.agent, known);
             continue;
         }
         if (!KINDS.has(ev.kind)) continue;
         if (ev.folder && !roots) roots = rootsOf(db, body.machine);
         newest = Math.max(newest + 1, now);
         entries.set(id, { n: newest, kind: ev.kind, sub: ev.sub === true, by: ev.sub === true && typeof ev.by === 'string' && BY.test(ev.by) ? ev.by : null, ...place(roots || [], ev.folder), start: ev.state === 'start' ? at : null, end: ev.state === 'end' ? at : null });
+        remember(key.agent, entries.get(id));
     }
     if (entries.size) work.set(key.agent, entries);
     changes += 1;
@@ -136,6 +154,6 @@ function forScreen(db, screen, at = Date.now()) {
         .map((key) => ({ key, name: known.has(key) ? known.get(key).name : screens.plain(key), now: may(now(key, at)), recent: recent(key, at).map(may) }));
 }
 
-const reset = () => work.clear();
+const reset = () => { work.clear(); folders.clear(); };
 
-module.exports = { record, recent, steps, rev: () => changes, now, agents, forScreen, reset, KINDS, KEEP_MS, OPEN_MS, ENTRIES_MAX, AGENTS_MAX, EVENTS_MAX };
+module.exports = { record, recent, steps, trail, rev: () => changes, now, agents, forScreen, reset, KINDS, KEEP_MS, OPEN_MS, ENTRIES_MAX, AGENTS_MAX, EVENTS_MAX };

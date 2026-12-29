@@ -281,4 +281,4 @@ function ringPlaces(db, screen, map, items, now = Date.now()) {
 
 const version = (db) => stateOf(db).version;
 
-module.exports = { view, placeOf, projectAt, ringPlaces, version, SEATS, GAP, RING_SLOTS, LOOK_MS };
+module.exports = { sees, view, placeOf, projectAt, ringPlaces, version, SEATS, GAP, RING_SLOTS, LOOK_MS };

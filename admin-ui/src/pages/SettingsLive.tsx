@@ -14,7 +14,7 @@ const awakeText = (a: string) => (a === 'on' ? 'On now, and keeping its display 
   : a === 'unsupported' ? 'On now. Its browser cannot keep the display awake: set the device’s auto-lock to never.'
     : a === 'refused:NotAllowedError' ? 'On now, but its display may go to sleep. Tap the screen once: Safari asks for a touch after the page is opened.'
     : `On now, but the device is not letting it keep the display awake${a.startsWith('refused:') ? ` (${a.slice(8)})` : ''}. Check low power mode and auto-lock.`);
-const VIEW_OPTIONS = [{ value: 'tiles', label: 'Tiles' }, { value: 'map', label: 'Map' }];
+const VIEW_OPTIONS = [{ value: 'tiles', label: 'Tiles' }, { value: 'map', label: 'Map' }, { value: 'transit', label: 'Transit' }];
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 function Shows({ value, onChange }: { value: Show; onChange: (v: Show) => void }) {
@@ -33,6 +33,7 @@ function ScreenForm({ existing: s, onDone }: { existing: Screen | null; onDone: 
   const [show, setShow] = useState<Show>({ titles: s?.titles ?? true, notes: s?.notes ?? true, personal: s?.personal ?? false });
   const [approve, setApprove] = useState(s?.approve ?? false);
   const [view, setView] = useState(s?.view ?? 'tiles');
+  const shownView = view === 'transit' && !show.titles ? 'tiles' : view;
   const [usePin, setUsePin] = useState(s?.pin ?? true);
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
@@ -45,7 +46,7 @@ function ScreenForm({ existing: s, onDone }: { existing: Screen | null; onDone: 
     setError(null);
     try {
       // An empty PIN keeps the saved one
-      const body = { name: name.trim(), ...show, approve: may, view, ...(!may || !usePin ? { pin: null } : pin ? { pin } : {}), ...(!s && { days: days ? Number(days) : null }) };
+      const body = { name: name.trim(), ...show, approve: may, view: shownView, ...(!may || !usePin ? { pin: null } : pin ? { pin } : {}), ...(!s && { days: days ? Number(days) : null }) };
       const r = await api<Screen & { token: string }>(s ? `/live-screens/${s.id}` : '/live-screens', { method: s ? 'PATCH' : 'POST', body: JSON.stringify(body) });
       onDone(s ? undefined : r);
     } catch (x) {
@@ -59,7 +60,7 @@ function ScreenForm({ existing: s, onDone }: { existing: Screen | null; onDone: 
         <TextInput label="Name" placeholder="Desk tablet" maxLength={60} autoComplete="off" value={name} onChange={(e) => setName(e.currentTarget.value)} error={error?.field === 'name' ? error.message : undefined} />
         {!s && <Select label="The link works for" allowDeselect={false} data={LASTS} value={days} onChange={(v) => setDays(v ?? '')} />}
         <Shows value={show} onChange={setShow} />
-        <Select label="View" description="What the screen shows. Tiles: the agents, the clock and what was done. Map: everything in the hub at its place, and the camera follows the agents. You can also swipe on the screen." allowDeselect={false} data={VIEW_OPTIONS} value={view} onChange={(v) => setView(v ?? 'tiles')} />
+        <Select label="View" description="What the screen shows. Tiles: the agents, the clock and what was done. Map: everything in the hub at its place, and the camera follows the agents. Transit: a line for each project, and the agents ride between what they touch; needs titles. You can also swipe on the screen." allowDeselect={false} data={VIEW_OPTIONS.map((o) => ({ ...o, disabled: o.value === 'transit' && !show.titles }))} value={shownView} onChange={(v) => setView(v ?? 'tiles')} />
         <Checkbox label="Can approve tasks" description="The one thing a screen can change: a waiting task can be read there and approved with a tap. Needs titles. Leave it off on a screen that others can reach, or use a PIN." disabled={!show.titles} checked={approve && show.titles} onChange={(e) => setApprove(e.currentTarget.checked)} />
         {approve && show.titles && (
           <Stack gap="xs" pl="xl">
