@@ -183,6 +183,15 @@ button:focus-visible { outline: 3px solid #15130e; outline-offset: 3px; }
 .thing.passing { flex-direction: column; align-items: stretch; gap: 10px; padding-top: 13px; padding-bottom: 13px; } .passing .txt2 { flex: none; }
 .track { position: relative; display: flex; justify-content: space-between; align-items: center; height: 40px; } .track::before { content: ''; position: absolute; left: 20px; right: 20px; border-top: 4px dotted currentColor; opacity: .35; } .track .little { position: relative; width: 40px; height: 40px; } .track .gone { opacity: .55; }
 
+/* The same as boxes, one per project, with the agents' faces on the items (live.js, rooms). The places come from there. */
+.rooms { position: absolute; }
+.room { position: absolute; border-radius: 22px; background: #26262a; overflow: hidden; transition: left .5s cubic-bezier(.3, .8, .2, 1), top .5s cubic-bezier(.3, .8, .2, 1), width .5s, height .5s cubic-bezier(.3, .8, .2, 1); }
+.of, .more2 { position: absolute; left: 16px; right: 16px; font-size: 14.5px; font-weight: 500; opacity: .62; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .of { top: 10px; } .more2 { bottom: 9px; font-size: 13px; }
+.piece { position: absolute; left: 6px; right: 6px; height: 46px; border-radius: 16px; padding: 4px 46px 0 10px; opacity: .72; transition: top .5s cubic-bezier(.3, .8, .2, 1), background-color .3s, opacity .3s; } .piece.here { background: #36363b; opacity: 1; }
+.piece b, .piece small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .piece b { font-size: 17.5px; line-height: 21px; font-weight: 600; letter-spacing: -.02em; } .piece small { font-size: 13px; line-height: 16px; opacity: .6; }
+.roamer { position: absolute; left: 0; top: 0; z-index: 1; box-shadow: 0 0 0 3px #26262a; } .roamer i { position: relative; top: var(--eye, 0); }
+.mote { position: absolute; left: 0; top: 0; z-index: 2; width: 11px; height: 11px; border-radius: 50%; border: 3px solid var(--c); opacity: 0; pointer-events: none; } .mote.full { background: var(--c); }
+
 /* The day, when everyone rests */
 .clock.story .time { left: 14px; } .clock.story .sum { left: auto; right: 18px; bottom: 14%; text-align: right; font-size: 24px; } .clock.story .sum strong { display: block; color: #f1f0ec; font-weight: 600; }
 .blocks { background: none; color: #f1f0ec; padding: 0 6px; border-radius: 0; } .cap2 { font-size: 20px; color: #a3a3a9; flex: none; padding: 0 4px; } .blks { flex: 1; min-height: 0; max-height: 270px; display: flex; gap: 12px; margin: 16px 0; } .cols2 { transition: opacity 3s; } .dim .cols2 { opacity: .32; } .dim .blk { color: #f1f0ecc0; }

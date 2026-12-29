@@ -577,7 +577,8 @@
   const listH = (w, rows) => (w > 560 ? 28 + rows * 76 : 182 + rows * 74);
   function clock(x, y, w, h, rest, quiet = false, story = false) {
     const t = tile('clock', 'clock dark');
-    const n = rest || w < 240 ? 0 : Math.min(4, data.things.length, listFits(w, h));
+    const boxed = Boolean(data.rooms), listed = !rest && w >= 240;
+    const n = !listed ? 0 : boxed ? data.rooms.length : Math.min(4, data.things.length, listFits(w, h));
     place(t, x, y, w, h);
     t.classList.toggle('rest', rest);
     t.classList.toggle('quiet', quiet);
@@ -596,7 +597,10 @@
     else parts.push(d.done ? `${many(d.done, 'task')} done today` : `${many(d.changes, 'change')} today`);
     if (waits) parts.push(el('br'), el('b', '', `${waits} waiting for you`));
     t.sum.replaceChildren(...parts);
-    things(t, n);
+    things(t, boxed ? 0 : n);
+    if (!boxed || !n) noRooms(t);
+    else if (w > 560) rooms(t, w * 0.38, 14, w * 0.62 - 14, h - 28, true);
+    else rooms(t, 12, 28 + size + 26 + (waits ? 48 : 24), w - 24, h - size - (waits ? 114 : 90));
     t.classList.toggle('taps', Boolean(waits && data.screen.approve));
     t.onclick = waits && data.screen.approve ? () => openTask(data.needs[0]) : null;
   }
@@ -640,6 +644,207 @@
       if (isNew && was.size) rise(r, 80);
     });
     for (const [id, top] of was) { const r = rows.get(id); if (r && Math.abs(r.offsetTop - top) > 4) play(r, [{ translate: `0 ${top - r.offsetTop}px` }, { translate: '0 0' }], 520, 0, { fill: 'none' }); }
+  }
+
+  /* ---------- the same as boxes, one per project ---------- */
+  // With data.rooms the list is a box per project with its items as rows. One face per agent stands on the item it touched last, and on its
+  // way there it visits every call (data.moves). All places are worked out from these sizes; nothing is measured.
+  const ROW = 48, NAME_H = 36, EDGE = 6, MORE_H = 24, BETWEEN = 10, ROWS_MAX = 3, BOXES_MAX = 3;
+  // LAG_MS: calls are played this much later, because the hub looks once a second; so they keep the gaps they really had
+  const LAG_MS = 1200, STAY_MS = 300, WAIT_MAX = 4, STALE_MS = 8000, FLY_MS = 600, MOTES_MAX = 12;
+  let newestMove = null, waiting = [], motes = [], frame = 0, frameAt = 0, arrivals = 0;
+  function hear() {
+    if (!data.rooms) return;
+    const all = data.moves || [], known = newestMove;
+    newestMove = all.reduce((n, m) => Math.max(n, m.id), known || 0);
+    // The first answer only says where everyone stands
+    if (known === null || document.hidden || calm.matches) { waiting = []; return; }
+    const fresh = all.filter((m) => m.id > known && now() - m.at < STALE_MS);
+    if (!fresh.length) return;
+    const lag = Math.max(LAG_MS, now() - fresh[0].at);
+    waiting.push(...fresh.map((m) => ({ ...m, due: m.at + lag })));
+  }
+  // What was there keeps its place; what is new takes the place of what left
+  function keep(places, list, id) {
+    const left = new Map(list.map((x) => [id(x), x]));
+    const out = places.map((p) => { const x = left.get(p) || null; left.delete(p); return x; });
+    for (const x of left.values()) { const hole = out.indexOf(null); if (hole < 0) out.push(x); else out[hole] = x; }
+    return out.filter(Boolean);
+  }
+  // Where each agent stands: on one item only, the one it touched last
+  function homes() {
+    const at = new Map();
+    for (const room of data.rooms) for (const x of room.items) for (const a of x.agents) if (!at.has(a.key) || x.at > at.get(a.key).at) at.set(a.key, { at: x.at, item: x.id, colour: a.colour });
+    return at;
+  }
+  // Which boxes and how many rows of each fit: those with an agent first, then the newest
+  function plan(places, w, h) {
+    const on = new Set([...homes().values()].map((x) => x.item));
+    const cols = w >= 440 ? 2 : 1, bw = (w - BETWEEN * (cols - 1)) / cols;
+    const all = data.rooms.filter((room) => room.items.length).map((room) => {
+      const items = [...room.items].sort((a, b) => on.has(b.id) - on.has(a.id) || b.at - a.at);
+      return { room, items, count: items.length + (room.more || 0), busy: items.filter((x) => on.has(x.id)).length, at: Math.max(...items.map((x) => x.at)), n: 1 };
+    }).sort((a, b) => (b.busy > 0) - (a.busy > 0) || b.at - a.at);
+    const list = [], inPlace = (some) => keep(places, some, (b) => b.room.id);
+    const put = (some) => {
+      const ends = Array(cols).fill(0);
+      for (const b of inPlace(some)) {
+        const c = ends.indexOf(Math.min(...ends));
+        Object.assign(b, { x: c * (bw + BETWEEN), y: ends[c] && ends[c] + BETWEEN, w: bw, h: (b.room.name ? NAME_H : EDGE) + b.n * ROW + (b.count > b.n ? MORE_H : 0) + EDGE });
+        ends[c] = b.y + b.h;
+      }
+      return Math.max(...ends);
+    };
+    const add = (b) => { for (b.n = Math.min(ROWS_MAX, Math.max(1, b.busy)); b.n; b.n--) if (put([...list, b]) <= h) { list.push(b); return; } };
+    const grow = () => { for (let more = true; more;) { more = false; for (const b of inPlace(list)) if (b.n < Math.min(ROWS_MAX, b.items.length)) { b.n++; if (put(list) <= h) more = true; else b.n--; } } };
+    const least = Math.max(2, Math.min(BOXES_MAX, all.filter((b) => b.busy).length));
+    all.slice(0, least).forEach(add); grow();
+    all.slice(least, BOXES_MAX).forEach(add); grow();
+    return { h: list.length ? put(list) : 0, list: inPlace(list) };
+  }
+  // The height of the clock tile above the agents: in a few steps, so that they do not change size with every row
+  function roomsHead(w, top) {
+    const beside = w > 560, around = beside ? 28 : 92 + (data.needs.length ? 114 : 90);
+    // Two rows of agents need the room more
+    const most = beside && data.working.length > 2 ? Math.min(250, top * 0.36) : Math.max(170, top * (beside ? 0.36 : 0.42)), t = tiles.get('clock');
+    const need = around + plan((t && t.places) || [], beside ? w * 0.62 - 14 : w - 24, most - around).h;
+    return [170, 250, 330].find((x) => x >= need && x <= most) || most;
+  }
+  function noRooms(t) {
+    waiting = [];
+    if (!t.rooms) return;
+    cancelAnimationFrame(frame); frame = 0; motes = [];
+    t.rooms.remove(); t.rooms = null; t.places = [];
+  }
+  const leave = (e) => { const a = play(e, [{ opacity: 1 }, { opacity: 0 }], 260, 0, { fill: 'forwards' }); if (a) a.finished.then(() => e.remove(), () => e.remove()); else e.remove(); };
+  function rooms(t, x, y, w, h, middle) {
+    const first = !t.rooms;
+    if (first) { t.rooms = el('div', 'rooms'); t.append(t.rooms); t.boxes = new Map(); t.crew = new Map(); t.places = []; }
+    const { list, h: high } = plan(t.places, w, h);
+    Object.assign(t.rooms.style, { left: `${x}px`, top: `${y + (middle ? (h - high) / 2 : 0)}px`, width: `${w}px`, height: `${high}px` });
+    t.places = list.map((b) => b.room.id);
+    t.spots = new Map();
+    for (const [id, box] of t.boxes) if (!t.places.includes(id)) { leave(box.e); t.boxes.delete(id); }
+    for (const b of list) {
+      let box = t.boxes.get(b.room.id);
+      const isNew = !box;
+      if (isNew) { box = { name: el('b', 'of'), more: el('span', 'more2'), rows: new Map(), places: [] }; box.e = el('div', 'room', box.name, box.more); t.boxes.set(b.room.id, box); }
+      write(box.name, b.room.name || '');
+      write(box.more, b.count > b.n ? `+${b.count - b.n} more` : '');
+      Object.assign(box.e.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
+      const shown = keep(box.places, b.items.slice(0, b.n), (v) => v.id);
+      box.places = shown.map((v) => v.id);
+      for (const [id, r] of box.rows) if (!box.places.includes(id)) { r.remove(); box.rows.delete(id); }
+      shown.forEach((v, i) => {
+        let r = box.rows.get(v.id);
+        const fresh = !r;
+        if (fresh) { r = el('div', 'piece', el('b', ''), el('small', '')); box.rows.set(v.id, r); box.e.append(r); if (!isNew) rise(r); }
+        const top = (b.room.name ? NAME_H : EDGE) + i * ROW;
+        r.style.top = `${top}px`;
+        write(r.firstChild, v.name);
+        t.spots.set(v.id, { r, v, x: b.x + b.w - 42, y: b.y + top + 6 });
+        // While a call on it waits to be played, its words wait too
+        if (fresh || !waiting.some((m) => m.item === v.id)) says(t, v.id);
+      });
+      if (isNew) { t.rooms.append(box.e); if (!first) rise(box.e); }
+    }
+    const at = homes();
+    for (const [key, s] of t.crew) if (!at.has(key) || !(t.spots.has(at.get(key).item) || t.spots.has(s.item))) { leave(s.e); t.crew.delete(key); }
+    for (const [key, home] of at) {
+      let s = t.crew.get(key);
+      if (!s) {
+        const start = waiting.find((m) => m.key === key && t.spots.has(m.item)) || home;
+        if (!t.spots.has(start.item)) continue;
+        s = { key, item: start.item, since: 0, order: ++arrivals, vx: 0, vy: 0, e: little(home, 'roamer') };
+        t.crew.set(key, s);
+        t.rooms.append(s.e);
+        play(s.e, [{ scale: 0 }, { scale: 1 }], 420);
+      }
+      s.home = home.item;
+      if (s.colour !== home.colour) { s.e.classList.replace(`c${s.colour}`, `c${home.colour}`); s.colour = home.colour; s.ink = getComputedStyle(s.e).getPropertyValue('--c'); }
+      if (calm.matches && t.spots.has(s.home)) s.item = s.home;
+    }
+    stand(t);
+    for (const s of t.crew.values()) if (s.x === undefined || calm.matches) { Object.assign(s, { x: s.tx, y: s.ty, vx: 0, vy: 0 }); pose(s); }
+    stir(t);
+  }
+  const says = (t, id) => { const p = t.spots.get(id); if (p) write(p.r.lastChild, saysOf(p.v)); };
+  // Who stands where: beside each other on one item, the last to come on the left
+  function stand(t) {
+    const on = new Map();
+    for (const s of [...t.crew.values()].sort((a, b) => a.order - b.order)) on.set(s.item, [...(on.get(s.item) || []), s]);
+    for (const [id, p] of t.spots) {
+      const here = on.get(id) || [], apart = here.length > 2 ? 31 : 39;
+      here.forEach((s, i) => { s.tx = p.x - i * apart; s.ty = p.y; });
+      p.r.classList.toggle('here', here.length > 0);
+      p.r.style.paddingRight = `${46 + Math.max(0, here.length - 1) * apart}px`;
+    }
+  }
+  function pose(s) {
+    s.e.style.translate = `${s.x}px ${s.y}px`;
+    s.e.style.setProperty('--eye', `${Math.max(-4, Math.min(4, s.vy / 90))}px`);
+  }
+  function light(t, id, ink, change) {
+    const p = t.spots.get(id);
+    if (!p) return;
+    says(t, id);
+    if (p.lit) p.lit.cancel();
+    p.lit = play(p.r, [{ backgroundColor: `color-mix(in srgb, ${ink} ${change ? 45 : 18}%, #36363b)`, offset: 0 }], 1200, 0, { easing: 'linear', fill: 'none' });
+  }
+  function go(t, s, item, ms) { s.item = item; s.since = ms; s.order = ++arrivals; stand(t); }
+  // A read sends a ring from the item to the face, a change a dot from the face into the item
+  function visit(t, s, m, ms) {
+    react(s.e, m.change);
+    if (!t.spots.has(m.item)) return;
+    if (!m.change) light(t, m.item, s.ink, false);
+    if (motes.length >= MOTES_MAX) { if (m.change) light(t, m.item, s.ink, true); return; }
+    const e = el('i', `mote c${s.colour}${m.change ? ' full' : ''}`);
+    t.rooms.append(e);
+    motes.push({ e, s, item: m.item, change: m.change, from: ms + (ms - s.since < STAY_MS ? 120 : 0) });
+  }
+  // Runs only while something moves
+  const stir = (t) => { if (!frame) { frameAt = 0; frame = requestAnimationFrame((ms) => roam(t, ms)); } };
+  function roam(t, ms) {
+    frame = 0;
+    if (!t.isConnected || !t.rooms) { waiting = []; motes = []; return; }
+    const dt = frameAt ? Math.min(0.1, (ms - frameAt) / 1000) : 1 / 60, at = now(), played = new Set();
+    frameAt = ms;
+    let moving = false;
+    for (const s of t.crew.values()) {
+      const due = waiting.filter((m) => m.key === s.key && m.due <= at);
+      // Too many to visit them all: the older ones only light up
+      for (const m of due.splice(0, Math.max(0, due.length - WAIT_MAX))) { played.add(m); light(t, m.item, s.ink, m.change); }
+      for (const m of due) {
+        if (m.item !== s.item && t.spots.has(m.item)) { if (ms - s.since < STAY_MS) break; go(t, s, m.item, ms); }
+        played.add(m);
+        visit(t, s, m, ms);
+      }
+      if (s.item !== s.home && t.spots.has(s.home) && ms - s.since >= STAY_MS && !waiting.some((m) => m.key === s.key && !played.has(m))) go(t, s, s.home, ms);
+    }
+    waiting = waiting.filter((m) => !played.has(m) && (m.due > at || t.crew.has(m.key)));
+    for (const s of t.crew.values()) {
+      // On a longer way it swings out to the left
+      const steps = Math.ceil(dt * 120), d = dt / steps;
+      for (let i = 0; i < steps; i++) {
+        const out = Math.min(1, Math.abs(s.ty - s.y) / 60) * 24;
+        s.vx += ((s.tx - out - s.x) * 190 - s.vx * 25) * d; s.vy += ((s.ty - s.y) * 190 - s.vy * 25) * d;
+        s.x += s.vx * d; s.y += s.vy * d;
+      }
+      if (Math.abs(s.tx - s.x) + Math.abs(s.ty - s.y) < 0.3 && Math.abs(s.vx) + Math.abs(s.vy) < 2) Object.assign(s, { x: s.tx, y: s.ty, vx: 0, vy: 0 }); else moving = true;
+      if (s.item !== s.home && t.spots.has(s.home)) moving = true;
+      pose(s);
+    }
+    motes = motes.filter((f) => {
+      const u = (ms - f.from) / FLY_MS, p = t.spots.get(f.item);
+      if (f.change && u >= 0.9) { light(t, f.item, f.s.ink, true); f.change = false; }
+      if (u >= 1 || !p || !t.crew.has(f.s.key)) { f.e.remove(); return false; }
+      const q = u <= 0 ? 0 : u < 0.5 ? 4 * u ** 3 : 1 - (2 - 2 * u) ** 3 / 2, k = f.e.classList.contains('full') ? 1 - q : q;
+      const x0 = p.x - 114, x1 = f.s.x - 6;
+      f.e.style.translate = `${x0 + (x1 - x0) * k}px ${p.y + 11 + (f.s.y - p.y) * k - Math.sin(Math.PI * q) * 9}px`;
+      f.e.style.opacity = u > 0 ? Math.min(1, u * 6, (1 - u) * 6) : 0;
+      return true;
+    });
+    if (moving || waiting.length || motes.length) frame = requestAnimationFrame((next) => roam(t, next));
   }
 
   /* ---------- the day, when everyone rests ---------- */
@@ -725,7 +930,9 @@
       else clock(...side, false);
     } else if (tall) {
       // On a narrow screen the list stands under the clock and may not take the room of the agents
-      const rows = Math.min(3, data.things.length, inner > 560 ? 3 : listFits(inner, top * 0.42)), head = rows ? Math.max(170, listH(inner, rows)) : 170;
+      const rows = Math.min(3, data.things.length, inner > 560 ? 3 : listFits(inner, top * 0.42));
+      let head = rows ? Math.max(170, listH(inner, rows)) : 170;
+      if (data.rooms) head = roomsHead(inner, top);
       clock(PAD, PAD, inner, head, false);
       split(n, PAD, PAD + head + GAP, inner, top - head - GAP).forEach((b, i) => agent(work[i], ...b, b[3] < 200));
     } else {
@@ -770,6 +977,7 @@
     if (opened) follow_(opened);
     if (data.version !== version && sessionStorage.getItem('loaded') !== data.version) { sessionStorage.setItem('loaded', data.version); stopped = true; location.reload(); return; }
     skew = data.now - Date.now(); failed = 0; message.hidden = true;
+    hear();
     if (sheet && ['load', 'read', 'pin'].includes(sheet.step)) {
       const n = data.needs.find((x) => x.id === sheet.need.id);
       if (!n || !data.screen.approve) sheet = null;
@@ -846,6 +1054,8 @@
   document.addEventListener('visibilitychange', () => { if (line) line.abort(); }); // connect again, saying whether it is seen
   // After sleep the old connection is often dead without knowing it
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && data && line) draw(); });
+  // What was called while nobody could see it is not played afterwards
+  document.addEventListener('visibilitychange', () => { newestMove = null; waiting = []; });
   addEventListener('online', () => { if (line) line.abort(); });
   document.addEventListener('click', () => shell.touched(true));
   let idle = 0;
