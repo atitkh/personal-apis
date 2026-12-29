@@ -400,6 +400,8 @@
     "POST /admin/api/locations/spots/save",
     "POST /admin/api/locations/spots/part-of",
     "POST /admin/api/locations/spots/dismiss",
+    "GET /admin/api/locations/compare",
+    "PUT /admin/api/locations/lifelog",
     "GET /admin/api/location-keys",
     "POST /admin/api/location-keys",
     "PATCH /admin/api/location-keys/:id",

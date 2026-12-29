@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Card, Group, Modal, SimpleGrid, Skeleton, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Accordion, Alert, Anchor, Badge, Button, Card, Group, Modal, SimpleGrid, Skeleton, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import qrcode from 'qrcode-generator';
 import { useState } from 'react';
@@ -56,6 +56,74 @@ function SetupModal({ link, onClose }: { link: string; onClose: () => void }) {
         <Actions><Button onClick={onClose}>Done</Button></Actions>
       </Stack>
     </Modal>
+  );
+}
+
+interface Episode { kind: string; title: string; start_at: string; end_at: string | null }
+interface Compared { date: string; tz: string; matched: { new: Episode; old: Episode; start_shift: number; end_shift: number; other_name: boolean }[]; only_new: Episode[]; only_old: Episode[] }
+interface Comparison { mode: 'compare' | 'write'; since: string | null; days: Compared[] }
+
+const shifted = (what: string, min: number) => (min ? `${what} ${Math.abs(min)} min ${min > 0 ? 'later' : 'earlier'}` : '');
+const differs = (m: Compared['matched'][number]) => [shifted('starts', m.start_shift), shifted('ends', m.end_shift), m.other_name ? 'other name' : ''].filter(Boolean).join(', ');
+const byStart = (a: { e: Episode }, b: { e: Episode }) => a.e.start_at.localeCompare(b.e.start_at);
+
+function Side({ title, rows, tz }: { title: string; rows: { e: Episode; note: string }[]; tz: string }) {
+  const at = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: tz }) : '');
+  return (
+    <Stack gap={6}>
+      <Text size="sm" fw={600}>{title}</Text>
+      {!rows.length && <Text size="sm" c="dimmed">Nothing.</Text>}
+      {rows.map(({ e, note }) => (
+        <div key={`${e.kind} ${e.start_at} ${e.title}`}>
+          <Text size="sm">{at(e.start_at)} to {at(e.end_at)} · {e.title}</Text>
+          <Text size="xs" c={note === 'same' ? 'dimmed' : 'orange'}>{note}</Text>
+        </div>
+      ))}
+    </Stack>
+  );
+}
+
+function LifelogCard() {
+  const query = useQuery({ queryKey: ['personal-data', 'compare'], queryFn: () => api<Comparison>('/locations/compare?days=7') });
+  const act = useAct('personal-data');
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const data = query.data;
+  const set = (mode: Comparison['mode']) => act(() => api('/locations/lifelog', { method: 'PUT', body: JSON.stringify({ mode }) }), mode === 'write' ? 'Writing is on' : 'Writing is off');
+  return (
+    <SectionCard h="auto" title="Lifelog">
+      {!data ? (query.error ? <Alert color="red">{query.error.message}</Alert> : <Skeleton h={80} />) : (
+        <Stack gap="xs">
+          <Text size="sm">{data.mode === 'write' ? 'The hub writes finished visits and trips to the lifelog.' : 'For now the hub only compares and writes nothing.'}</Text>
+          <Text size="sm" c="dimmed">{data.since ? `Comparing since ${data.since}.` : 'Nothing to compare yet: there are no visits.'}</Text>
+          <Accordion variant="contained">
+            {data.days.map((d) => {
+              const count = d.only_new.length + d.only_old.length + d.matched.filter(differs).length;
+              return (
+                <Accordion.Item key={d.date} value={d.date}>
+                  <Accordion.Control>
+                    <Text size="sm">{d.date} · {!d.matched.length && !d.only_new.length && !d.only_old.length ? 'nothing' : count ? `${count} difference${count === 1 ? '' : 's'}` : 'the same'}</Text>
+                  </Accordion.Control>
+                  <Accordion.Panel>
+                    <SimpleGrid cols={{ base: 1, sm: 2 }}>
+                      <Side title="New way" tz={d.tz} rows={[...d.matched.map((m) => ({ e: m.new, note: differs(m) || 'same' })), ...d.only_new.map((e) => ({ e, note: 'only the new way' }))].sort(byStart)} />
+                      <Side title="Nightly job" tz={d.tz} rows={[...d.matched.map((m) => ({ e: m.old, note: differs(m) ? 'differs' : 'same' })), ...d.only_old.map((e) => ({ e, note: 'only the nightly job' }))].sort(byStart)} />
+                    </SimpleGrid>
+                  </Accordion.Panel>
+                </Accordion.Item>
+              );
+            })}
+          </Accordion>
+          <Switch
+            label="Write visits and trips to the lifelog"
+            checked={data.mode === 'write'}
+            onChange={(e) => (e.currentTarget.checked
+              ? setAsk({ title: 'Write to the lifelog?', body: 'Finished visits and trips become lifelog episodes, which agents with lifelog access can read. The nightly job has to stop filing its own first (task #110), or both will file.', confirm: 'Write', danger: true, run: () => set('write') })
+              : set('compare'))}
+          />
+        </Stack>
+      )}
+      <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
+    </SectionCard>
   );
 }
 
@@ -138,6 +206,7 @@ export function SettingsPersonalData() {
           <Text size="sm">Visits by place name: agents with lifelog access (later, when visits go to the lifelog).</Text>
         </Stack>
       </SectionCard>
+      <LifelogCard />
       <SectionCard h="auto" title="Work out a day again" description="Makes the visits and trips of one day again from its points. What you changed by hand stays.">
         <Stack gap="xs">
           <Group align="flex-end">

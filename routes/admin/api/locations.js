@@ -4,6 +4,8 @@ const locationKeys = require('../../../services/locationKeys');
 const locationDays = require('../../../services/locationDays');
 const locationSpots = require('../../../services/locationSpots');
 const locationMap = require('../../../services/locationMap');
+const locationEpisodes = require('../../../services/locationEpisodes');
+const settings = require('../../../services/settings');
 const places = require('../../../services/places');
 const { publicUrl } = require('../../../services/oauth');
 const tz = require('../../../services/lib/tz');
@@ -96,6 +98,19 @@ module.exports = (api, ctx) => {
         const out = locationSpots.dismiss(conn, req.body || {});
         audit.record(conn, 'admin', 'location_spot_dismissed', out, req.ip);
         res.json({ status: 'dismissed' });
+    }));
+    // The new way beside the nightly job's episodes, and whether it writes
+    api.get('/locations/compare', handle((req, res, conn) => {
+        const days = req.query.days === undefined ? 7 : Number(req.query.days);
+        if (!Number.isInteger(days) || days < 1 || days > 31) throw Object.assign(new HubError(400, 'bad_request', 'days is 1 to 31.'), { field: 'days' });
+        res.set('Cache-Control', 'no-store').json(locationEpisodes.overview(conn, days));
+    }));
+    api.put('/locations/lifelog', handle((req, res, conn) => {
+        const mode = req.body?.mode;
+        if (mode !== 'compare' && mode !== 'write') throw Object.assign(new HubError(400, 'bad_request', 'Send { mode: "compare" or "write" }.'), { field: 'mode' });
+        settings.set(conn, 'lifelog_from_locations', mode);
+        audit.record(conn, 'admin', 'lifelog_from_locations_changed', {}, req.ip);
+        res.json({ mode });
     }));
     api.get('/location-keys', handle((req, res, conn) => res.json({ keys: locationKeys.list(conn) })));
     // The token is in this answer and never again. The actions start with key_ like those of API keys: the live screens leave these out.
