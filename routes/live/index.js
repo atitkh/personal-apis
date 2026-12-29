@@ -85,6 +85,8 @@ router.get('/show/:id', rateLimit({ windowMs: 60 * 1000, max: 60, standardHeader
 });
 // Everything on the map at its place, for the map view. data.map.rev says when to ask again.
 router.get('/places', rateLimit({ windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many requests.' } }), withScreen((conn, screen) => places.view(conn, screen).body));
+// One dot of it, for a tap: null when there is nothing
+router.get('/places/at', rateLimit({ windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many requests.' } }), withScreen((conn, screen, req) => ({ dot: places.dotAt(conn, screen, req.query) })));
 // One agent, for the view a tap on its tile opens
 router.get('/agent', rateLimit({ windowMs: 60 * 1000, max: 120, standardHeaders: true, legacyHeaders: false }), (req, res) => {
     res.setHeader('Cache-Control', 'no-store');

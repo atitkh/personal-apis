@@ -1106,7 +1106,7 @@
     call, now, calm, fresh, whose, hubCall, folderName, STAY_MS, WAIT_MAX, BEAT_MS,
     settle: settleFace, faceTime, helpers: helpersOf, says: lineOf,
     asleep: (a) => !a.done && now() - lastOf(a) > QUIET_AFTER_MS,
-    clock: () => clockText(now()), zoom: () => zoom,
+    clock: () => clockText(now()), zoom: () => zoom, ago,
     cover: () => mapCover, // [x, y, w, h] of what lies over a part of the map
     covered: () => covered, // all of it is hidden
     hue(colour) { if (hues.has(colour)) return hues.get(colour); const e = el('i', `c${colour}`); mapHost.append(e); const c = hue(e, colour); e.remove(); return c; },
@@ -1393,7 +1393,7 @@
   addEventListener('pointercancel', () => { press = null; });
   addEventListener('pointerup', (e) => {
     const p = press; press = null;
-    if (!p || p.id !== e.pointerId || !canSwipe()) return;
+    if (!p || p.id !== e.pointerId || !canSwipe() || (mapOn && mapOn.byHand && mapOn.byHand())) return; // on the map that he moves himself it is a drag
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     if (performance.now() - p.at > 900 || Math.abs(dx) < 80 || Math.abs(dx) < 2.5 * Math.abs(dy)) return;
     swiped = performance.now();

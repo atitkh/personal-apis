@@ -5,7 +5,7 @@
 //   hide()                  it is taken away: no frame or timer is left
 // The view: take(data) keeps its own part and gives the moves in it (null: nothing new), go(actor, item, ms) sets one on its way, look(ms) before
 // it is decided whether to draw, paint(dt, ms) draws and says whether something moves, leave(), and, only where needed: mark() what else the picture
-// depends on, taken() after an update, light(..) for its own way to light up a place, hold(ms) true while nobody may set out, still() ends all motion.
+// depends on, shown() when it is put into the host, taken() after an update, light(..) for its own way to light up a place, hold(ms) true while nobody may set out, still() ends all motion.
 window.liveScene = (view) => {
   'use strict';
   const INK = '#f1f0ec', DARK = '#15130e', BG = '#0d0d0f', FONT = 'Geist, system-ui, sans-serif';
@@ -34,6 +34,7 @@ window.liveScene = (view) => {
     S.L = S.low.getContext('2d'); S.T = S.top.getContext('2d');
     document.addEventListener('visibilitychange', seenAgain);
     S.page.calm.addEventListener('change', redraw);
+    if (view.shown) view.shown();
     const mine = S.shows;
     if (document.fonts) Promise.all([500, 600].map((w) => document.fonts.load(`${w} 16px Geist`))).then(() => { if (S.host && mine === S.shows) { widths.clear(); redraw(); } }, () => {});
     update(d);

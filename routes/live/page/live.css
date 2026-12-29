@@ -8,6 +8,10 @@ body.idle { cursor: none; }
 #stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; touch-action: pan-y; }
 /* The map view sits behind the tiles that come over it */
 .map-host { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: -1; }
+/* On the map fingers zoom and drag it (map.js), not the page */
+.map-host { touch-action: none; }
+.map-follow { position: absolute; right: 20px; top: 20px; z-index: 2; border: 0; border-radius: 99px; padding: 13px 22px; font: 550 17px Geist, system-ui, sans-serif; color: #15130e; background: #f1f0ec; }
+.map-card { position: absolute; left: 0; top: 0; z-index: 1; max-width: 330px; box-sizing: border-box; border-radius: 20px; padding: 13px 18px 14px; background: #26262aee; color: #f1f0ec; pointer-events: none; font-size: 15px; line-height: 1.4; } .map-card b { display: block; font-size: 18px; line-height: 1.25; font-weight: 600; letter-spacing: -.02em; overflow-wrap: anywhere; } .map-card span { display: block; color: #a3a3a9; }
 .map-canvas { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity 2s; } .map-canvas.dim { opacity: .75; }
 /* Small dots at the bottom: which view is shown; they fade after a few seconds */
 #views { position: fixed; left: 50%; bottom: 14px; translate: -50% 0; display: flex; gap: 12px; opacity: 0; transition: opacity .6s; pointer-events: none; z-index: 4; }

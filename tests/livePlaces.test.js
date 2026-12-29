@@ -295,6 +295,35 @@ describe('GET /live/places', () => {
         expect(Object.keys(r.body).sort()).toEqual(['areas', 'bounds', 'dots', 'rev']);
         expect(r.text).not.toMatch(/foxglove|nightshade/i);
     });
+    test('one dot: what it is, only as much as this screen may see, and only when it lies on its map', async () => {
+        const p = projects.create(conn(), { title: 'Burrow Works', status: 'active' }, 'seed');
+        task('Oil the hinge', p.id); note('Quiet plan'); trip('Fern coast');
+        const s = screens.create(conn(), { name: 'Tap' });
+        const at = async (q, token = s.token) => (await request(app).get('/live/places/at').query(q).set('x-live-token', token)).body.dot;
+        const every = async (screen, token) => {
+            screens.update(conn(), s.id, screen);
+            const { rev, dots } = (await request(app).get('/live/places').set('x-live-token', token || s.token)).body;
+            const map = screens.resolve(conn(), s.token), out = [];
+            for (let i = 0; i < dots.length; i += 3) out.push(places.dotAt(conn(), map, { rev, x: String(dots[i]), y: String(dots[i + 1]) }));
+            return { rev, dots, out };
+        };
+        places.view(conn(), ALL, later());
+        const full = await every({ titles: true, notes: true, personal: true });
+        expect(full.out).not.toContain(null);
+        expect(full.out.find((d) => d.name === 'Oil the hinge')).toEqual({ kind: 'task', name: 'Oil the hinge', state: 'open', project: 'Burrow Works', changed_at: Date.parse(stamps.updated_at) });
+        expect(full.out.map((d) => d.name)).toEqual(expect.arrayContaining(['Quiet plan', 'Fern coast']));
+        expect(JSON.stringify(full.out)).not.toContain(p.slug);
+        const i = full.out.findIndex((d) => d.name === 'Fern coast') * 3, q = { rev: full.rev, x: full.dots[i], y: full.dots[i + 1] };
+        expect(await at(q)).toMatchObject({ kind: 'trip', name: 'Fern coast' });
+        expect(await at({ ...q, x: q.x + 0.1 })).toBeNull();
+        expect((await request(app).get('/live/places/at').query(q)).status).toBe(401);
+        const less = await every({ personal: false });
+        expect(JSON.stringify(less.out)).not.toMatch(/Fern coast|Quiet plan/);
+        expect(await at(q)).toEqual({ changed: true });
+        expect(await at({ ...q, rev: less.rev })).toBeNull();
+        const bare = await every({ titles: false, personal: true });
+        expect(bare.out.every((d) => d.kind && [d.name, d.state, d.project, d.changed_at].every((v) => v === null))).toBe(true);
+    });
 });
 
 // Last: it fills the database
