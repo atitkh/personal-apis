@@ -683,7 +683,7 @@ describe('route', () => {
         await request(app).get(`/live/data?token=${s.token}`).expect(401);
         const r = await request(app).get('/live/data').set('X-Live-Token', s.token).expect(200);
         expect(r.headers['cache-control']).toBe('no-store');
-        expect(r.body.screen).toEqual({ name: 'Desk', sees: '110', approve: false, pin: false, locked: false });
+        expect(r.body.screen).toEqual({ name: 'Desk', sees: '110', approve: false, pin: false, locked: false, view: 'tiles', views: ['tiles', 'map'] });
         screens.remove(conn(), s.id);
         await request(app).get('/live/data').set('X-Live-Token', s.token).expect(401);
         // The page that stays open, and the screen it holds in a frame
@@ -697,7 +697,8 @@ describe('route', () => {
         expect(page.headers['x-frame-options']).toBe('SAMEORIGIN');
         expect(page.headers['content-security-policy']).toContain("frame-ancestors 'self'");
         expect(page.headers['content-security-policy']).toContain("default-src 'none'");
-        expect(page.text).not.toMatch(/<script(?! src="(?:faces|live)\.js\?v=)/);
+        expect(page.text).not.toMatch(/<script(?! src="(?:faces|map|live)\.js\?v=)/);
+        expect(page.text).toContain(`map.js?v=${page.text.match(/live\.js\?v=([0-9a-f]{12})"/)[1]}`);
         const v = page.text.match(/live\.js\?v=([0-9a-f]{12})"/)[1];
         expect(page.text).toContain(`live.css?v=${v}`);
         expect(page.text).toContain(`faces.js?v=${v}`);
@@ -724,6 +725,18 @@ describe('route', () => {
             }).on('error', () => { s.closed = true; });
             return s;
         }
+        test('a change of view reaches an open screen at the next look, with the same data', async () => {
+            const screen = screens.create(conn(), { name: 'Hall' });
+            const s = listen(screen.token);
+            await until(() => s.lines.length === 1);
+            expect(s.lines[0].screen).toMatchObject({ view: 'tiles', views: ['tiles', 'map'] });
+            screens.update(conn(), screen.id, { view: 'map' });
+            await until(() => s.lines.length === 2);
+            expect(s.lines[1].screen.view).toBe('map');
+            expect(s.lines[1].feed).toEqual(s.lines[0].feed);
+            screens.remove(conn(), screen.id);
+            await until(() => s.closed);
+        });
         test('sends at once, again when something happens, and not in between; switching off ends it', async () => {
             const screen = screens.create(conn(), { name: 'Desk' });
             const s = listen(screen.token);
@@ -759,7 +772,7 @@ describe('route', () => {
         });
     });
     test('the page script parses (it is served as it is, without a build)', () => {
-        for (const name of ['faces.js', 'live.js', 'shell.js']) {
+        for (const name of ['faces.js', 'map.js', 'live.js', 'shell.js']) {
             const file = require('path').join(__dirname, '../routes/live/page', name);
             expect(() => new (require('vm').Script)(require('fs').readFileSync(file, 'utf8'))).not.toThrow();
         }
@@ -778,6 +791,47 @@ describe('route', () => {
         const s = screens.create(conn(), { name: 'Desk' });
         audit.record(conn(), 'admin', 'live_screen_created', { id: s.id, name: s.name }, null);
         expect(JSON.stringify(conn().prepare('SELECT * FROM audit_log').all())).not.toContain(s.token);
+    });
+});
+
+describe('views', () => {
+    const app = express().use('/live', require('../routes/live'));
+    const keep = (r) => { const { view, last_seen_at, ...rest } = r; return rest; };
+    test('a screen shows tiles at first; only tiles and map can be chosen', () => {
+        const s = screens.create(conn(), { name: 'Desk' });
+        expect(s).toMatchObject({ view: 'tiles', views: ['tiles', 'map'] });
+        expect(screens.update(conn(), s.id, { view: 'map' }).view).toBe('map');
+        expect(screens.update(conn(), s.id, { name: 'Desk 2' }).view).toBe('map');
+        for (const v of ['transit', 'junk', '', 3, null]) {
+            expect(() => screens.update(conn(), s.id, { view: v })).toThrow(/tiles or map/);
+            expect(() => screens.create(conn(), { name: 'Bad', view: v })).toThrow(/tiles or map/);
+        }
+        expect(conn().prepare('SELECT view FROM live_screens WHERE id = ?').get(s.id).view).toBe('map');
+        // Tiles and map are both fine without titles
+        expect(screens.create(conn(), { name: 'Quiet', titles: false, view: 'map' }).view).toBe('map');
+        expect(screens.update(conn(), s.id, { titles: false, view: 'tiles' })).toMatchObject({ view: 'tiles', titles: false });
+    });
+    test('the POST saves the view with the screen’s token and changes nothing else', async () => {
+        const s = screens.create(conn(), { name: 'Desk', pin: '0427' });
+        const before = conn().prepare('SELECT * FROM live_screens WHERE id = ?').get(s.id);
+        await request(app).post('/live/view').send({ view: 'map' }).expect(401);
+        await request(app).post('/live/view').set('X-Live-Token', 'live_nope').send({ view: 'map' }).expect(401);
+        await request(app).post('/live/view').set('X-Live-Token', s.token).send({ view: 'transit' }).expect(400);
+        await request(app).post('/live/view').set('X-Live-Token', s.token).type('json').send('{').expect(400);
+        expect(conn().prepare('SELECT view FROM live_screens WHERE id = ?').get(s.id).view).toBe('tiles');
+        const r = await request(app).post('/live/view').set('X-Live-Token', s.token).send({ view: 'map', name: 'Other', show_titles: 0, can_approve: 1 }).expect(200);
+        expect(r.body).toEqual({ view: 'map' });
+        const after = conn().prepare('SELECT * FROM live_screens WHERE id = ?').get(s.id);
+        expect(after.view).toBe('map');
+        expect(keep(after)).toEqual(keep(before));
+    });
+    test('two screens with the same switches can show different views, and share what the feed keeps', () => {
+        const a = screens.create(conn(), { name: 'Desk' }); const b = screens.create(conn(), { name: 'Wall' });
+        screens.update(conn(), b.id, { view: 'map' });
+        const sa = screens.resolve(conn(), a.token), sb = screens.resolve(conn(), b.token);
+        expect(feed.current(conn(), sa, NOW).screen.view).toBe('tiles');
+        expect(feed.current(conn(), sb, NOW).screen.view).toBe('map');
+        expect(feed.peek(conn(), sa)).toBe(feed.peek(conn(), sb));
     });
 });
 

@@ -155,7 +155,7 @@
   // At most about 30 times a second, and only while a face on show moves; otherwise it looks once a second whether there is another state
   function paint() {
     frameAsked = 0;
-    if (!data || document.hidden) return;
+    if (!data || document.hidden || mapOn) return;
     const ms = painted = performance.now(), k = zoom * Math.min(2, devicePixelRatio || 1);
     let wait = 1000;
     for (const f of mugs) {
@@ -780,7 +780,7 @@
   const LAG_MS = 1200, STAY_MS = 300, WAIT_MAX = 4, STALE_MS = 8000, FLY_MS = 600, MOTES_MAX = 12;
   let newestMove = null, waiting = [], motes = [], frame = 0, frameAt = 0, arrivals = 0;
   function hear() {
-    if (!data.rooms) return;
+    if (!data.rooms || mapOn) return;
     // Calls and steps of the own work are counted apart: a step is not a row in the hub's database
     const all = data.moves || [], known = newestMove, newest = (work) => all.reduce((n, m) => (Boolean(m.kind) === work ? Math.max(n, m.id) : n), (known && known[work ? 1 : 0]) || 0);
     newestMove = [newest(false), newest(true)];
@@ -970,9 +970,10 @@
     motes.push({ e, s, item: m.item, change: m.change, from: ms + (ms - s.since < STAY_MS ? 120 : 0) });
   }
   // Runs only while something moves
-  const stir = (t) => { if (!frame) { frameAt = 0; frame = requestAnimationFrame((ms) => roam(t, ms)); } };
+  const stir = (t) => { if (!frame && !mapOn) { frameAt = 0; frame = requestAnimationFrame((ms) => roam(t, ms)); } };
   function roam(t, ms) {
     frame = 0;
+    if (mapOn) return; // the map view draws no frames
     if (!t.isConnected || !t.rooms) { waiting = []; motes = []; return; }
     const dt = frameAt ? Math.min(0.1, (ms - frameAt) / 1000) : 1 / 60, at = now(), played = new Set();
     frameAt = ms;
@@ -1045,8 +1046,63 @@
     }
     return out;
   }
-  function draw() {
+  // The map view: the map is the background. Over it come only what waits for him, the sheet and what is shown. The tiles and the timeline are
+// not drawn at all, so their animations and the frames of the figures do not run.
+let mapOn = false, mapHost = null;
+function enterMap() {
+    mapOn = true;
+    opened = null; clearTimeout(closing);
+    cancelAnimationFrame(frame); frame = 0; motes = []; waiting = [];
+    for (const [id, t] of tiles) if (id !== 'ask' && id !== 'sheet' && id !== 'show') { tiles.delete(id); t.remove(); }
+    mapHost = el('div', 'map-host');
+    stage.prepend(mapHost);
+    window.liveMap.show(mapHost, data);
+}
+function leaveMap() {
+    mapOn = false;
+    window.liveMap.hide();
+    mapHost.remove(); mapHost = null;
+    newestMove = null; // the next answer only says where everyone stands
+}
+function drawMap() {
+    if (!mapOn) enterMap();
+    window.liveMap.update(data);
+    for (const t of tiles.values()) t.seen = false;
+    const tall = H > W, inner = W - PAD * 2;
+    const may = data.screen.approve;
+    const over = sheet && sheet.step !== 'done';
+    const ask = sheet ? sheet.need : data.needs.find((n) => n.fresh && now() - n.at < HOUR / 2 && !later.has(mark(n)));
+    asking = new Set();
+    const show = !ask && showing()[0];
+    if (show) drawShow(show, tall ? [PAD, PAD, inner, H * 0.5] : [PAD, PAD, inner * 0.645, H - PAD * 2]);
+    if (ask) {
+      const box = tall ? [PAD, PAD, inner, H * 0.5] : [PAD, PAD, Math.min(inner, 600), Math.min(H - PAD * 2, 420)];
+      if (sheet && !over) drawSheet(sheet, box);
+      askCard(ask, box, may);
+    }
+    if (over) drawSheet(sheet, [PAD, PAD, inner, H - PAD * 2]);
+    // What is not drawn now (a task answered, a show gone) goes; the map stays
+    for (const [id, t] of tiles) if (!t.seen) { tiles.delete(id); t.remove(); }
+}
+// The yellow tile of a task that waits for him: the same over the tiles and over the map
+function askCard(ask, box, may) {
+    const t = tile('ask', 'ask');
+    place(t, ...box);
+    if (sheet) t.classList.add('hid');
+    t.classList.toggle('taps', Boolean(may));
+    t.onclick = may ? () => { openTask(ask); } : null;
+    t.box = box;
+    const title = ask.title || 'A task needs you';
+    const from = [ask.by, ask.project && `for ${ask.project}`].filter(Boolean).join(', ');
+    const text = ask.kind === 'blocked' ? ask.note || (may ? '' : 'It is blocked. Look in Agent tasks') : may ? '' : 'Approve it in Agent tasks';
+    const more = data.needs.filter((x) => x.fresh).length - 1;
+    fill(t, [title, from, text, more, may, minutes(now() - ask.at)].join('|'), () => [el('div', 'name', el('span', '', `Waiting for you${more > 0 ? `, and ${more} more` : ''}`), el('span', '', minutes(now() - ask.at))), el('h1', '', title), el('div', 'note', el('small', '', from), text && el('p', '', text)), may && el('div', 'hint', ask.kind === 'blocked' ? 'Tap to read it' : 'Tap to read and approve')].filter(Boolean));
+    heading(t, title, 74, box[3] - 220);
+}
+function draw() {
     if (!data) return;
+    if (viewNow() === 'map') return drawMap();
+    if (mapOn) leaveMap();
     for (const t of tiles.values()) t.seen = false;
     const tall = H > W, inner = W - PAD * 2;
     const may = data.screen.approve;
@@ -1080,18 +1136,7 @@
     else if (ask) {
       const box = tall ? [PAD, PAD, inner, n ? top * 0.58 : top - 190] : [PAD, PAD, n ? inner * 0.65 : inner - 390, top];
       if (sheet && !over) drawSheet(sheet, box); // approved: back to the size of the yellow tile
-      const t = tile('ask', 'ask');
-      place(t, ...box);
-      if (sheet) t.classList.add('hid');
-      t.classList.toggle('taps', Boolean(may));
-      t.onclick = may ? () => { openTask(ask); } : null;
-      t.box = box;
-      const title = ask.title || 'A task needs you';
-      const from = [ask.by, ask.project && `for ${ask.project}`].filter(Boolean).join(', ');
-      const text = ask.kind === 'blocked' ? ask.note || (may ? '' : 'It is blocked. Look in Agent tasks') : may ? '' : 'Approve it in Agent tasks';
-      const more = data.needs.filter((x) => x.fresh).length - 1;
-      fill(t, [title, from, text, more, may, minutes(now() - ask.at)].join('|'), () => [el('div', 'name', el('span', '', `Waiting for you${more > 0 ? `, and ${more} more` : ''}`), el('span', '', minutes(now() - ask.at))), el('h1', '', title), el('div', 'note', el('small', '', from), text && el('p', '', text)), may && el('div', 'hint', ask.kind === 'blocked' ? 'Tap to read it' : 'Tap to read and approve')].filter(Boolean));
-      heading(t, title, 74, box[3] - 220);
+      askCard(ask, box, may);
       const side = tall ? [PAD, PAD + box[3] + GAP, inner, top - box[3] - GAP] : [PAD + box[2] + GAP, PAD, inner - box[2] - GAP, top];
       if (n) split(n, ...side).forEach((b, i) => agent(work[i], ...b, true, asking.has(work[i].key)));
       else clock(...side, false);
@@ -1142,6 +1187,9 @@
   function ended() { stopped = true; data = null; sheet = null; opened = null; clearTimeout(closing); river = null; tiles.clear(); stage.replaceChildren(); say('This link has ended', 'Make a new one in the hub: Settings, Live screens.'); }
   function take(d) {
     data = d;
+    if (saving) data.screen.view = saving; // a swipe being saved is not undone by what was sent before it
+    if (viewNow() !== lastView) { lastView = viewNow(); flashDots(); }
+    drawDots();
     // The hub has a newer page. Once per version, so that a stubborn cache cannot make it reload for ever
     if (opened) follow_(opened);
     if (data.version !== version && sessionStorage.getItem('loaded') !== data.version) { sessionStorage.setItem('loaded', data.version); stopped = true; location.reload(); return; }
@@ -1237,6 +1285,54 @@
   setInterval(() => { for (const f of document.querySelectorAll('.face')) f.classList.toggle('look', Math.random() < 0.4); }, 3500);
   // A new version of the page is picked up at night, when nobody looks.
   setInterval(() => { if (data && !data.working.length && performance.now() > 20 * HOUR) location.reload(); }, HOUR / 2);
+
+  /* ---------- views: swipe, arrow keys, viewDots ---------- */
+  // A swipe or an arrow key changes the view at once and saves it in the background. Until the save is done, what the hub sends does not
+  // undo it; a save that fails is undone by the next answer, once. Nothing changes in a sheet, a PIN or an open agent.
+  const viewDots = document.getElementById('views');
+  let saving = null, seq = 0, lastView = null, dotsOff = 0, press = null, swiped = 0;
+  const viewNow = () => saving || (data && data.screen.view) || 'tiles';
+  const viewList = () => (data && data.screen.views) || [];
+  function flashDots() { clearTimeout(dotsOff); viewDots.classList.add('on'); dotsOff = setTimeout(() => viewDots.classList.remove('on'), 3000); }
+  function drawDots() {
+    const list = viewList(), at = list.indexOf(viewNow());
+    const sig = `${list.join()}|${at}`;
+    if (viewDots.dataset.sig === sig) return;
+    viewDots.dataset.sig = sig;
+    viewDots.replaceChildren(...(list.length < 2 ? [] : list.map((v, i) => el('i', i === at ? 'on' : ''))));
+  }
+  function setView(next) {
+    if (!data || next === viewNow() || !viewList().includes(next)) return;
+    const mine = ++seq;
+    saving = next; data.screen.view = next;
+    draw(); drawDots(); flashDots();
+    call('view', { view: next }).then(() => { if (mine === seq) saving = null; }, () => { if (mine === seq) saving = null; });
+  }
+  const canSwipe = () => Boolean(data && !sheet && !opened && !stopped && viewList().length > 1);
+  function moveView(d) {
+    const list = viewList(), at = list.indexOf(viewNow());
+    if (at < 0) return;
+    setView(list[Math.min(list.length - 1, Math.max(0, at + d))]);
+  }
+  addEventListener('keydown', (e) => {
+    if (!canSwipe() || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); moveView(e.key === 'ArrowRight' ? 1 : -1); }
+  });
+  // A swipe is a clear horizontal move that starts on the screen itself: not a tap, not a scroll, not a move in a sheet, a show or the timeline
+  stage.addEventListener('pointerdown', (e) => {
+    press = e.isPrimary && !e.target.closest('.sheet, .shows, .time-line, button') ? { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now() } : null;
+  });
+  addEventListener('pointercancel', () => { press = null; });
+  addEventListener('pointerup', (e) => {
+    const p = press; press = null;
+    if (!p || p.id !== e.pointerId || !canSwipe()) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    if (performance.now() - p.at > 900 || Math.abs(dx) < 80 || Math.abs(dx) < 2.5 * Math.abs(dy)) return;
+    swiped = performance.now();
+    moveView(dx < 0 ? 1 : -1);
+  });
+  // The click that follows a swipe is not a tap on a tile
+  addEventListener('click', (e) => { if (performance.now() - swiped < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
 
   moved(); fit();
   if (token) follow(); else say('No link', 'Open the full address made in the hub: Settings, Live screens.');

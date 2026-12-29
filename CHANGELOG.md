@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Live screen: a screen can show a map view as well as the tiles. Swipe left or right, use the arrow keys or Settings to change it; dots at the bottom show where you are. The map itself is still being built and shows only the word Map for now (migration 071).
 - Live screen: the faces show what an agent does (reading, searching, typing, testing, thinking and more, helpers beside it). With work signals an agent also moves between the folders of a project, its tile says "Testing in routes/live", and a long test no longer looks like silence.
 - Live screen: what is being worked on is a box per project with its tasks, papers, notes and pull requests in it (from the links). Each agent's face stands on the thing it touched last and walks along with every call.
 - Work signals: an agent's own tools can report the kind of work they do and the project folder (`POST /hub/signals`, with a token that opens nothing else, made on the Agents and Apps pages; migration 070). Kept in memory for an hour; a folder outside the known project locations is dropped.
