@@ -18,9 +18,8 @@
 .wa-step:disabled { opacity: 0.35; cursor: default; }
 
 .wa-switch { right: var(--edge); top: 24px; display: flex; padding: 4px; border-radius: 14px; }
-.wa-switch button { border: 0; border-radius: 10px; padding: 8px 15px; background: none; color: #cfd6ea; font: inherit; }
+.wa-switch button { border: 0; border-radius: 10px; padding: 8px 15px; background: none; color: #cfd6ea; font: inherit; cursor: pointer; }
 .wa-switch button[aria-pressed='true'] { background: #fff; color: #0a0e1a; font-weight: 600; }
-.wa-switch button:disabled { opacity: 0.45; }
 
 .wa-card { left: var(--edge); top: 116px; width: 290px; max-height: calc(100% - 116px - var(--bar) - 48px); overflow-y: auto; padding: 18px 20px; overflow-wrap: anywhere; }
 .wa-card h2 { font-size: 20px; line-height: 1.3; margin: 2px 0; }
@@ -42,6 +41,8 @@
 .wa-seg > span { display: block; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; }
 .wa-seg[data-trip] { top: 11px; bottom: 11px; border-radius: 6px; }
 .wa-seg[data-unknown] { top: 4px; bottom: 4px; border-radius: 8px; background: repeating-linear-gradient(135deg, #4a567d 0 2px, #1a2340 2px 8px); }
+.wa-steps { position: absolute; left: 0; right: 0; top: 2px; bottom: 46px; }
+.wa-steps i { position: absolute; bottom: 0; min-height: 2px; border-radius: 5px 5px 2px 2px; border: solid transparent; border-width: 0 2px; background: #3d7a66; background-clip: padding-box; }
 .wa-now { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
 .wa-now::after { content: ''; position: absolute; left: -8px; bottom: 14px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px #0a0e1a55; }
 .wa-hours { position: relative; height: 18px; font-size: 11px; }
@@ -52,6 +53,45 @@
 .wa-tag { display: flex; align-items: center; gap: 6px; color: #0a0e1a; border-radius: 11px; padding: 4px 10px 4px 6px; font-size: 12px; font-weight: 600; white-space: nowrap; box-shadow: 0 4px 14px #0008; cursor: pointer; }
 .wa-tag small { font-size: 11px; font-weight: 500; }
 .wa-dot { width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 7px #ffffff40, 0 0 22px #fff; pointer-events: none; }
+
+.wa-week { left: var(--edge); top: 24px; bottom: 24px; width: 348px; padding: 22px 18px 20px; display: flex; flex-direction: column; overflow-y: auto; }
+.wa-week h1 { font-size: 28px; line-height: 1.2; letter-spacing: -0.6px; }
+.wa-days { flex: 1; min-height: 260px; max-height: 560px; margin-top: 10px; display: grid; grid-template-columns: 40px repeat(7, minmax(0, 1fr)); transition: opacity 0.15s; }
+.wa-days[data-old] { opacity: 0.45; }
+.wa-day { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 8px 3px; border: 0; border-radius: 14px; background: none; color: inherit; font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; }
+.wa-day b { font-size: 13px; line-height: 20px; }
+.wa-day:hover:not(:disabled), .wa-day[data-chosen] { background: #ffffff14; }
+.wa-day:disabled { cursor: default; opacity: 0.5; }
+.wa-column { position: relative; flex: 1; width: 100%; margin: 8px 0 6px; border-radius: 8px; background: #1a234080; overflow: hidden; }
+.wa-column i { position: absolute; left: 0; right: 0; min-height: 3px; border-radius: 7px; border-bottom: 2px solid #0d1324; background-clip: padding-box; transition: opacity 0.15s; }
+.wa-column i[data-trip] { left: 34%; right: 34%; border-radius: 4px; }
+.wa-column i[data-unknown] { background: repeating-linear-gradient(135deg, #4a567d99 0 1px, transparent 1px 7px); }
+.wa-column i[data-off] { opacity: 0.25; }
+.wa-count { height: 16px; color: #7ff0c2; }
+.wa-scale { padding: 52px 0 30px; font-size: 11px; line-height: 12px; }
+.wa-scale > div { position: relative; height: 100%; }
+.wa-scale span { position: absolute; left: 0; white-space: nowrap; }
+.wa-totals { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; margin-top: 16px; padding-top: 16px; border-top: 1px solid #ffffff14; }
+.wa-totals b { display: block; font-size: 24px; line-height: 1.25; letter-spacing: -0.4px; }
+.wa-totals span { font-size: 12px; }
+
+.wa-bubble { position: relative; border-radius: 50%; border: 2px solid var(--colour); background: color-mix(in srgb, var(--colour) 19%, transparent); box-shadow: 0 0 40px color-mix(in srgb, var(--colour) 33%, transparent); cursor: pointer; transition: opacity 0.15s; }
+.wa-bubble::after { content: ''; position: absolute; inset: -7px; border-radius: 50%; }
+.wa-bubble[data-off] { opacity: 0.4; }
+.wa-anchor { position: relative; width: 0; height: 0; }
+.wa-name { position: absolute; transform: translate(-50%, -50%); width: max-content; display: flex; align-items: center; gap: 6px; max-width: 200px; padding: 3px 10px 3px 8px; border-radius: 10px; background: #0d1324e6; border: 1px solid #ffffff14; font-size: 12px; line-height: 18px; white-space: nowrap; cursor: pointer; }
+.wa-name::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--colour); }
+.wa-name b { overflow: hidden; text-overflow: ellipsis; }
+.wa-name[data-inside] { flex-direction: column; gap: 0; max-width: none; padding: 0; border: 0; background: none; color: #e3e8f7; line-height: 17px; text-shadow: 0 1px 4px #0a0e1a; }
+.wa-name[data-inside]::before { content: none; }
+.wa-name[data-inside] b { font-size: var(--size); line-height: 1.25; }
+.wa-away { position: absolute; z-index: 3; right: var(--edge); top: 84px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.wa-away button { position: static; display: flex; align-items: center; gap: 6px; min-height: 36px; max-width: 240px; padding: 6px 14px 6px 10px; border-radius: 12px; color: #fff; font: inherit; font-size: 13px; cursor: pointer; }
+.wa-away button > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wa-new { right: var(--edge); bottom: 28px; max-width: 470px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; padding: 14px 18px; }
+.wa-new > i { width: 12px; height: 12px; border-radius: 50%; }
+.wa-new .wa-ask { margin-top: 0; }
+.wa-new form.wa-ask { flex-basis: 100%; margin-top: 12px; }
 
 @media (max-width: 48em) {
   .wa { --bar: 104px; --edge: 10px; bottom: calc(56px + env(safe-area-inset-bottom)); }
@@ -70,4 +110,18 @@
   .wa-lane { height: 40px; }
   .wa-seg { line-height: 40px; }
   .wa-now::after { bottom: 17px; }
+  .wa-steps { bottom: 50px; top: 0; }
+  .wa-week { top: auto; right: var(--edge); bottom: 20px; width: auto; height: 52%; padding: 10px 10px 12px; }
+  .wa-week header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 6px; }
+  .wa-week h1 { font-size: 18px; }
+  .wa-week .wa-date { margin-top: 0; }
+  .wa-days { min-height: 170px; max-height: none; margin-top: 0; }
+  .wa-day { padding: 4px 3px; }
+  .wa-column { margin: 4px 0; }
+  .wa-scale { padding: 44px 0 24px; }
+  .wa-totals { margin-top: 6px; padding: 8px 6px 0; }
+  .wa-totals b { font-size: 18px; }
+  .wa-away { top: 70px; }
+  .wa-away button { min-height: 44px; }
+  .wa-new { left: var(--edge); bottom: calc(52% + 30px); max-width: none; padding: 10px 14px; gap: 0 12px; }
 }
