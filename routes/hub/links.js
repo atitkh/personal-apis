@@ -28,7 +28,7 @@ module.exports = (handle) => {
     }));
 
     router.post('/:id/remove', write, handle((req, res, conn) => {
-        changed(req, res, conn, 'link_removed', links.remove(conn, req.params.id, { visible: visible(req, conn) }));
+        changed(req, res, conn, 'link_removed', links.remove(conn, req.params.id, { visible: visible(req, conn), ends: req.body }));
     }));
 
     return router;

@@ -32,7 +32,7 @@ function neighbors(db, { domain, id, depth = 1 } = {}, { visible = null } = {}) 
         depth: g.depth,
         neighbors: rows,
         links: edges.filter((e) => reach.has(e.from) && reach.has(e.to)).map((e) => ({
-            from: e.from, to: e.to, rel: e.rel, note: e.note || null, from_title: title.get(e.from), to_title: title.get(e.to) })),
+            from: e.from, to: e.to, rel: e.rel, note: e.note || null, ...(e.from_field ? { from_field: e.from_field } : {}), from_title: title.get(e.from), to_title: title.get(e.to) })),
         hidden,
         truncated: g.truncated || keep.length - 1 > NEIGHBOR_LIMIT,
     };

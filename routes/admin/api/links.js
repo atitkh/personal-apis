@@ -16,6 +16,6 @@ module.exports = (api) => {
     }));
 
     api.delete('/links/:id', handler((req, res, conn) => {
-        changed(req, res, conn, 'link_removed', links.remove(conn, req.params.id));
+        changed(req, res, conn, 'link_removed', links.remove(conn, req.params.id, { ends: req.body }));
     }));
 };
