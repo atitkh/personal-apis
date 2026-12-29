@@ -525,7 +525,8 @@ function match(made, old, same) {
 
 // Works out again everything that touches the window, and stores what changed. Counts of rows written: { visits, trips, removed }.
 function workOut(db, fromMs, toMs, now = Date.now()) {
-    return db.transaction(() => {
+    let range;
+    const counts = db.transaction(() => {
         const beyond = (sql, at) => db.prepare(sql).get(at) === undefined;
         const own = (table, lo, hi) => db.prepare(`SELECT * FROM ${table} WHERE ${OWN[table]} AND ${TOUCHES}`).all({ lo, hi });
         let made;
@@ -572,8 +573,11 @@ function workOut(db, fromMs, toMs, now = Date.now()) {
         const idOf = (v) => (v ? v.id || ids.get(v) || (db.prepare('SELECT id FROM location_visits WHERE start_at = ? AND edited = 0').get(v.start_at) || {}).id || null : null);
         put('location_trips', TRIP, made.trips.filter(inside), (m, o) => m.flight_id === o.flight_id, (row, t) => ({ ...row, from_visit_id: idOf(t.from), to_visit_id: idOf(t.to) }));
         for (const c of made.closed) db.prepare(`UPDATE ${c.table} SET end_at = ?, updated_at = ? WHERE id = ? AND end_at IS NULL`).run(c.end_at, stamp, c.id);
+        range = [lo, hi];
         return out;
     })();
+    require('./locationEpisodes').workedOut(db, ...range, now); // required here: it reads days through this file
+    return counts;
 }
 
 /* ---------- when points come in ---------- */
