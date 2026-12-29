@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Live screen: the paper plane of an agent that saves or deploys circles its face without a visible end.
 - Live screen: an opened agent shows where it works: a box per project with the folders and things it and its helpers touched in the last hour, and who stands where.
 - Live screen: reading and changing files in a folder plays the same ring or dot as reading and changing something in the hub.
 - Live screen: a third view, Transit: a line for each project with the folders, tasks, papers and pull requests touched in the last 6 working hours as its stations, and the agents ride along the lines to what they touch next. It needs titles on the screen. Swipe to it, or choose it in Settings.
