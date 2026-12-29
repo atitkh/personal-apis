@@ -368,4 +368,4 @@ function partOf(db, { domain, id, depth = PARENT_DEPTH } = {}, { visible = null 
     return { record: node(domain, id, d0), parents, hidden };
 }
 
-module.exports = { neighborhood, overview, hubs, unlinked, partOf, normTime, NODE_CAP, PER_NODE_CAP, OVERVIEW_CAP };
+module.exports = { LISTERS, canon, neighborhood, overview, hubs, unlinked, partOf, normTime, NODE_CAP, PER_NODE_CAP, OVERVIEW_CAP };

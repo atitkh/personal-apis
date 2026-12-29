@@ -9,6 +9,7 @@ const rateLimit = require('express-rate-limit');
 const db = require('../../db');
 const screens = require('../../services/liveScreens');
 const feed = require('../../services/liveFeed');
+const places = require('../../services/livePlaces');
 const approvals = require('../../services/liveApprove');
 const shows = require('../../services/liveShows');
 const { HubError } = require('../../services/errors');
@@ -82,6 +83,8 @@ router.get('/show/:id', rateLimit({ windowMs: 60 * 1000, max: 60, standardHeader
         return res.status(503).json({ error: 'The hub is not ready.' });
     }
 });
+// Everything on the map at its place, for the map view. data.map.rev says when to ask again.
+router.get('/places', rateLimit({ windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many requests.' } }), withScreen((conn, screen) => places.view(conn, screen).body));
 // One agent, for the view a tap on its tile opens
 router.get('/agent', rateLimit({ windowMs: 60 * 1000, max: 120, standardHeaders: true, legacyHeaders: false }), (req, res) => {
     res.setHeader('Cache-Control', 'no-store');

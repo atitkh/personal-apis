@@ -825,13 +825,15 @@ describe('views', () => {
         expect(after.view).toBe('map');
         expect(keep(after)).toEqual(keep(before));
     });
-    test('two screens with the same switches can show different views, and share what the feed keeps', () => {
+    test('two screens with the same switches can show different views, and only the one on the map gets what is on it', () => {
         const a = screens.create(conn(), { name: 'Desk' }); const b = screens.create(conn(), { name: 'Wall' });
         screens.update(conn(), b.id, { view: 'map' });
         const sa = screens.resolve(conn(), a.token), sb = screens.resolve(conn(), b.token);
         expect(feed.current(conn(), sa, NOW).screen.view).toBe('tiles');
         expect(feed.current(conn(), sb, NOW).screen.view).toBe('map');
-        expect(feed.peek(conn(), sa)).toBe(feed.peek(conn(), sb));
+        expect(feed.peek(conn(), sa).data).not.toHaveProperty('map');
+        expect(feed.peek(conn(), sb).data).toHaveProperty('map.rev');
+        expect(feed.peek(conn(), sb)).toBe(feed.peek(conn(), sb));
     });
 });
 

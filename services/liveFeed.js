@@ -18,6 +18,8 @@
 // WORK     what an agent does itself between two calls (services/signals.js, in memory): the step in hand or the last one, and its helpers. It is a sign
 //          of life like a call. In the boxes an agent has one row for the folder it works in, and stands there when that is newer than its last call.
 //          Folders and projects are names and need `titles`; without them only the kind of work is sent.
+// MAP      only for a screen whose view is the map: the things of the last hour again, each at its place (services/livePlaces.js), with who stands there and
+//          the links of what somebody stands on. Records are where their dot is, the rest is on the ring of its project. What has no place is left out.
 // NEEDS    tasks that wait for the admin (proposed, blocked). `fresh` for the first FRESH_MS: only those take over the screen.
 // PRIVACY  decided here, before anything is sent. A screen without `personal` gets no name and no domain of a personal record, one without
 //          `titles` gets no names at all, and notes need both `notes` and `titles`. A connector counts as personal when its switch says so.
@@ -28,6 +30,8 @@ const crypto = require('crypto');
 const { attach } = require('./activityItems');
 const screens = require('./liveScreens');
 const graph = require('./graph');
+const graphAccess = require('./graphAccess');
+const places = require('./livePlaces');
 const signals = require('./signals');
 const domains = require('./domains');
 const { headline, toolNow, doing, REC, THING, ANY_TOOL } = require('./liveHeadline');
@@ -48,6 +52,8 @@ const ROOM_ITEMS_MAX = 6;
 const MOVES_MS = 5 * 1000; // longer than a screen goes without an answer, also one that asks instead of listening
 const MOVES_MAX = 60;
 const FOLDER_MS = 3 * 60 * 1000; // a folder row stays this long after the last step in it
+const MAP_ITEMS_MAX = 40;
+const MAP_LINKS_MAX = 12; // of one item
 const HELPER_MS = 30 * 1000; // a helper that thinks between two steps is still there
 const BLOCKS_MAX = 4;
 const ROWS_MAX = 3000;
@@ -240,26 +246,27 @@ function thingsOf(db, hour, who, now, known) {
     }).sort((a, b) => b.together - a.together || b.at - a.at).slice(0, THINGS_MAX);
 }
 
+const over = (e, now) => (e.running ? now : e.at + (e.ms || 0)); // when a step ended
+
 // The own work of one agent, or null when it sent nothing lately. `alive`: when it last did something, now while a step goes on.
 function ownWork(key, may, now) {
     const steps = signals.recent(key, now);
-    const over = (e) => (e.running ? now : e.at + (e.ms || 0));
-    const last = [...steps].sort((a, b) => over(b) - over(a) || (a.sub - b.sub) || b.at - a.at)[0];
-    if (!last || now - over(last) > WORKING_MS) return null;
+    const last = [...steps].sort((a, b) => over(b, now) - over(a, now) || (a.sub - b.sub) || b.at - a.at)[0];
+    if (!last || now - over(last, now) > WORKING_MS) return null;
     const subs = steps.filter((e) => e.sub);
     const busy = subs.filter((e) => e.running);
-    const helpers = busy.length ? busy : subs.filter((e) => now - over(e) <= HELPER_MS).slice(0, 1);
+    const helpers = busy.length ? busy : subs.filter((e) => now - over(e, now) <= HELPER_MS).slice(0, 1);
     return {
-        steps, alive: over(last), from: last.at,
+        steps, alive: over(last, now), from: last.at,
         // Where it works: the newest step in a project. One in no known folder does not say.
-        place: may.titles ? steps.filter((e) => e.project && now - over(e) <= FOLDER_MS).map((e) => ({ ...e, end: over(e) }))[0] || null : null,
-        shown: { kind: last.kind, folder: may.titles && last.project ? last.folder : null, project: may.titles && last.project ? clip(last.project.title, 60) : null, at: last.running ? last.at : over(last), running: last.running, sub: last.sub, helpers: helpers.slice(0, 3).map((e) => ({ kind: e.kind })) },
+        place: may.titles ? steps.filter((e) => e.project && now - over(e, now) <= FOLDER_MS).map((e) => ({ ...e, end: over(e, now) }))[0] || null : null,
+        shown: { kind: last.kind, folder: may.titles && last.project ? last.folder : null, project: may.titles && last.project ? clip(last.project.title, 60) : null, at: last.running ? last.at : over(last, now), running: last.running, sub: last.sub, helpers: helpers.slice(0, 3).map((e) => ({ kind: e.kind })) },
     };
 }
 
-// The things as boxes, and the last calls. `here`: the agents that have a tile, the only ones that stand somewhere.
-function roomsOf(db, hour, who, now, known, here, may, own) {
-    const rowOf = (e) => (e[PLACE] ? e[PLACE].key : e[THING]);
+const rowOf = (e) => (e[PLACE] ? e[PLACE].key : e[THING]);
+// The things as rows with their project, and where each agent stands. `here`: the agents that have a tile, the only ones that stand somewhere.
+function rowsOf(db, hour, who, now, known, here, may, own) {
     const visible = may.personal ? null : domains.names().filter((d) => !PERSONAL.has(d));
     // The nearest project above a record. An old entity that is a project now is that project's record. One step first: it is nearly always enough,
     // and to look further up reads everything that names the project.
@@ -274,14 +281,12 @@ function roomsOf(db, hour, who, now, known, here, may, own) {
             return null;
         } catch (err) { return null; } // gone, or its domain is switched off
     };
-    const title = db.prepare('SELECT title FROM projects WHERE slug = ?');
     const last = new Map(); // where each agent stands
     const calledAt = new Map();
     for (const e of hour) if (here.has(e.key) && onThing(e)) { last.set(e.key, rowOf(e)); calledAt.set(e.key, e.at); }
     const folders = [...own].filter(([key, w]) => here.has(key) && w.place).map(([key, w]) => ({ key, ...w.place }));
     for (const f of folders) if (f.at >= (calledAt.get(f.key) || 0)) last.set(f.key, `folder:${f.key}`);
-    const boxes = new Map();
-    for (const t of touched(hour, rowOf)) {
+    const rows = touched(hour, rowOf).map((t) => {
         const place = t.place || {};
         const up = place.rec ? above(place.rec) : null;
         const project = up ? up.project : place.project || null;
@@ -295,6 +300,27 @@ function roomsOf(db, hour, who, now, known, here, may, own) {
             together: t.record && agents.length > 1 && agents.every(([, a]) => now - a.last <= TOGETHER_MS),
             pass: pass && (pass.certain || last.get(pass.to.key) === t.key) ? pass : null, // "is on it now" is not said of one that went on
         };
+        return { t, project, item };
+    });
+    return { rows, folders, last };
+}
+
+// The last calls and steps. The item of a call and of a step is given by the caller, null when that is not shown.
+function movesOf(hour, own, here, now, itemOf, stepOf) {
+    const moves = hour.filter((e) => e.key !== 'admin' && e.at >= now - MOVES_MS).slice(-MOVES_MAX)
+        .map((e) => ({ id: e.id, at: e.at, key: e.key, item: onThing(e) ? itemOf(e) : null, change: e.change, ...(e.search ? { search: true } : {}) }));
+    // The steps of its own work, numbered apart from the calls
+    for (const [key, w] of own) {
+        if (here.has(key)) for (const e of w.steps) if (e.at >= now - MOVES_MS) moves.push({ id: e.n, at: e.at, key, item: e.project ? stepOf(key, e) : null, change: false, kind: e.kind });
+    }
+    return moves.sort((a, b) => a.at - b.at || a.id - b.id).slice(-MOVES_MAX);
+}
+
+// The rows as boxes, and the last calls
+function roomsOf(db, hour, who, now, { rows, folders, last }, here, may, own) {
+    const title = db.prepare('SELECT title FROM projects WHERE slug = ?');
+    const boxes = new Map();
+    for (const { t, project, item } of rows) {
         const key = project ? `project:${project}` : t.key;
         const b = boxes.get(key) || { id: opaque(`box:${key}`), name: project ? clip(title.get(project).title, 60) : null, rows: [] };
         b.rows.push({ item, order: t.order });
@@ -318,16 +344,85 @@ function roomsOf(db, hour, who, now, known, here, may, own) {
         return { id: b.id, name: b.name, items, more: b.rows.length - items.length };
     });
     const sent = new Set(rooms.flatMap((b) => b.items.map((x) => x.id)));
-    const moves = hour.filter((e) => e.key !== 'admin' && e.at >= now - MOVES_MS).slice(-MOVES_MAX).map((e) => {
-        const item = onThing(e) ? opaque(`row:${rowOf(e)}`) : null;
-        return { id: e.id, at: e.at, key: e.key, item: sent.has(item) ? item : null, change: e.change, ...(e.search ? { search: true } : {}) };
-    });
-    // The steps of its own work, numbered apart from the calls
-    for (const [key, w] of own) {
-        const row = opaque(`row:folder:${key}`);
-        if (here.has(key)) for (const e of w.steps) if (e.at >= now - MOVES_MS) moves.push({ id: e.n, at: e.at, key, item: may.titles && e.project && sent.has(row) ? row : null, change: false, kind: e.kind });
+    const shown = (row) => { const id = opaque(`row:${row}`); return sent.has(id) ? id : null; };
+    return { rooms, moves: movesOf(hour, own, here, now, (e) => shown(rowOf(e)), (key) => (may.titles ? shown(`folder:${key}`) : null)) };
+}
+
+// The rows at their places on the map
+function mapOf(db, screen, hour, now, { rows, last }, here, may, own, memo) {
+    const things = new Map(); // by place, so two rows of one record are one thing
+    const put = (key, thing, agents) => {
+        const t = things.get(key);
+        if (!t) { things.set(key, { ...thing, key, agents: new Set(agents) }); return; }
+        if (thing.at >= t.at) Object.assign(t, thing);
+        for (const k of agents) t.agents.add(k);
+    };
+    const keyOf = new Map(); // the row -> its thing
+    for (const { t, project, item } of rows) {
+        const about = t.key.startsWith('about:');
+        let rec = null;
+        let part = t.key.startsWith('projects:') && t.key.includes('#') ? item.name : null;
+        let slug = project;
+        if (!about && !part) {
+            const at = t.thing.indexOf(':');
+            if (at < 1 || at === t.thing.length - 1) continue; // no record: something personal, or something in a whole domain
+            const [domain, id] = graph.canon(db, t.thing.slice(0, at), t.thing.slice(at + 1));
+            if (domain === 'projects' && may.titles) { part = 'Details'; slug = id; } else rec = `${domain}:${id}`;
+        }
+        if (!rec && !slug) continue;
+        const key = rec || (about ? t.key : `projects:${slug}#${part}`);
+        keyOf.set(t.key, key);
+        put(key, { rec, project: slug, kind: rec ? NOUN[domainOfItem({ domain: rec.split(':')[0] })] || 'record' : about ? 'pr' : part.toLowerCase(), name: may.titles ? (part || item.name) : null, at: item.at, change: item.change }, item.agents.map((a) => a.key));
     }
-    return { rooms, moves: moves.sort((a, b) => a.at - b.at || a.id - b.id).slice(-MOVES_MAX) };
+    const folderKey = (e) => `folder:${e.project.slug}:${e.folder || ''}`;
+    if (may.titles) {
+        for (const [key, w] of own) {
+            const on = last.get(key) === `folder:${key}` ? folderKey(w.place) : null;
+            for (const e of w.steps) if (e.project) put(folderKey(e), { rec: null, project: e.project.slug, kind: 'folder', name: e.folder || 'Top folder', at: over(e, now), change: false }, on === folderKey(e) ? [key] : []);
+        }
+    }
+    const map = places.view(db, screen, now, [...things.values()].filter((t) => t.rec).map((t) => t.rec));
+    for (const t of things.values()) t.spot = t.rec ? places.placeOf(db, screen, map, t.rec) : places.projectAt(db, map, t.project);
+    const placed = [...things.values()].filter((t) => t.spot).sort((a, b) => (b.agents.size > 0) - (a.agents.size > 0) || b.at - a.at);
+    const kept = placed.slice(0, Math.max(MAP_ITEMS_MAX, placed.filter((t) => t.agents.size).length));
+    const ring = places.ringPlaces(db, screen, map, kept.filter((t) => !t.rec), now);
+    const items = kept.map((t) => ({ t, spot: t.rec ? t.spot : ring.get(t.key) })).filter((x) => x.spot);
+    const idOf = (key) => opaque(`spot:${key}`);
+    const sent = new Set(items.map((x) => x.t.key));
+    const shown = (key) => (sent.has(key) ? idOf(key) : null);
+
+    // The records it is linked to. A project's own tasks are left out: they lie around it.
+    const linked = memo.linked || (memo.linked = new Map());
+    const linksOf = (t) => {
+        const [domain, id] = t.rec ? [t.rec.slice(0, t.rec.indexOf(':')), t.rec.slice(t.rec.indexOf(':') + 1)] : ['projects', t.project];
+        const key = `${domain}:${id}`;
+        if (!linked.has(key)) {
+            let list = [];
+            try { list = graphAccess.neighbors(db, { domain, id }, { visible: [...map.may] }).neighbors; } catch (err) { list = []; } // no links of its own, or gone
+            linked.set(key, list.filter((n) => domain !== 'projects' || n.domain !== 'agent_tasks'));
+        }
+        return linked.get(key);
+    };
+    const links = [];
+    if (may.titles) {
+        for (const { t, spot } of items) {
+            if (!t.agents.size || t.kind === 'folder' || t.kind === 'pr') continue;
+            for (const n of linksOf(t).flatMap((x) => {
+                const p = x.domain === 'projects' ? places.projectAt(db, map, x.id) : places.placeOf(db, screen, map, `${x.domain}:${x.id}`);
+                return p && !(x.domain === 'projects' && p.area === spot.area) ? [p] : []; // not to the circle it lies in
+            }).slice(0, MAP_LINKS_MAX)) links.push([spot.x, spot.y, n.x, n.y]);
+        }
+    }
+    return {
+        rev: map.body.rev,
+        items: items.map(({ t, spot }) => ({ id: idOf(t.key), x: spot.x, y: spot.y, kind: t.kind, name: t.name, area: spot.area, at: t.at, change: t.change, agents: [...t.agents].sort() })),
+        links,
+        moves: movesOf(hour, own, here, now, (e) => shown(keyOf.get(rowOf(e))), (key, e) => (may.titles ? shown(folderKey(e)) : null)),
+    };
+}
+// The rest of the screen does not wait for the map
+function safeMap(...args) {
+    try { return mapOf(...args); } catch (err) { console.error('live map failed:', err.message); return null; }
 }
 
 // The day in blocks: the projects (or parts of the hub) with the most changes, by whom, and how many tasks were finished there.
@@ -448,9 +543,12 @@ function build(db, screen, now = Date.now(), memo = {}) {
 
     const inDay = today.filter((e) => e.at >= start);
     const done = db.prepare(`SELECT COUNT(DISTINCT task_id) AS n FROM agent_task_log WHERE status = 'done' AND at >= ? AND actor NOT IN (SELECT key_name FROM live_agents WHERE shown = 0)`).get(new Date(start).toISOString()).n;
+    const here = new Set(working.map((w) => w.key));
+    const stand = rowsOf(db, hour, who, now, before, here, may, own_);
     return {
         now, tz, rev: today.length ? today[today.length - 1].id : 0, window: WINDOW_MS, screen: { name: screen.name },
-        working, needs, lanes, things, ...roomsOf(db, hour, who, now, before, new Set(working.map((w) => w.key)), may, own_),
+        working, needs, lanes, things, ...roomsOf(db, hour, who, now, stand, here, may, own_),
+        ...(screen.view === 'map' ? { map: safeMap(db, screen, hour, now, stand, here, may, own_, memo) } : {}),
         feed: hour.slice(-6).reverse().map((e) => ({ ...e, ...who(e.key) })),
         day: { start, done, blocks: blocksOf(db, inDay, who, may, new Date(start).toISOString()), changes: inDay.filter((e) => e.change).length, agents: new Set(inDay.filter((e) => e.key !== 'admin').map((e) => e.key)).size, last: today.length ? today[today.length - 1].at : null,
             lanes: keys.map((key) => ({ key, ...who(key), bars: barsOf(db, inDay.filter((e) => e.key === key), key, { titles: false }, now).map(({ from, to }) => ({ from, to })) })).filter((l) => l.bars.length) },
@@ -463,12 +561,17 @@ const CACHE_MS = 20 * 1000;
 const cache = new Map();
 function peek(db, screen, now = Date.now()) {
     const mark = db.prepare('SELECT (SELECT MAX(id) FROM audit_log) AS a, (SELECT MAX(id) FROM agent_task_log) AS l, (SELECT MAX(updated_at) FROM agent_tasks) AS t, (SELECT json_group_array(json_array(key_name, label, shown)) FROM live_agents) AS n, (SELECT json_group_array(json_array(name, title, personal)) FROM connectors) AS c').get();
-    const kind = `${+screen.titles}${+screen.notes}${+screen.personal}`;
+    const map = screen.view === 'map'; // its own kind: the other screens do not pay for the map
+    const kind = `${+screen.titles}${+screen.notes}${+screen.personal}${map ? 'm' : ''}`;
     const stamp = JSON.stringify(mark);
-    const rev = signals.rev();
+    const rev = () => `${signals.rev()} ${map ? places.version(db) : ''}`; // asked again after building, which may give out new places
     let kept = cache.get(kind);
     const fresh = kept && kept.stamp === stamp && now - kept.read <= CACHE_MS && now >= kept.at;
-    if (!fresh) { const memo = {}; kept = { stamp, rev, at: now, read: now, memo, data: build(db, screen, now, memo) }; cache.set(kind, kept); } else if (kept.rev !== rev) { kept = { ...kept, rev, at: now, data: build(db, screen, now, kept.memo) }; cache.set(kind, kept); }
+    if (fresh && kept.rev === rev()) return kept;
+    const memo = fresh ? kept.memo : {};
+    const data = build(db, screen, now, memo);
+    kept = { stamp, rev: rev(), at: now, read: fresh ? kept.read : now, memo, data };
+    cache.set(kind, kept);
     return kept;
 }
 const present = (kept, screen, now = Date.now(), shows = []) => ({ ...kept.data, now, shows, screen: { name: screen.name, sees: `${+screen.titles}${+screen.notes}${+screen.personal}`, approve: screen.approve, pin: screen.pin, locked: screen.locked, view: screen.view, views: screen.views } });
