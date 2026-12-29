@@ -46,6 +46,8 @@ app.set('trust proxy', 'loopback, linklocal, uniquelocal');
 
 // The live screen asks every few seconds, so it comes before the shared limit and the request log; it has a limit of its own.
 app.use('/live', require('./routes/live'));
+// What agents report about their own work: often, and not for the log either.
+app.use('/hub/signals', require('./routes/hub/signals'));
 
 // Rate limiting
 const rateLimitConfig = config.getRateLimitConfig();

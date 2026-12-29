@@ -1,0 +1,125 @@
+// What agents say about their own work between two calls to the hub: the kind of work and the project folder (POST /hub/signals).
+//
+// KEPT     in memory only, for an hour, so a restart clears it. Nothing goes to the database or the activity log.
+// FOLDERS  a folder counts only when it lies in a location of a project on the sending machine (projects.locations, services/machines.js).
+//          Then the project and the first INSIDE_MAX folders inside it are kept. Any other path is dropped here and only the kind stays:
+//          no path that the hub does not already know is stored, returned or logged.
+// ENDS     an end joins the start with the same id from the same token. A start without an end counts as over after OPEN_MS, of unknown
+//          length. An end without a start (the hub restarted in between) is kept as something that just happened, also of unknown length.
+// PRIVACY  forScreen follows services/liveFeed.js: a project and a folder are names, so they need `titles`; an agent that is switched off
+//          for the live screens is left out.
+const machines = require('./machines');
+const screens = require('./liveScreens');
+
+const KINDS = new Set(['editing', 'reading', 'testing', 'running', 'scripting', 'searching', 'browsing', 'looking', 'drawing', 'saving', 'building', 'deploying']);
+const KEEP_MS = 60 * 60 * 1000;
+const OPEN_MS = 15 * 60 * 1000;
+const ENTRIES_MAX = 600;
+const AGENTS_MAX = 50;
+const EVENTS_MAX = 40;
+const INSIDE_MAX = 3;
+const PATH_MAX = 1000;
+
+const work = new Map(); // agent -> Map(token id + event id -> entry)
+
+const lc = (s) => String(s == null ? '' : s).toLowerCase();
+// Control, invisible and direction characters
+const clean = (s) => s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '');
+
+// An absolute path as its folder names, or null. Anything with ".." is refused: it could point outside the folder it starts with.
+function segments(path) {
+    if (typeof path !== 'string' || path.length > PATH_MAX) return null;
+    let p = clean(path).trim();
+    if (/^[a-z]:[\\/]/i.test(p)) p = `/${p.replace(/\\/g, '/')}`;
+    if (!p.startsWith('/')) return null;
+    const parts = p.split('/').filter((s) => s && s !== '.');
+    return parts.some((s) => s.trim() === '..') ? null : parts;
+}
+
+// The project folders of the machine that goes by this name or alias, the deepest first.
+function rootsOf(db, machine) {
+    const all = db.prepare("SELECT id, name, aliases FROM machines WHERE kind = 'device'").all();
+    const n = lc(clean(machine).trim());
+    const named = all.filter((m) => lc(m.name) === n);
+    const hits = named.length ? named : all.filter((m) => { try { return JSON.parse(m.aliases).some((a) => lc(a) === n); } catch (e) { return false; } });
+    if (hits.length !== 1) return []; // unknown, or an alias of two machines
+    return (machines.hostIndex(db).get(hits[0].id) || [])
+        .flatMap((p) => p.locations.map((l) => ({ project: { slug: p.slug, title: p.title }, parts: segments(l.path) })))
+        .filter((r) => r.parts && r.parts.length) // "/" would make every path a known one
+        .sort((a, b) => b.parts.length - a.parts.length);
+}
+
+function place(roots, folder) {
+    const parts = segments(folder);
+    const root = parts && roots.find((r) => r.parts.length <= parts.length && r.parts.every((s, i) => s === parts[i]));
+    return root ? { project: root.project, folder: parts.slice(root.parts.length, root.parts.length + INSIDE_MAX).join('/') || null } : { project: null, folder: null };
+}
+
+const lastSign = (e) => e.end || e.start;
+function prune(now) {
+    for (const [agent, entries] of work) {
+        for (const [id, e] of entries) if (now - lastSign(e) > KEEP_MS) entries.delete(id);
+        if (entries.size > ENTRIES_MAX) for (const [id] of [...entries].sort((a, b) => lastSign(a[1]) - lastSign(b[1])).slice(0, entries.size - ENTRIES_MAX)) entries.delete(id);
+        if (!entries.size) work.delete(agent);
+    }
+    if (work.size > AGENTS_MAX) {
+        const newest = (entries) => Math.max(...[...entries.values()].map(lastSign));
+        for (const [agent] of [...work].sort((a, b) => newest(a[1]) - newest(b[1])).slice(0, work.size - AGENTS_MAX)) work.delete(agent);
+    }
+}
+
+const isBody = (b) => Boolean(b) && typeof b.machine === 'string' && b.machine.trim() !== '' && b.machine.length <= 120 && Array.isArray(b.events) && b.events.length >= 1 && b.events.length <= EVENTS_MAX;
+
+// key: { id, agent } from services/signalKeys.js. False when the body is not one of ours; a wrong event in it is only skipped.
+function record(db, key, body, now = Date.now()) {
+    if (!isBody(body)) return false;
+    const entries = work.get(key.agent) || new Map();
+    let roots = null; // looked up once, and only when an event names a folder
+    for (const ev of body.events) {
+        if (!ev || typeof ev !== 'object' || typeof ev.id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(ev.id)) continue;
+        if ((ev.state !== 'start' && ev.state !== 'end') || typeof ev.ago !== 'number' || !(ev.ago >= 0 && ev.ago <= KEEP_MS)) continue;
+        const id = `${key.id} ${ev.id}`;
+        const at = now - Math.round(ev.ago);
+        const known = entries.get(id);
+        if (known) {
+            if (ev.state === 'end' && !known.end) known.end = Math.max(at, known.start);
+            else if (ev.state === 'start' && !known.start) known.start = Math.min(at, known.end); // the two arrived the wrong way round
+            continue;
+        }
+        if (!KINDS.has(ev.kind)) continue;
+        if (ev.folder && !roots) roots = rootsOf(db, body.machine);
+        entries.set(id, { kind: ev.kind, sub: ev.sub === true, ...place(roots || [], ev.folder), start: ev.state === 'start' ? at : null, end: ev.state === 'end' ? at : null });
+    }
+    if (entries.size) work.set(key.agent, entries);
+    prune(now);
+    return true;
+}
+
+function shape(e, now) {
+    return { kind: e.kind, project: e.project, folder: e.folder, sub: e.sub, at: e.start || e.end, ms: e.start && e.end ? e.end - e.start : null, running: !e.end && now - e.start < OPEN_MS };
+}
+
+// The entries of one agent, newest first.
+function recent(agent, at = Date.now(), limit = ENTRIES_MAX) {
+    prune(at);
+    return [...(work.get(agent) || new Map()).values()].map((e) => shape(e, at)).sort((a, b) => b.at - a.at).slice(0, limit);
+}
+// What it is doing at the moment: the last thing it began that has not ended, or null.
+const now = (agent, at = Date.now()) => recent(agent, at).find((e) => e.running) || null;
+
+function agents(at = Date.now()) {
+    prune(at);
+    return [...work.keys()].sort();
+}
+
+// For a live screen, with everything it may not show already gone.
+function forScreen(db, screen, at = Date.now()) {
+    const known = new Map(screens.agents(db).map((a) => [a.key, a]));
+    const may = (e) => e && (screen.titles ? e : { ...e, project: null, folder: null });
+    return agents(at).filter((key) => !known.has(key) || known.get(key).shown)
+        .map((key) => ({ key, name: known.has(key) ? known.get(key).name : screens.plain(key), now: may(now(key, at)), recent: recent(key, at).map(may) }));
+}
+
+const reset = () => work.clear();
+
+module.exports = { record, recent, now, agents, forScreen, reset, KINDS, KEEP_MS, OPEN_MS, ENTRIES_MAX, AGENTS_MAX, EVENTS_MAX };

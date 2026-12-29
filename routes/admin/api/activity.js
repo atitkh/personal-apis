@@ -7,7 +7,7 @@ const activityItems = require('../../../services/activityItems');
 // Activity filters: which audit actions each chip shows.
 const ACTIVITY_TYPES = {
     all: null,
-    keys: ['key_created', 'key_updated', 'key_revoked', 'oauth_client_registered', 'oauth_grant', 'oauth_grant_updated', 'oauth_revoke'],
+    keys: ['key_created', 'key_updated', 'key_revoked', 'key_signal_created', 'key_signal_revoked', 'oauth_client_registered', 'oauth_grant', 'oauth_grant_updated', 'oauth_revoke'],
     agents: ['mcp_call', 'domain_mcp_changed'],
     backups: ['backup_run', 'backup_failed', 'backup_verified'],
     settings: ['setting_changed', 'live_screen_created', 'live_screen_updated', 'live_screen_removed', 'live_screen_locked', 'live_agent_updated', 'screen_shown', 'screen_cleared'],

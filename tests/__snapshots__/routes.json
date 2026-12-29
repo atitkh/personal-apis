@@ -386,6 +386,10 @@
     "PATCH /admin/api/live-screens/:id",
     "DELETE /admin/api/live-screens/:id",
     "PUT /admin/api/live-agents",
+    "GET /admin/api/signals",
+    "GET /admin/api/signal-keys",
+    "POST /admin/api/signal-keys",
+    "DELETE /admin/api/signal-keys/:id",
     "USE /admin/api/ fn"
   ],
   "hub": [

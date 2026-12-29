@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Work signals: an agent's own tools can report the kind of work they do and the project folder (`POST /hub/signals`, with a token that opens nothing else, made on the Agents and Apps pages; migration 070). Kept in memory for an hour; a folder outside the known project locations is dropped.
 - Connectors: choose which inputs name the item a call is about (for Gitea owner, repo and the pull request or issue number). The activity log then saves those values and nothing else, Activity links the call to its project or task, and the live screen shows "PR #21, Personal API" as work instead of a tool. Approving a changed tool warns when such an input is gone.
 - Live screen tells work from tools: a search, a list or a connected tool is a lighter line and a tick on the path, and no longer something being worked on or a block of the day. With a task the path shows its project above and everything else below, and what belongs to another project is marked "not the task".
 - Activity and the Live screen say which digest an agent read ("Daily digest 2026-12-20"); before, only that it read digests.
