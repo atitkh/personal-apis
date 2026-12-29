@@ -910,6 +910,18 @@ describe('own work', () => {
     const step = (id, min, kind, more = {}, state = 'start', key = 'fern-bot') => signals.record(conn(), { id: 1, agent: key }, { machine: 'Denbox', events: [{ id, state, ago: min * 60000, kind, folder: null, sub: false, ...more }] }, NOW);
     const at = (dir) => ({ folder: `/srv/den/${dir}` });
     const boxes = (s = see()) => s.rooms.map((r) => [r.name, r.items.map((x) => [x.name, x.agents.map((a) => a.key)])]);
+    test('an opened agent: its own boxes with every folder of the hour, its helper where it works, and nobody else', () => {
+        for (const [i, d] of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].entries()) { step(`x${d}`, 30 - i, 'reading', at(d)); step(`x${d}`, 29.5 - i, 'reading', at(d), 'end'); }
+        step('m', 0.2, 'editing', at('src')); step('s', 0.1, 'testing', { ...at('tests'), sub: true, by: 'h1' }); step('o', 0.1, 'reading', at('other'), 'start', 'oak-bot');
+        const d = feed.detail(conn(), all, 'fern-bot', NOW);
+        const rows = d.rooms.find((r) => r.name === 'Badger Den').items.filter((x) => x.folder);
+        expect(rows.map((x) => x.name).sort()).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'src', 'tests']);
+        expect(rows.filter((x) => x.agents.length).map((x) => x.name)).toEqual(['src']);
+        expect(rows.filter((x) => x.helpers.length).map((x) => x.name)).toEqual(['tests']);
+        expect(JSON.stringify(d.rooms)).not.toMatch(/oak-bot/);
+        const bare = JSON.stringify(feed.detail(conn(), { ...all, titles: false }, 'fern-bot', NOW).rooms);
+        expect(bare).not.toMatch(/Badger|src|tests/);
+    });
     beforeAll(() => {
         machines.create(conn(), { name: 'Denbox', kind: 'device' }, 'seed');
         den = projects.create(conn(), { title: 'Badger Den', status: 'active', locations: [{ host: 'Denbox', path: '/srv/den' }] }, 'seed');

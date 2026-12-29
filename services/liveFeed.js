@@ -377,7 +377,7 @@ function movesOf(hour, own, here, now, itemOf, stepOf) {
 }
 
 // The rows as boxes, and the last calls
-function roomsOf(db, hour, who, now, { rows, folders, last, rowOfHelper }, here, may, own) {
+function roomsOf(db, hour, who, now, { rows, folders, last, rowOfHelper }, here, may, own, [roomsMax, itemsMax] = [ROOMS_MAX, ROOM_ITEMS_MAX]) {
     const title = db.prepare('SELECT title FROM projects WHERE slug = ?');
     const boxes = new Map();
     for (const { t, project, item } of rows) {
@@ -399,13 +399,27 @@ function roomsOf(db, hour, who, now, { rows, folders, last, rowOfHelper }, here,
     for (const b of boxes.values()) b.rows.sort(first);
     const newest = (b) => Math.max(...b.rows.map((r) => r.order));
     const busy = (b) => manned(b.rows[0].item);
-    const rooms = most([...boxes.values()].sort((a, b) => busy(b) - busy(a) || newest(b) - newest(a)), busy, ROOMS_MAX).map((b) => {
-        const items = most(b.rows, (r) => manned(r.item), ROOM_ITEMS_MAX).map((r) => r.item);
+    const rooms = most([...boxes.values()].sort((a, b) => busy(b) - busy(a) || newest(b) - newest(a)), busy, roomsMax).map((b) => {
+        const items = most(b.rows, (r) => manned(r.item), itemsMax).map((r) => r.item);
         return { id: b.id, name: b.name, items, more: b.rows.length - items.length };
     });
     const sent = new Set(rooms.flatMap((b) => b.items.map((x) => x.id)));
     const shown = (row) => { const id = opaque(`row:${row}`); return sent.has(id) ? id : null; };
     return { rooms, moves: movesOf(hour, own, here, now, (e) => shown(rowOf(e)), (key, e) => (!may.folders ? null : shown(e.sub ? rowOfHelper.get(helperId(key, e)) : `folder:${key}`))) };
+}
+
+// The boxes of one agent alone, all of them: what it touched in the last hour, with every folder that it and its helpers worked in
+function ownRooms(db, key, hour, who, now, here, may, own, memo) {
+    const mine = hour.filter((e) => e.key === key);
+    const alone = new Map([...own].filter(([k]) => k === key));
+    const stand = rowsOf(db, mine, who, now, null, here, may, alone, memo);
+    const same = (a, b) => a.project.slug === b.project.slug && a.folder === b.folder;
+    if (may.folders) {
+        for (const e of signals.steps(key, now)) {
+            if (e.project && now - over(e, now) <= WINDOW_MS && !stand.folders.some((f) => same(f, e))) stand.folders.push({ ...e, row: `folder:${key}:${e.project.slug}:${e.folder || ''}`, key, own: false, helpers: [], end: over(e, now) });
+        }
+    }
+    return roomsOf(db, mine, who, now, stand, here, may, alone, [Infinity, Infinity]).rooms;
 }
 
 // The rows and folders as things: two rows of one record are one, and so is a folder where several work. For the map and the lines.
@@ -689,6 +703,7 @@ function build(db, screen, now = Date.now(), memo = {}) {
     const stand = rowsOf(db, hour, who, now, before, here, may, own_, memo);
     return {
         now, tz, rev: today.length ? today[today.length - 1].id : 0, window: WINDOW_MS, screen: { name: screen.name },
+        ...(memo.only ? { ownRooms: ownRooms(db, memo.only, hour, who, now, here, may, own_, memo) } : {}),
         working, needs, lanes, things, ...roomsOf(db, hour, who, now, stand, here, may, own_),
         ...(screen.view === 'map' ? { map: safely(mapOf, db, screen, hour, who, now, stand, here, may, own_, memo) } : {}),
         ...(screen.view === 'transit' && may.titles ? { transit: safely(transitOf, db, screen, hour, who, now, stand, here, may, own_, memo, { today, readFrom, off }) } : {}),
@@ -725,14 +740,14 @@ const current = (db, screen, now = Date.now(), visible = false) => present(peek(
 const BRIEF_MAX = 1500;
 const WROTE_MAX = 700;
 function detail(db, screen, key, now = Date.now()) {
-    const data = build(db, screen, now);
-    const lane = data.lanes.find((l) => l.key === key && key !== 'admin');
+    const data = build(db, screen, now, { only: key });
+    const working = data.working.find((w) => w.key === key);
+    const lane = key !== 'admin' && (data.lanes.find((l) => l.key === key) || working); // seen only by its own work: no lane
     if (!lane) return null;
     const may = { titles: screen.titles, personal: screen.personal, notes: screen.notes && screen.titles };
     const own = eventsOf(db, read(db, now - WINDOW_MS), may).filter((e) => e.key === key);
-    const aside = new Set(lane.dots.filter((d) => d.aside).map((d) => d.id));
+    const aside = new Set((lane.dots || []).filter((d) => d.aside).map((d) => d.id));
     for (const e of own) if (aside.has(e.id)) e.aside = true;
-    const working = data.working.find((w) => w.key === key);
     const task = working && working.task;
     const row = task && db.prepare('SELECT brief FROM agent_tasks WHERE id = ?').get(task.id);
     const wrote = !may.notes ? [] : [
@@ -744,7 +759,7 @@ function detail(db, screen, key, now = Date.now()) {
         task, head: working ? working.head : null,
         brief: may.notes && row && row.brief ? String(row.brief).slice(0, BRIEF_MAX) : null,
         wrote, reads: own.filter((e) => !e.change).length, changes: own.filter((e) => e.change).length,
-        events: own.slice(-40).reverse(),
+        events: own.slice(-40).reverse(), rooms: data.ownRooms,
     };
 }
 

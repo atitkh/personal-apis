@@ -113,7 +113,7 @@
   }
 
   const mugs = new Set();
-  let asking = new Set(), covered = false, zoom = 1, beat = 0, frameAsked = 0, painted = 0;
+  let asking = new Set(), covered = false, front = null, zoom = 1, beat = 0, frameAsked = 0, painted = 0;
   function mug(key, r, cls = '') {
     const canvas = el('canvas'), size = Math.ceil(r * 2 * liveFaces.SPACE);
     canvas.style.width = canvas.style.height = `${size}px`;
@@ -167,7 +167,7 @@
     let wait = 1000;
     for (const f of mugs) {
       if (!f.e.isConnected) { mugs.delete(f); continue; }
-      if (covered || f.tile.classList.contains('hid')) continue;
+      if ((covered && f.tile !== front) || f.tile.classList.contains('hid')) continue;
       wait = Math.min(wait, settleFace(f, ms));
       const t = (ms - f.since) / 1000, next = calm.matches ? Infinity : liveFaces.next(f.state, t);
       const a = f.state === 'helpers' && data.working.find((w) => w.key === f.key);
@@ -460,19 +460,34 @@
     await loadAgent(s);
   }
   // Changes when there is something new about this agent, or when what may be shown changes
-  const stampOf = (key) => JSON.stringify([data.rev, data.screen.sees, { ...data.working.find((w) => w.key === key), work: null }]); // not with every step of its work
+  const stampOf = (key) => JSON.stringify([data.rev, data.screen.sees, { ...data.working.find((w) => w.key === key), work: null }, placesOf(key)]);
+  // Where it and its helpers work and at what, not every step
+  const placesOf = (key) => { const a = data.working.find((w) => w.key === key); return a && a.work ? [a.work, ...helpersOf(a)].map((w) => [w.id, w.kind, w.folder, w.project]) : null; };
   function follow_(s) {
-    if (!data.lanes.some((l) => l.key === s.key)) { opened = null; return; }
+    if (![...data.lanes, ...data.working].some((l) => l.key === s.key)) { opened = null; return; }
     const stamp = stampOf(s.key);
     if (stamp === s.stamp) return;
     // Under other switches nothing that is held may stay up while the new answer is on its way
-    if (JSON.parse(stamp)[1] !== JSON.parse(s.stamp)[1]) s.info = null;
+    const other = JSON.parse(stamp)[1] !== JSON.parse(s.stamp)[1];
+    if (other) s.info = null;
     s.stamp = stamp;
-    loadAgent(s);
+    // Its work changes often: asked again at most every two seconds
+    clearTimeout(s.soon);
+    s.soon = setTimeout(() => { if (opened === s) loadAgent(s); }, other ? 0 : Math.max(0, 2000 - (Date.now() - s.askedAt)));
   }
   async function loadAgent(s) {
-    const asked = s.stamp;
-    try { const info = await call(`agent?key=${encodeURIComponent(s.key)}`); if (opened === s && s.stamp === asked) { s.info = info; draw(); } } catch (e) { if (opened === s) closeAgent(); }
+    const sees = data.screen.sees, asked = s.asks = (s.asks || 0) + 1;
+    s.askedAt = Date.now();
+    try { const info = await call(`agent?key=${encodeURIComponent(s.key)}`); if (opened === s && s.asks === asked && data.screen.sees === sees) { s.info = info; draw(); } } catch (e) { if (opened === s) closeAgent(); }
+  }
+  // Where the opened agent works: its own boxes, with the rows and faces of the list beside the clock
+  function ownBoxes(t, s, rooms) {
+    const had = t.standing || new Map(), on = t.standing = new Map();
+    const stands = (id, r, is) => { const f = had.get(id) || mug(s.key, r, 'stands'); Object.assign(f, { tile: t, ground: '#26262a', rim: 0.18, colour: hue(t, s.colour), alone: true }, is); on.set(id, f); mugs.add(f); return f.e; };
+    return el('div', 'own', ...rooms.map((b) => el('div', 'ownbox', ...(b.name ? [el('b', 'whose', b.name)] : []), ...b.items.map((v) => {
+      const faces = [...(v.helpers || []).map((h) => stands(h.id, HELPER_R, { helper: h })), ...v.agents.map(() => stands('', FACE_R))];
+      return el('div', `ownrow${faces.length ? ' here' : ''}`, el('div', 'what', el('b', '', v.folder ? folderName(v.name, 24) : v.name || ''), el('small', '', rowSays(v))), ...faces);
+    }))));
   }
   function drawAgent(s) {
     const t = tile('one', 'agent one');
@@ -483,14 +498,14 @@
     t.onclick = (e) => { e.stopPropagation(); closeAgent(); };
     const d = s.info;
     const at = [...t.querySelectorAll('.sides, .sides > div')].map((e) => e.scrollTop); // a rebuild starts at the top
-    fill(t, JSON.stringify([s.key, d, d && d.events.map((e) => minutes(now() - e.at)), d && d.wrote.map((n) => minutes(now() - n.at)), d && d.since && minutes(now() - d.since)]), () => {
+    fill(t, JSON.stringify([s.key, d, d && d.events.map((e) => minutes(now() - e.at)), d && d.wrote.map((n) => minutes(now() - n.at)), d && d.since && minutes(now() - d.since), d && (d.rooms || []).map((b) => [b, b.items.map(rowSays)])]), () => {
       const head = el('div', 'name', el('span', 'face', el('i'), el('i')), el('span', '', d && d.since ? `${s.name}, ${minutes(now() - d.since)} on this` : s.name), el('span', '', 'Close'));
       if (!d) return [head];
       const title = d.task ? d.task.title || 'Working on a task' : (d.head && d.head.title) || 'The last hour';
       const where = d.task ? [d.task.project, `task #${d.task.id}`].filter(Boolean).join(', ') : (d.head && d.head.sub) || '';
       const left = el('div', 'l', ...(d.brief ? [el('h2', '', 'The task'), el('div', 'brief-text', ...d.brief.split(/\n+/).filter(Boolean).map((p) => el('p', '', p)))] : []),
         ...(d.wrote.length ? [el('h2', '', 'What it wrote'), ...d.wrote.map((n) => el('div', 'n', el('small', '', ago(n.at)), el('p', '', n.text)))] : []));
-      const right = el('div', 'r', el('h2', '', `The last hour: ${d.reads} read, ${d.changes} changed`), ...d.events.map((e) => { const r = actRow(e); r.querySelector('em').textContent = minutes(now() - e.at).replace('just now', 'now'); return r; }));
+      const right = el('div', 'r', ...(d.rooms && d.rooms.length ? [el('h2', '', 'Where it works'), ownBoxes(t, s, d.rooms)] : []), el('h2', '', `The last hour: ${d.reads} read, ${d.changes} changed`), ...d.events.map((e) => { const r = actRow(e); r.querySelector('em').textContent = minutes(now() - e.at).replace('just now', 'now'); return r; }));
       return [head, el('h1', '', title), el('div', 'where', where), el('div', `sides${left.children.length ? '' : ' alone'}`, ...(left.children.length ? [left, right] : [right]))];
     });
     if (d) heading(t, t.querySelector('h1').textContent, 46, 110);
@@ -1225,6 +1240,7 @@
     if (over) drawSheet(sheet, [PAD, PAD, inner, H - PAD * 2]);
     if (opened && !over) drawAgent(opened);
     covered = Boolean(over || opened || (show && big));
+    front = opened && !over ? tiles.get('one') : null; // its faces go on
     wake_();
     const story = rest && data.day.blocks.length > 0;
     timeline(PAD, still || story ? H + GAP : PAD + top + GAP, inner, lineH, rest, still || story);
