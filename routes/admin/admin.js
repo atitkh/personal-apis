@@ -71,7 +71,7 @@ function createAdminRouter({ loginMax = 5, loginWindowMs = 15 * 60 * 1000 } = {}
         max: 3000,
         standardHeaders: true,
         legacyHeaders: false,
-        skip: (req) => !req.path.startsWith('/api/'),
+        skip: (req) => !req.path.startsWith('/api/') || req.path.startsWith('/api/map/'), // the map has its own budget (api/map.js)
     }));
 
     // The page uses relative URLs, so /admin must become /admin/ first.
@@ -186,6 +186,7 @@ function createAdminRouter({ loginMax = 5, loginWindowMs = 15 * 60 * 1000 } = {}
     require('./api/live')(api, ctx);
     require('./api/signals')(api, ctx);
     require('./api/locations')(api, ctx);
+    require('./api/map')(api, ctx);
 
     api.use((req, res) => res.status(404).json({ error: 'Not found' }));
     return router;

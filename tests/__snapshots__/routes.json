@@ -394,6 +394,11 @@
     "POST /admin/api/location-keys",
     "PATCH /admin/api/location-keys/:id",
     "DELETE /admin/api/location-keys/:id",
+    "USE /admin/api/map fn",
+    "GET /admin/api/map/status",
+    "GET /admin/api/map/world.pmtiles",
+    "GET /admin/api/map/fonts/:stack/:range.pbf",
+    "GET /admin/api/map/sprites/:file",
     "USE /admin/api/ fn"
   ],
   "hub": [
