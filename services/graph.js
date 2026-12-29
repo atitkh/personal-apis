@@ -1,4 +1,4 @@
-// A read-only view of the links table as a graph, for the dashboard: the neighbourhood of one record out to 1 or 2 hops, the
+// A read-only view of the links (saved ones, and those a record's own fields say) as a graph, for the dashboard: the neighbourhood of one record out to 1 or 2 hops, the
 // most connected records, and the records that have no link yet. Nothing here writes. Node titles are the same safe text that
 // links and search show (links.DESCRIBE): never references, amounts or addresses.
 const links = require('./links');
@@ -62,8 +62,21 @@ function ends(db, r) {
     return a[0] === b[0] && a[1] === b[1] ? null : { a, b };
 }
 
+// Two nodes, whichever way round.
+const pairOf = (e) => [key(...e.a), key(...e.b)].sort().join('|');
+const fieldEnds = (r) => ({ a: [r.from_domain, r.from_id], b: [r.to_domain, r.to_id] });
+// Every field link whose two domains are on and whose pair has no saved link (`saved`: a set of pairOf). Its ends are records
+// already, so nothing is looked up per link.
+function openFieldLinks(db, saved) {
+    const on = new Map();
+    const enabled = (d) => { if (!on.has(d)) on.set(d, domains.exists(d) && domains.isEnabled(db, d)); return on.get(d); };
+    return links.allFieldLinks(db).map((r) => ({ ...r, e: fieldEnds(r) }))
+        .filter((r) => enabled(r.from_domain) && enabled(r.to_domain) && !saved.has(pairOf(r.e)));
+}
+
 // A link as the picture needs it: its row id (to remove it), the two ends, the relation word and the short note, if any.
-const edge = (r, e) => ({ id: r.id, from: key(e.a[0], e.a[1]), to: key(e.b[0], e.b[1]), rel: r.rel, ...(r.note ? { note: clip(r.note, 200) } : {}), created_at: r.created_at || null });
+// A link that comes from a field has no row id and names the field in `from_field`.
+const edge = (r, e) => ({ id: r.id, ...(r.from_field ? { from_field: r.from_field } : {}), from: key(e.a[0], e.a[1]), to: key(e.b[0], e.b[1]), rel: r.rel, ...(r.note ? { note: clip(r.note, 200) } : {}), created_at: r.created_at || null });
 
 // One sortable day for the timeline: 'YYYY-MM-DD', or null when the record has no usable date. Accepts a day, a month or a year,
 // an ISO time (its UTC day) and an ISO week period such as 2026-W45 (the week's last day, when a weekly digest is complete).
@@ -109,7 +122,7 @@ function neighborhood(db, { domain, id, depth = 1, episodes = false } = {}) {
     let truncated = false;
     const showEp = wants(episodes) || domain === 'lifelog';
     const hiddenEp = new Set();
-    const rowsOf = (n) => {
+    const savedOf = (n) => {
         const ids = identities(db, n.domain, n.id);
         const rows = db.prepare(`SELECT * FROM links WHERE ${idClause(ids)} ORDER BY id DESC`).all(...idArgs(ids));
         if (showEp) return rows;
@@ -120,38 +133,63 @@ function neighborhood(db, { domain, id, depth = 1, episodes = false } = {}) {
             return false;
         });
     };
+    // A record's saved links and field links, each once, with their two ends as nodes.
+    const cache = new Map();
+    const rowsOf = (n) => {
+        if (cache.has(n.key)) return cache.get(n.key);
+        const saved = savedOf(n).map((r) => ({ r, e: ends(db, r) })).filter((x) => x.e);
+        const pairs = new Set(saved.map((x) => pairOf(x.e)));
+        const said = links.fieldLinksOf(db, n.domain, n.id).map((r) => ({ r, e: fieldEnds(r) })).filter((x) => !pairs.has(pairOf(x.e)));
+        cache.set(n.key, { saved, said });
+        return cache.get(n.key);
+    };
+    // Neighbours a record could not show; one that a later pass or another record brings in is not counted.
+    const missed = new Map();
+    const left = (from, to) => missed.set(from, (missed.get(from) || new Set()).add(to));
+    const edgeKey = (r, e) => (r.id == null ? `${pairOf(e)}|${r.from_field}` : r.id);
+    const FIELD_PLACES = 8;
     for (let level = 1; level <= hops; level += 1) {
         const next = [];
-        for (const k of frontier) {
+        const shownBy = new Map();
+        // Saved links of the whole level first, but they leave a few places for field links, so a busy project still shows
+        // some of its tasks. The last pass hands the places the field links did not use back to the saved ones.
+        const passes = [['saved', true], ['said', false], ['saved', false]];
+        for (const [k, part, reserve] of passes.flatMap(([p, r]) => frontier.map((f) => [f, p, r]))) {
             const n = nodes.get(k);
-            let shown = 0;
-            for (const r of rowsOf(n)) {
-                const e = ends(db, r);
-                if (!e) continue;
+            const other = (e) => (key(e.a[0], e.a[1]) === k ? key(e.b[0], e.b[1]) : key(e.a[0], e.a[1]));
+            const kept = reserve ? Math.min(FIELD_PLACES, new Set(rowsOf(n).said.map((x) => other(x.e)).filter((o) => !nodes.has(o))).size) : 0;
+            let shown = shownBy.get(k) || 0;
+            for (const { r, e } of rowsOf(n)[part]) {
                 const mine = key(e.a[0], e.a[1]) === k;
                 const [od, oi] = mine ? e.b : e.a;
                 const ok = key(od, oi);
                 const seen = nodes.has(ok);
                 if (!seen) {
-                    if (shown >= PER_NODE_CAP || nodes.size >= NODE_CAP) { n.hidden += 1; truncated = true; continue; }
+                    if (shown >= PER_NODE_CAP - kept || nodes.size >= NODE_CAP) { left(k, ok); continue; }
                     const d = describe(db, od, oi);
-                    if (!d) { n.hidden += 1; continue; }
+                    if (!d) { left(k, ok); continue; }
                     nodes.set(ok, { ...node(od, oi, d), depth: level, hidden: 0 });
                     next.push(ok);
                     shown += 1;
                 }
-                edges.set(r.id, edge(r, e));
+                edges.set(edgeKey(r, e), edge(r, e));
             }
+            shownBy.set(k, shown);
         }
         frontier = next;
     }
     // Edges between two shown nodes are all kept (a record linked to two neighbours shows a triangle), so add the ones not
     // reached through the walk.
     for (const n of [...nodes.values()]) {
-        for (const r of rowsOf(n)) {
-            const e = ends(db, r);
-            if (e && nodes.has(key(e.a[0], e.a[1])) && nodes.has(key(e.b[0], e.b[1]))) edges.set(r.id, edge(r, e));
+        const { saved, said } = rowsOf(n);
+        for (const { r, e } of [...saved, ...said]) {
+            if (nodes.has(key(...e.a)) && nodes.has(key(...e.b))) edges.set(edgeKey(r, e), edge(r, e));
         }
+    }
+    for (const [k, others] of missed) {
+        const gone = [...others].filter((o) => !nodes.has(o)).length;
+        nodes.get(k).hidden += gone;
+        if (gone) truncated = true;
     }
     const deg = new Map();
     for (const e of edges.values()) { deg.set(e.from, (deg.get(e.from) || 0) + 1); deg.set(e.to, (deg.get(e.to) || 0) + 1); }
@@ -176,10 +214,14 @@ function overview(db, { cap = OVERVIEW_CAP, episodes = false } = {}) {
         if (!showEp && (e.a[0] === 'lifelog' || e.b[0] === 'lifelog')) { hiddenEp.add(e.a[0] === 'lifelog' ? key(...e.a) : key(...e.b)); continue; }
         rows.push({ ...r, e });
     }
-    for (const r of rows) {
-        for (const k of [key(r.e.a[0], r.e.a[1]), key(r.e.b[0], r.e.b[1])]) deg.set(k, (deg.get(k) || 0) + 1);
-    }
-    const order = [...deg.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+    const count = (list) => { for (const r of list) for (const k of [key(...r.e.a), key(...r.e.b)]) deg.set(k, (deg.get(k) || 0) + 1); };
+    count(rows);
+    const savedDeg = new Map(deg);
+    const said = openFieldLinks(db, new Set(rows.map((r) => pairOf(r.e))));
+    count(said);
+    rows.push(...said);
+    // Equally connected: a record someone linked by hand stays before one that only has its field.
+    const order = [...deg.entries()].sort((a, b) => b[1] - a[1] || (savedDeg.get(b[0]) || 0) - (savedDeg.get(a[0]) || 0) || (a[0] < b[0] ? -1 : 1));
     const nodes = new Map();
     const total = {};
     let leftOut = 0;
@@ -212,6 +254,13 @@ function hubs(db, { limit = 12 } = {}) {
         const k = key(d, i);
         merged.set(k, { d, i, n: ((merged.get(k) || {}).n || 0) + r.n });
     }
+    // Only pairs a field could name need comparing: records of those domains, or an entity that stands for one.
+    const could = "('agent_tasks', 'machines', 'flights', 'deadlines', 'trips', 'papers', 'projects', 'entities')";
+    const saved = db.prepare(`SELECT from_domain, from_id, to_domain, to_id FROM links WHERE from_domain IN ${could} AND to_domain IN ${could}`).all()
+        .map((r) => ends(db, r)).filter(Boolean).map(pairOf);
+    for (const r of openFieldLinks(db, new Set(saved))) {
+        for (const [d, i] of [r.e.a, r.e.b]) merged.set(key(d, i), { d, i, n: ((merged.get(key(d, i)) || {}).n || 0) + 1 });
+    }
     const top = [...merged.values()].sort((a, b) => b.n - a.n || (a.d < b.d ? -1 : a.d > b.d ? 1 : a.i < b.i ? -1 : 1));
     const out = [];
     for (const r of top) {
@@ -237,6 +286,7 @@ const LISTERS = {
     lifelog: (db) => db.prepare("SELECT id, title, kind, local_date AS date FROM lifelog_episodes WHERE status = 'active' ORDER BY start_at DESC").all(),
     vehicles: (db) => db.prepare("SELECT id, name AS title, 'vehicle' AS kind FROM vehicles WHERE status = 'active' ORDER BY name COLLATE NOCASE").all(),
     wardrobe: (db) => db.prepare("SELECT id, name AS title, category AS kind FROM wardrobe_items WHERE status = 'active' ORDER BY name COLLATE NOCASE").all(),
+    agent_tasks: (db) => db.prepare("SELECT id, title, status AS kind, substr(updated_at, 1, 10) AS date FROM agent_tasks WHERE status != 'cancelled' ORDER BY id DESC").all(),
     flights: (db) => db.prepare('SELECT id, airline_iata || flight_number || \' \' || origin_iata || \'-\' || dest_iata AS title, \'flight\' AS kind, dep_local_date AS date FROM flights ORDER BY dep_local_date DESC').all(),
 };
 
@@ -245,6 +295,9 @@ function unlinked(db, { domain, limit = 50 } = {}) {
     const linked = {};
     for (const r of db.prepare('SELECT d, i FROM (SELECT from_domain AS d, from_id AS i FROM links UNION SELECT to_domain AS d, to_id AS i FROM links)').all()) {
         (linked[r.d] || (linked[r.d] = new Set())).add(String(r.i));
+    }
+    for (const r of links.allFieldLinks(db)) {
+        for (const [d, i] of [[r.from_domain, r.from_id], [r.to_domain, r.to_id]]) (linked[d] || (linked[d] = new Set())).add(i);
     }
     // a record and its entity are one node: linked at either end counts as linked
     for (const p of db.prepare('SELECT slug, entity_id FROM projects WHERE entity_id IS NOT NULL').all()) {
@@ -273,4 +326,43 @@ function unlinked(db, { domain, limit = 50 } = {}) {
     return { counts, domain: domain || null, records: list };
 }
 
-module.exports = { neighborhood, overview, hubs, unlinked, normTime, NODE_CAP, PER_NODE_CAP, OVERVIEW_CAP };
+// What is this part of? The records above it, nearest first (`steps` away), from its fields and from saved part-of links. A saved
+// link reads "from is part-of to", so only links that start at the record lead up. Each record is given once, which also ends a
+// loop. A parent the caller cannot read (`visible`; null = all) or that is switched off is counted in `hidden`, and nothing is
+// reached through it. Read only.
+const PARENT_DEPTH = 5;
+function partOf(db, { domain, id, depth = PARENT_DEPTH } = {}, { visible = null } = {}) {
+    const sees = (d) => !visible || visible.includes(d);
+    [domain, id] = canon(db, domain, id);
+    if (!sees(domain)) throw bad('not_allowed', `This key cannot read ${String(domain).slice(0, 20)}.`, 403);
+    const d0 = describe(db, domain, id);
+    if (!d0) throw bad('not_found', `There is no ${String(domain).slice(0, 20)} record ${String(id).slice(0, 40)}.`, 404);
+    const met = new Set([key(domain, id)]);
+    const parents = [];
+    let hidden = 0;
+    let level = [[domain, id]];
+    const last = Math.min(Math.max(Math.floor(Number(depth)) || PARENT_DEPTH, 1), PARENT_DEPTH);
+    for (let steps = 1; steps <= last && level.length; steps += 1) {
+        const next = [];
+        for (const [cd, ci] of level) {
+            const ids = identities(db, cd, ci);
+            const up = [
+                ...links.fieldLinksOf(db, cd, ci).filter((r) => r.rel === 'part-of' && r.from_domain === cd && r.from_id === ci),
+                ...db.prepare(`SELECT * FROM links WHERE rel = 'part-of' AND (${ids.map(() => '(from_domain = ? AND from_id = ?)').join(' OR ')}) ORDER BY id DESC`).all(...ids.flat()),
+            ];
+            for (const r of up) {
+                const [pd, pi] = canon(db, r.to_domain, r.to_id);
+                if (met.has(key(pd, pi))) continue;
+                met.add(key(pd, pi));
+                const d = sees(pd) ? describe(db, pd, pi) : null;
+                if (!d) { hidden += 1; continue; }
+                parents.push({ ...node(pd, pi, d), steps });
+                next.push([pd, pi]);
+            }
+        }
+        level = next;
+    }
+    return { record: node(domain, id, d0), parents, hidden };
+}
+
+module.exports = { neighborhood, overview, hubs, unlinked, partOf, normTime, NODE_CAP, PER_NODE_CAP, OVERVIEW_CAP };

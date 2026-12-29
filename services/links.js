@@ -65,6 +65,32 @@ function endpoint(db, ref, what) {
     return { domain, id, ...d, title: clip(d.title, 140) };
 }
 
+// FIELD LINKS: what a record's own fields already say. They are read from the fields each time and never stored, so they cannot
+// drift; they have no link id and carry `from_field`. `from` is the record that holds the field. A row is { a, b }: the two
+// record ids as links use them (a project or paper by its slug).
+// Left out on purpose: trip items, revisions and logs are not records of their own; an episode's place is a guess from its
+// text and would bury the places; a project's entity is the same node, not a link.
+const FIELD_LINKS = [
+    { from: 'agent_tasks', field: 'project_id', to: 'projects', rel: 'part-of', a: 't.id', b: 'r.slug', sql: 'agent_tasks t JOIN projects r ON r.id = t.project_id' },
+    // A task is done on or for a machine; it is not a part of it.
+    { from: 'agent_tasks', field: 'machine_id', to: 'machines', rel: 'about', a: 't.id', b: 'r.id', sql: 'agent_tasks t JOIN machines r ON r.id = t.machine_id' },
+    { from: 'flights', field: 'trip_id', to: 'trips', rel: 'part-of', a: 't.id', b: 'r.id', sql: 'flights t JOIN trips r ON r.id = t.trip_id' },
+    { from: 'deadlines', field: 'trip_id', to: 'trips', rel: 'part-of', a: 't.id', b: 'r.id', sql: 'deadlines t JOIN trips r ON r.id = t.trip_id' },
+    { from: 'papers', field: 'projects', to: 'projects', rel: 'part-of', a: 't.slug', b: 'r.slug', sql: 'paper_projects x JOIN papers t ON t.id = x.paper_id JOIN projects r ON r.id = x.project_id' },
+];
+const fieldRows = (db, f, where = '', args = []) => db.prepare(`SELECT ${f.a} AS a, ${f.b} AS b FROM ${f.sql} ${where} ORDER BY t.id DESC, r.id`).all(...args)
+    .map((r) => ({ id: null, from_domain: f.from, from_id: String(r.a), to_domain: f.to, to_id: String(r.b), rel: f.rel, note: null, created_at: null, from_field: f.field }));
+// Every field link, one query per field, shaped like rows of the links table.
+const allFieldLinks = (db) => FIELD_LINKS.flatMap((f) => fieldRows(db, f));
+// The field links of one record: first what its own fields say, then the records whose fields name it.
+const fieldLinksOf = (db, domain, id) => [
+    ...FIELD_LINKS.filter((f) => f.from === domain).flatMap((f) => fieldRows(db, f, `WHERE ${f.a} = ?`, [String(id)])),
+    ...FIELD_LINKS.filter((f) => f.to === domain).flatMap((f) => fieldRows(db, f, `WHERE ${f.b} = ?`, [String(id)])),
+];
+// The field link between two records, in either direction, if there is one.
+const fieldLinkBetween = (db, a, b) => fieldLinksOf(db, a.domain, a.id).find((r) => (r.from_domain === b.domain && r.from_id === b.id) || (r.to_domain === b.domain && r.to_id === b.id));
+const useTheField = (r) => bad('from_field', `This link comes from the ${r.from_field} field of ${r.from_domain} ${r.from_id}. Change that field instead.`, 409);
+
 const sees = (visible, domain) => !visible || visible.includes(domain);
 
 // A link from a to b (both must be readable by the caller). Same pair and relation, in either direction, is a duplicate.
@@ -81,14 +107,23 @@ function add(db, input, actor, { visible = null } = {}) {
         const dup = db.prepare(`SELECT id FROM links WHERE rel = ? AND ((from_domain = ? AND from_id = ? AND to_domain = ? AND to_id = ?)
             OR (from_domain = ? AND from_id = ? AND to_domain = ? AND to_id = ?))`).get(rel, a.domain, a.id, b.domain, b.id, b.domain, b.id, a.domain, a.id);
         if (dup) return { status: 'exists', id: dup.id };
+        const said = fieldLinkBetween(db, a, b);
+        if (said) throw useTheField(said);
         const id = Number(db.prepare('INSERT INTO links (from_domain, from_id, to_domain, to_id, rel, note, created_at, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
             .run(a.domain, a.id, b.domain, b.id, rel, note, new Date().toISOString(), String(actor || 'unknown')).lastInsertRowid);
         return { status: 'created', id, from: `${a.domain}:${a.id}`, to: `${b.domain}:${b.id}`, rel };
     })();
 }
 
-// Removes one link; `visible` limits it to links whose two ends the caller can read.
-function remove(db, linkId, { visible = null } = {}) {
+// Removes one link; `visible` limits it to links whose two ends the caller can read. A field link has no id: given its two
+// `ends` ({ from, to }) instead, the answer names the field to change.
+function remove(db, linkId, { visible = null, ends = null } = {}) {
+    if (ends && ends.from && ends.to && !/^\d+$/.test(String(linkId))) {
+        for (const e of [ends.from, ends.to]) if (!sees(visible, String(e.domain))) throw bad('not_allowed', 'This key cannot read both ends of that link.', 403);
+        const said = fieldLinkBetween(db, endpoint(db, ends.from, 'from'), endpoint(db, ends.to, 'to'));
+        if (said) throw useTheField(said);
+        throw bad('bad_request', 'Give the link id to remove a saved link.');
+    }
     const id = Number(linkId);
     const row = Number.isInteger(id) && id > 0 ? db.prepare('SELECT * FROM links WHERE id = ?').get(id) : null;
     if (!row) throw bad('not_found', `There is no link ${String(linkId).slice(0, 20)}.`, 404);
@@ -97,25 +132,42 @@ function remove(db, linkId, { visible = null } = {}) {
     return { status: 'removed', id, from: `${row.from_domain}:${row.from_id}`, to: `${row.to_domain}:${row.to_id}`, rel: row.rel };
 }
 
-// The links of one record, newest first, each with the other end described. Links to domains the caller cannot read
-// are counted in `hidden`, not shown.
+// The links of one record, each with the other end described: what its own fields say, then the saved links newest first, then
+// the records whose fields name it (`more` says how many of those did not fit). A pair that is also saved shows as the saved
+// link only. Links to domains the caller cannot read are counted in `hidden`, not shown.
 function listFor(db, domain, id, { visible = null, limit = LIST_MAX } = {}) {
+    // The answer gives the record's title, so it must be readable too. Checked first: a refusal does not say whether the record exists.
+    if (DESCRIBE[domain] && !sees(visible, domain)) throw bad('not_allowed', `This key cannot read ${domain}.`, 403);
     const self = endpoint(db, { domain, id }, 'record');
+    // An entity that is a paper or project now
+    if (!sees(visible, self.domain)) throw bad('not_found', `record: there is no ${domain} record ${String(id).slice(0, 40)}.`, 404);
     const rows = db.prepare(`SELECT * FROM links WHERE (from_domain = ? AND from_id = ?) OR (to_domain = ? AND to_id = ?) ORDER BY id DESC LIMIT ?`)
         .all(self.domain, self.id, self.domain, self.id, Math.min(Math.max(Number(limit) || LIST_MAX, 1), LIST_MAX));
+    const isSaved = db.prepare('SELECT 1 FROM links WHERE (from_domain = ? AND from_id = ? AND to_domain = ? AND to_id = ?) OR (to_domain = ? AND to_id = ? AND from_domain = ? AND from_id = ?)');
+    const said = fieldLinksOf(db, self.domain, self.id).filter((r) => {
+        const pair = [r.from_domain, r.from_id, r.to_domain, r.to_id];
+        return !isSaved.get(...pair, ...pair);
+    });
+    const own = said.filter((r) => r.from_domain === self.domain && r.from_id === self.id);
+    const naming = said.filter((r) => !own.includes(r));
+    // A field link needs both ends readable, this record's too.
+    const selfOk = sees(visible, self.domain) && domains.isEnabled(db, self.domain);
     const out = [];
     let hidden = 0;
-    for (const r of rows) {
+    let more = 0;
+    let named = 0;
+    for (const r of [...own, ...rows, ...naming]) {
         const mine = r.from_domain === self.domain && r.from_id === self.id;
         const od = mine ? r.to_domain : r.from_domain;
         const oi = mine ? r.to_id : r.from_id;
-        if (!sees(visible, od) || !domains.isEnabled(db, od)) { hidden += 1; continue; }
+        if (!sees(visible, od) || !domains.isEnabled(db, od) || (r.from_field && !selfOk)) { hidden += 1; continue; }
+        if (r.from_field && !mine && (named += 1) > LIST_MAX) { more += 1; continue; }
         let d = null;
         try { d = DESCRIBE[od] ? DESCRIBE[od](db, oi) : null; } catch (e) { d = null; }
         if (!d) { hidden += 1; continue; }
-        out.push({ link_id: r.id, rel: r.rel, note: r.note, direction: mine ? 'out' : 'in', created_at: r.created_at, other: { domain: od, id: oi, title: clip(d.title, 140), ...(d.date ? { date: d.date } : {}), ...(d.kind ? { kind: d.kind } : {}) } });
+        out.push({ link_id: r.id, rel: r.rel, note: r.note, direction: mine ? 'out' : 'in', created_at: r.created_at, ...(r.from_field ? { from_field: r.from_field } : {}), other: { domain: od, id: oi, title: clip(d.title, 140), ...(d.date ? { date: d.date } : {}), ...(d.kind ? { kind: d.kind } : {}) } });
     }
-    return { record: { domain: self.domain, id: self.id, title: self.title }, links: out, hidden };
+    return { record: { domain: self.domain, id: self.id, title: self.title }, links: out, hidden, ...(more ? { more } : {}) };
 }
 
 const stats = (db) => {
@@ -126,4 +178,4 @@ const stats = (db) => {
 
 const auditDetail = (r) => ({ id: r.id, from: r.from, to: r.to, rel: r.rel });
 
-module.exports = { add, remove, listFor, stats, auditDetail, register, linkable, LinkError, DESCRIBE, REL_RE, LIST_MAX };
+module.exports = { add, remove, listFor, allFieldLinks, fieldLinksOf, stats, auditDetail, register, linkable, LinkError, DESCRIBE, REL_RE, LIST_MAX };

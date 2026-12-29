@@ -17,7 +17,7 @@ module.exports = {
         + `A record is { domain, id } (${domainNames()}); a digest id is kind/period such as daily/2026-11-10. `
         + 'You only see and make links between domains you can read.',
     actions: {
-        related: { scope: 'links:read', describe: 'related: the links of one record (domain, id), each with the other record\'s title; hidden counts links to domains you cannot read' },
+        related: { scope: 'links:read', describe: 'related: the links of one record (domain, id), each with the other record\'s title; one with from_field comes from that field of the record (a task\'s project, a flight\'s trip), has no link_id and is changed there; hidden counts links to domains you cannot read' },
         neighbors: { scope: 'links:read', describe: 'neighbors: the records around one record (domain, id), 1 or 2 steps out (depth), with how each is linked: the graph as a list. Only records in domains you can read; hidden counts the rest' },
         hubs: { scope: 'links:read', describe: 'hubs: the most connected records you can read, good places to start from (optional limit 1-50)' },
         unlinked: { scope: 'links:read', describe: 'unlinked: how many records have no link yet, per domain you can read; with domain, lists them (optional limit 1-100)' },
@@ -61,7 +61,9 @@ module.exports = {
             return r;
         }
         case 'unlink':
-            return links.remove(db, need(args.link_id, 'link_id'), { visible });
+            // Without an id but with two ends it can only be a link that comes from a field: remove() names the field.
+            return links.remove(db, args.id != null && args.to_id != null ? args.link_id : need(args.link_id, 'link_id'), {
+                visible, ends: { from: { domain: args.domain, id: args.id }, to: { domain: args.to_domain, id: args.to_id } } });
         default:
             throw new ToolError('bad_action', `Unknown action "${action}".`);
         }
