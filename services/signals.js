@@ -21,6 +21,8 @@ const INSIDE_MAX = 3;
 const PATH_MAX = 1000;
 
 const work = new Map(); // agent -> Map(token id + event id -> entry)
+let changes = 0; // counts what was recorded, so that a live screen knows when to look again
+let newest = 0; // entries are numbered from the clock on: a screen that stays open over a restart still sees the numbers grow
 
 const lc = (s) => String(s == null ? '' : s).toLowerCase();
 // Control, invisible and direction characters
@@ -91,15 +93,17 @@ function record(db, key, body, now = Date.now()) {
         }
         if (!KINDS.has(ev.kind)) continue;
         if (ev.folder && !roots) roots = rootsOf(db, body.machine);
-        entries.set(id, { kind: ev.kind, sub: ev.sub === true, ...place(roots || [], ev.folder), start: ev.state === 'start' ? at : null, end: ev.state === 'end' ? at : null });
+        newest = Math.max(newest + 1, now);
+        entries.set(id, { n: newest, kind: ev.kind, sub: ev.sub === true, ...place(roots || [], ev.folder), start: ev.state === 'start' ? at : null, end: ev.state === 'end' ? at : null });
     }
     if (entries.size) work.set(key.agent, entries);
+    changes += 1;
     prune(now);
     return true;
 }
 
 function shape(e, now) {
-    return { kind: e.kind, project: e.project, folder: e.folder, sub: e.sub, at: e.start || e.end, ms: e.start && e.end ? e.end - e.start : null, running: !e.end && now - e.start < OPEN_MS };
+    return { n: e.n, kind: e.kind, project: e.project, folder: e.folder, sub: e.sub, at: e.start || e.end, ms: e.start && e.end ? e.end - e.start : null, running: !e.end && now - e.start < OPEN_MS };
 }
 
 // The entries of one agent, newest first.
@@ -125,4 +129,4 @@ function forScreen(db, screen, at = Date.now()) {
 
 const reset = () => work.clear();
 
-module.exports = { record, recent, now, agents, forScreen, reset, KINDS, KEEP_MS, OPEN_MS, ENTRIES_MAX, AGENTS_MAX, EVENTS_MAX };
+module.exports = { record, recent, rev: () => changes, now, agents, forScreen, reset, KINDS, KEEP_MS, OPEN_MS, ENTRIES_MAX, AGENTS_MAX, EVENTS_MAX };

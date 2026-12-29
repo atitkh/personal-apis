@@ -133,7 +133,7 @@ describe('what is sent', () => {
     });
     test('wrong events are skipped, the others count', () => {
         send([null, 3, ev('a b'), ev('x'.repeat(41)), ev('k', { kind: 'cooking' }), ev('s', { state: 'pause' }), ev('n', { ago: -1 }), ev('o', { ago: 3600001 }), ev('t', { ago: '5' }), ev('good', { sub: true })]);
-        expect(signals.recent('quill', T)).toEqual([{ kind: 'testing', project: null, folder: null, sub: true, at: T, ms: null, running: true }]);
+        expect(signals.recent('quill', T)).toEqual([{ n: expect.any(Number), kind: 'testing', project: null, folder: null, sub: true, at: T, ms: null, running: true }]);
     });
     test('an end joins its start, by token', () => {
         send([ev('a', { ago: 5000 })]);
@@ -186,7 +186,7 @@ describe('folders', () => {
         for (const m of ['mossbox', 'nowhere', '1']) expect(at('/srv/a/personal-apis', m).project).toBeNull();
     });
     test('any other path leaves only the kind', () => {
-        for (const f of ['/srv/a/personal-apis-old', '/srv/a', '/home/hidden/diary', '/srv/a/personal-apis/../hidden', '/srv/a/personal-apis/.\u0000./hidden', 'srv/a/personal-apis', '/', 7, { a: 1 }, `/srv/a/personal-apis/${'x'.repeat(1000)}`]) expect(at(f)).toEqual({ kind: 'testing', project: null, folder: null, sub: false, at: T, ms: null, running: true });
+        for (const f of ['/srv/a/personal-apis-old', '/srv/a', '/home/hidden/diary', '/srv/a/personal-apis/../hidden', '/srv/a/personal-apis/.\u0000./hidden', 'srv/a/personal-apis', '/', 7, { a: 1 }, `/srv/a/personal-apis/${'x'.repeat(1000)}`]) expect(at(f)).toEqual({ n: expect.any(Number), kind: 'testing', project: null, folder: null, sub: false, at: T, ms: null, running: true });
     });
 });
 

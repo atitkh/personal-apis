@@ -10,6 +10,8 @@ const audit = require('../services/audit');
 const projects = require('../services/projects');
 const screens = require('../services/liveScreens');
 const feed = require('../services/liveFeed');
+const signals = require('../services/signals');
+const machines = require('../services/machines');
 
 const conn = () => db.get();
 const NOW = Date.now();
@@ -24,6 +26,7 @@ beforeAll(() => {
     project = projects.create(conn(), { title: 'Quillfern Tools', status: 'active' }, 'seed');
     trip = Number(conn().prepare("INSERT INTO trips (title, start_date, created_at, updated_at, updated_by) VALUES ('Fern valley', '2030-01-01', ?, ?, 'seed')").run(iso(1), iso(1)).lastInsertRowid);
 });
+beforeEach(() => signals.reset());
 beforeEach(() => conn().exec('DELETE FROM audit_log; DELETE FROM agent_task_log; DELETE FROM agent_tasks; DELETE FROM live_screens; DELETE FROM live_agents;'));
 afterAll(() => db.close());
 
@@ -775,5 +778,82 @@ describe('route', () => {
         const s = screens.create(conn(), { name: 'Desk' });
         audit.record(conn(), 'admin', 'live_screen_created', { id: s.id, name: s.name }, null);
         expect(JSON.stringify(conn().prepare('SELECT * FROM audit_log').all())).not.toContain(s.token);
+    });
+});
+
+describe('own work', () => {
+    let den;
+    const step = (id, min, kind, more = {}, state = 'start', key = 'fern-bot') => signals.record(conn(), { id: 1, agent: key }, { machine: 'Denbox', events: [{ id, state, ago: min * 60000, kind, folder: null, sub: false, ...more }] }, NOW);
+    const at = (dir) => ({ folder: `/srv/den/${dir}` });
+    const boxes = (s = see()) => s.rooms.map((r) => [r.name, r.items.map((x) => [x.name, x.agents.map((a) => a.key)])]);
+    beforeAll(() => {
+        machines.create(conn(), { name: 'Denbox', kind: 'device' }, 'seed');
+        den = projects.create(conn(), { title: 'Badger Den', status: 'active', locations: [{ host: 'Denbox', path: '/srv/den' }] }, 'seed');
+    });
+    const read = (min, key = 'fern-bot') => call(min, key, 'projects', 'get', { ref: { slug: project.slug } });
+
+    test('the folder it works in is a row of the project, one per agent, and the newest of call and step decides where it stands', () => {
+        read(5);
+        step('a', 2, 'editing', at('routes/live')); step('a', 1.9, 'editing', at('routes/live'), 'end');
+        const first = see();
+        expect(boxes(first)).toEqual([['Badger Den', [['routes/live', ['fern-bot']]]], ['Quillfern Tools', [['Details', []]]]]);
+        const row = first.rooms[0].items[0];
+        expect(row).toMatchObject({ folder: true, kind: 'editing', running: false });
+        step('b', 1, 'testing', at('tests'));
+        const next = see();
+        expect(next.rooms[0].items).toEqual([expect.objectContaining({ id: row.id, name: 'tests', kind: 'testing', running: true })]);
+        expect(next.working[0].work).toMatchObject({ kind: 'testing', folder: 'tests', project: 'Badger Den', running: true, helpers: [] });
+        read(0.5);
+        expect(Object.fromEntries(boxes())).toEqual({ 'Quillfern Tools': [['Details', ['fern-bot']]], 'Badger Den': [['tests', []]] });
+    });
+    test('a long step keeps an agent awake; a silent one leaves, and a folder row before it', () => {
+        read(50);
+        step('a', 12, 'testing', at('tests'));
+        expect(see().working[0].work.running).toBe(true);
+        step('a', 4, 'testing', at('tests'), 'end');
+        expect(see().working[0].work).toMatchObject({ running: false, at: NOW - 4 * 60000 });
+        expect(JSON.stringify(see().rooms)).not.toContain('"tests"');
+        expect(feed.build(conn(), all, NOW + 7 * 60000).working).toEqual([]);
+    });
+    test('an agent seen only by its own work has a tile and a face', () => {
+        step('a', 1, 'reading', at('src'));
+        const s = see();
+        expect(s.working).toEqual([expect.objectContaining({ key: 'fern-bot', name: 'Fern bot', head: null, recent: [] })]);
+        expect(boxes(s)).toEqual([['Badger Den', [['src', ['fern-bot']]]]]);
+    });
+    test('helpers: the subagents at work, or the last one while it thinks', () => {
+        step('a', 1, 'testing', { ...at('tests'), sub: true }); step('b', 0.9, 'reading', { sub: true });
+        expect(see().working[0].work.helpers).toEqual([{ kind: 'reading' }, { kind: 'testing' }]);
+        step('a', 0.3, 'testing', { sub: true }, 'end'); step('b', 0.2, 'reading', { sub: true }, 'end');
+        expect(see().working[0].work.helpers).toEqual([{ kind: 'reading' }]);
+    });
+    test('steps are moves of their own, a folder outside every project moves nobody, and a search is known as one', () => {
+        call(0.05, 'fern-bot', 'hub_search', undefined);
+        step('a', 0.04, 'reading', at('src')); step('b', 0.02, 'running', { folder: '/srv/secret/place' });
+        const s = see();
+        const row = s.rooms.flatMap((r) => r.items).find((x) => x.folder).id;
+        expect(s.moves.map((m) => [m.kind, m.item, m.search])).toEqual([[undefined, null, true], ['reading', row, undefined], ['running', null, undefined]]);
+        expect(s.moves[2].id).toBeGreaterThan(s.moves[1].id);
+        expect(JSON.stringify(s)).not.toContain('secret');
+    });
+    test('without titles only the kind of work, and nothing of an agent that is switched off', () => {
+        read(5); step('a', 0.05, 'editing', at('routes/live'));
+        const bare = see({ ...all, titles: false });
+        expect(bare.working[0].work).toEqual({ kind: 'editing', folder: null, project: null, at: NOW - 3000, running: true, helpers: [] });
+        expect(JSON.stringify(bare)).not.toMatch(/badger|routes\/live|"folder":true/i);
+        screens.setAgent(conn(), 'fern-bot', { shown: false });
+        expect(JSON.stringify(see())).not.toMatch(/fern-bot|badger/i);
+    });
+    test('a step makes a new answer without reading the log again', () => {
+        read(1); see(); // the first answer gives the agent its colour
+        const one = feed.peek(conn(), all, NOW);
+        expect(feed.peek(conn(), all, NOW + 1)).toBe(one);
+        const spy = jest.spyOn(conn(), 'prepare');
+        step('a', 0.01, 'editing', at('src'));
+        const two = feed.peek(conn(), all, NOW + 2);
+        expect(two).not.toBe(one);
+        expect(two.data.working[0].work.kind).toBe('editing');
+        expect(spy.mock.calls.some(([q]) => /FROM audit_log WHERE at >=/.test(q))).toBe(false);
+        spy.mockRestore();
     });
 });
