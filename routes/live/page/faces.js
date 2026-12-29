@@ -92,23 +92,31 @@
       g.restore(); glass(); g.lineWidth = 0.1; g.strokeStyle = PAPER; g.stroke(); line([[-0.24, -0.62], [0.24, -0.62]], 0.12, PAPER);
       for (let i = 0; i < 2; i++) { const v = (t * 0.7 + i * 0.5) % 1; dot(0.08 * Math.sin(t * 3 + i * 3), -0.72 - 0.4 * v, 0.07, fade(p.light ? INK : BLUE, 1 - v)); }
     }) }),
+    // A tower without an end: a brick lands on top, the tower sinks by one, and the lowest goes into the ground
     building: (t) => {
-      const u = t % 3.2, n = Math.min(3, Math.floor(u / 0.7) + 1);
-      return { x: 0.06, y: u < 2.2 ? 0.12 - 0.05 * n : -0.04, h: 0.5, mode: u > 2.3 && u < 3.1 ? 'smile' : null, fx: -0.14, front: (p) => at(1, -0.02, 1.3, () => {
-        [[-0.32, 0.72, PAPER], [0.22, 0.72, '#ffc9b5'], [-0.05, 0.38, YELLOW]].forEach(([x, y, c], i) => {
-          const a = u - i * 0.7;
-          if (a < 0 || u > 3.05) return;
-          const top = y - (1 - ease(a / 0.35)) * 1.1;
-          box(x - 0.3, top - 0.05, 0.6, 0.4, 0.08, p.line); box(x - 0.25, top, 0.5, 0.3, 0.06, c);
-        });
+      const n = Math.floor(t / 1.2), u = (t / 1.2) % 1, H = 0.34, sink = H * ease((u - 0.45) / 0.45), nth = (list, m) => list[((m % list.length) + list.length) % list.length];
+      return { x: 0.09, y: -0.12 + 0.2 * (ease(u / 0.35) - ease((u - 0.6) / 0.4)), h: 0.5 * blink(t), fx: -0.14, front: (p) => at(1, 0.06, 1.12, () => {
+        g.save(); g.beginPath(); g.rect(-1, -2.4, 2, 3.46); g.clip();
+        for (let m = n - 2; m <= n; m++) {
+          const x = nth([-0.1, 0.1, -0.03, 0.13], m), y = 0.72 - H * (m - n + 2) + sink - (m === n ? 1.1 * (1 - ease(u / 0.35)) : 0);
+          g.save(); if (m === n) alpha(u / 0.12);
+          box(x - 0.3, y - 0.05, 0.6, 0.4, 0.08, p.line); box(x - 0.25, y, 0.5, 0.3, 0.06, nth([PAPER, '#ffc9b5', YELLOW], m)); g.restore();
+        }
+        g.restore(); line([[-0.5, 1.09], [0.5, 1.09]], 0.16, p.line); line([[-0.48, 1.09], [0.48, 1.09]], 0.08, PAPER);
       }) };
     },
+    // A small terminal: a line is typed, then it scrolls up and the next one begins
     running: (t) => ({ x: 0.02, y: -0.06, h: 0.5 * blink(t, 1), fx: -0.1, front: (p) => at(0.62, 0.86, 0.98, () => {
       box(-0.68, -0.48, 1.36, 0.98, 0.2, p.line); box(-0.6, -0.4, 1.2, 0.82, 0.14, PAPER); box(-0.52, -0.32, 1.04, 0.66, 0.08, INK);
-      line([[-0.36, -0.14], [-0.2, 0.01], [-0.36, 0.16]], 0.09, GREEN);
-      const n = (t * 3) % 5, w = 0.108 * Math.min(4, Math.floor(n) + 1);
-      if (n < 4) box(-0.08, 0.1, w, 0.08, 0.03, PAPER);
-      if (t % 0.6 < 0.35) box(-0.06 + w, -0.08, 0.07, 0.26, 0.02, GREEN);
+      const n = Math.floor(t / 1.7), u = (t / 1.7) % 1, up = 0.28 * ease((u - 0.76) / 0.24), long = (m) => [5, 3, 4, 2, 5, 4][((m % 6) + 6) % 6], typed = Math.min(long(n), Math.floor(u / 0.6 * long(n)));
+      g.save(); g.beginPath(); g.rect(-0.52, -0.32, 1.04, 0.66); g.clip();
+      for (let m = n - 2; m <= n + 1; m++) {
+        const y = 0.15 + 0.28 * (m - n) - up, w = 0.108 * (m < n ? long(m) : m === n ? typed : 0);
+        line([[-0.38, y - 0.08], [-0.29, y], [-0.38, y + 0.08]], 0.08, GREEN);
+        if (w) box(-0.16, y - 0.045, w, 0.09, 0.03, PAPER);
+        if (m === (up ? n + 1 : n) && (u < 0.6 || t % 0.5 < 0.3)) box(-0.13 + w, y - 0.1, 0.07, 0.2, 0.02, GREEN);
+      }
+      g.restore();
     }) }),
     looking: (t) => {
       const u = (t % 3) / 3, s = ease(cl(u * 6) - cl((u - 0.75) * 6));
