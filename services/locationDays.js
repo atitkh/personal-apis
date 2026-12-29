@@ -72,26 +72,29 @@ const byStart = (a, b) => a.start - b.start || a.end - b.end;
 
 /* ---------- which points count ---------- */
 
-// Good positions in time order: Overland's, the others' in its gaps, and bad ones that share the access point of a good one near in time.
+// Good positions in time order: Overland's, the others' in its gaps, and bad ones that share the access point of a good one near in time, or of
+// the one before them that did: a night on the same Wi-Fi holds together. Those of the others too only where Overland has a gap.
 function usable(points) {
     const sorted = [...points].sort((a, b) => a.at - b.at || (a.source === MAIN ? -1 : 1));
     const good = sorted.filter((p) => !(p.accuracy > BAD_ACCURACY_M));
     const main = good.filter((p) => p.source === MAIN && !p.visit);
     let i = 0;
-    const kept = good.filter((p) => {
+    const wanted = (p) => {
         if (p.source === MAIN) return true;
         while (i < main.length && main[i].at <= p.at) i += 1;
         const [before, after] = [i ? main[i - 1].at : -Infinity, i < main.length ? main[i].at : Infinity];
         return after - before > COVERED_MS && p.at - before > SAME_TIME_MS && after - p.at > SAME_TIME_MS;
-    });
+    };
+    const kept = good.filter(wanted);
+    i = 0;
     const plain = kept.filter((p) => !p.visit);
     const byWifi = [];
     let j = 0;
     for (const p of sorted) {
         while (j < plain.length && plain[j].at <= p.at) j += 1;
-        if (!(p.accuracy > BAD_ACCURACY_M) || p.visit || !(p.bssid || p.wifi)) continue;
+        if (!(p.accuracy > BAD_ACCURACY_M) || p.visit || !(p.bssid || p.wifi) || !wanted(p)) continue;
         const same = (g) => g && Math.abs(g.at - p.at) <= OTHER_GAP_MS && (p.bssid && g.bssid ? p.bssid === g.bssid : p.wifi && p.wifi === g.wifi) && dist(g, p) <= p.accuracy + STAY_RADIUS_M;
-        const anchor = [plain[j - 1], plain[j]].find(same);
+        const anchor = [plain[j - 1], plain[j], byWifi[byWifi.length - 1]].find(same);
         if (anchor) byWifi.push({ ...p, lat: anchor.lat, lon: anchor.lon, speed: null, motion: null, byWifi: true });
     }
     const reports = kept.filter((p) => p.visit).map((p) => report(p, plain)).filter(Boolean);

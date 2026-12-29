@@ -79,6 +79,14 @@ describe('stays and ways', () => {
         near(r.trips[0].end_at, ms('10:21'), 2 * MIN);
         expect([r.trips[0].from, r.trips[0].to]).toEqual(r.visits);
     });
+    test('a night on the same Wi-Fi is one stay with a position only at its start; another Wi-Fi ends it', () => {
+        const wifi = (t, bssid) => other(ms(t), 30, { accuracy: 1000, bssid });
+        const night = ['01:00', '03:30', '06:00', '08:30'].map((t) => wifi(t, 'aa:aa:aa:aa:aa:aa'));
+        const r = work([other('00:00', 0, { bssid: 'aa:aa:aa:aa:aa:aa' }), ...night, wifi('09:30', 'bb:bb:bb:bb:bb:bb')]);
+        expect(stays(r)).toEqual([['00:00', '08:30', 'wifi']]);
+        // Overland knows better
+        expect(work([...drive, wifi('10:11', 'aa:aa:aa:aa:aa:aa')]).trips).toHaveLength(1);
+    });
     test('walk, then drive: two trips; a red light and a wrong guess of a minute split nothing', () => {
         const ride = move('10:10', '10:40', 800, 24800, 'driving');
         ride[20].motion = 'driving,stationary';
