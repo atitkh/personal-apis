@@ -846,7 +846,14 @@
     const newest = (work) => all.reduce((n, m) => (Boolean(m.kind) === work ? Math.max(n, m.id) : n), (known && known[work ? 1 : 0]) || 0);
     const moves = known ? all.filter((m) => m.id > known[m.kind ? 1 : 0] && now() - m.at < STALE_MS) : [];
     const lag = moves.length ? Math.max(LAG_MS, now() - moves[0].at) : 0;
-    return { known: [newest(false), newest(true)], moves: moves.map((m) => ({ ...m, due: m.at + lag })) };
+    return { known: [newest(false), newest(true)], moves: moves.map((m) => ({ ...m, ...flowOf(m), due: m.at + lag })) };
+  }
+  // A step of the own work reads or changes the folder it is in, and shows it as a call to the hub does. A test or a build does neither: quiet
+  const READS = new Set(['reading', 'searching', 'browsing', 'looking']);
+  function flowOf(m) {
+    if (!m.kind) return null;
+    const change = kindOf(m.kind)[3] === true;
+    return { change, quiet: !change && !READS.has(m.kind) };
   }
   // What was there keeps its place; what is new takes the place of what left
   function keep(places, list, id) {
@@ -1008,7 +1015,7 @@
   function visit(t, s, m, ms) {
     if (!m.kind) hubCall(s.f, { ...m, tool: !m.item });
     if (!t.spots.has(m.item)) return;
-    if (m.kind) { light(t, m.item, s.ink, m.change); return; } // there are many of these, and the face shows them
+    if (m.quiet) { light(t, m.item, s.ink, false); return; }
     if (!m.change) light(t, m.item, s.ink, false);
     if (motes.length >= MOTES_MAX) { if (m.change) light(t, m.item, s.ink, true); return; }
     const e = el('i', `mote c${s.colour}${m.change ? ' full' : ''}`);
