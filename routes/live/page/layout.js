@@ -36,13 +36,13 @@
       out.parts.set(l.id, { part: parts.indexOf(part), s: part.s, mid: list[0] === 0 });
     });
     const reach = (v) => Math.max(0, ...jobs.filter((j) => j.v === v).map((j) => j.rows[j.rows.length - 1]));
-    const [up, down] = [reach(-1), reach(1)], rowH = Math.min(rowMax, (H - 100) / Math.max(1, up + down));
+    const [up, down] = [reach(-1), reach(1)], rowH = Math.max(20, Math.min(rowMax, (H - 100) / Math.max(1, up + down))); // never negative, also when little is free
     const cy = (H - 100 - rowH * (up + down)) / 2 + 46 + rowH * up;
     out.hub.y = cy;
     for (const j of jobs) {
       const { l, s, v, rows } = j, use = fresh(l.stations, rows.length * per), X = (d) => cx + s * d, Y = (k) => cy + v * k * rowH;
       const first = rows[0], pts = [], places = [], each = Math.ceil(use.length / rows.length), start = 40 + TRACK;
-      const gap = Math.min(170, (half - start - 34 - (rows.length > 1 ? BEND : 0)) / each), far = start + gap * each + (rows.length > 1 ? 8 : 0);
+      const gap = Math.max(20, Math.min(170, (half - start - 34 - (rows.length > 1 ? BEND : 0)) / each)), far = start + gap * each + (rows.length > 1 ? 8 : 0);
       if (first === 0) pts.push([cx, cy]); else pts.push([X(TRACK / 2), cy], [X(TRACK / 2), Y(first) - v * BEND], [X(TRACK / 2 + BEND), Y(first)]);
       let left = use.length, at = 0;
       rows.forEach((k, r) => {

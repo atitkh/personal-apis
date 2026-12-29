@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Live screen: an opened agent shows where it works: a box per project with the folders and things it and its helpers touched in the last hour, and who stands where.
 - Live screen: reading and changing files in a folder plays the same ring or dot as reading and changing something in the hub.
 - Live screen: a third view, Transit: a line for each project with the folders, tasks, papers and pull requests touched in the last 6 working hours as its stations, and the agents ride along the lines to what they touch next. It needs titles on the screen. Swipe to it, or choose it in Settings.
 - Live screen: the hub knows the helpers of an agent apart (work signals take an optional mark, `by`, that never leaves the hub). Each has its own work, folder and place in the boxes and on the map, and an agent's own place no longer follows its helpers. An agent that only waits for its helpers counts as working. On the screen a helper is a small rounded square in its agent's colour, with a row or a place of its own to which it walks by itself; on its agent's tile one line says what the helpers do.

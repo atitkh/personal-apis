@@ -71,7 +71,7 @@
   const boundsOf = () => (places && places.areas.length ? places.bounds : [0, 0, 1180, 760]);
   function whole() {
     const [x1, y1, x2, y2] = boundsOf();
-    return { x: (x1 + x2) / 2, y: (y1 + y2) / 2 + 8, z: Math.min((S.free.w - 40) / (x2 - x1), (S.free.h - 60) / (y2 - y1), CLOSEST) };
+    return { x: (x1 + x2) / 2, y: (y1 + y2) / 2 + 8, z: Math.max(0.05, Math.min((S.free.w - 40) / Math.max(1, x2 - x1), (S.free.h - 60) / Math.max(1, y2 - y1), CLOSEST)) };
   }
   // What the camera has to show of these: the projects they are and were in. Null for nobody
   function around(list) {
