@@ -522,6 +522,12 @@ function workingSince(db, now, trail) {
 }
 // The place of each station in its line, for each kind of screen: the first touched came first, and that stays so while it is there
 const ORDER = new Map();
+// A note or a paper has no project of its own. When it is linked to exactly one, it is a station on that line; with several no line is the right one.
+function onlyProject(db, t, visible, memo) {
+    if (!/^(notes|papers):/.test(t.rec) || !visible.has('projects')) return null;
+    const ids = new Set(linksOf(db, t, visible, memo).filter((n) => n.domain === 'projects').map((n) => n.id));
+    return ids.size === 1 ? [...ids][0] : null;
+}
 // The things as stations, a line for each project
 function transitOf(db, screen, hour, who, now, stand, here, may, own, memo, { today, readFrom, off }) {
     const trail = may.folders ? signals.trail().filter((f) => !off.has(f.agent)) : [];
@@ -541,6 +547,7 @@ function transitOf(db, screen, hour, who, now, stand, here, may, own, memo, { to
     const lines = new Map();
     for (const t of things.values()) {
         if (t.rec && !visible.has(domainOfItem({ domain: t.rec.slice(0, t.rec.indexOf(':')) }))) continue;
+        if (t.rec && !t.project) t.project = onlyProject(db, t, visible, memo);
         const project = visible.has('projects') && t.project ? title.get(t.project) : null;
         if (!project && !t.rec && t.project) continue; // a folder or the log of a project that is gone
         const key = project ? t.project : '';

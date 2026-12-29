@@ -852,6 +852,15 @@ describe('transit', () => {
     const own = (title, project_id = project.id) => { const id = task(title, 'open', 'seed', 5000); conn().prepare('UPDATE agent_tasks SET project_id = ? WHERE id = ?').run(project_id, id); return id; };
     const HALF = 30;
 
+    test('a note linked to one project is a station on its line; with two or none it stays with the papers and notes', () => {
+        conn().exec('DELETE FROM links; DELETE FROM notes;');
+        const other = conn().prepare('SELECT * FROM projects WHERE id != ? LIMIT 1').get(project.id) || (() => { conn().prepare("INSERT INTO projects (slug, title, created_at, updated_at) VALUES ('second-den', 'Second Den', ?, ?)").run(iso(1), iso(1)); return conn().prepare("SELECT * FROM projects WHERE slug = 'second-den'").get(); })();
+        const note = (title, ...ps) => { const id = Number(conn().prepare("INSERT INTO notes (title, body, created_at, created_by, updated_at, updated_by) VALUES (?, '', ?, 'seed', ?, 'seed')").run(title, iso(1), iso(1)).lastInsertRowid); for (const p of ps) conn().prepare("INSERT INTO links (from_domain, from_id, to_domain, to_id, rel, created_at, actor) VALUES ('notes', ?, 'projects', ?, 'about', ?, 'seed')").run(String(id), p.slug, iso(1)); return id; };
+        for (const [i, id] of [note('One den', project), note('Two dens', project, other), note('No den')].entries()) call(9 - i, 'fern-bot', 'notes', 'get', { ref: { id } });
+        const seen = { ...T, personal: true, notes: true };
+        expect(lines(seen).lines.map((l) => [l.name, l.stations.map((x) => x.name)])).toEqual(expect.arrayContaining([['Quillfern Tools', ['One den']], ['Papers and notes', ['Two dens', 'No den']]]));
+        conn().exec('DELETE FROM links; DELETE FROM notes;');
+    });
     test('a line for each project, first touched first, with who stands there; only for this view', () => {
         touch(9, own('Mossy gate')); touch(5, own('Loose plank', null)); touch(2, own('Reed roof'));
         const t = lines();

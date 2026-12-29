@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Live screen, transit: a note or paper that is linked to exactly one project is a station on that project's line.
 - Live screen: three faces loop without a visible end: the paper plane (saving, deploying) circles the face, the bricks (building) are a tower that sinks as it grows, and the terminal (running) scrolls.
 - Live screen: an opened agent shows where it works: a box per project with the folders and things it and its helpers touched in the last hour, and who stands where.
 - Live screen: reading and changing files in a folder plays the same ring or dot as reading and changing something in the hub.
