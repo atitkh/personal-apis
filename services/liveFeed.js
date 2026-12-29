@@ -253,7 +253,7 @@ function ownWork(key, may, now) {
         steps, alive: over(last), from: last.at,
         // Where it works: the newest step in a project. One in no known folder does not say.
         place: may.titles ? steps.filter((e) => e.project && now - over(e) <= FOLDER_MS).map((e) => ({ ...e, end: over(e) }))[0] || null : null,
-        shown: { kind: last.kind, folder: may.titles && last.project ? last.folder : null, project: may.titles && last.project ? clip(last.project.title, 60) : null, at: last.running ? last.at : over(last), running: last.running, helpers: helpers.slice(0, 3).map((e) => ({ kind: e.kind })) },
+        shown: { kind: last.kind, folder: may.titles && last.project ? last.folder : null, project: may.titles && last.project ? clip(last.project.title, 60) : null, at: last.running ? last.at : over(last), running: last.running, sub: last.sub, helpers: helpers.slice(0, 3).map((e) => ({ kind: e.kind })) },
     };
 }
 

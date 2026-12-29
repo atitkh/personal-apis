@@ -119,7 +119,8 @@
     canvas.style.width = canvas.style.height = `${size}px`;
     return { key, r, size, canvas, e: el('span', `face mug ${cls}`, canvas), state: null, since: 0, flash: null, look: 0 };
   }
-  function stateOf(key) {
+  // alone: its helpers stand beside it as faces of their own (the boxes), so this one shows only what it does itself
+  function stateOf(key, alone) {
     const a = data.working.find((w) => w.key === key);
     if (!a) return 'awake';
     if (a.done) return 'done';
@@ -127,7 +128,8 @@
     const idle = now() - lastOf(a), w = a.work;
     if (idle > QUIET_AFTER_MS) return 'asleep';
     if (!w) return 'awake';
-    if (helpersOf(a).length) return 'helpers';
+    if (alone && w.sub) return 'awake'; // the last step was a helper's
+    if (!alone && helpersOf(a).length) return 'helpers';
     if (w.running || now() - w.at < STEP_MS) return kindOf(w.kind)[0];
     return idle > PAUSED_MS && idle < THINK_MS ? 'thinking' : 'awake';
   }
@@ -140,7 +142,7 @@
   // Takes the next state when the last one has had its time; gives the milliseconds until it has to look again
   function settleFace(f, ms) {
     if (f.flash && f.flash.until && ms >= f.flash.until) f.flash = null;
-    const is = stateOf(f.key);
+    const is = f.mate ? kindOf(f.mate)[0] : stateOf(f.key, f.alone);
     if (is === 'needs' || is === 'done') f.flash = null;
     const want = f.flash ? f.flash.state : is, had = ms - f.since;
     const again = want === 'changed' && !f.flash.until; // hops for every change
@@ -162,7 +164,7 @@
       wait = Math.min(wait, settleFace(f, ms));
       const t = (ms - f.since) / 1000, next = calm.matches ? Infinity : liveFaces.next(f.state, t);
       const a = f.state === 'helpers' && data.working.find((w) => w.key === f.key);
-      const helpers = a ? helpersOf(a).map((h) => ({ state: kindOf(h.kind)[0], bare: Boolean(f.bare) })) : [];
+      const helpers = a ? helpersOf(a).map((h) => ({ state: kindOf(h.kind)[0] })) : [];
       const sig = [f.state, f.since, k, f.colour, f.ground, f.look, helpers.map((h) => h.state)].join();
       wait = Math.min(wait, next ? next * 1000 : BEAT_MS);
       if (next && f.sig === sig) continue;
@@ -773,7 +775,7 @@
   /* ---------- the same as boxes, one per project ---------- */
   // With data.rooms the list is a box per project with its items as rows. One face per agent stands on the item it touched last, and on its
   // way there it visits every call (data.moves). All places are worked out from these sizes; nothing is measured.
-  const ROW = 48, NAME_H = 36, EDGE = 6, MORE_H = 24, BETWEEN = 10, ROWS_MAX = 3, BOXES_MAX = 3;
+  const ROW = 48, NAME_H = 36, EDGE = 6, MORE_H = 24, BETWEEN = 10, ROWS_MAX = 3, BOXES_MAX = 3, MATE_W = 31, MATES_MAX = 2;
   // LAG_MS: calls are played this much later, because the hub looks once a second; so they keep the gaps they really had
   const LAG_MS = 1200, STAY_MS = 300, WAIT_MAX = 4, STALE_MS = 8000, FLY_MS = 600, MOTES_MAX = 12;
   let newestMove = null, waiting = [], motes = [], frame = 0, frameAt = 0, arrivals = 0;
@@ -885,7 +887,8 @@
         const start = waiting.find((m) => m.key === key && t.spots.has(m.item)) || home;
         s = { key, item: start.item, since: 0, order: ++arrivals, vx: 0, vy: 0, f: mug(key, 17, `roamer c${home.colour}`) };
         s.e = s.f.e;
-        Object.assign(s.f, { tile: t, ground: '#26262a', rim: 0.18, bare: true });
+        Object.assign(s.f, { tile: t, ground: '#26262a', rim: 0.18, alone: true });
+        s.mates = [];
         mugs.add(s.f);
         t.crew.set(key, s);
         t.rooms.append(s.e);
@@ -894,19 +897,41 @@
       s.home = home.item;
       if (s.colour !== home.colour) { s.e.classList.replace(`c${s.colour}`, `c${home.colour}`); s.colour = home.colour; s.ink = s.f.colour = hue(s.e, home.colour); }
       if (calm.matches && t.spots.has(s.home)) s.item = s.home;
+      mates(t, s);
     }
     stand(t);
     for (const s of t.crew.values()) if (s.x === undefined || calm.matches) { Object.assign(s, { x: s.tx, y: s.ty, vx: 0, vy: 0 }); pose(s); }
     stir(t);
   }
+  // The helpers of an agent travel with it, as smaller faces on its left
+  function mates(t, s) {
+    const a = data.working.find((w) => w.key === s.key), list = a ? helpersOf(a).slice(0, MATES_MAX) : [];
+    while (s.mates.length > list.length) leave(s.mates.pop().e);
+    list.forEach((h, i) => {
+      let f = s.mates[i];
+      if (!f) {
+        f = s.mates[i] = mug(s.key, 12, 'mate');
+        Object.assign(f, { tile: t, ground: '#26262a', rim: 0.18 });
+        f.e.style.left = `${-MATE_W * (i + 1) - 4}px`;
+        mugs.add(f);
+        s.e.append(f.e);
+        play(f.e, [{ scale: 0 }, { scale: 1 }], 420);
+      }
+      f.mate = h.kind; f.colour = s.ink;
+    });
+  }
+  // "helper testing", on the item where its agent stands. Of several the faces tell what each one does
+  function helpSays(v) {
+    const at = homes(), kinds = v.agents.filter((x) => at.get(x.key).item === v.id).flatMap((x) => { const a = data.working.find((w) => w.key === x.key); return a ? helpersOf(a) : []; }).map((h) => kindOf(h.kind)[1]);
+    return kinds.length > 1 ? `${kinds.length} helpers at work` : kinds.length ? `helper ${kinds[0]}` : '';
+  }
   function says(t, id) {
     const p = t.spots.get(id);
     if (!p) return;
-    if (p.v.folder) {
-      if (!due(p.r, [p.v.name, p.v.kind, p.v.running].join(), () => says(t, id))) return;
-      write(p.r.firstChild, folderName(p.v.name, p.chars));
-    }
-    write(p.r.lastChild, saysOf(p.v));
+    const help = helpSays(p.v);
+    if ((p.v.folder || help) && !due(p.r, [p.v.name, p.v.kind, p.v.running, help].join(), () => says(t, id))) return;
+    if (p.v.folder) write(p.r.firstChild, folderName(p.v.name, p.chars));
+    write(p.r.lastChild, help || saysOf(p.v));
   }
   // Who stands where: beside each other on one item, the last to come on the left
   function stand(t) {
@@ -914,9 +939,10 @@
     for (const s of [...t.crew.values()].sort((a, b) => a.order - b.order)) on.set(s.item, [...(on.get(s.item) || []), s]);
     for (const [id, p] of t.spots) {
       const here = on.get(id) || [], apart = here.length > 2 ? 31 : 39;
-      here.forEach((s, i) => { s.tx = p.x - i * apart; s.ty = p.y; });
+      let room = 0;
+      for (const s of here) { s.tx = p.x - room; s.ty = p.y; room += apart + (s.mates.length && s.mates.length * MATE_W + 4); }
       p.r.classList.toggle('here', here.length > 0);
-      p.r.style.paddingRight = `${46 + Math.max(0, here.length - 1) * apart}px`;
+      p.r.style.paddingRight = `${46 + Math.max(0, room - apart)}px`;
     }
   }
   function pose(s) {

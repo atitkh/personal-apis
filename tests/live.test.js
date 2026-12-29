@@ -839,7 +839,7 @@ describe('own work', () => {
     test('without titles only the kind of work, and nothing of an agent that is switched off', () => {
         read(5); step('a', 0.05, 'editing', at('routes/live'));
         const bare = see({ ...all, titles: false });
-        expect(bare.working[0].work).toEqual({ kind: 'editing', folder: null, project: null, at: NOW - 3000, running: true, helpers: [] });
+        expect(bare.working[0].work).toEqual({ kind: 'editing', folder: null, project: null, at: NOW - 3000, running: true, sub: false, helpers: [] });
         expect(JSON.stringify(bare)).not.toMatch(/badger|routes\/live|"folder":true/i);
         screens.setAgent(conn(), 'fern-bot', { shown: false });
         expect(JSON.stringify(see())).not.toMatch(/fern-bot|badger/i);
