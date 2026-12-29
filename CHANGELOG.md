@@ -5,7 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
-- Live screen, map: zoom with two fingers, a double tap or the wheel and drag it to look around; it follows the agents again after 20 seconds. A tap on a dot says what it is (`GET /live/places/at`), with the screen's own switches.
+- Live screen, map: zoom with two fingers, a double tap or the wheel and drag it to look around; it follows the agents again after 20 seconds. A tap on an agent in the strip keeps the map on that one. A tap on a dot says what it is (`GET /live/places/at`), with the screen's own switches.
 - Live screen: the line at the bottom of an agent's tile is a thin bar of its last ten minutes, or "Step 3 of 6" while it works through a list of steps. Work signals can carry the two numbers (`kind: steps`), never the words.
 - Live screen: the timeline shows when each agent worked by itself, thicker for tests and builds; a step says how long it goes on; pull requests of finished tasks that wait to be merged are counted under the clock.
 - Live screen: saving has a face at a conveyor belt that stamps parcels, deploying one on a small ship; before, both had a paper plane.

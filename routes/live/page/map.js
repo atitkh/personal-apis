@@ -6,7 +6,7 @@
 (() => {
   'use strict';
   const scene = window.liveScene({ shown, take, taken: askPlaces, mark: () => links, go, look: steer, ready: () => cam, paint, leave, SEEN_MS: 20000 });
-  const { S, INK, BG, RING_MS, STRIP_MAX, SMALL, cl, mix, fade, font, wide, clip, circle, agentsFirst, sizes, redraw, drawFace, drawClock, drawStrip, show, update, hide } = scene;
+  const { S, INK, BG, RING_MS, STRIP_MAX, SMALL, cl, mix, fade, font, wide, clip, circle, agentsFirst, sizes, redraw, drawFace, drawClock, drawStrip, stripAt, show, update, hide } = scene;
   const HOUR = 3600000, RECENT_MS = 10 * 60000, SEEN_MS = 20000, TRAIL_MS = 2600;
   const CLOSEST = 2.7, NAMES_FROM = 1.45, MARGIN = 40, TRAIL_MAX = 90, SEEN_MAX = 8;
   const DOT_R = [0, 1.7, 2.4, 3.5], PAD = { x: 100, top: 84, bottom: 40 };
@@ -29,7 +29,7 @@
   }
   function leave() {
     clearTimeout(askTimer); clearTimeout(idle); clearTimeout(single);
-    hand = pin = button = card = null; fingers.clear(); lastTap = null;
+    hand = pin = button = card = S.focus = null; fingers.clear(); lastTap = null;
     cam = goal = null; links = []; glow = glow.map(() => 0); labels = new Map();
     asking = far = false; misses = askAt = askTimer = 0;
   }
@@ -101,7 +101,7 @@
     return { x: hold((x1 + x2) / 2, b1 - MARGIN + hw, b3 + MARGIN - hw), y: hold((y1 + y2) / 2 - (PAD.top - PAD.bottom) / 2 / z, b2 - MARGIN - 40 + hh, b4 + MARGIN - hh), z, box };
   }
   function steer(ms) {
-    if (hand) return; // he moves it himself
+    if (hand) { stay(); return; } // he moves it himself
     const next = aim(ms), size = `${S.free.x},${S.free.y},${S.free.w},${S.free.h},${places && places.rev}`;
     if (goal && goal.size === size && Boolean(goal.rest) === Boolean(next.rest)) {
       if (next.rest) return;
@@ -132,7 +132,7 @@
   /* ---------- by hand ---------- */
   // Two fingers, a double tap or the wheel zoom in where they are, and from then on one finger drags the map: the camera lets go. It follows the agents
   // again after IDLE_MS without a touch, or with the button. A tap says what lies there. Not zoomed by hand, one finger swipes between the views (live.js).
-  const IDLE_MS = 20000, NEAREST = 4, TAP_MS = 400, TWICE_MS = 300, SLIP = 10;
+  const IDLE_MS = 20000, NEAREST = 4, FOCUS = 2.2, TAP_MS = 400, TWICE_MS = 300, SLIP = 10;
   const fingers = new Map(); // on the map now: id -> { x, y, x0, y0, ms }, on the stage
   let hand = false, idle = 0, single = 0, lastTap = null, moved = false, button = null, card = null, pin = null, asks = 0;
   function shown() {
@@ -164,7 +164,7 @@
   function follow() {
     if (!hand) return;
     clearTimeout(idle);
-    hand = false; goal = null; // the next look finds one and glides there
+    S.focus = null; hand = false; goal = null; // the next look finds one and glides there
     if (cam) Object.assign(cam, { vx: 0, vy: 0, vz: 0, on: false });
     if (button) button.remove();
     button = null;
@@ -175,10 +175,26 @@
     if (glide && !S.page.calm.matches) { goal = at; cam.on = true; } else Object.assign(cam, at, { vx: 0, vy: 0, vz: 0, on: false });
     redraw();
   }
+  // A tap on an agent in the strip: the map goes there and stays with it while it walks, until he moves the map himself
+  function focusOn(a) {
+    if (!cam) return;
+    closeCard(); byHand();
+    S.focus = a.key;
+    put({ ...placeOf(a), z: Math.max(cam.z, FOCUS) }, true);
+  }
+  function stay() {
+    if (!S.focus) return;
+    const a = S.actors.find((q) => q.key === S.focus && !q.gone);
+    if (!a) { S.focus = null; S.dirty = true; return; }
+    const held = cam.on && goal ? goal : cam, to = within({ ...placeOf(a), z: held.z });
+    if (Math.hypot(to.x - held.x, to.y - held.y) * to.z < 1) return;
+    if (S.page.calm.matches) { Object.assign(cam, to); S.lowDirty = true; } else { goal = to; cam.on = true; }
+    S.dirty = true;
+  }
   // What is under x, y stays there
   function zoomAt(x, y, by, glide) {
     if (!cam) return;
-    byHand();
+    byHand(); S.focus = null;
     const [wx, wy] = world(x, y), z = within({ ...cam, z: cam.z * by }).z;
     put({ x: wx - (x - S.free.x - S.free.w / 2) / z, y: wy - (y - S.free.y - S.free.h / 2) / z, z }, glide);
   }
@@ -196,7 +212,7 @@
     if (!f || !cam) return;
     const [x, y] = point(e), was = fingers.size === 2 ? middle() : null, dx = x - f.x, dy = y - f.y;
     if (Math.hypot(x - f.x0, y - f.y0) > SLIP) moved = true;
-    if (!was) { if (hand && moved) { touched(); put({ x: cam.x - dx / cam.z, y: cam.y - dy / cam.z, z: cam.z }); f.x = x; f.y = y; } return; }
+    if (!was) { if (hand && moved) { touched(); S.focus = null; put({ x: cam.x - dx / cam.z, y: cam.y - dy / cam.z, z: cam.z }); f.x = x; f.y = y; } return; }
     f.x = x; f.y = y;
     const is = middle();
     zoomAt(was.x, was.y, is.far / was.far);
@@ -206,6 +222,9 @@
     const f = fingers.get(e.pointerId);
     fingers.delete(e.pointerId);
     if (!f || moved || fingers.size || performance.now() - f.ms > TAP_MS) return;
+    const who = stripAt(f.x0, f.y0);
+    if (who) { clearTimeout(single); lastTap = null; focusOn(who); return; }
+    if (f.y0 > S.free.y + S.free.h) return; // beside the strip lies no map
     const ms = performance.now();
     if (lastTap && ms - lastTap.ms < TWICE_MS && Math.hypot(f.x0 - lastTap.x, f.y0 - lastTap.y) < 40) { clearTimeout(single); lastTap = null; closeCard(); zoomAt(f.x0, f.y0, 2, true); return; }
     lastTap = { x: f.x0, y: f.y0, ms };

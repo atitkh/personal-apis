@@ -21,7 +21,7 @@ window.liveScene = (view) => {
   // { key: of the agent or the id of the helper, helper: only of a helper, minis: the faces of its helpers in the strip, colour, state..: how the face looks (live.js, settleFace), item: where it is, home: where the hub says it is, at: that place,
   //   x, y, vx, vy, tx, ty: on the map, seat: which place beside the item, trail, seen: where it was lately, size: 0 to 1 }
   // page, host, data: null while it is not shown. L and T: the contexts of the canvases low and top; W, H, K: their size; free: what is not covered
-  const S = { page: null, host: null, data: null, low: null, top: null, L: null, T: null, W: 0, H: 0, K: 1, dirty: false, lowDirty: false, shows: 0, items: new Map(), spots: [], actors: [], rings: [], heat: new Map(), free: { x: 0, y: 0, w: 1, h: 1 }, strip: null, resting: false };
+  const S = { focus: null, page: null, host: null, data: null, low: null, top: null, L: null, T: null, W: 0, H: 0, K: 1, dirty: false, lowDirty: false, shows: 0, items: new Map(), spots: [], actors: [], rings: [], heat: new Map(), free: { x: 0, y: 0, w: 1, h: 1 }, strip: null, resting: false };
   let known = null, waiting = [], beat = 0, frame = 0, frameAt = 0, painted = 0, picture = '', minute = 0;
   const widths = new Map();
 
@@ -180,14 +180,18 @@ window.liveScene = (view) => {
     font(g, 38, 600);
     g.fillStyle = INK; g.letterSpacing = '-1px'; g.fillText(S.page.clock(), 28, 56); g.letterSpacing = '0px';
   }
-  // Who works, and what each does: the same words as on its tile. At the right end its helpers, as many as leave room for the words
+  const inStrip = () => S.actors.filter((a) => !a.gone && !a.helper).sort((a, b) => a.order - b.order);
+  const stripBox = (i) => ({ x: S.strip.x + (i % S.strip.cols) * (S.strip.w + 10), y: S.strip.y + Math.floor(i / S.strip.cols) * (S.strip.h + 8) });
+  // The agent whose box in the strip lies there, or null
+  const stripAt = (x, y) => (S.strip && inStrip().find((a, i) => { const b = stripBox(i); return x >= b.x && x <= b.x + S.strip.w && y >= b.y - 4 && y <= b.y + S.strip.h + 4; })) || null;
+  // Who works, and what each does: the same words as on its tile. The one the view is held on (S.focus) has a line around it. At the right end its helpers, as many as leave room for the words
   function drawStrip(g, ms) {
     if (!S.data.working.length) return;
     const shade = g.createLinearGradient(0, S.strip.y - 44, 0, S.strip.y - 4); // the map ends softly above it
     shade.addColorStop(0, fade(BG, 0)); shade.addColorStop(1, fade(BG, 0.94));
     g.fillStyle = shade; g.fillRect(0, S.strip.y - 44, S.W, S.H);
-    S.actors.filter((a) => !a.gone && !a.helper).sort((a, b) => a.order - b.order).forEach((a, i) => {
-      const { w, h, cols } = S.strip, x = S.strip.x + (i % cols) * (w + 10), y = S.strip.y + Math.floor(i / cols) * (h + 8), r = h > 60 ? 17 : 15;
+    inStrip().forEach((a, i) => {
+      const { w, h } = S.strip, { x, y } = stripBox(i), r = h > 60 ? 17 : 15;
       const ground = a.asleep ? mix('#14110f', a.colour, 0.24) : a.colour, ink = a.asleep ? '#d9cfc9' : DARK;
       const minis = a.minis.slice(0, Math.max(1, Math.floor((w - 220) / MINI_W))), room = w - 82 - (minis.length && minis.length * MINI_W + 8);
       g.save();
@@ -198,6 +202,7 @@ window.liveScene = (view) => {
       font(g, 18, 600); g.fillStyle = ink; g.fillText(clip(a.name, 18, 600, room), x + 68, y + h / 2 - 4);
       font(g, 15, 500); g.fillStyle = fade(ink, 0.78); g.fillText(clip(a.words, 15, 500, room), x + 68, y + h / 2 + 16);
       g.restore();
+      if (S.focus === a.key) { g.beginPath(); g.roundRect(x - 3.5, y - 3.5, w + 7, h + 7, 25); g.lineWidth = 3; g.strokeStyle = INK; g.stroke(); }
     });
   }
 
@@ -244,5 +249,5 @@ window.liveScene = (view) => {
     // As the faces in the tiles: about 30 times a second
     stir(moving || S.actors.some((a) => a.turning) ? Math.max(0, S.page.BEAT_MS - (performance.now() - painted)) : 0);
   }
-  return { S, INK, BG, RING_MS, STRIP_MAX, SMALL, cl, mix, fade, font, wide, clip, circle, agentsFirst, sizes, crew, redraw, drawFace, drawClock, drawStrip, show, update, hide };
+  return { S, INK, BG, RING_MS, STRIP_MAX, SMALL, cl, mix, fade, font, wide, clip, circle, agentsFirst, sizes, crew, redraw, drawFace, drawClock, drawStrip, stripAt, show, update, hide };
 };
