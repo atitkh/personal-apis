@@ -196,6 +196,14 @@ export const CATALOGUE = [
         ],
     },
     {
+        domain: 'health',
+        title: 'Health',
+        note: 'Private like the lifelog: a key with "*" (everything) does not get it. Grant it on purpose.',
+        scopes: [
+            { scope: 'health:read', label: 'Read', text: 'Read steps, distance, floors, heart rate, energy and what else the phone or a watch records, by day and by hour, through the agent endpoint. Nothing can be changed with it.' },
+        ],
+    },
+    {
         domain: 'attendance',
         title: 'Attendance',
         scopes: [

@@ -20,7 +20,7 @@ interface Conn { id: number; name: string; title: string | null; scope: string; 
 const VERB: Record<string, string> = { push: 'Push', read: 'Read', suggest: 'Suggest', observe: 'Observe', 'agent-write': 'Agent write', 'api-write': 'API write', publish: 'Publish' };
 const hasScope = (granted: string[], required: string) => {
   const domain = required.split(':')[0];
-  return granted.some((g) => (g === '*' && !['lifelog', 'papers'].includes(domain)) || g === required || g === `${domain}:*`);
+  return granted.some((g) => (g === '*' && !['lifelog', 'papers', 'health'].includes(domain)) || g === required || g === `${domain}:*`);
 };
 
 function access(key: AgentKey, tool: Tool, domain?: Domain) {

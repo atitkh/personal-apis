@@ -262,7 +262,7 @@ async function forgetRange(ctx, date, sources) {
             onSubmit: async () => {
                 const got = await ask();
                 const c = got.pre.counts;
-                if (!c.observations && !c.episodes && !c.location_points && !c.location_visits && !c.location_trips) throw fieldError('There is nothing in that range.', 'from');
+                if (!c.observations && !c.episodes && !c.location_points && !c.location_visits && !c.location_trips && !c.health_hours && !c.health_days) throw fieldError('There is nothing in that range.', 'from');
                 return got;
             },
         });
@@ -273,7 +273,7 @@ async function forgetRange(ctx, date, sources) {
         const out = await deleteDialog({
             title: 'Forget this time range?',
             goes: [plural(c.observations, 'raw line'), `${plural(c.episodes, 'episode')} lying fully inside the range`, `${plural(c.links, 'link')} between lines and episodes`, 'Their entries in search',
-                ...(c.location_points || c.location_visits || c.location_trips ? [`${plural(c.location_points, 'location point')}, ${plural(c.location_visits, 'visit')} and ${plural(c.location_trips, 'trip')} (visits and trips that only touch the range go too)`] : [])],
+                ...(c.location_points || c.location_visits || c.location_trips || c.health_hours || c.health_days ? [`${plural(c.location_points, 'location point')}, ${plural(c.location_visits, 'visit')}, ${plural(c.location_trips, 'trip')} and ${plural(c.health_hours + c.health_days, 'health value')} (visits and trips that only touch the range go too)`] : [])],
             stays: ['Episodes that only overlap the range (they stay, without the links to lines that go)', 'Anything outside the range or, when a source is chosen, from other sources'],
             warn: `Range: ${when(r.from)} to ${when(r.to)}${r.source ? `, only lines from ${r.source}` : ''}.`,
             run: (o) => ctx.api('/lifelog/observations', { method: 'DELETE', body: { from: r.from, to: r.to, ...(r.source ? { source: r.source } : {}), confirm: true, backup: o.backup } }),
