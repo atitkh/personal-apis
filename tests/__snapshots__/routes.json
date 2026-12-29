@@ -390,6 +390,10 @@
     "GET /admin/api/signal-keys",
     "POST /admin/api/signal-keys",
     "DELETE /admin/api/signal-keys/:id",
+    "GET /admin/api/location-keys",
+    "POST /admin/api/location-keys",
+    "PATCH /admin/api/location-keys/:id",
+    "DELETE /admin/api/location-keys/:id",
     "USE /admin/api/ fn"
   ],
   "hub": [

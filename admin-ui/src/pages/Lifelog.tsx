@@ -78,7 +78,9 @@ function LinkLines({ episode, tz, onLink }: { episode: Episode; tz: string; onLi
 }
 
 interface Forget { from: string; to: string; source?: string }
-interface Counts { observations: number; episodes: number; links: number }
+interface Counts { observations: number; episodes: number; links: number; location_points: number; location_visits: number; location_trips: number }
+const whereabouts = (c: Counts) => c.location_points + c.location_visits + c.location_trips;
+const whereaboutsText = (c: Counts) => `${plural(c.location_points, 'location point')}, ${plural(c.location_visits, 'visit')} and ${plural(c.location_trips, 'trip')}`;
 
 // Pick a range, see what it holds, then confirm in the delete dialog. Nothing is deleted here.
 function ForgetModal({ date, tz, sources, onClose, onPick }: { date: string; tz: string; sources: Source[]; onClose: () => void; onPick: (range: Forget, counts: Counts) => void }) {
@@ -96,7 +98,7 @@ function ForgetModal({ date, tz, sources, onClose, onPick }: { date: string; tz:
   }
   const pre = useQuery({ queryKey: ['lifelog', 'forget-preview', range], enabled: !!range, gcTime: 0, queryFn: () => api<{ counts: Counts }>(`/lifelog/forget-preview?${new URLSearchParams({ ...range! })}`) });
   const c = range ? pre.data?.counts : undefined;
-  const empty = !!c && !c.observations && !c.episodes;
+  const empty = !!c && !c.observations && !c.episodes && !whereabouts(c);
   return (
     <Modal opened onClose={onClose} title="Forget a time range">
       <Stack gap="sm">
@@ -107,7 +109,7 @@ function ForgetModal({ date, tz, sources, onClose, onPick }: { date: string; tz:
           data={[{ value: '', label: 'All sources' }, ...sources.filter((x) => x.label).map((x) => ({ value: x.label, label: x.label }))]} />
         <Text size="sm" role="status" c={problem || pre.error ? 'red' : 'dimmed'}>{problem || (pre.error ? (pre.error as Error).message
           : !c ? 'Checking what it would remove.' : empty ? 'There is nothing in that range.'
-          : `This range holds ${plural(c.observations, 'raw line')}, ${plural(c.episodes, 'episode')} lying fully inside it and ${plural(c.links, 'link')}.`)}</Text>
+          : `This range holds ${plural(c.observations, 'raw line')}, ${plural(c.episodes, 'episode')} lying fully inside it and ${plural(c.links, 'link')}.${whereabouts(c) ? ` Also ${whereaboutsText(c)}.` : ''}`)}</Text>
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>Cancel</Button>
           <Button color="red" disabled={!c || empty} onClick={() => onPick(range!, c!)}>Continue</Button>
@@ -195,10 +197,11 @@ export function Lifelog() {
     setForgetting(false);
     setDoomed({
       path: '/lifelog/observations', extra: range, title: 'Forget this time range?', backup: true,
-      goes: [plural(c.observations, 'raw line'), `${plural(c.episodes, 'episode')} lying fully inside the range`, `${plural(c.links, 'link')} between lines and episodes`, 'Their entries in search'],
+      goes: [plural(c.observations, 'raw line'), `${plural(c.episodes, 'episode')} lying fully inside the range`, `${plural(c.links, 'link')} between lines and episodes`, 'Their entries in search',
+        ...(whereabouts(c) ? [`${whereaboutsText(c)} (visits and trips that only touch the range go too)`] : [])],
       stays: ['Episodes that only overlap the range (they stay, without the links to lines that go)', 'Anything outside the range or, when a source is chosen, from other sources'],
       warn: `Range: ${when(range.from)} to ${when(range.to)}${range.source ? `, only lines from ${range.source}` : ''}.`,
-      done: (out) => `Forgot ${plural(out.counts.observations, 'raw line')}, ${plural(out.counts.episodes, 'episode')} and ${plural(out.counts.links, 'link')}`, after: () => set({ id: '' }),
+      done: (out) => `Forgot ${plural(out.counts.observations, 'raw line')}, ${plural(out.counts.episodes, 'episode')} and ${plural(out.counts.links, 'link')}${whereabouts(out.counts) ? `, and ${whereaboutsText(out.counts)}` : ''}`, after: () => set({ id: '' }),
     });
   };
   const row = (e: Episode, showDate = false) => (

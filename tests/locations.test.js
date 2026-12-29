@@ -172,3 +172,20 @@ test('forget takes the points of the range and the visits and trips that touch i
     expect(left()).toEqual([2, 2, 1]);
     expect(conn().prepare('SELECT to_visit_id FROM location_trips').get().to_visit_id).toBeNull();
 });
+
+test('the admin makes, pauses and revokes a token; it is shown once and never logged', async () => {
+    const login = await request(app).post('/admin/api/login').set('X-Requested-With', 'hub-admin').send({ key: process.env.ADMIN_KEY });
+    const cookie = login.headers['set-cookie'][0].split(';')[0];
+    const admin = (method, url) => request(app)[method](`/admin/api${url}`).set('Cookie', cookie).set('X-Requested-With', 'hub-admin');
+    expect((await admin('post', '/location-keys').send({ source: 'overland' })).status).toBe(409);
+    const made = (await admin('post', '/location-keys').send({ source: 'home-assistant' })).body;
+    expect((await post({ points: [point('10:00:00')] }, '/hub/locations', made.token)).body.stored).toBe(1);
+    expect((await admin('patch', `/location-keys/${made.id}`).send({ paused: 'yes' })).status).toBe(400);
+    expect((await admin('patch', `/location-keys/${made.id}`).send({ paused: true })).body.paused).toBe(true);
+    const list = await admin('get', '/location-keys');
+    expect(list.body.keys.map((k) => [k.source, k.paused])).toEqual([['overland', false], ['home-assistant', true]]);
+    expect(JSON.stringify(list.body)).not.toMatch(/token|key_hash/);
+    expect((await admin('delete', `/location-keys/${made.id}`)).status).toBe(200);
+    expect((await post({ points: [point('11:00:00')] }, '/hub/locations', made.token)).status).toBe(401);
+    expect(JSON.stringify(conn().prepare('SELECT * FROM audit_log').all())).not.toContain(made.token);
+});
