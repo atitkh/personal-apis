@@ -1047,9 +1047,9 @@
     return out;
   }
   // The map view: the map is the background. Over it come only what waits for him, the sheet and what is shown. The tiles and the timeline are
-// not drawn at all, so their animations and the frames of the figures do not run.
-let mapOn = false, mapHost = null;
-function enterMap() {
+  // not drawn at all, so their animations and the frames of the figures do not run.
+  let mapOn = false, mapHost = null;
+  function enterMap() {
     mapOn = true;
     opened = null; clearTimeout(closing);
     cancelAnimationFrame(frame); frame = 0; motes = []; waiting = [];
@@ -1057,14 +1057,14 @@ function enterMap() {
     mapHost = el('div', 'map-host');
     stage.prepend(mapHost);
     window.liveMap.show(mapHost, data);
-}
-function leaveMap() {
+  }
+  function leaveMap() {
     mapOn = false;
     window.liveMap.hide();
     mapHost.remove(); mapHost = null;
     newestMove = null; // the next answer only says where everyone stands
-}
-function drawMap() {
+  }
+  function drawMap() {
     if (!mapOn) enterMap();
     window.liveMap.update(data);
     for (const t of tiles.values()) t.seen = false;
@@ -1083,9 +1083,9 @@ function drawMap() {
     if (over) drawSheet(sheet, [PAD, PAD, inner, H - PAD * 2]);
     // What is not drawn now (a task answered, a show gone) goes; the map stays
     for (const [id, t] of tiles) if (!t.seen) { tiles.delete(id); t.remove(); }
-}
-// The yellow tile of a task that waits for him: the same over the tiles and over the map
-function askCard(ask, box, may) {
+  }
+  // The yellow tile of a task that waits for him: the same over the tiles and over the map
+  function askCard(ask, box, may) {
     const t = tile('ask', 'ask');
     place(t, ...box);
     if (sheet) t.classList.add('hid');
@@ -1098,8 +1098,8 @@ function askCard(ask, box, may) {
     const more = data.needs.filter((x) => x.fresh).length - 1;
     fill(t, [title, from, text, more, may, minutes(now() - ask.at)].join('|'), () => [el('div', 'name', el('span', '', `Waiting for you${more > 0 ? `, and ${more} more` : ''}`), el('span', '', minutes(now() - ask.at))), el('h1', '', title), el('div', 'note', el('small', '', from), text && el('p', '', text)), may && el('div', 'hint', ask.kind === 'blocked' ? 'Tap to read it' : 'Tap to read and approve')].filter(Boolean));
     heading(t, title, 74, box[3] - 220);
-}
-function draw() {
+  }
+  function draw() {
     if (!data) return;
     if (viewNow() === 'map') return drawMap();
     if (mapOn) leaveMap();
@@ -1184,7 +1184,7 @@ function draw() {
   /* ---------- asking ---------- */
   function say(title, text, lost) { message.hidden = false; message.className = lost ? 'lost' : ''; message.replaceChildren(...(lost ? [title] : [el('b', '', title), text])); }
   // An ended link never works again, so there is nothing more to ask
-  function ended() { stopped = true; data = null; sheet = null; opened = null; clearTimeout(closing); river = null; tiles.clear(); stage.replaceChildren(); say('This link has ended', 'Make a new one in the hub: Settings, Live screens.'); }
+  function ended() { if (mapOn) leaveMap(); stopped = true; data = null; sheet = null; opened = null; clearTimeout(closing); river = null; tiles.clear(); stage.replaceChildren(); say('This link has ended', 'Make a new one in the hub: Settings, Live screens.'); }
   function take(d) {
     data = d;
     if (saving) data.screen.view = saving; // a swipe being saved is not undone by what was sent before it
@@ -1286,7 +1286,7 @@ function draw() {
   // A new version of the page is picked up at night, when nobody looks.
   setInterval(() => { if (data && !data.working.length && performance.now() > 20 * HOUR) location.reload(); }, HOUR / 2);
 
-  /* ---------- views: swipe, arrow keys, viewDots ---------- */
+  /* ---------- views: swipe, arrow keys, dots ---------- */
   // A swipe or an arrow key changes the view at once and saves it in the background. Until the save is done, what the hub sends does not
   // undo it; a save that fails is undone by the next answer, once. Nothing changes in a sheet, a PIN or an open agent.
   const viewDots = document.getElementById('views');
@@ -1318,9 +1318,9 @@ function draw() {
     if (!canSwipe() || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); moveView(e.key === 'ArrowRight' ? 1 : -1); }
   });
-  // A swipe is a clear horizontal move that starts on the screen itself: not a tap, not a scroll, not a move in a sheet, a show or the timeline
+  // A swipe is a clear horizontal move that starts on the screen itself: not a tap, not a scroll, not a move in a sheet
   stage.addEventListener('pointerdown', (e) => {
-    press = e.isPrimary && !e.target.closest('.sheet, .shows, .time-line, button') ? { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now() } : null;
+    press = e.isPrimary && !e.target.closest('.sheet, button') ? { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now() } : null;
   });
   addEventListener('pointercancel', () => { press = null; });
   addEventListener('pointerup', (e) => {
