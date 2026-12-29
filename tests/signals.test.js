@@ -135,6 +135,17 @@ describe('what is sent', () => {
         send([null, 3, ev('a b'), ev('x'.repeat(41)), ev('k', { kind: 'cooking' }), ev('s', { state: 'pause' }), ev('n', { ago: -1 }), ev('o', { ago: 3600001 }), ev('t', { ago: '5' }), ev('good', { sub: true })]);
         expect(signals.recent('quill', T)).toEqual([{ n: expect.any(Number), kind: 'testing', project: null, folder: null, sub: true, at: T, ms: null, running: true }]);
     });
+    test('the mark of a helper is kept for the feed only, and a wrong one is dropped without its event', () => {
+        const wrong = ['', 'x'.repeat(17), 'ABCD', 'a-b', 'a b', 'ab\n', 7, null, { a: 1 }, ['ab']];
+        send([ev('good', { sub: true, by: 'cafe1234' }), ev('own', { by: 'beef5678' }), ...wrong.map((by, i) => ev(`w${i}`, { sub: true, by }))], Date.now());
+        const by = signals.steps('quill').map((e) => e.by);
+        expect(by).toHaveLength(12);
+        expect(by.filter(Boolean)).toEqual(['cafe1234']); // `by` without sub is nobody's mark
+        const screen = { titles: true, notes: true, personal: true };
+        const out = JSON.stringify([signals.recent('quill'), signals.now('quill'), signals.forScreen(conn(), screen)]);
+        expect(out).toContain('"sub":true');
+        expect(out).not.toMatch(/cafe1234|beef5678|"by"/);
+    });
     test('an end joins its start, by token', () => {
         send([ev('a', { ago: 5000 })]);
         send([ev('a', { state: 'end', ago: 1000 })], T, 'fernbox', { id: 2, agent: 'quill' });
@@ -222,6 +233,12 @@ describe('what comes out', () => {
         expect(res.body.agents).toMatchObject([{ agent: 'quill', now: { running: true } }]);
         expect(res.body.agents[0].recent.map((e) => e.folder).sort()).toEqual([null, 'services'].sort());
         expect(res.text).not.toMatch(/hidden|diary|srv/);
+    });
+    test('the admin answer has no marks of helpers', async () => {
+        send([ev('a', { sub: true, by: 'cafe1234' })], Date.now());
+        const { body } = await admin('get', '/signals');
+        expect(body.agents[0].recent[0].sub).toBe(true);
+        expect(JSON.stringify(body)).not.toMatch(/cafe1234|"by"/);
     });
     test('the admin answer has the last 50', async () => {
         send(Array.from({ length: 40 }, (_, j) => ev(`a${j}`)), Date.now());

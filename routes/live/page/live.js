@@ -128,7 +128,6 @@
     const idle = now() - lastOf(a), w = a.work;
     if (idle > QUIET_AFTER_MS) return 'asleep';
     if (!w) return 'awake';
-    if (alone && w.sub) return 'awake'; // the last step was a helper's
     if (!alone && helpersOf(a).length) return 'helpers';
     if (w.running || now() - w.at < STEP_MS) return kindOf(w.kind)[0];
     return idle > PAUSED_MS && idle < THINK_MS ? 'thinking' : 'awake';
@@ -260,7 +259,7 @@
   const actRow = (e, short) => el('div', `act${e.tool ? ' tool' : e.change ? ' w' : ''}`, ...[el('i'), short ? did2(e) : did(e), e.aside ? el('u', '', 'not the task') : short && e.via && el('small', '', e.via), el('em', '')].filter(Boolean));
   // The agent's own work as an action: "Testing in routes/live", and when it is over "Tested in routes/live"
   function stepOf(t, a) {
-    if (!a.work) { t.step = null; return null; }
+    if (!a.work || !a.work.kind) { t.step = null; return null; } // no kind: only its helpers did something
     const o = t.step || (t.step = {}), w = a.work, [, doing, done, change] = kindOf(w.kind);
     const current = w.running || now() - w.at < PAUSED_MS, words = current ? doing : done, place = w.folder ? folderName(w.folder, 26) : w.project || '';
     if (due(o, `${words} ${place}`, draw)) o.show = { verb: `${words[0].toUpperCase()}${words.slice(1)}${place ? ' in' : ''}`, place, change };
@@ -803,7 +802,7 @@
   function fresh(all, known) {
     // Calls and steps of the own work are counted apart: a step is not a row in the hub's database
     const newest = (work) => all.reduce((n, m) => (Boolean(m.kind) === work ? Math.max(n, m.id) : n), (known && known[work ? 1 : 0]) || 0);
-    const moves = known ? all.filter((m) => m.id > known[m.kind ? 1 : 0] && now() - m.at < STALE_MS) : [];
+    const moves = known ? all.filter((m) => !m.helper && m.id > known[m.kind ? 1 : 0] && now() - m.at < STALE_MS) : [];
     const lag = moves.length ? Math.max(LAG_MS, now() - moves[0].at) : 0;
     return { known: [newest(false), newest(true)], moves: moves.map((m) => ({ ...m, due: m.at + lag })) };
   }

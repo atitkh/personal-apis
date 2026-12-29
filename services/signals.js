@@ -6,6 +6,8 @@
 //          no path that the hub does not already know is stored, returned or logged.
 // ENDS     an end joins the start with the same id from the same token. A start without an end counts as over after OPEN_MS (SHORT_MS for the
 //          kinds that never take long), of unknown length. An end without a start (the hub restarted in between) is kept as something that just happened, also of unknown length.
+// HELPERS  a step of a helper (`sub`) may carry `by`, a mark that tells the helpers of one agent apart. Anything else than BY is dropped and the helper has
+//          no mark; all without one count as one. The mark never leaves the hub: only steps() gives it, to services/liveFeed.js, which makes ids of its own.
 // PRIVACY  forScreen follows services/liveFeed.js: a project and a folder are names, so they need `titles`; an agent that is switched off
 //          for the live screens is left out.
 const machines = require('./machines');
@@ -23,6 +25,7 @@ const AGENTS_MAX = 50;
 const EVENTS_MAX = 40;
 const INSIDE_MAX = 3;
 const PATH_MAX = 1000;
+const BY = /^[a-z0-9]{1,16}$/;
 
 const work = new Map(); // agent -> Map(token id + event id -> entry)
 let changes = 0; // counts what was recorded, so that a live screen knows when to look again
@@ -98,7 +101,7 @@ function record(db, key, body, now = Date.now()) {
         if (!KINDS.has(ev.kind)) continue;
         if (ev.folder && !roots) roots = rootsOf(db, body.machine);
         newest = Math.max(newest + 1, now);
-        entries.set(id, { n: newest, kind: ev.kind, sub: ev.sub === true, ...place(roots || [], ev.folder), start: ev.state === 'start' ? at : null, end: ev.state === 'end' ? at : null });
+        entries.set(id, { n: newest, kind: ev.kind, sub: ev.sub === true, by: ev.sub === true && typeof ev.by === 'string' && BY.test(ev.by) ? ev.by : null, ...place(roots || [], ev.folder), start: ev.state === 'start' ? at : null, end: ev.state === 'end' ? at : null });
     }
     if (entries.size) work.set(key.agent, entries);
     changes += 1;
@@ -110,11 +113,13 @@ function shape(e, now) {
     return { n: e.n, kind: e.kind, project: e.project, folder: e.folder, sub: e.sub, at: e.start || e.end, ms: e.start && e.end ? e.end - e.start : null, running: !e.end && now - e.start < openMs(e.kind) };
 }
 
-// The entries of one agent, newest first.
-function recent(agent, at = Date.now(), limit = ENTRIES_MAX) {
+// The entries of one agent, newest first, with the mark of the helper: for services/liveFeed.js only.
+function steps(agent, at = Date.now()) {
     prune(at);
-    return [...(work.get(agent) || new Map()).values()].map((e) => shape(e, at)).sort((a, b) => b.at - a.at).slice(0, limit);
+    return [...(work.get(agent) || new Map()).values()].map((e) => ({ ...shape(e, at), by: e.by })).sort((a, b) => b.at - a.at);
 }
+// The same without the marks.
+const recent = (agent, at = Date.now(), limit = ENTRIES_MAX) => steps(agent, at).slice(0, limit).map(({ by, ...e }) => e);
 // What it is doing at the moment: the last thing it began that has not ended, or null.
 const now = (agent, at = Date.now()) => recent(agent, at).find((e) => e.running) || null;
 
@@ -133,4 +138,4 @@ function forScreen(db, screen, at = Date.now()) {
 
 const reset = () => work.clear();
 
-module.exports = { record, recent, rev: () => changes, now, agents, forScreen, reset, KINDS, KEEP_MS, OPEN_MS, ENTRIES_MAX, AGENTS_MAX, EVENTS_MAX };
+module.exports = { record, recent, steps, rev: () => changes, now, agents, forScreen, reset, KINDS, KEEP_MS, OPEN_MS, ENTRIES_MAX, AGENTS_MAX, EVENTS_MAX };
