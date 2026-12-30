@@ -8,7 +8,7 @@ import { DetailModal } from '../components/DetailModal';
 import { Ask, ConfirmModal, toast, useAct } from '../components/records';
 import { EmptyState, SectionCard } from '../components/ui';
 import { type CalendarTest, EditCalendar, testText } from './ConnectionCalendar';
-import { ago, AppIcon, type Connection as Conn, type ConnectionsData, domainOf, Dot, type Feed, type FeedGroup, groupsOf, isCalendar, lookOf, type Role, type SourcesData, stateOf, toolsOf } from './connectionsShared';
+import { ago, AppIcon, type Connection as Conn, type ConnectionsData, domainOf, Dot, type Feed, type FeedGroup, groupsOf, isCalendar, lookOf, QuietAlert, type Role, type SourcesData, stateOf, toolsOf } from './connectionsShared';
 import './connections.css';
 
 type Choice = Pick<Feed, 'item' | 'role' | 'name' | 'device' | 'enabled'>;
@@ -244,6 +244,7 @@ export function Connection() {
         <Button variant="default" onClick={() => act(() => api(`/connections/${c.id}/${c.paused ? 'resume' : 'pause'}`, { method: 'POST' }), c.paused ? 'Resumed.' : calendar ? 'Paused. Meetings that end meanwhile are not added later.' : 'Paused. What happens meanwhile is not fetched later.')}>{c.paused ? 'Resume' : 'Pause'}</Button>
       </Group>
       {c.error && <Alert color={c.status === 'refused' ? 'red' : 'orange'}>{c.error}</Alert>}
+      {sources.data?.sources.some((s) => s.source === c.type) && <QuietAlert quiet={sources.data.quiet} />}
       {c.source_paused && <Alert color="orange">Its data is paused, so nothing is stored. {sourceKey && <Button size="compact-sm" variant="default" ml="xs" onClick={() => resumeData(sourceKey.id)}>Resume</Button>}</Alert>}
       <div className="cn-one">
         <SectionCard h="auto" title="What it brings in, and where it goes" action={!calendar && <Button size="xs" variant="default" disabled={!type} onClick={() => setAdding(true)}>Add</Button>}>

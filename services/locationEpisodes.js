@@ -21,9 +21,11 @@ const nameOfVisit = (db, id) => (id ? db.prepare(`SELECT COALESCE(p.label, a.nam
     LEFT JOIN places p ON p.id = v.place_id LEFT JOIN airports a ON a.iata = v.airport_iata WHERE v.id = ?`).get(id)?.name : null) || null;
 
 // The words of the nightly job: "Drive from A to B", "Drive around A", "Drive".
-function tripTitle(mode, from, to) {
+// apart: he began and ended at two different stays, and one of them has no name.
+function tripTitle(mode, from, to, apart = false) {
     const word = MODES[mode];
     if (from && to && from !== to) return `${word} from ${from} to ${to}`;
+    if (apart && (from || to)) return from ? `${word} from ${from}` : `${word} to ${to}`;
     return to || from ? `${word} around ${to || from}` : word;
 }
 
@@ -46,7 +48,7 @@ function planFor(db, date, now = Date.now()) {
             `${Math.round((part.end_at - part.start_at) / MIN)} minutes.`)];
     });
     const trips = day.trips.filter((t) => done(t) && MODES[t.mode])
-        .map((t) => one(`trip ${t.id}`, t.mode, tripTitle(t.mode, nameOfVisit(db, t.from_visit_id), nameOfVisit(db, t.to_visit_id)), t, null, null,
+        .map((t) => one(`trip ${t.id}`, t.mode, tripTitle(t.mode, nameOfVisit(db, t.from_visit_id), nameOfVisit(db, t.to_visit_id), Boolean(t.from_visit_id && t.to_visit_id && t.from_visit_id !== t.to_visit_id && !(nameOfVisit(db, t.from_visit_id) && nameOfVisit(db, t.to_visit_id)))), t, null, null,
             t.distance ? `${(t.distance / 1609.344).toFixed(1)} miles.` : 'Distance unknown.'));
     return [...stays, ...trips].sort((a, b) => a.start_at.localeCompare(b.start_at));
 }

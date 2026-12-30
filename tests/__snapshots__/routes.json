@@ -418,6 +418,8 @@
     "POST /admin/api/locations/spots/save",
     "POST /admin/api/locations/spots/part-of",
     "POST /admin/api/locations/spots/dismiss",
+    "GET /admin/api/locations/places/:id/wifi",
+    "POST /admin/api/locations/places/:id/wifi",
     "GET /admin/api/locations/lifelog",
     "PUT /admin/api/locations/lifelog",
     "GET /admin/api/locations/lifelog/work",

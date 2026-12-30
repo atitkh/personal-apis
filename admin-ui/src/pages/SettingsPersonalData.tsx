@@ -40,6 +40,23 @@ function LifelogSwitch({ what }: { what: typeof VISITS }) {
   );
 }
 
+function QuietHours({ data }: { data: SettingsData }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const hours = draft ?? String(data.settings.locations.quiet_hours);
+  const { save, saving, error, setError } = useSave('Settings saved');
+  const submit = async () => {
+    if (hours.trim() === '') return setError({ message: 'Fill in the number of hours (0 switches it off).', field: 'locations.quiet_hours' });
+    if (await save({ locations: { quiet_hours: Number(hours) } })) setDraft(null);
+  };
+  return (
+    <Section title="When location points stop" onSubmit={submit} note="You are also warned when Home Assistant shows you moved and Overland sent nothing.">
+      <TextInput type="number" min={0} max={720} label="Warn after (hours)" value={hours} error={error?.message} onChange={(e) => setDraft(e.currentTarget.value)}
+        description="When no source sent a point for this long. 0 switches this warning off. Default 24." />
+      <Actions><Button type="submit" loading={saving}>Save</Button></Actions>
+    </Section>
+  );
+}
+
 function KeepAndSearch({ data }: { data: SettingsData }) {
   const s = data.settings;
   const [draft, setDraft] = useState<{ days?: string; url?: string }>({});
@@ -118,6 +135,7 @@ export function SettingsPersonalData() {
       <LifelogSwitch what={VISITS} />
       <LifelogSwitch what={WORK} />
       <LifelogSwitch what={CALENDAR} />
+      {settings.data && <QuietHours data={settings.data} />}
       {settings.data ? <KeepAndSearch data={settings.data} /> : settings.error && <Alert color="red">{settings.error.message}</Alert>}
       <SectionCard h="auto" title="Work out a day again" description="Makes the visits and trips of one day again from its points. What you changed by hand stays.">
         <Stack gap="xs">

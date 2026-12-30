@@ -1,3 +1,4 @@
+import { Alert } from '@mantine/core';
 import { IconBrain, IconCalendar, IconCube, IconGitBranch, IconHeartbeat, IconHome, IconListCheck, IconListDetails, IconMail, IconMap2, IconMapPin, IconPlugConnected, IconRobot, type Icon } from '@tabler/icons-react';
 import type { CSSProperties } from 'react';
 import { when } from '../components/records';
@@ -13,7 +14,10 @@ export interface ConnectionType { type: string; title: string; live: boolean; se
 export interface ConnectionsData { connections: Connection[]; tools: ToolsEntry[]; types: ConnectionType[]; counts: { points: number; health_days: number } }
 
 export interface Source { source: string; key: { id: number; paused: boolean; last_used_at: string | null } | null; last_point_at: string | null; today: number; total: number }
-export interface SourcesData { timezone: string; sources: Source[]; points: number; visits: number; trips: number; first_date: string | null; overland_url: string | null }
+export interface SourcesData { timezone: string; sources: Source[]; points: number; visits: number; trips: number; first_date: string | null; overland_url: string | null; quiet: Quiet; failures: FailedCall[] }
+export interface Quiet { overland: { since: string } | null; all: { since: string; hours: number } | null }
+// source null: the token was missing, wrong or revoked, so only the route is known
+export interface FailedCall { source: string | null; route: 'overland' | 'locations'; status: number; count: number; last_at: string }
 
 export const ago = (iso: string) => {
   const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
@@ -21,6 +25,17 @@ export const ago = (iso: string) => {
   const min = Math.round(s / 60);
   return min < 60 ? `${min} min ago` : min < 48 * 60 ? `${Math.round(min / 60)} h ago` : when(iso);
 };
+
+export function QuietAlert({ quiet }: { quiet: Quiet | undefined }) {
+  if (!quiet?.overland && !quiet?.all) return null;
+  return (
+    <Alert color="orange" title={quiet.overland ? 'Overland sent nothing while you moved' : 'No location points are coming in'}>
+      {quiet.overland ? `Home Assistant shows you moved. The last point of Overland is from ${when(quiet.overland.since)}.` : `The last point of any source is from ${when(quiet.all!.since)}.`}
+      {' '}Open Overland and press Send Now. If nothing comes, check that Tracking Enabled is on.
+      {quiet.all && ' Check the connection to Home Assistant too.'}
+    </Alert>
+  );
+}
 
 /* ---------- looks ---------- */
 

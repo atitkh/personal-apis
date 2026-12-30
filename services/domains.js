@@ -134,13 +134,15 @@ const REGISTRY = {
         stats: (db) => require('./notes').stats(db),
     },
     // The most private domain: what Atit does, as text from cameras, glasses, sensors and notes. "*" keys do not reach
-    // it (services/apiKeys.js SENSITIVE_DOMAINS). No briefing hook; agent tool services/mcp/domains/lifelog.js.
+    // it (services/apiKeys.js SENSITIVE_DOMAINS), so not its briefing hook either, which says when location points stop coming. Agent tool
+    // services/mcp/domains/lifelog.js.
     lifelog: {
         title: 'Lifelog',
         sensitivity: 'private',
         storage: 'db',
         defaultEnabled: true,
         stats: (db) => require('./lifelog').stats(db),
+        briefing: (db, o) => require('./briefingHooks').lifelog(db, o),
     },
     // Steps, heart rate, sleep (services/health.js), sent by the sources of the locations. SENSITIVE like the lifelog: a "*" key does not reach it.
     // No briefing hook; agent tool services/mcp/domains/health.js, read only.

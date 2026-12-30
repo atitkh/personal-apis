@@ -168,6 +168,41 @@ function CheckLocation({ onOpen, onNew }: { onOpen: (id: number) => void; onNew:
   );
 }
 
+interface Network { network: string; name: string | null; access_points: number; visits: number }
+interface Wifi { networks: Network[]; noticed: (Pick<Network, 'network' | 'name'> & { elsewhere: boolean })[]; marked: Pick<Network, 'network' | 'name'>[] }
+// The networks that tell the hub he is here, and those that no longer do
+function PlaceWifi({ id }: { id: number }) {
+  const act = useAct('places');
+  const wifi = useQuery({ queryKey: ['places', 'wifi', id], queryFn: () => api<Wifi>(`/locations/places/${id}/wifi`) });
+  if (wifi.error) return <Alert color="red">{(wifi.error as Error).message}</Alert>;
+  if (!wifi.data || (!wifi.data.networks.length && !wifi.data.noticed.length && !wifi.data.marked.length)) return null;
+  const { networks, noticed, marked } = wifi.data;
+  const mark = (network: string, here: boolean) => act(() => api(`/locations/places/${id}/wifi`, { method: 'POST', body: JSON.stringify({ network, here }) }), here ? 'Counts again' : 'No longer counts for this place');
+  return (
+    <Stack gap="xs">
+      <Text fw={600}>{networks.length ? `Recognised by ${count(networks.length, 'Wi-Fi network')}` : 'Not recognised by any Wi-Fi network yet'}</Text>
+      {networks.map((n) => (
+        <Group key={n.network} justify="space-between" wrap="nowrap">
+          <Text size="sm" style={{ overflowWrap: 'anywhere' }}>{n.name ?? 'Network without a name'} <Text span size="xs" c="dimmed">{count(n.visits, 'visit')}{n.access_points > 1 ? `, ${n.access_points} access points` : ''}</Text></Text>
+          <Button size="compact-xs" variant="subtle" style={{ flexShrink: 0 }} onClick={() => mark(n.network, false)}>Not this place</Button>
+        </Group>
+      ))}
+      {noticed.map((n) => (
+        <Group key={n.network} justify="space-between" wrap="nowrap">
+          <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>{n.name ?? 'Network without a name'} <Text span size="xs">{n.elsewhere ? 'seen at another place too, not used' : 'seen here, not used before a second visit'}</Text></Text>
+          <Button size="compact-xs" variant="subtle" style={{ flexShrink: 0 }} onClick={() => mark(n.network, false)}>Not this place</Button>
+        </Group>
+      ))}
+      {marked.map((n) => (
+        <Group key={n.network} justify="space-between" wrap="nowrap">
+          <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>{n.name ?? 'Network without a name'}, not this place</Text>
+          <Button size="compact-xs" variant="subtle" style={{ flexShrink: 0 }} onClick={() => mark(n.network, true)}>Undo</Button>
+        </Group>
+      ))}
+    </Stack>
+  );
+}
+
 export function Places() {
   const [params, setParams] = useSearchParams();
   const kind = KINDS.includes(params.get('kind') ?? '') ? params.get('kind')! : '';
@@ -353,6 +388,7 @@ export function Places() {
                   }} />
               </Card>
             )}
+            <PlaceWifi id={d.id} />
             <Group><Button variant="subtle" color="red" onClick={() => destroy(d)}>Delete place</Button></Group>
             <Linked domain="places" id={d.id} />
             <HistoryCompare path={`/places/${d.id}`} current={d} history={past.data?.revisions ?? []} onRestore={(rev) => setAsk({ title: `Restore revision ${rev}?`, body: 'It becomes a new revision.', confirm: 'Restore', run: () => act(() => send('POST', `/places/${d.id}/restore`, { rev }), 'Restored') })} />

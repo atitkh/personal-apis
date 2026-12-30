@@ -37,7 +37,7 @@ export const TYPES: [string, string][] = [
 const SETTING_NAME: Record<string, string> = {
     timezone: 'time zone', 'timezone.follow_trips': 'time zone on trips', 'backup.enabled': 'automatic backups', 'backup.dir': 'backup folder', 'papers.dir': 'Papers clone folder', 'backup.every_hours': 'backup frequency',
     'backup.keep': 'copies to keep', 'backup.verify_after': 'check each new backup', gitea_base_url: 'Gitea address', gitea_public_url: 'Gitea public address', gitea_refresh_hours: 'Gitea refresh interval',
-    'places.search_url': 'place search address', 'signals.keep_days': 'days work signals are kept',
+    'places.search_url': 'place search address', 'signals.keep_days': 'days work signals are kept', 'locations.quiet_hours': 'hours without location points before a warning',
 };
 const settingChange = (d: D) => (d.from === undefined || d.to === undefined ? '' : ` from ${d.from === null ? 'default' : d.from} to ${d.to === null ? 'default' : d.to}`);
 export const NONE: Record<string, string> = { papers: 'No paper changes yet.', agent_tasks: 'No agent task changes yet.', wardrobe: 'No wardrobe changes yet.', keys: 'No key changes yet.', agents: 'No agent calls yet.', reads: 'No agent calls yet.', backups: 'No backups yet.', domains: 'No domain changes yet.', digests: 'No digest edits yet.', places: 'No place changes yet.', flights: 'No flight changes yet.', deadlines: 'No deadline changes yet.', trips: 'No trip changes yet.', projects: 'No project changes yet.', preferences: 'No preference changes yet.', lifelog: 'No lifelog changes yet.', settings: 'No settings changes yet.', signins: 'No sign-ins yet.' };
