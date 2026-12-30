@@ -4,6 +4,7 @@ import { IconSearch, IconX } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { isLink, positionIn, type Position } from '../components/coordinates';
 import { api } from '../api';
 import { MapMarker, type ReadyMap } from '../components/MapMarker';
 import { LARGEST_M, PlacePin, SMALLEST_M, sizeWithin } from '../components/PlacePin';
@@ -69,17 +70,38 @@ function newestStay(week?: Week) {
 
 /* ---------- the search ---------- */
 
-function Search({ on, chosen, onChoose, onResults }: { on: ReadyMap | null; chosen: Result | null; onChoose: (r: Result) => void; onResults: (some: boolean) => void }) {
+const MAX_WORDS = 120; // what the hub takes
+
+function Search({ on, chosen, onChoose, onPosition, onResults }: { on: ReadyMap | null; chosen: Result | null; onChoose: (r: Result) => void; onPosition: (p: Position) => void; onResults: (some: boolean) => void }) {
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [found, setFound] = useState<(Found & { q: string }) | null>(null);
+  const [placed, setPlaced] = useState(false);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
+  // Coordinates and links are read here, they are no search
+  const place = (text: string) => {
+    const at = on && positionIn(text);
+    if (!at) return false;
+    setFound(null);
+    onResults(false);
+    setError('');
+    setPlaced(true);
+    onPosition(at);
+    return true;
+  };
   const search = async (everywhere: boolean) => {
     const words = q.trim();
-    if (!words || !on || busy) return;
+    if (!words || !on || busy || place(words)) return;
+    setPlaced(false);
+    if (isLink(words)) {
+      setFound(null);
+      setError('There are no coordinates in that link. Short links hide them: open it in the browser and copy the long address, or copy the coordinates.');
+      return;
+    }
+    if (words.length > MAX_WORDS) { setError(`Search for at most ${MAX_WORDS} characters.`); return; }
     setBusy(true);
     setError('');
     const ask = (anywhere: boolean) => api<Found>('/places/search', { method: 'POST', body: JSON.stringify({ q: words, bounds: shownArea(on.map), anywhere }) });
@@ -98,12 +120,13 @@ function Search({ on, chosen, onChoose, onResults }: { on: ReadyMap | null; chos
   return (
     <div className="sq">
       <form className="pm-line" role="search" onSubmit={(e) => { e.preventDefault(); search(false); }}>
-        <label className="pm-find"><IconSearch size={18} /><input aria-label="Name or address" placeholder="Name or address" maxLength={120} autoComplete="off" enterKeyHint="search" value={q} onChange={(e) => setQ(e.currentTarget.value)} /></label>
+        <label className="pm-find"><IconSearch size={18} /><input aria-label="Name, address or coordinates" placeholder="Name, address or coordinates" maxLength={2000} onPaste={(e) => { const text = e.clipboardData.getData('text'); if (place(text)) { e.preventDefault(); setQ(text.trim()); } }} autoComplete="off" enterKeyHint="search" value={q} onChange={(e) => setQ(e.currentTarget.value)} /></label>
         <button type="submit" className="pm-button" data-main disabled={busy || !on || !q.trim()}>{busy ? 'Searching' : 'Search'}</button>
       </form>
-      <p className="pm-note">Everywhere asks OpenStreetMap. Only what you type is sent, never where you were.</p>
+      <p className="pm-note">Everywhere asks OpenStreetMap. Only what you type is sent, never where you were. You can paste coordinates or a Google Maps link too, those stay here.</p>
       <div aria-live="polite">
         {error && <p className="pm-note" role="alert">{error}</p>}
+        {placed && <p className="pm-note">The pin is on the pasted coordinates.</p>}
         {found && !found.results.length && <p className="pm-note">Nothing found for “{found.q}”. Try other words, or tap the map.</p>}
         {problem && <p className="pm-note">{problem}</p>}
       </div>
@@ -193,6 +216,13 @@ function Panel({ on, id, onNext }: { on: ReadyMap | null; /** Empty for a new pl
     setChosen(r);
     if (on) look(on.map, [next], 600);
   };
+  const toPosition = (p: Position) => {
+    if (circles.length > 1 && ruleId === null) return;
+    const next = { ...p, radius_m: pin?.radius_m ?? size };
+    setPin(next);
+    setChosen(null);
+    if (on) look(on.map, [next], 600);
+  };
   const others = useMemo(() => circles.filter((c) => c.id !== ruleId), [circles, ruleId]);
 
   /* The places that still have none */
@@ -238,7 +268,7 @@ function Panel({ on, id, onNext }: { on: ReadyMap | null; /** Empty for a new pl
               {circles.map((c, i) => <button key={c.id} type="button" className="pm-button" aria-pressed={c.id === ruleId} onClick={() => take(c)}>{i + 1}: {howFar(c.radius_m)}</button>)}
             </div>
           )}
-          {!which && <Search on={on} chosen={chosen} onChoose={choose} onResults={setResults} />}
+          {!which && <Search on={on} chosen={chosen} onChoose={choose} onPosition={toPosition} onResults={setResults} />}
           {!id && (
             <div className="sq pm-line">
               <input className="sq-field" aria-label="Name" placeholder="Name of the place" maxLength={80} autoComplete="off" value={label} onChange={(e) => setLabel(e.currentTarget.value)} />
