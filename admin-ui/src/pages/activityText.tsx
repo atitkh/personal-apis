@@ -45,7 +45,7 @@ const DOMAIN_TITLE: Record<string, string> = { digests: 'Digests', portfolio: 'P
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const strong = (text: ReactNode) => <strong>{text}</strong>;
-const connectionName = (d: { type?: unknown }) => strong(d.type === 'home-assistant' ? 'Home Assistant' : String(d.type || 'an app'));
+const connectionName = (d: { type?: unknown }) => strong(d.type === 'home-assistant' ? 'Home Assistant' : d.type === 'calendar' ? 'Calendar' : String(d.type || 'an app'));
 const pathOf = (item: ActivityItem) => (item.domain === 'outfit' ? `/wardrobe/outfit/${item.id}` : recordPath(item.domain, item.id, item));
 const open = (item: ActivityItem) => <Anchor href={`#${pathOf(item)}`} inherit>{item.title}</Anchor>;
 // The record as a link with its current title. Without one: what the row itself says, else plain words.

@@ -7,14 +7,15 @@ import { api } from '../api';
 import { DetailModal } from '../components/DetailModal';
 import { Ask, ConfirmModal, toast, useAct } from '../components/records';
 import { EmptyState, SectionCard } from '../components/ui';
-import { ago, AppIcon, type Connection as Conn, type ConnectionsData, domainOf, Dot, type Feed, type FeedGroup, groupsOf, lookOf, type Role, type SourcesData, stateOf, toolsOf } from './connectionsShared';
+import { type CalendarTest, EditCalendar, testText } from './ConnectionCalendar';
+import { ago, AppIcon, type Connection as Conn, type ConnectionsData, domainOf, Dot, type Feed, type FeedGroup, groupsOf, isCalendar, lookOf, type Role, type SourcesData, stateOf, toolsOf } from './connectionsShared';
 import './connections.css';
 
 type Choice = Pick<Feed, 'item' | 'role' | 'name' | 'device' | 'enabled'>;
 const choiceOf = ({ item, role, name, device, enabled }: Choice): Choice => ({ item, role, name, device, enabled });
 const same = (a: { item: string; role: string }, b: { item: string; role: string }) => a.item === b.item && a.role === b.role;
 const newest = (feeds: Feed[]) => feeds.reduce<string | null>((max, f) => (f.last_value_at && (!max || f.last_value_at > max) ? f.last_value_at : max), null);
-const every = (s: number) => (s < 60 ? `every ${s} s` : `every ${Math.round(s / 60)} min`);
+const every = (s: number) => (s < 60 ? `every ${s} s` : s === 3600 ? 'every hour' : `every ${Math.round(s / 60)} min`);
 
 /* ---------- what it brings in ---------- */
 
@@ -145,13 +146,29 @@ function EditModal({ c, onClose }: { c: Conn; onClose: () => void }) {
 
 const Fact = ({ label, children }: { label: string; children: ReactNode }) => <Group justify="space-between" wrap="nowrap" align="flex-start"><Text size="sm" c="dimmed">{label}</Text><Text size="sm" ta="right" component="div" style={{ overflowWrap: 'anywhere' }}>{children}</Text></Group>;
 
-function Days({ days, color }: { days: Conn['days']; color: string }) {
+function Days({ days, color, what }: { days: Conn['days']; color: string; what: string }) {
   const top = Math.max(1, ...days.map((d) => d.count));
   const name = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
   return (
-    <ul className="cn-days" style={{ '--c': color } as CSSProperties} aria-label="Values received per day">
+    <ul className="cn-days" style={{ '--c': color } as CSSProperties} aria-label={what}>
       {days.map((d) => <li key={d.date} title={`${name(d.date)}: ${d.count.toLocaleString()}`} aria-label={`${name(d.date)}: ${d.count}`}><i style={{ height: `${(d.count / top) * 100}%` }} /></li>)}
     </ul>
+  );
+}
+
+// All of a calendar is read, so there is nothing to choose
+function Meetings() {
+  const q = useQuery({ queryKey: ['personal-data', 'lifelog-mode', '/connections/lifelog'], queryFn: () => api<{ mode: 'off' | 'write' }>('/connections/lifelog') });
+  const { icon: I, title, to, color } = domainOf('lifelog');
+  return (
+    <Stack gap="xs">
+      <Group justify="space-between">
+        <Text fw={600} size="sm">Meetings that are over</Text>
+        <Link to={to} className="cn-goes"><IconArrowRight size={16} color="var(--mantine-color-dimmed)" aria-label="goes to" /><I size={17} color={color} aria-hidden /><Text size="sm" component="span">{title}</Text></Link>
+      </Group>
+      <Text size="sm" c="dimmed">With title, start, end and place. All-day events and those you declined are left out. What you edit or delete in the lifelog stays that way.</Text>
+      {q.data?.mode === 'off' && <Alert color="orange">Writing meetings to the lifelog is switched off in <Anchor component={Link} to="/settings/data" size="sm">Settings, Personal data</Anchor>.</Alert>}
+    </Stack>
   );
 }
 
@@ -177,6 +194,7 @@ export function Connection() {
   const roles = type?.roles ?? [];
   const tools = toolsOf(c, q.data.tools);
   const look = lookOf(c.type);
+  const calendar = isCalendar(c);
   const state = stateOf(c);
   const sourceKey = sources.data?.sources.find((s) => s.source === c.type)?.key;
   const resumeData = async (id: number) => {
@@ -207,12 +225,12 @@ export function Connection() {
   };
   const test = async () => {
     setTesting(true);
-    try { const r = await api<{ ok: boolean; error: string | null }>(`/connections/${c.id}/test`, { method: 'POST' }); toast(r.ok ? 'It answers, and the token works.' : r.error || 'It does not answer.', r.ok ? 'teal' : 'red'); } catch (e) { toast((e as Error).message, 'red'); }
+    try { const r = await api<CalendarTest>(`/connections/${c.id}/test`, { method: 'POST' }); toast(calendar ? testText(r) : r.ok ? 'It answers, and the token works.' : r.error || 'It does not answer.', r.ok ? 'teal' : 'red'); } catch (e) { toast((e as Error).message, 'red'); }
     setTesting(false);
   };
   const remove = () => setAsk({
-    title: `Delete ${c.title}?`, body: 'The hub forgets the address, the token and what was chosen, and stops reading. What it brought in stays.', confirm: 'Delete', danger: true,
-    run: async () => { if (await act(() => api(`/connections/${c.id}`, { method: 'DELETE' }), 'Deleted. The data stays.')) go('/connections'); },
+    title: `${calendar ? 'Remove' : 'Delete'} ${c.title}?`, body: calendar ? 'The hub forgets the link and stops reading. Its meetings stay in the lifelog.' : 'The hub forgets the address, the token and what was chosen, and stops reading. What it brought in stays.', confirm: calendar ? 'Remove' : 'Delete', danger: true,
+    run: async () => { if (await act(() => api(`/connections/${c.id}`, { method: 'DELETE' }), calendar ? 'Removed. Its meetings stay.' : 'Deleted. The data stays.')) go('/connections'); },
   });
 
   return (
@@ -221,32 +239,35 @@ export function Connection() {
       <Group justify="space-between">
         <Group wrap="nowrap">
           <AppIcon {...look} size={56} />
-          <div><Title order={2} fz={26}>{c.title}</Title><Text size="sm" c="dimmed" role="status"><Dot tone={state.tone} />{c.status === 'connected' && !c.source_paused ? (c.live ? 'connected, changes arrive live' : 'connected') : state.text}</Text></div>
+          <div><Title order={2} fz={26}>{c.title}</Title><Text size="sm" c="dimmed" role="status"><Dot tone={state.tone} />{c.status === 'connected' && !c.source_paused && !calendar ? (c.live ? 'connected, changes arrive live' : 'connected') : state.text}</Text></div>
         </Group>
-        <Button variant="default" onClick={() => act(() => api(`/connections/${c.id}/${c.paused ? 'resume' : 'pause'}`, { method: 'POST' }), c.paused ? 'Resumed.' : 'Paused. What happens meanwhile is not fetched later.')}>{c.paused ? 'Resume' : 'Pause'}</Button>
+        <Button variant="default" onClick={() => act(() => api(`/connections/${c.id}/${c.paused ? 'resume' : 'pause'}`, { method: 'POST' }), c.paused ? 'Resumed.' : calendar ? 'Paused. Meetings that end meanwhile are not added later.' : 'Paused. What happens meanwhile is not fetched later.')}>{c.paused ? 'Resume' : 'Pause'}</Button>
       </Group>
       {c.error && <Alert color={c.status === 'refused' ? 'red' : 'orange'}>{c.error}</Alert>}
       {c.source_paused && <Alert color="orange">Its data is paused, so nothing is stored. {sourceKey && <Button size="compact-sm" variant="default" ml="xs" onClick={() => resumeData(sourceKey.id)}>Resume</Button>}</Alert>}
       <div className="cn-one">
-        <SectionCard h="auto" title="What it brings in, and where it goes" action={<Button size="xs" variant="default" disabled={!type} onClick={() => setAdding(true)}>Add</Button>}>
-          {c.feeds.length === 0 && <EmptyState h={140}>Nothing chosen yet. Press Add to see what there is.</EmptyState>}
+        <SectionCard h="auto" title="What it brings in, and where it goes" action={!calendar && <Button size="xs" variant="default" disabled={!type} onClick={() => setAdding(true)}>Add</Button>}>
+          {calendar && <Meetings />}
+          {!calendar && c.feeds.length === 0 && <EmptyState h={140}>Nothing chosen yet. Press Add to see what there is.</EmptyState>}
           {groupsOf(c.feeds).map((g) => <GroupRow key={g.key} g={g} busy={busy} onSet={set} onRemove={(f) => put(c.feeds.filter((x) => !same(x, f)), 'Taken off the list. Its data stays.')} />)}
         </SectionCard>
         <Stack>
           <SectionCard h="auto" title="Connection">
             <Stack gap="xs">
-              <Fact label="Address">{c.address.startsWith('http:') && <div>inside your network</div>}<Text size="xs" c="dimmed" component="span">{c.address}</Text></Fact>
-              <Fact label="Token">{c.has_token ? 'saved, never shown' : 'missing'}</Fact>
+              <Fact label={calendar ? 'Read from' : 'Address'}>{c.address.startsWith('http:') && <div>inside your network</div>}<Text size="xs" c="dimmed" component="span">{c.address}</Text></Fact>
+              <Fact label={calendar ? 'Private link' : 'Token'}>{c.has_token ? 'saved, never shown' : 'missing'}</Fact>
               <Fact label="Changes">{c.live ? 'live' : c.every_seconds ? `read ${every(c.every_seconds)}` : 'read on a schedule'}</Fact>
+              {calendar && <Fact label="Last read">{c.last_connected_at ? ago(c.last_connected_at) : 'not yet'}</Fact>}
+              {calendar && <Fact label="Last meeting ended">{c.last_value_at ? ago(c.last_value_at) : 'none yet'}</Fact>}
               <Fact label="Last break">{c.last_break_at && c.last_break_at > weekAgo ? ago(c.last_break_at) : 'none this week'}</Fact>
               <Group gap="xs" mt="xs">
                 <Button size="xs" variant="default" loading={testing} onClick={test}>Test</Button>
                 <Button size="xs" variant="default" onClick={() => setChanging(true)}>Edit details</Button>
-                <Button size="xs" variant="subtle" color="red" onClick={remove}>Delete</Button>
+                <Button size="xs" variant="subtle" color="red" onClick={remove}>{calendar ? 'Remove' : 'Delete'}</Button>
               </Group>
             </Stack>
           </SectionCard>
-          <SectionCard h="auto" title="Last 7 days"><Days days={c.days} color={look.color} /><Text size="xs" c="dimmed" mt="xs">values received per day</Text></SectionCard>
+          <SectionCard h="auto" title="Last 7 days"><Days days={c.days} color={look.color} what={calendar ? 'Meetings per day' : 'Values received per day'} /><Text size="xs" c="dimmed" mt="xs">{calendar ? 'meetings per day' : 'values received per day'}</Text></SectionCard>
           {tools && (
             <Card component={Link} to={`/connections/tools/${tools.id}`} className="trip-card">
               <Group justify="space-between" wrap="nowrap"><div><Text fw={600}>Tools for agents</Text><Text size="xs" c="dimmed">{tools.allowed} allowed</Text></div><IconChevronRight size={18} aria-hidden /></Group>
@@ -254,8 +275,8 @@ export function Connection() {
           )}
         </Stack>
       </div>
-      {adding && type && <AddItems c={c} roles={roles} onClose={() => setAdding(false)} onSave={(more) => put([...c.feeds, ...more], `${more.length} added. The hub now reads what the app still has.`)} />}
-      {changing && <EditModal c={c} onClose={() => setChanging(false)} />}
+      {adding && type && !calendar && <AddItems c={c} roles={roles} onClose={() => setAdding(false)} onSave={(more) => put([...c.feeds, ...more], `${more.length} added. The hub now reads what the app still has.`)} />}
+      {changing && (calendar ? <EditCalendar c={c} onClose={() => setChanging(false)} /> : <EditModal c={c} onClose={() => setChanging(false)} />)}
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
     </Stack>
   );

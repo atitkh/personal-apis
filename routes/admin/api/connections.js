@@ -35,6 +35,8 @@ module.exports = (api) => {
         note(req, conn, 'connection_added', c);
         res.status(201).json(c);
     }));
+    // A calendar's link before it is saved: { type, token } -> { ok, error, name, events }
+    api.post('/connections/test', handler(async (req, res, conn) => { res.set('Cache-Control', 'no-store').json(await connections.tryLink(conn, req.body || {})); }));
     // Whether calendar events are filed in the lifelog. Before /:id
     api.get('/connections/lifelog', handler((req, res, conn) => { res.json({ mode: settings.get(conn, 'lifelog_from_calendar') }); }));
     api.put('/connections/lifelog', handler((req, res, conn) => {

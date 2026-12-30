@@ -209,6 +209,15 @@ async function test(db, id) {
     try { return { ok: true, error: null, ...await type.test({ ...where, zone: tz.hubTz(db, new Date()) }) }; } catch (err) { return { ok: false, error: plain(err).message }; }
 }
 
+// The same before anything is saved, for a type whose link is all there is to it
+async function tryLink(db, input) {
+    const type = Object.hasOwn(TYPES, String(input?.type)) ? TYPES[input.type] : null;
+    if (!type?.secret) throw bad('bad_type', 'This kind can only be tested once it is saved.', 400, 'type');
+    noAddress(input);
+    const { token } = await type.secret(cleanToken(input.token));
+    try { return { ok: true, error: null, ...await type.test({ token, zone: tz.hubTz(db, new Date()) }) }; } catch (err) { return { ok: false, error: plain(err).message }; }
+}
+
 /* ---------- running ---------- */
 
 const running = new Map(); // id -> { handle, timer, fails, gone }
@@ -325,4 +334,4 @@ function stop() {
     getDb = null;
 }
 
-module.exports = { types, list, get, create, edit, setFeeds, setPaused, remove, discover, test, start, stop, timing: { retry: RETRY_MS } };
+module.exports = { types, list, get, create, edit, setFeeds, setPaused, remove, discover, test, tryLink, start, stop, timing: { retry: RETRY_MS } };

@@ -191,6 +191,11 @@ describe('the link', () => {
         const send = async (method, path, body, status = 200) => { const r = await agent[method](`/admin/api/connections${path}`).set(H).send(body).expect(status); said.push(r.text); return r.body; };
         await send('post', '', { type: 'calendar', address: LINK }, 400);
         await send('post', '', { type: 'calendar', token: LINK, every_seconds: 60 }, 400);
+        // Before it is saved: nothing is stored
+        expect(await send('post', '/test', { type: 'calendar', token: LINK })).toEqual({ ok: true, error: null, name: 'Invented calendar', events: 2 });
+        await send('post', '/test', { type: 'calendar', address: LINK }, 400);
+        await send('post', '/test', { type: 'home-assistant', token: 'x' }, 400);
+        expect(conn().prepare('SELECT COUNT(*) AS n FROM connections').get().n).toBe(0);
         connections.start(conn);
         const c = await send('post', '', { type: 'calendar', title: 'Work', token: LINK }, 201);
         expect(c).toMatchObject({ address: 'calendar.example.com', has_token: true, every_seconds: 900, live: false });

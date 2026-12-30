@@ -8,8 +8,9 @@ import { api } from '../api';
 import { DetailModal } from '../components/DetailModal';
 import { useAct } from '../components/records';
 import { PageHeader } from '../components/ui';
+import { AddCalendar } from './ConnectionCalendar';
 import { AddConnector } from './Connectors';
-import { ago, AppIcon, type Connection, type ConnectionsData, type ConnectionType, domainOf, Dot, flowsOf, lookOf, type SourcesData, stateOf, type Tone, toolLook, toolsOf, wordsShort } from './connectionsShared';
+import { ago, AppIcon, type Connection, type ConnectionsData, type ConnectionType, domainOf, Dot, flowsOf, isCalendar, lookOf, type SourcesData, stateOf, type Tone, toolLook, toolsOf, wordsShort } from './connectionsShared';
 import './connections.css';
 
 interface Flow { domain: string; words: string[] }
@@ -186,6 +187,7 @@ function AddConnection({ data, overland, onClose }: { data: ConnectionsData; ove
   const go = useNavigate();
   const [what, setWhat] = useState<ConnectionType | 'tools' | null>(null);
   if (what === 'tools') return <AddConnector onClose={onClose} />;
+  if (what && isCalendar(what)) return <AddCalendar every={what.every?.default ?? 900} onClose={onClose} />;
   if (what) return <AddApp type={what} onClose={onClose} />;
   const choice = (key: string, look: { icon: Icon; color: string }, title: string, text: string, pick: () => void) => (
     <UnstyledButton key={key} className="cn-box" onClick={pick}><AppIcon {...look} /><span><span className="cn-name">{title}</span><Text size="sm" c="dimmed" component="span" display="block">{text}</Text></span></UnstyledButton>
@@ -193,7 +195,7 @@ function AddConnection({ data, overland, onClose }: { data: ConnectionsData; ove
   return (
     <DetailModal title="Add a connection" onClose={onClose} size="min(560px, 94vw)">
       <Stack>
-        {data.types.filter((t) => !data.connections.some((c) => c.type === t.type)).map((t) => choice(t.type, lookOf(t.type), t.title, 'Brings values into the hub. You choose which.', () => setWhat(t)))}
+        {data.types.filter((t) => t.several || !data.connections.some((c) => c.type === t.type)).map((t) => choice(t.type, lookOf(t.type), t.title, isCalendar(t) ? 'Meetings go to the lifelog once they are over. You can add several.' : 'Brings values into the hub. You choose which.', () => setWhat(t)))}
         {overland && choice('overland', lookOf('overland'), 'Overland', 'Your phone sends where you are, with exact routes.', () => go('/connections/overland'))}
         {choice('tools', lookOf(''), 'A remote MCP server', 'Tools for agents. You approve each one.', () => setWhat('tools'))}
       </Stack>
@@ -221,7 +223,7 @@ export function Connections() {
       {sources.error && <Alert color="orange">Overland could not be loaded. {sources.error.message}</Alert>}
       <div ref={ref}>
         {!data ? (q.isLoading && <Skeleton h={320} />) : width === 0 ? null : width >= WIDE && apps.length
-          ? <Lines apps={shown} domains={['locations', 'health', 'tools']} value={value} />
+          ? <Lines apps={shown} domains={['locations', 'health', 'lifelog', 'tools']} value={value} />
           : <Cards apps={shown} onAdd={() => setAdding(true)} />}
       </div>
       {data && apps.length > fixed + 1 && <Button variant="subtle" onClick={() => setAll(!all)} aria-expanded={all} style={{ alignSelf: 'flex-start' }}>{all ? 'Show fewer' : `Show ${apps.length - fixed} more`}</Button>}
