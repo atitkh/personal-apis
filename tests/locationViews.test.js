@@ -128,6 +128,14 @@ test('the first view stays near home after a point far away, and bad points open
     expect(out.bounds[2] - out.bounds[0]).toBeLessThan(0.2);
 });
 
+test('explored draws nothing across a forgotten minute', async () => {
+    const t = ms(10, '10:00');
+    send([point(t, 0, 0), point(t + 1.5 * MIN, 3000, 0)]);
+    expect((await see('explored')).counts.squares).toBeGreaterThan(5);
+    locations.forgetRange(conn(), new Date(t + 0.5 * MIN).toISOString(), new Date(t + MIN).toISOString(), NOW);
+    expect((await see('explored')).counts.squares).toBe(2);
+});
+
 test('forgetting a time empties what is kept', async () => {
     [10, 11].forEach((d) => send(outing(d)));
     const before = await see('heat', 'all');

@@ -30,11 +30,12 @@ function limited(op) {
         };
         const timer = setTimeout(() => {
             gaveUp = true;
-            const i = waiting.indexOf(start);
+            const i = waiting.indexOf(run);
             if (i >= 0) waiting.splice(i, 1);
             reject(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }));
         }, TIMEOUT_MS);
-        waiting.push(() => { if (!gaveUp) start(); });
+        const run = () => { if (!gaveUp) start(); };
+        waiting.push(run);
         next();
     });
 }

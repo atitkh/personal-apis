@@ -192,22 +192,25 @@ async function learn(mem, now) {
 
 /* ---------- squares he has been in ---------- */
 
-// [square, first time] of each month of points. Not from the air.
+// [square, first time] of each month of points. Not from the air, and nothing between two points with a forgotten time between them.
 function firstTimes(mem) {
     const { db, chunks } = mem;
     const flights = db.prepare("SELECT start_at AS a, COALESCE(end_at, start_at) AS b FROM location_trips WHERE mode = 'flight' OR flight_id IS NOT NULL ORDER BY start_at").all();
+    const forgotten = db.prepare('SELECT from_at AS a, to_at AS b FROM location_forgotten ORDER BY from_at').all();
     const read = db.prepare('SELECT at, lat, lon, speed FROM location_points WHERE at >= ? AND at < ? AND (accuracy IS NULL OR accuracy <= ?) ORDER BY at');
     const all = new Map();
     for (const c of db.prepare(`SELECT at / ${CHUNK_MS} AS n, COUNT(*) AS points, MAX(at) AS newest FROM location_points GROUP BY 1 ORDER BY 1`).all()) {
         const [lo, hi] = [c.n * CHUNK_MS, (c.n + 1) * CHUNK_MS];
         const flown = flights.filter((f) => f.a < hi && f.b > lo);
-        const state = JSON.stringify([c, flown]);
+        const walls = forgotten.filter((f) => f.a < hi && f.b >= lo);
+        const state = JSON.stringify([c, flown, walls]);
         if (chunks.get(c.n)?.state !== state) {
             const first = new Map();
             const seen = (p, at) => { const key = EXPLORED.at(p.lat, p.lon); if (!first.has(key)) first.set(key, at); };
             let last = null;
             for (const p of read.iterate(lo, hi, GOOD_ACCURACY_M)) {
                 if (p.speed > IN_THE_AIR || flown.some((f) => p.at > f.a && p.at < f.b)) { last = null; continue; }
+                if (last && walls.some((w) => w.a < p.at && w.b > last.at)) last = null;
                 if (last && p.at - last.at <= DENSE_MS && dist(last, p) <= IN_THE_AIR * Math.max(1, (p.at - last.at) / 1000)) for (const q of between(last, p, EXPLORED_M / 4)) seen(q, p.at);
                 seen(p, p.at);
                 last = p;
