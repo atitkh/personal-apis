@@ -33,6 +33,7 @@ const { limitOrDefault, clampOffset } = require('./lib/listing');
 const { needConfirm, count } = require('./lib/remove');
 const apiKeys = require('./apiKeys');
 const locations = require('./locations');
+const signalStore = require('./signalStore');
 const { toId } = validate;
 
 const MAX_BATCH = 100;
@@ -546,22 +547,23 @@ function forgetPlan(db, input) {
                 episodes: n(`SELECT COUNT(*) AS n FROM lifelog_episodes WHERE ${epWhere}`),
                 links: n(`SELECT COUNT(*) AS n FROM lifelog_episode_observations WHERE observation_id IN (SELECT id FROM lifelog_observations WHERE ${obsWhere})
                     OR episode_id IN (SELECT id FROM lifelog_episodes WHERE ${epWhere})`),
-                // A lifelog source is not a location source: limited to one, the locations and the health values stay
-                ...(source ? { location_points: 0, location_visits: 0, location_trips: 0, health_hours: 0, health_days: 0 }
-                    : { ...locations.countRange(db, lo, hi), ...health.countRange(db, lo, hi) }),
+                // A lifelog source is not a location source: limited to one, the locations, the health values and the work signals stay
+                ...(source ? { location_points: 0, location_visits: 0, location_trips: 0, health_hours: 0, health_days: 0, work_signals: 0, work_presence: 0 }
+                    : { ...locations.countRange(db, lo, hi), ...health.countRange(db, lo, hi), ...signalStore.countRange(db, lo, hi) }),
             },
         },
     };
 }
 
 // What forget would remove: { from, to (the UTC bounds), source, counts: { observations, episodes, links,
-// location_points, location_visits, location_trips, health_hours, health_days } }.
-const forgetPreview = (db, input) => forgetPlan(db, input).preview;
+// location_points, location_visits, location_trips, health_hours, health_days, work_signals, work_presence } }.
+const forgetPreview = (db, input) => { signalStore.flush(db); return forgetPlan(db, input).preview; };
 
 // Body { from, to, source?, confirm: true }. One transaction: guard row in, episodes fully inside out, observations
 // out (their links go with them), guard row out.
 function forget(db, input) {
     needConfirm(bad, input);
+    signalStore.flush(db); // what still waits to be written is part of the range too
     return db.transaction(() => {
         const { p, obsWhere, epWhere, preview } = forgetPlan(db, input);
         db.prepare('INSERT INTO lifelog_forget_guard (id, at) VALUES (1, ?)').run(stamp());
@@ -570,7 +572,9 @@ function forget(db, input) {
         db.prepare('DELETE FROM lifelog_forget_guard').run();
         if (!p.source) {
             health.forgetRange(db, p.lo, p.hi);
+            signalStore.forgetRange(db, p.lo, p.hi);
             locations.forgetRange(db, p.lo, p.hi);
+            require('./workLifelog').forgetRange(db, p.lo, p.hi); // here: it needs this file itself
         }
         return { status: 'forgotten', ...preview };
     })();

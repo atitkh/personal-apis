@@ -10,6 +10,7 @@
 //   lifelog.retention_days  integer 1..36500 or null (default null = keep forever). Stored only: no job deletes
 //                       anything yet, and the Settings page does not show it.
 //   lifelog_from_locations  write (default) or off: whether visits and trips are filed as lifelog episodes
+//   lifelog_from_work       write (default) or off: whether work Atit was part of is filed as lifelog episodes (services/workLifelog.js)
 //                       (services/locationEpisodes.js)
 //   papers.dir          absolute path inside /papers, default null = <PAPERS_DIR>/repo (the Papers-Hub clone)
 //   gitea_base_url      http(s) URL the hub reaches Gitea at, no credentials (default http://host.docker.internal:9999).
@@ -32,6 +33,7 @@
 //   publications.every        daily (default) or weekly
 //   places.search_url         https URL of the Nominatim search the Places page asks, only when Atit presses Search (services/placeSearch.js);
 //                             default OpenStreetMap's own, empty = off
+//   signals.keep_days         integer 0..36500, default 0 (= for good): how long the work signals are kept (services/signalStore.js)
 //   tailscale_socket          absolute path of tailscaled's socket (default /var/run/tailscale/tailscaled.sock)
 const path = require('path');
 
@@ -197,6 +199,10 @@ DEFS.lifelog_from_locations = {
     parse: (v) => { if (v !== 'off' && v !== 'write') throw new SettingError('lifelog_from_locations is off or write.', 'lifelog_from_locations'); return v; },
     def: () => 'write',
 };
+DEFS.lifelog_from_work = {
+    parse: (v) => { if (v !== 'off' && v !== 'write') throw new SettingError('lifelog_from_work is off or write.', 'lifelog_from_work'); return v; },
+    def: () => 'write',
+};
 DEFS['places.search_url'] = {
     parse: (v) => {
         const bad = () => new SettingError('places.search_url must be an https address such as https://nominatim.openstreetmap.org/search (no user name, password or query), or empty to switch the search off.', 'places.search_url');
@@ -209,6 +215,7 @@ DEFS['places.search_url'] = {
     },
     def: () => 'https://nominatim.openstreetmap.org/search',
 };
+DEFS['signals.keep_days'] = { parse: int('signals.keep_days', 0, 36500), def: () => 0 };
 const KEYS = Object.keys(DEFS);
 const INTERNAL = ['last_backup_error'];
 

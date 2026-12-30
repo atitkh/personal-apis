@@ -48,7 +48,7 @@ describe('settings API: read and write', () => {
         expect(r.settings).toEqual({ timezone: 'America/Chicago', timezone_follow_trips: true, backup: { enabled: true, dir: null, every_hours: 24, keep: 7, verify_after: true }, gitea: { base_url: 'http://host.docker.internal:9999', public_url: 'https://git.atitkharel.com.np', refresh_hours: 6 }, papers: { dir: null, overleaf_pull_minutes: 10, overleaf_autopublish_minutes: 5 },
         tailscale: { sync: true, refresh_minutes: 15, ignore_mobile: false, stale_days: 180, offline_alert_hours: 24, auto_prune: true, socket: '/var/run/tailscale/tailscaled.sock' },
         publications: { orcid: '0009-0001-6174-7314', auto: false, every: 'daily' },
-        places: { search_url: 'https://nominatim.openstreetmap.org/search' } });
+        places: { search_url: 'https://nominatim.openstreetmap.org/search' }, signals: { keep_days: 0 } });
         expect(r.status.schedule).toBe('every 24 h, keep 7');
         expect(r.custom).toEqual([]);
     });
