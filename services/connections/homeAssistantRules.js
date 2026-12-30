@@ -160,26 +160,48 @@ function midnight(zone, t, days = 0) {
 /* ---------- suggesting a role ---------- */
 
 const MEASURE_WORDS = Object.keys(MEASURES).filter((m) => !HOURS.has(m)).map((m) => [m, new RegExp(`\\b${m.replace(/_/g, ' ')}\\b`)]);
+const TABLET = /\b(ipad|tablet)/i;
 
-// By kind, unit and name only. `phone`: the device has a position of its own.
-function suggest({ item, kind, name, unit, phone }) {
-    if (item.startsWith('device_tracker.')) return phone ? 'phone.position' : null;
+// What one item of a phone looks like, by kind, unit and name only: { role, rank }, the lowest rank is the best source. Null: no idea.
+function guess({ item, kind, name, unit }) {
+    const as = (role, rank = 0) => ({ role, rank });
+    if (item.startsWith('device_tracker.')) return as('phone.position');
     if (!item.startsWith('sensor.')) return null;
     const words = `${name || ''} ${item.slice(7)}`.toLowerCase().replace(/[^a-z0-9]+/g, ' ');
     const is = (re) => re.test(words);
-    if (unit === 'steps' || (!unit && is(/\bsteps\b/))) return 'steps';
-    if (['m', 'km', 'mi', 'ft', 'yd'].includes(unit) && is(/\bwalk/)) return 'distance';
-    if (unit === 'floors' || is(/\b(floors|flights) climbed\b/)) return 'floors';
+    // Apple Health counts the watch too, the pedometer only the phone
+    if (unit === 'steps' || (!unit && is(/\bsteps\b/))) return as('steps', is(/\bhealth\b/) ? 0 : 1);
+    if (['m', 'km', 'mi', 'ft', 'yd'].includes(unit) && is(/\bwalk/)) return as('distance');
+    if (is(/\bflights climbed\b/)) return as('floors');
+    if (is(/\bfloors (climbed|ascended)\b/)) return as('floors', 1);
     // The longest name wins: "resting heart rate" is not "heart rate"
-    const measure = MEASURE_WORDS.filter(([, re]) => is(re)).sort((a, b) => b[0].length - a[0].length)[0];
-    if (measure) return measure[0];
-    if (!phone) return null;
-    if (is(/\bbssid\b/)) return 'phone.access_point';
-    if (is(/\bssid\b/)) return 'phone.wifi';
-    if (is(/\bgeocoded\b/)) return 'phone.address';
-    if (is(/\bactivity\b/) && !unit) return 'phone.activity';
-    if (kind === 'battery' || is(/\b(battery level|storage|pressure|last update trigger)\b/)) return 'phone.check_in';
+    const measure = MEASURE_WORDS.filter(([, re]) => is(re)).sort((a, b) => b[0].length - a[0].length)[0]?.[0];
+    if (measure === 'heart_rate' && is(/\b(walking|average|recovery)\b/)) return null; // a value of its own, not the heart rate
+    if (measure) return as(measure);
+    if (is(/\bbssid\b/)) return as('phone.access_point');
+    if (is(/\bssid\b/)) return as('phone.wifi');
+    if (is(/\bgeocoded\b/)) return as('phone.address');
+    if (is(/\bactivity\b/) && !unit) return as('phone.activity');
+    if (is(/\b(battery level|storage|last update trigger)\b/)) return as('phone.check_in');
+    if (is(/\bpressure\b/) && !is(/\b(blood|systolic|diastolic)\b/)) return as('phone.check_in');
     return null;
+}
+
+// items: [{ item, kind, name, unit, owner, ownerName }], owner: the device, or the item itself without one. phones: Set of owners with a position
+// of their own. Gives Map item -> role, for one phone only, the one that offers most, and one item per role unless the role takes many.
+function suggest(items, phones) {
+    const byPhone = new Map();
+    for (const one of items) {
+        if (!phones.has(one.owner) || TABLET.test(one.ownerName || one.name || '')) continue;
+        const g = guess(one);
+        if (!g) continue;
+        if (!byPhone.has(one.owner)) byPhone.set(one.owner, { best: new Map(), many: [] });
+        const { best, many } = byPhone.get(one.owner);
+        if (ROLES[g.role].many) many.push([one.item, g.role]);
+        else if (!best.has(g.role) || g.rank < best.get(g.role).rank) best.set(g.role, { item: one.item, rank: g.rank });
+    }
+    const [phone] = [...byPhone.values()].sort((a, b) => b.best.size - a.best.size);
+    return new Map(phone ? [...[...phone.best].map(([role, { item }]) => [item, role]), ...phone.many] : []);
 }
 
 module.exports = { ROLES, CHECK_IN, GAP, points, health, midnight, suggest, micros, ms };

@@ -100,11 +100,15 @@ async function discover({ address, token }) {
         const deviceOf = new Map(entities.map((e) => [e.entity_id, e.device_id]));
         const usable = states.filter((s) => KINDS.has(s.entity_id.split('.')[0]));
         const phones = new Set(usable.filter((s) => s.entity_id.startsWith('device_tracker.') && s.attributes?.source_type === 'gps').map((s) => deviceOf.get(s.entity_id) || s.entity_id));
-        const items = usable.map(({ entity_id: item, attributes: a = {} }) => {
-            const one = { item, name: a.friendly_name || item, kind: a.device_class || item.split('.')[0], unit: a.unit_of_measurement || null };
-            const deviceId = deviceOf.get(item);
-            return { ...one, device: deviceNames.get(deviceId) || null, suggested: rules.suggest({ ...one, phone: phones.has(deviceId || item) }) };
+        const found = usable.map(({ entity_id: item, attributes: a = {} }) => {
+            const device = devices.find((d) => d.id === deviceOf.get(item));
+            return {
+                item, name: a.friendly_name || item, kind: a.device_class || item.split('.')[0], unit: a.unit_of_measurement || null,
+                device: deviceNames.get(device?.id) || null, owner: deviceOf.get(item) || item, ownerName: device ? `${deviceNames.get(device.id) || ''} ${device.model || ''}` : null,
+            };
         });
+        const suggested = rules.suggest(found, phones);
+        const items = found.map(({ owner, ownerName, ...one }) => ({ ...one, suggested: suggested.get(one.item) || null }));
         items.sort((x, y) => (x.device === null) - (y.device === null) || String(x.device).localeCompare(String(y.device)) || x.name.localeCompare(y.name));
         return { items, others: states.length - items.length };
     } finally { ha.close(); }

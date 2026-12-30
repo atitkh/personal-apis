@@ -299,3 +299,27 @@ test('health rules: midnight, corrections, values that stop changing', () => {
     expect(run('steps', [at(5, 40), at(6, 90)]).hours).toEqual([]);
     expect(run('steps', [at(0, 0), at(9.1, 50), at(10, 80)], t0 + 9.5 * 3600e6).hours.map((h) => h.value)).toEqual([30]);
 });
+
+test('suggestions: one per role, of one phone, never a tablet; blood pressure is not a sign of life', () => {
+    const of = (owner, ownerName, list) => list.map(([id, name, unit = null, kind = 'sensor']) => ({ item: id.includes('.') ? id : `sensor.${owner}_${id}`, name: `${ownerName} ${name}`, unit, kind, owner, ownerName }));
+    const phone = of('fern', 'Fern', [
+        ['device_tracker.fern', 'position'], ['floors_ascended', 'Floors Ascended', 'floors'], ['floors_descended', 'Floors Descended', 'floors'], ['flights_climbed', 'Flights Climbed', 'floors'],
+        ['steps', 'Steps', 'steps'], ['health_steps', 'Health Steps', 'steps'], ['walking_running_distance', 'Walking Running Distance', 'm'], ['distance', 'Distance', 'm'],
+        ['heart_rate', 'Heart Rate', 'bpm'], ['walking_heart_rate_average', 'Walking Heart Rate Average', 'bpm'], ['resting_heart_rate', 'Resting Heart Rate', 'bpm'],
+        ['blood_pressure_systolic', 'Blood Pressure Systolic', 'mmHg', 'pressure'], ['pressure', 'Pressure', 'hPa', 'atmospheric_pressure'], ['battery_level', 'Battery Level', '%', 'battery'],
+        ['storage', 'Storage', '%'], ['last_update_trigger', 'Last Update Trigger'], ['battery_state', 'Battery State'], ['ssid', 'SSID'], ['bssid', 'BSSID'],
+    ]);
+    const second = of('moss', 'Moss', [['device_tracker.moss', 'position'], ['steps', 'Steps', 'steps'], ['battery_level', 'Battery Level', '%', 'battery']]);
+    const tablet = of('slate', 'Slate iPad14,1', phone.map((p) => [p.item.startsWith('device_tracker.') ? 'device_tracker.slate' : p.item.replace('sensor.fern_', ''), p.name, p.unit, p.kind]).concat([['weight', 'Weight', 'kg'], ['awake', 'Awake', 'min']]));
+    const station = of('roof', 'Roof', [['pressure', 'Pressure', 'hPa'], ['weight', 'Weight', 'kg']]);
+    const phones = new Set(['fern', 'moss', 'slate']);
+    const wanted = {
+        'device_tracker.fern': 'phone.position', 'sensor.fern_flights_climbed': 'floors', 'sensor.fern_health_steps': 'steps', 'sensor.fern_walking_running_distance': 'distance',
+        'sensor.fern_heart_rate': 'heart_rate', 'sensor.fern_resting_heart_rate': 'resting_heart_rate', 'sensor.fern_pressure': 'phone.check_in', 'sensor.fern_battery_level': 'phone.check_in',
+        'sensor.fern_storage': 'phone.check_in', 'sensor.fern_last_update_trigger': 'phone.check_in', 'sensor.fern_ssid': 'phone.wifi', 'sensor.fern_bssid': 'phone.access_point',
+    };
+    expect(Object.fromEntries(rules.suggest([...tablet, ...second, ...station, ...phone], phones))).toEqual(wanted);
+    // The pedometer when there is nothing better, and nothing without a phone
+    expect(Object.fromEntries(rules.suggest(second, phones))).toMatchObject({ 'sensor.moss_steps': 'steps' });
+    expect(rules.suggest([...tablet, ...station], phones).size).toBe(0);
+});
