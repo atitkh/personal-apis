@@ -1,6 +1,7 @@
 // Work Atit was part of as lifelog episodes, filed as derived ones. The setting lifelog_from_work turns it off.
 // PART   of a stretch, the time with Atit (services/work.js, withAtit). What an agent goes on doing alone is not Atit's day.
-// BLOCK  parts of one project with pauses of at most PAUSE_MS, whichever agents took part. Filed once it is over.
+// BLOCK  parts of one project with pauses of at most JOIN_MS, whichever agents took part. Filed once it is over. One of less than SHORTEST_MS is not
+//        filed, and after LONGEST_MS the next one begins.
 // Commits are not used: agents commit under Atit's name, so nothing stored tells the two apart.
 const { hubTz, todayIn } = require('./lib/tz');
 const lifelog = require('./lifelog');
@@ -9,13 +10,14 @@ const liveScreens = require('./liveScreens');
 const settings = require('./settings');
 const work = require('./work');
 
-const { PAUSE_MS } = work;
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const BACK_MS = 2 * DAY;
 const EVERY_MS = 3 * MIN;
-const SHORTEST_MS = 5 * MIN;
+const JOIN_MS = 45 * MIN;
+const SHORTEST_MS = 10 * MIN;
+const LONGEST_MS = 5 * HOUR;
 const ACTOR = 'work';
 const MARK = 'Auto: work (';  // then the key
 const AUTO = 'Auto: ';        // how the nightly job starts the detail of its own
@@ -45,9 +47,11 @@ function blocks(db, from, to) {
     for (const list of parts.values()) {
         let b = null;
         for (const p of list.sort((x, y) => x.start - y.start)) {
-            if (!b || p.start - b.end > PAUSE_MS) all.push(b = { project: p.project, start: p.start, end: p.end, pairs: [], agents: new Set() });
+            let { start } = p;
+            if (b && p.end > b.end && p.end - b.start > LONGEST_MS) { start = Math.max(start, b.end); b = null; }
+            if (!b || start - b.end > JOIN_MS) all.push(b = { project: p.project, start, end: p.end, pairs: [], agents: new Set() });
             b.end = Math.max(b.end, p.end);
-            b.pairs.push([p.start, p.end]);
+            b.pairs.push([start, p.end]);
             b.agents.add(p.agent);
         }
     }
@@ -80,7 +84,7 @@ function planFor(db, from, to, now = Date.now()) {
         const who = words(agents.map((a) => names.get(a) || liveScreens.plain(a)).sort());
         plan.push({
             key, project: project.slug, start, end,
-            over: now - end > PAUSE_MS && !steps.some((s) => s.open), // a step in hand can still make it longer
+            over: now - end > JOIN_MS && !steps.some((s) => s.open), // a step in hand can still make it longer
             fields: {
                 kind: 'work', title: `Worked on ${project.title} with ${who}`.slice(0, 120), start_at: iso(start), end_at: iso(end),
                 detail: `${MARK}${key}). ${lasted(ms)}${kinds.length ? `, mostly ${words(kinds)}` : ''}.`, confidence: 0.8,
@@ -105,7 +109,7 @@ function write(db, from, to, now = Date.now()) {
         const plan = planFor(db, since, to, now);
         const filed = db.prepare('SELECT episode_id AS id FROM work_episodes WHERE key = ?');
         const there = db.prepare('SELECT 1 FROM lifelog_episodes WHERE id = ?');
-        const beside = db.prepare('SELECT episode_id AS id FROM work_episodes WHERE project = @project AND start_at <= @end AND end_at >= @start');
+        const beside = db.prepare('SELECT episode_id AS id FROM work_episodes WHERE project = @project AND start_at < @end AND end_at > @start');
         const his = (id) => !there.get(id) || touched(db, id); // deleted or edited
         for (const { key, project, start, end, over, fields } of plan) {
             if (!over) { out.waiting += 1; continue; }

@@ -59,26 +59,39 @@ test('a message about another project does not count; short work gives nothing',
     expect(all()).toEqual([]);
 });
 
-test('pauses up to 15 minutes and several agents are one block, longer pauses are two', () => {
+test('pauses up to 45 minutes and several agents are one block, longer pauses are two', () => {
     wrote(0, { title: FERN });
     did(0, 10);
-    wrote(20, { agent: 'moth' });
-    did(25, 40, { agent: 'moth' });
-    wrote(60);
-    did(60, 70);
+    wrote(50, { agent: 'moth' });
+    did(55, 70, { agent: 'moth' });
+    wrote(120);
+    did(120, 130);
     run();
-    expect(active()).toEqual([['Worked on Quillfern Tools with Moth and Quill', 0, 40], ['Worked on Quillfern Tools with Quill', 60, 70]]);
+    expect(active()).toEqual([['Worked on Quillfern Tools with Moth and Quill', 0, 70], ['Worked on Quillfern Tools with Quill', 120, 130]]);
+});
+
+test('a long session is cut into blocks of at most five hours, without a hole and without a double', () => {
+    for (let m = 0; m < 700; m += 20) wrote(m);
+    did(0, 700);
+    run();
+    const got = active().map(([, a, b]) => [a, b]);
+    expect(got.length).toBe(3);
+    expect(got[0][0]).toBe(0);
+    expect(got[2][1]).toBe(700);
+    got.forEach(([a, b], i) => { expect(b - a).toBeLessThanOrEqual(300); if (i) expect(a).toBe(got[i - 1][1]); });
+    workLifelog.reset();
+    expect(run()).toMatchObject({ created: 0, changed: 0, cancelled: 0 });
 });
 
 test('filed once it is over, not while a step is open; one that grows later stays the same episode', () => {
     wrote(0);
     did(0, 10);
     expect(run(20)).toMatchObject({ created: 0, waiting: 1 });
-    expect(run(26)).toMatchObject({ created: 1 });
+    expect(run(56)).toMatchObject({ created: 1 });
     did(10, null);
-    expect(run(40)).toMatchObject({ waiting: 1, cancelled: 0 });
+    expect(run(57)).toMatchObject({ waiting: 1, cancelled: 0 });
     conn().prepare('UPDATE work_signals SET end_at = ?, ms = ? WHERE end_at IS NULL').run(T + 25 * MIN, 15 * MIN);
-    expect(run(60)).toMatchObject({ created: 0, changed: 1 });
+    expect(run(80)).toMatchObject({ created: 0, changed: 1 });
     expect(active()).toEqual([['Worked on Quillfern Tools with Quill', 0, 25]]);
 });
 
@@ -125,10 +138,10 @@ test('off files nothing; signals removed for their age take no episode with them
 test('forgetting a range takes the keys inside it, and cuts an episode that reaches into it', () => {
     wrote(0);
     did(0, 25);
-    wrote(60);
-    did(60, 80);
+    wrote(80);
+    did(80, 100);
     run();
-    lifelog.forget(conn(), { from: new Date(T + 15 * MIN).toISOString(), to: new Date(T + 90 * MIN).toISOString(), confirm: true });
+    lifelog.forget(conn(), { from: new Date(T + 15 * MIN).toISOString(), to: new Date(T + 110 * MIN).toISOString(), confirm: true });
     expect(active().map(([, a, b]) => [a, b])).toEqual([[0, 10]]);
     expect(conn().prepare('SELECT COUNT(*) AS n FROM work_episodes').get().n).toBe(1);
     workLifelog.reset();
