@@ -15,7 +15,7 @@ const iso = (ms) => new Date(ms).toISOString();
 // Links to video calls are left out: they can hold a password, and agents with lifelog access read the place
 const placeOf = (v) => String(v || '').replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '').replace(/\s+/g, ' ').replace(/^[\s,;|()-]+|[\s,;|(-]+$/g, '').slice(0, 120) || null;
 const titleOf = (v) => String(v || '').normalize('NFKC').replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 120).trim() || UNTITLED;
-const wordsOf = (title) => titleOf(title).toLowerCase();
+const wordsOf = (title) => titleOf(titleOf(title).replace(/\u2708\ufe0f?/g, '')).toLowerCase(); // the nightly job left the aeroplane out
 
 // Somebody else has a revision on it: it is theirs now.
 const touched = (db, id) => db.prepare('SELECT 1 FROM lifelog_episode_revisions WHERE episode_id = ? AND actor != ?').get(id, ACTOR) !== undefined;
@@ -33,7 +33,7 @@ function write(db, calendar, events, { complete = false, unsure = [], now = Date
         const others = db.prepare(`SELECT f.key, f.episode_id AS id, c.id AS connection FROM calendar_episodes f LEFT JOIN connections c ON c.id = f.connection_id
             WHERE f.event = ? AND f.connection_id != ?`);
         const put = db.prepare('INSERT INTO calendar_episodes (key, connection_id, event, episode_id) VALUES (?, ?, ?, ?)');
-        const near = db.prepare(`SELECT title FROM lifelog_episodes WHERE kind = 'meeting' AND status = 'active' AND start_at BETWEEN ? AND ?
+        const near = db.prepare(`SELECT title FROM lifelog_episodes WHERE kind IN ('meeting', 'class', 'flight') AND status = 'active' AND start_at BETWEEN ? AND ?
             AND substr(detail, 1, ${AUTO.length}) = '${AUTO}' AND substr(detail, 1, ${MARK.length}) != '${MARK}'`);
         const keys = new Set();
         for (const e of events) {
