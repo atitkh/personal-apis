@@ -1,5 +1,6 @@
 // Finished visits and trips as lifelog episodes, filed as derived ones. The setting lifelog_from_locations turns it off.
 // Until 2026-12-29 the nightly job filed stays and drives from addresses: those stay, and nothing is filed over one of them.
+// A stay over midnight gives each local day its part, so that every day says where he was and none has an entry of days.
 // Never positions or Wi-Fi: agents with lifelog access read these.
 const lifelog = require('./lifelog');
 const locationDays = require('./locationDays');
@@ -11,6 +12,7 @@ const ACTOR = 'locations';
 const MARK = 'Auto: locations (';   // then the key, `visit 12` or `trip 5`; the nightly job leaves these alone
 const AUTO = 'Auto: ';              // how the nightly job starts the detail of its own
 const UNNAMED_MS = 20 * MIN;
+const PART_MS = 10 * MIN;                  // less of a longer stay beside midnight is left out
 const MODES = { drive: 'Drive', walk: 'Walk', run: 'Run', bike: 'Bike ride', train: 'Train', bus: 'Bus', flight: 'Flight' };
 const group = (kind) => (kind === 'stay' ? 'stay' : MODES[kind] ? 'travel' : null); // work and meetings have none
 const iso = (ms) => new Date(ms).toISOString();
@@ -35,9 +37,14 @@ function planFor(db, date, now = Date.now()) {
         key, kind, title: title.slice(0, 120), start_at: iso(r.start_at), end_at: iso(r.end_at),
         place: place ? place.slice(0, 120) : null, place_id: placeId, detail: detail(key, text), confidence: place || kind !== 'stay' ? 0.9 : 0.6,
     });
-    const stays = day.visits.filter((v) => done(v) && (v.name || v.end_at - v.start_at > UNNAMED_MS))
-        .map((v) => one(`visit ${v.id}`, 'stay', v.name ? `At ${v.name}` : 'At a spot without a name', v, v.name, v.place_id || null,
-            `${Math.round((v.end_at - v.start_at) / MIN)} minutes.`));
+    const stays = day.visits.filter((v) => v.name || (v.end_at ?? now) - v.start_at > UNNAMED_MS).flatMap((v) => {
+        const part = { start_at: Math.max(v.start_at, day.start_at), end_at: Math.min(v.ongoing ? Infinity : v.end_at, day.end_at) };
+        const whole = part.start_at === v.start_at && part.end_at === v.end_at;
+        // What is still going on is filed up to the last midnight
+        if (part.end_at > now || part.end_at <= part.start_at || (!whole && part.end_at - part.start_at < PART_MS)) return [];
+        return [one(`visit ${v.id}${part.start_at === v.start_at ? '' : ` ${date}`}`, 'stay', v.name ? `At ${v.name}` : 'At a spot without a name', part, v.name, v.place_id || null,
+            `${Math.round((part.end_at - part.start_at) / MIN)} minutes.`)];
+    });
     const trips = day.trips.filter((t) => done(t) && MODES[t.mode])
         .map((t) => one(`trip ${t.id}`, t.mode, tripTitle(t.mode, nameOfVisit(db, t.from_visit_id), nameOfVisit(db, t.to_visit_id)), t, null, null,
             t.distance ? `${(t.distance / 1609.344).toFixed(1)} miles.` : 'Distance unknown.'));
@@ -103,6 +110,10 @@ function workedOut(db, lo, hi, now = Date.now()) {
             UNION SELECT CAST(strftime('%s', e.start_at) AS INTEGER) * 1000 FROM location_episodes f JOIN lifelog_episodes e ON e.id = f.episode_id
                 WHERE e.status = 'active' AND e.start_at BETWEEN @from AND @to`).all({ lo: lo - DAY, hi: end, from: iso(lo - DAY), to: iso(end) });
         const dates = new Set(starts.flatMap(({ at }) => [at - DAY, at, at + DAY].map((t) => iso(Math.min(t, end)).slice(0, 10))));
+        // Every day a stay goes over, not only the one it began on
+        for (const v of db.prepare('SELECT start_at AS a, COALESCE(end_at, @now) AS b FROM location_visits WHERE start_at <= @hi AND COALESCE(end_at, @now) >= @lo').all({ now, lo: lo - DAY, hi: end })) {
+            for (let t = Math.max(v.a, lo - DAY); t < Math.min(v.b, end) + DAY; t += DAY) dates.add(iso(Math.min(t, end)).slice(0, 10));
+        }
         for (const date of [...dates].sort()) write(db, date, now);
     } catch (err) {
         console.error('location episodes failed:', err.code || err.name); // not the message: it may be about a row

@@ -101,3 +101,21 @@ test('a range of centuries asks only for the dates that have something', () => {
     episodes.workedOut(conn(), Date.UTC(1000, 0, 1), NOW, NOW);
     expect(rows().map((r) => r.status)).toEqual(['cancelled']);
 });
+
+test('a stay over midnight gives each day its part, also while it goes on', () => {
+    conn().exec('DELETE FROM lifelog_episodes; DELETE FROM location_episodes; DELETE FROM location_trips; DELETE FROM location_visits;');
+    mode('write');
+    const at = (s) => Date.parse(`${s}:00Z`); // local time is six hours behind
+    const id = visit('20:00', null, place('Fern Court'));
+    const stays = () => rows().filter((r) => r.status === 'active').map((r) => [r.start_at.slice(5, 16), r.end_at.slice(5, 16)]);
+    const run = (now) => episodes.workedOut(conn(), ms('20:00'), at(now), at(now));
+    conn().prepare("INSERT INTO location_points (source, at, lat, lon, visit) VALUES ('overland', ?, 12.345678, -45.678912, 0)").run(at('2026-11-12T11:50'));
+    run('2026-11-12T12:00');
+    expect(stays()).toEqual([['11-10T20:00', '11-11T06:00'], ['11-11T06:00', '11-12T06:00']]);
+    conn().prepare('UPDATE location_visits SET end_at = ? WHERE id = ?').run(at('2026-11-12T14:00'), id);
+    run('2026-11-12T20:00');
+    expect(stays()).toEqual([['11-10T20:00', '11-11T06:00'], ['11-11T06:00', '11-12T06:00'], ['11-12T06:00', '11-12T14:00']]);
+    conn().prepare('UPDATE location_visits SET end_at = ? WHERE id = ?').run(at('2026-11-12T06:05'), id); // five minutes into the last day
+    run('2026-11-12T20:00');
+    expect(stays()).toHaveLength(2);
+});
