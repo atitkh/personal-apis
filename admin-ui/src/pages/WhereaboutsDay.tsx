@@ -7,7 +7,8 @@ import { MapMarker, type ReadyMap } from '../components/MapMarker';
 import { addRouteLayers, along, arc, middle, showRoutes, WAYS, type Line, type Mode } from '../components/moving';
 import { placeColour } from '../components/placeColours';
 import { useAct } from '../components/records';
-import { clock, DateLine, HOUR, lasting, LoadError, miles, MINUTE, onDate, onPhone, roomFor, SpotQuestion, type Open, type Spot } from '../components/whereabouts';
+import { SpotQuestion } from '../components/SpotQuestion';
+import { clock, DateLine, HOUR, lasting, LoadError, miles, MINUTE, onDate, onPhone, roomFor, type Open, type Spot } from '../components/whereabouts';
 
 interface Visit {
   id: number; start_at: number; end_at: number | null; ongoing: boolean; place_id: number | null; name: string | null; place_kind: string | null; airport_iata: string | null;
@@ -142,7 +143,7 @@ function TrainQuestion({ trip }: { trip: Trip }) {
 
 /* ---------- panels ---------- */
 
-function Card({ day, items, at, onTime }: { day: Day; items: Item[]; at: number; onTime: (ms: number) => void }) {
+function Card({ on, day, items, at, onTime }: { on: ReadyMap | null; day: Day; items: Item[]; at: number; onTime: (ms: number) => void }) {
   if (!day.visits.length && !day.trips.length) {
     return (
       <section className="wa-panel wa-card" aria-label="This day">
@@ -169,7 +170,7 @@ function Card({ day, items, at, onTime }: { day: Day; items: Item[]; at: number;
       <h2>{titleOf(day, item, at)}</h2>
       <div className="wa-dim">{about()}</div>
       {item?.kind === 'trip' && !item.trip.exact && <div className="wa-small wa-dim">No exact route, only a few positions</div>}
-      {item?.kind === 'visit' && item.visit.spot && <SpotQuestion key={item.visit.id} spot={item.visit.spot} />}
+      {item?.kind === 'visit' && item.visit.spot && <SpotQuestion key={item.visit.id} spot={item.visit.spot} ask={item.visit.spot.ask} on={on} />}
       {item?.kind === 'trip' && item.trip.ask === 1 && <TrainQuestion key={item.trip.id} trip={item.trip} />}
       {(next || open.length > 0) && (
         <div className="wa-next">
@@ -279,7 +280,7 @@ export function WhereaboutsDay({ on, asked, onOpen }: { on: ReadyMap | null; ask
         />
       </header>
       {found.error && !day && <LoadError what="day" error={found.error} again={() => found.refetch()} />}
-      {day && <Card day={day} items={items} at={at} onTime={onTime} />}
+      {day && <Card on={on} day={day} items={items} at={at} onTime={onTime} />}
       {day && <TimeBar day={day} items={items} steps={steps} at={at} onTime={onTime} />}
     </>
   );

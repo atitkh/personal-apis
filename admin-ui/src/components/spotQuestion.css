@@ -1,0 +1,28 @@
+/* The question for a new spot. On the Places page it follows the theme, on the map it is always dark. */
+.sq { --text: var(--mantine-color-text); --dim: var(--mantine-color-dimmed); --line: var(--mantine-color-default-border); --fill: var(--mantine-color-default-hover); --field: var(--mantine-color-body); font-size: 14px; line-height: 1.45; color: var(--text); min-width: 0; }
+.wa .sq { --text: #fff; --dim: #98a2c0; --line: #ffffff2e; --fill: #ffffff14; --field: #0a0e1a; }
+.sq small { font-size: 12px; color: var(--dim); }
+.sq-title { font-size: 17px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.sq-list { display: flex; flex-direction: column; gap: 2px; margin: 10px 0 0; padding: 0; border: 0; }
+.sq-row { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 6px 9px; border: 1.5px solid transparent; border-radius: 12px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.sq-row:hover { background: var(--fill); }
+.sq-row:is([data-on], :has(input:checked)) { background: #5c69ff2e; border-color: #7c86ff; }
+.sq-row > input { position: absolute; opacity: 0; pointer-events: none; }
+.sq-row:has(input:focus-visible), .sq :is(button, input, select):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.sq-row > small { flex: none; }
+.sq-icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; color: #0a0e1a; }
+.sq-icon[data-plain] { background: var(--fill); color: var(--text); }
+.sq-name { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.sq-name b { font-weight: 600; overflow-wrap: anywhere; }
+.sq-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.sq-button { min-height: 36px; border: 0; border-radius: 10px; padding: 6px 14px; background: var(--fill); color: var(--text); font: inherit; font-weight: 500; cursor: pointer; }
+.sq-button[data-main] { background: #ffc861; color: #0a0e1a; font-weight: 600; }
+.sq-button:disabled { opacity: 0.5; cursor: default; }
+.sq-field { flex: 1 1 130px; min-width: 0; min-height: 36px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; background: var(--field); color: var(--text); font: inherit; }
+.sq-note { margin: 10px 0 0; font-size: 12px; color: var(--dim); }
+.sq-poi { display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 5px; border: 1px solid #ffffff22; border-radius: 10px; background: #0d1324ee; color: #cfd6ea; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.sq-poi[data-on] { background: #ffc861; border-color: #fff; color: #0a0e1a; }
+.sq-poi .sq-icon { width: 20px; height: 20px; border-radius: 6px; }
+@media (max-width: 48em) {
+  .sq-button, .sq-field { min-height: 44px; font-size: 16px; }
+}
