@@ -98,7 +98,7 @@ function Search({ on, chosen, onChoose, onResults }: { on: ReadyMap | null; chos
   return (
     <div className="sq">
       <form className="pm-line" role="search" onSubmit={(e) => { e.preventDefault(); search(false); }}>
-        <label className="pm-find"><IconSearch size={18} /><input aria-label="Name or address" placeholder="Name or address" maxLength={200} autoComplete="off" enterKeyHint="search" value={q} onChange={(e) => setQ(e.currentTarget.value)} /></label>
+        <label className="pm-find"><IconSearch size={18} /><input aria-label="Name or address" placeholder="Name or address" maxLength={120} autoComplete="off" enterKeyHint="search" value={q} onChange={(e) => setQ(e.currentTarget.value)} /></label>
         <button type="submit" className="pm-button" data-main disabled={busy || !on || !q.trim()}>{busy ? 'Searching' : 'Search'}</button>
       </form>
       <p className="pm-note">Everywhere asks OpenStreetMap. Only what you type is sent, never where you were.</p>
