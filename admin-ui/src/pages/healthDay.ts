@@ -1,5 +1,5 @@
 // The numbers behind the Health page: what the hub answers, the day cut into places and ways, and the steps of each hour shared among them.
-import { WAYS, type Line, type Mode } from '../components/moving';
+import { WAYS, type Line, type Mode, type Part } from '../components/moving';
 import { NEW_SPOT, placeColour } from '../components/placeColours';
 
 export interface Value {
@@ -14,7 +14,7 @@ export interface Visit {
   lat: number | null; lon: number | null; spot: { lat: number; lon: number } | null;
 }
 export interface Trip {
-  id: number; start_at: number; end_at: number | null; mode: Mode; line: Line; exact: boolean;
+  id: number; start_at: number; end_at: number | null; mode: Mode; line: Line; exact: boolean; parts: Part[] | null;
   airports: { from: { lat: number; lon: number }; to: { lat: number; lon: number } } | null;
 }
 export interface PlacesDay { date: string; now: number; visits: Visit[]; trips: Trip[] }

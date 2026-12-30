@@ -22,7 +22,7 @@ type Segment = { start_at: number; end_at: number } & (
   | { type: 'unknown' }
 );
 interface WeekDay { date: string; tz: string; start_at: number; end_at: number; steps: number | null; segments: Segment[] }
-interface Week { date: string; from: string; to: string; today: string; now: number; days: WeekDay[]; places: Place[]; totals: { steps: number | null; places: number; driven_m: number | null } }
+interface Week { date: string; from: string; to: string; today: string; now: number; days: WeekDay[]; places: Place[]; totals: { steps: number | null; places: number; driven_m: number | null; driven_about: boolean } }
 type OnMap = Place & { lat: number; lon: number };
 
 const nameOf = (p: { name: string | null }) => p.name ?? 'New spot';
@@ -183,7 +183,7 @@ function Column({ day, now, chosen, picked, onOpen }: { day: WeekDay; now: numbe
 }
 
 function Totals({ week }: { week: Week }) {
-  const { steps, places, driven_m } = week.totals;
+  const { steps, places, driven_m, driven_about } = week.totals;
   if (!places && steps === null && driven_m === null) {
     return <div className="wa-totals wa-dim"><div>No location reached the hub this week. See <Link className="wa-link" to="/connections/overland">Overland under Connections</Link>.</div></div>;
   }
@@ -191,7 +191,7 @@ function Totals({ week }: { week: Week }) {
     <div className="wa-totals">
       {steps !== null && <div><b>{Math.round(steps).toLocaleString()}</b><span className="wa-dim">steps</span></div>}
       <div><b>{places}</b><span className="wa-dim">{places === 1 ? 'place' : 'places'}</span></div>
-      {driven_m !== null && <div><b>{miles(driven_m)}</b><span className="wa-dim">driven</span></div>}
+      {driven_m !== null && <div><b>{driven_about && 'about '}{miles(driven_m)}</b><span className="wa-dim">driven</span></div>}
     </div>
   );
 }
