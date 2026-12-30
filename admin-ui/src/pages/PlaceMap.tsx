@@ -262,7 +262,7 @@ function Panel({ on, id, onNext }: { on: ReadyMap | null; /** Empty for a new pl
           <button type="button" className="pm-close" aria-label="Close" onClick={() => navigate('/places')}><IconX size={18} /></button>
         </header>
         <div className="pm-scroll">
-          <div className="wa-dim pm-hint">{hint}</div>
+          <div className="wa-dim pm-hint">{id && place ? `You are setting ${place.label}. ${hint}` : hint}</div>
           {circles.length > 1 && (
             <div className="pm-line" role="group" aria-label="Which circle">
               {circles.map((c, i) => <button key={c.id} type="button" className="pm-button" aria-pressed={c.id === ruleId} onClick={() => take(c)}>{i + 1}: {howFar(c.radius_m)}</button>)}
@@ -285,14 +285,14 @@ function Panel({ on, id, onNext }: { on: ReadyMap | null; /** Empty for a new pl
           )}
         </div>
         <div className="pm-save">
-          <button type="button" className="pm-button" data-main disabled={!pin || busy || (!id && !label.trim())} onClick={save}>Save this spot</button>
+          <button type="button" className="pm-button" data-main disabled={!pin || busy || (!id && !label.trim())} onClick={save}>{id ? `Save as ${place?.label ?? 'this place'}` : 'Save this spot'}</button>
           <button type="button" className="pm-button" onClick={() => navigate('/places')}>Cancel</button>
         </div>
       </section>
       {next && (
         <div className="wa-panel pm-next">
           <span>{rest.length}{index >= 0 ? ' more' : ''} {rest.length === 1 ? 'place has' : 'places have'} no spot yet</span>
-          <button type="button" className="pm-button" disabled={busy} onClick={() => onNext(next.place_id)}>Next: {next.label}</button>
+          <button type="button" className="pm-button" disabled={busy} onClick={() => onNext(next.place_id)}>Skip to {next.label}</button>
         </div>
       )}
     </>

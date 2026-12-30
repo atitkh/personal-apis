@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Setting places on the map: the page says which place is being set, also on the save button, and the other button says "Skip to" instead of "Next". Spots had been saved one place off.
 - Locations: a warning when Home Assistant shows you moved and Overland sent nothing, and when no source sent a point for 24 hours (Settings, Personal data). It is in the briefing and on the Overland and Home Assistant pages. The Overland page also shows the last failed call.
 - Map: a gap with the same place before and after is filled as one stay, up to a day long, unless a point shows you were away or the phone was silent for more than 12 hours.
 - Map: a route no longer jumps to the place and back when the phone reports the arrival a little early, and lines follow the road more closely.
