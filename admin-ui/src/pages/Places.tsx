@@ -1,13 +1,14 @@
 import { Alert, Anchor, Badge, Box, Button, Card, Code, CopyButton, Group, Select, SimpleGrid, Skeleton, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
-import { Icon, IconBuildingStore, IconBus, IconHome, IconMapPin, IconPlus, IconSchool, IconSearch, IconUserHeart, IconUsers } from '@tabler/icons-react';
+import { Icon, IconBuildingStore, IconBus, IconHome, IconMap2, IconMapPin, IconPlus, IconSchool, IconSearch, IconUserHeart, IconUsers } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Linked } from '../components/notes';
 import { api } from '../api';
 import { Field, RecordForm, valuesOf } from '../components/fields';
 import { Ask, ConfirmModal, DeleteModal, Doomed,  Revision, toast, useAct, HistoryCompare } from '../components/records';
 import { DetailModal } from '../components/DetailModal';
+import { SpotQuestion } from '../components/SpotQuestion';
 import { EmptyState, PageHeader } from '../components/ui';
 
 interface Rule { id: number; type: string; value: string | null; lat: number | null; lon: number | null; radius_m: number | null; exclude: boolean | number; priority: number }
@@ -25,6 +26,8 @@ const KIND_META: Record<string, { icon: Icon; color: string; label: string }> = 
   other: { icon: IconMapPin, color: 'gray', label: 'Other' },
 };
 const kindMeta = (k: string) => KIND_META[k] ?? KIND_META.other;
+const onMap = (id: number) => `/places/map?place=${id}`;
+const hasCircle = (p: Place) => p.rules.some((r) => r.type === 'radius' && !r.exclude);
 const ruleChip = (r: Rule) => `${r.exclude ? 'not ' : ''}${r.type === 'radius' ? `${r.radius_m} m circle` : r.type === 'zone' ? String(r.value) : `“${r.value}”`}`;
 const placeFields: Field[] = [
   { name: 'label', label: 'Name', required: true }, { name: 'kind', label: 'Kind', type: 'select', options: KINDS.map((k) => [k, k]) },
@@ -64,47 +67,34 @@ function Dots({ spot }: { spot: Dotted }) {
   );
 }
 
-function NewSpotCard({ spot, places, answer }: { spot: NewSpot; places: Place[]; answer: (action: string, body: object, done: string) => Promise<boolean> }) {
-  const [naming, setNaming] = useState(false);
-  const [label, setLabel] = useState('');
-  const [kind, setKind] = useState('other');
-  const circle = { lat: spot.lat, lon: spot.lon, radius_m: spot.radius_m };
+function NewSpotCard({ spot }: { spot: NewSpot }) {
   return (
     <Card padding="sm">
-      <Group align="center" wrap="nowrap">
+      <Group align="flex-start" wrap="nowrap">
         <Dots spot={spot} />
-        <Stack gap={6} style={{ minWidth: 0, flex: 1 }}>
-          <Text size="sm">{spotText(spot)}</Text>
-          {naming ? (
-            <Group gap="xs">
-              <TextInput size="xs" aria-label="Name" placeholder="Name" maxLength={80} value={label} onChange={(e) => setLabel(e.currentTarget.value)} data-autofocus autoFocus />
-              <Select size="xs" aria-label="Kind" data={KINDS} value={kind} allowDeselect={false} onChange={(x) => setKind(x ?? 'other')} />
-              <Button size="compact-sm" disabled={!label.trim()} onClick={() => answer('save', { ...circle, label, kind }, 'Saved')}>Save</Button>
-              <Button size="compact-sm" variant="subtle" onClick={() => setNaming(false)}>Cancel</Button>
-            </Group>
-          ) : (
-            <Group gap="xs">
-              <Button size="compact-sm" onClick={() => setNaming(true)}>Save as a place</Button>
-              <Select size="xs" aria-label="Part of" placeholder="Part of" searchable data={places.map((p) => ({ value: String(p.id), label: p.label }))} value={null}
-                onChange={(x) => x && answer('part-of', { ...circle, place_id: Number(x) }, 'Added')} />
-              <Button size="compact-sm" variant="subtle" onClick={() => answer('dismiss', circle, 'Dismissed')}>Not a place</Button>
-            </Group>
-          )}
-        </Stack>
+        <Box style={{ minWidth: 0, flex: 1, maxWidth: 460 }}><SpotQuestion spot={spot} stays={spot.stays} about={spotText(spot)} /></Box>
       </Group>
     </Card>
   );
 }
 
 // Spots to answer, from the positions of the phone. Shown only when there is one.
-function Spots({ places }: { places: Place[] }) {
+function Spots() {
   const act = useAct('places');
-  const found = useQuery({ queryKey: ['places', 'spots'], queryFn: () => api<{ places: Proposal[]; spots: NewSpot[] }>('/locations/spots') });
+  const found = useQuery({ queryKey: ['places', 'spots'], queryFn: () => api<{ places: Proposal[]; spots: NewSpot[]; unset?: { place_id: number; label: string }[] }>('/locations/spots') });
   const answer = (action: string, body: object, done: string) => act(() => api(`/locations/spots/${action}`, { method: 'POST', body: JSON.stringify(body) }), done);
   if (found.error) return <Alert color="red">{(found.error as Error).message}</Alert>;
-  const { places: proposals = [], spots = [] } = found.data ?? {};
+  const { places: proposals = [], spots = [], unset = [] } = found.data ?? {};
   return (
     <>
+      {unset.length > 0 && (
+        <Card padding="sm">
+          <Group justify="space-between" gap="xs">
+            <Text size="sm">{count(unset.length, 'place')} {unset.length === 1 ? 'has' : 'have'} no spot yet</Text>
+            <Button component={Link} to={onMap(unset[0].place_id)} size="compact-md" variant="light" leftSection={<IconMap2 size={16} />}>Set {unset.length === 1 ? 'it' : 'them'} on the map</Button>
+          </Group>
+        </Card>
+      )}
       {proposals.length > 0 && <Text fw={600}>Where is it?</Text>}
       {proposals.map((p) => (
         <Card key={p.place_id} padding="sm">
@@ -115,6 +105,7 @@ function Spots({ places }: { places: Place[] }) {
               <Text size="xs" c="dimmed">{count(p.points, 'point')} on {count(p.days, 'day')}, {p.radius_m} m circle</Text>
               <Group gap="xs">
                 <Button size="compact-sm" onClick={() => answer('confirm', { place_id: p.place_id }, 'Confirmed')}>Confirm</Button>
+                <Button component={Link} to={onMap(p.place_id)} size="compact-sm" variant="default">Set on map</Button>
                 <Button size="compact-sm" variant="subtle" onClick={() => answer('dismiss', { place_id: p.place_id }, 'Cleared')}>Not here</Button>
               </Group>
             </Stack>
@@ -122,7 +113,7 @@ function Spots({ places }: { places: Place[] }) {
         </Card>
       ))}
       {spots.length > 0 && <Text fw={600}>New spots</Text>}
-      {spots.map((s) => <NewSpotCard key={`${s.lat},${s.lon}`} spot={s} places={places} answer={answer} />)}
+      {spots.map((s) => <NewSpotCard key={`${s.lat},${s.lon}`} spot={s} />)}
     </>
   );
 }
@@ -232,7 +223,7 @@ export function Places() {
     <Stack gap="md">
       <PageHeader title="Places" description="Where you go, and the rules that recognise it."
         actions={<Button leftSection={<IconPlus size={16} />} onClick={() => set({ new: '1', id: '' })}>New place</Button>} />
-      {!queue && <Spots places={all} />}
+      {!queue && <Spots />}
       {(queue || !!counts?.pending) && (
         <Group gap="xs">
           <Button size="xs" variant={queue ? 'default' : 'filled'} onClick={() => set({ tab: '' })}>Places</Button>
@@ -307,6 +298,7 @@ export function Places() {
                   {p.rules.length > rules.length && <Text size="xs" c="dimmed">+{p.rules.length - rules.length} more</Text>}
                   {p.rules.length === 0 && <Text size="xs" c="dimmed">No rules yet</Text>}
                 </Group>
+                <Button component={Link} to={onMap(p.id)} onClick={(e) => e.stopPropagation()} mt="sm" size="compact-sm" variant="light" leftSection={<IconMap2 size={14} />}>{hasCircle(p) ? 'Change on map' : 'Set on map'}</Button>
               </Card>
             );
           })}
@@ -325,6 +317,7 @@ export function Places() {
 
       {(adding || !!names) && (
         <DetailModal onClose={() => { setNames(null); set({ new: '' }); }} title={names ? `Name ${names.street}` : 'New place'} size="min(560px, 94vw)">
+        {!names && <Button component={Link} to="/places/map?new=1" variant="light" mb="md" leftSection={<IconMap2 size={16} />}>Find it on the map</Button>}
         {(adding || names) && <RecordForm key={names?.id ?? 'new'} fields={placeFields} initial={{ label: '', kind: 'other', notes: '' }} submit={names ? 'Name it' : 'Add place'}
           onSave={async (changed) => {
             const body = { kind: 'other', ...changed };
@@ -340,7 +333,7 @@ export function Places() {
           <Stack gap="md">
             <RecordForm key={`${d.id}-${d.rev}`} fields={placeFields} initial={valuesOf(placeFields, d)} submit="Save changes"
               onSave={async (changed) => { if (Object.keys(changed).length) await act(() => send('PATCH', `/places/${d.id}`, changed), 'Saved'); else toast('Nothing changed', 'blue'); }} />
-            <Group justify="space-between"><Text fw={600}>Rules</Text><Button size="compact-sm" variant="light" onClick={() => setRuleId('new')}>Add rule</Button></Group>
+            <Group justify="space-between"><Text fw={600}>Rules</Text><Group gap="xs"><Button component={Link} to={onMap(d.id)} size="compact-sm" variant="light" leftSection={<IconMap2 size={14} />}>{hasCircle(d) ? 'Change on map' : 'Set on map'}</Button><Button size="compact-sm" variant="light" onClick={() => setRuleId('new')}>Add rule</Button></Group></Group>
             {d.rules.map((r) => (
               <Group key={r.id} justify="space-between" wrap="nowrap">
                 <Text size="sm">{ruleText(r)}</Text>

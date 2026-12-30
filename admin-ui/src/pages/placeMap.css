@@ -1,0 +1,51 @@
+/* Set on map: the panel, the pin and its circle. The rest is as on the map page (whereabouts.css). */
+.pm-panel { left: var(--edge); top: 24px; width: 392px; max-height: calc(100% - 48px); display: flex; flex-direction: column; padding: 18px 20px 14px; }
+.pm-panel header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.pm-panel h1 { font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; }
+.pm-panel header > b { display: none; }
+.pm-panel .pm-close { display: grid; place-items: center; flex: none; width: 40px; height: 40px; margin: -7px -9px 0 0; border: 0; border-radius: 10px; background: none; color: #98a2c0; cursor: pointer; }
+.pm-panel .pm-close:hover { background: #ffffff14; }
+.pm-scroll { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -8px; padding: 0 8px 4px; }
+.pm-line { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.pm-find { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 12px; min-height: 42px; border: 1px solid #ffffff1a; border-radius: 12px; background: #1a2340; color: #98a2c0; }
+.pm-find:focus-within { outline: 2px solid #fff; outline-offset: 2px; }
+.wa .pm-find input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: #fff; font: inherit; }
+.wa .pm-find input:focus-visible { outline: 0; } /* the whole field shows it */
+.pm-button { min-height: 42px; border: 0; border-radius: 12px; padding: 8px 16px; background: #ffffff16; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.pm-button:hover:not(:disabled) { background: #ffffff26; }
+.pm-button[data-main], .pm-button[aria-pressed='true'], .pm-button[data-main]:hover:not(:disabled) { background: #5a67ff; }
+.pm-button:disabled { opacity: 0.5; cursor: default; }
+.pm-note { margin: 10px 0 0; font-size: 12px; color: #98a2c0; }
+.pm-note a { color: #b9c0ff; }
+.pm-size { margin-top: 12px; padding-top: 12px; border-top: 1px solid #ffffff14; }
+.pm-size > div { display: flex; justify-content: space-between; }
+.pm-size input { display: block; width: 100%; height: 32px; margin: 0; appearance: none; background: none; cursor: pointer; }
+.pm-size input::-webkit-slider-runnable-track { height: 6px; border-radius: 4px; background: linear-gradient(90deg, #7c86ff var(--at), #26315a var(--at)); }
+.pm-size input::-moz-range-track { height: 6px; border-radius: 4px; background: linear-gradient(90deg, #7c86ff var(--at), #26315a var(--at)); }
+.pm-size input::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: #fff; }
+.pm-size input::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: #fff; }
+.pm-save { display: flex; gap: 8px; margin-top: 8px; }
+.pm-save > :first-child { flex: 1; }
+
+.pm-pin { width: 46px; height: 58px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
+.pm-pin svg { display: block; filter: drop-shadow(0 6px 10px #000a); }
+.pm-handle { display: grid; place-items: center; width: 40px; height: 40px; cursor: ew-resize; touch-action: none; }
+.pm-handle::before { content: ''; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; background: #fff; border: 3px solid #7c86ff; }
+.pm-number { display: grid; place-items: center; width: 40px; height: 40px; }
+.pm-number span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #7c86ff; color: #0a0e1a; font-weight: 700; cursor: pointer; }
+.pm-next { left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 18px; max-width: calc(100% - 2 * var(--edge)); white-space: nowrap; }
+.pm-next .pm-button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Beside the panel while there is room for only one of them */
+@media (max-width: 75em) and (min-width: 48.01em) { .pm-next { left: auto; right: var(--edge); transform: none; } }
+
+@media (max-width: 48em) {
+  .pm-panel { top: auto; right: 8px; left: 8px; bottom: 20px; width: auto; max-height: 56%; padding: 14px 16px 12px; border-radius: 24px; }
+  .pm-panel h1 { font-size: 18px; }
+  .pm-panel header > b { display: block; margin-left: auto; line-height: 24px; }
+  .pm-panel .pm-close, .pm-hint { display: none; }
+  .wa .pm-find input { font-size: 16px; }
+  .pm-find, .pm-button { min-height: 44px; }
+  .pm-size[data-results] { display: none; } /* the edge of the circle does it; the list needs the room */
+  .pm-size input { height: 40px; }
+  .pm-next { top: 10px; bottom: auto; font-size: 13px; padding-left: 14px; }
+}
