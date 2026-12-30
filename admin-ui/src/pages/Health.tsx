@@ -191,9 +191,9 @@ function SmallMap({ places, rows }: { places: PlacesDay; rows: Row[] }) {
     map.getCanvas().tabIndex = -1; // a picture here: the link over it goes to the real one
     setOn({ map, library });
   }, []);
-  const routes = useMemo(() => places.trips.map((t) => ({
+  const routes = useMemo(() => [...places.trips.map((t) => ({
     mode: t.mode, exact: t.exact, parts: t.parts, line: t.airports ? flightArc(t.airports.from, t.airports.to, t.start_at, t.end_at ?? places.now) : wholeLine(t),
-  })).filter((r) => r.line.length > 1), [places]);
+  })), ...places.visits.flatMap((v) => (v.activity && v.line ? [{ mode: v.activity, exact: !!v.exact, parts: v.parts ?? null, line: wholeLine({ line: v.line, parts: v.parts ?? null }) }] : []))].filter((r) => r.line.length > 1), [places]);
   const pins = useMemo(() => rows.flatMap((row): Pin[] => {
     const long = row.runs.filter((r) => r.visit && r.visit.lat !== null && r.visit.lon !== null).sort((a, b) => b.end - b.start - (a.end - a.start))[0]?.visit;
     return long ? [{ row, at: [long.lon!, long.lat!] }] : [];

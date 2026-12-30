@@ -14,6 +14,7 @@ const AUTO = 'Auto: ';              // how the nightly job starts the detail of 
 const UNNAMED_MS = 20 * MIN;
 const PART_MS = 10 * MIN;                  // less of a longer stay beside midnight is left out
 const MODES = { drive: 'Drive', walk: 'Walk', run: 'Run', bike: 'Bike ride', train: 'Train', bus: 'Bus', flight: 'Flight' };
+const DID = { walk: 'walked', run: 'ran', bike: 'rode' }; // at a place he kept moving around in
 const group = (kind) => (kind === 'stay' ? 'stay' : MODES[kind] ? 'travel' : null); // work and meetings have none
 const iso = (ms) => new Date(ms).toISOString();
 
@@ -27,6 +28,13 @@ function tripTitle(mode, from, to, apart = false) {
     if (from && to && from !== to) return `${word} from ${from} to ${to}`;
     if (apart && (from || to)) return from ? `${word} from ${from}` : `${word} to ${to}`;
     return to || from ? `${word} around ${to || from}` : word;
+}
+
+// "At A", and with what he did there "At A, walked 3.2 mi" or "Walked 3.2 mi around a spot without a name". Part of a stay has no distance.
+function stayTitle(v, whole) {
+    const did = whole && DID[v.activity] && v.distance ? `${DID[v.activity]} ${(v.distance / 1609.344).toFixed(1)} mi` : null;
+    if (v.name) return did ? `At ${v.name.slice(0, 90)}, ${did}` : `At ${v.name}`;
+    return did ? `${did[0].toUpperCase()}${did.slice(1)} around a spot without a name` : 'At a spot without a name';
 }
 
 const detail = (key, text) => `${MARK}${key}). ${text}`;
@@ -44,7 +52,7 @@ function planFor(db, date, now = Date.now()) {
         const whole = part.start_at === v.start_at && part.end_at === v.end_at;
         // What is still going on is filed up to the last midnight
         if (part.end_at > now || part.end_at <= part.start_at || (!whole && part.end_at - part.start_at < PART_MS)) return [];
-        return [one(`visit ${v.id}${part.start_at === v.start_at ? '' : ` ${date}`}`, 'stay', v.name ? `At ${v.name}` : 'At a spot without a name', part, v.name, v.place_id || null,
+        return [one(`visit ${v.id}${part.start_at === v.start_at ? '' : ` ${date}`}`, 'stay', stayTitle(v, whole), part, v.name, v.place_id || null,
             `${Math.round((part.end_at - part.start_at) / MIN)} minutes.`)];
     });
     const trips = day.trips.filter((t) => done(t) && MODES[t.mode])

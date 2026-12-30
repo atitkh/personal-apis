@@ -13,6 +13,8 @@ import { clock, DateLine, HOUR, lasting, LoadError, miles, MINUTE, onDate, onPho
 interface Visit {
   id: number; start_at: number; end_at: number | null; ongoing: boolean; place_id: number | null; name: string | null; place_kind: string | null; airport_iata: string | null;
   lat: number | null; lon: number | null; spot: Spot | null;
+  /** What he did there when he kept moving around in it, with his way. */
+  activity: 'walk' | 'run' | 'bike' | null; distance: number | null; line?: Line; exact?: boolean; parts?: Part[] | null; about_m?: number | null;
 }
 interface Airport { iata: string; name: string; lat: number; lon: number }
 interface Trip {
@@ -38,7 +40,8 @@ function endsOf(d: Day, t: Trip) {
   const name = (id: number | null) => { const v = id !== null && d.visits.find((x) => x.id === id); return v ? nameOf(v) : null; };
   return t.airports ? { from: t.airports.from.iata, to: t.airports.to.iata } : { from: name(t.from_visit_id), to: name(t.to_visit_id) };
 }
-const farOf = (t: Trip) => (t.about_m !== null ? `about ${miles(t.about_m)}` : t.distance ? miles(t.distance) : null);
+const DID = { walk: 'Walked', run: 'Ran', bike: 'Rode' };
+const farOf = (t: { about_m?: number | null; distance: number | null }) => (typeof t.about_m === 'number' ? `about ${miles(t.about_m)}` : t.distance ? miles(t.distance) : null);
 const wayTo = (d: Day, t: Trip, word: string) => { const { to } = endsOf(d, t); return to ? `${word} to ${to}` : word; };
 
 function titleOf(d: Day, item: Item | undefined, at: number) {
@@ -82,7 +85,14 @@ function pinsOf(items: Item[]): Pin[] {
 /* ---------- the map ---------- */
 
 function DayOnMap({ on, day, items, at, onTime }: { on: ReadyMap; day: Day; items: Item[]; at: number; onTime: (ms: number) => void }) {
-  const routes = useMemo(() => day.trips.map((trip) => ({ trip, mode: trip.mode, exact: trip.exact, parts: trip.parts, line: lineOf(trip, day.now) })).filter((r) => r.line.length > 1), [day]);
+  const trips = useMemo(() => day.trips.map((trip) => ({ trip, mode: trip.mode, exact: trip.exact, parts: trip.parts, line: lineOf(trip, day.now) })).filter((r) => r.line.length > 1), [day]);
+  const inside = useMemo(() => day.visits.flatMap((visit) => {
+    if (!visit.activity || !visit.line) return [];
+    const parts = visit.parts ?? null;
+    const line = wholeLine({ line: visit.line, parts });
+    return line.length > 1 ? [{ visit, mode: visit.activity, exact: !!visit.exact, parts, line }] : [];
+  }), [day]);
+  const routes = useMemo(() => [...trips, ...inside], [trips, inside]);
   const pins = useMemo(() => pinsOf(items), [items]);
   useEffect(() => addRouteLayers(on.map), [on]); // before the routes are put in them
   useEffect(() => { showRoutes(on.map, routes); }, [on, routes]);
@@ -99,11 +109,11 @@ function DayOnMap({ on, day, items, at, onTime }: { on: ReadyMap; day: Day; item
   }, [on, day.date, pins, routes]);
 
   const now = itemAt(items, at, day.now);
-  const trip = now?.kind === 'trip' ? routes.find((r) => r.trip === now.trip) : undefined;
+  const trip = now?.kind === 'trip' ? trips.find((r) => r.trip === now.trip) : now?.kind === 'visit' ? inside.find((r) => r.visit === now.visit) : undefined;
   const dot = trip ? along(trip.line, at) : now?.kind === 'visit' && now.visit.lon !== null && now.visit.lat !== null ? [now.visit.lon, now.visit.lat] as [number, number] : null;
   return (
     <>
-      {routes.map(({ trip: t, line, exact }) => {
+      {trips.map(({ trip: t, line, exact }) => {
         const { icon: Icon, colour } = WAYS[t.mode];
         const start = Math.max(t.start_at, day.start_at);
         const text = t.airports ? `to ${t.airports.to.iata}` : t.mode === 'run' && t.distance ? farOf(t) : lasting((t.end_at ?? day.now) - t.start_at);
@@ -171,6 +181,7 @@ function Card({ on, day, items, at, onTime }: { on: ReadyMap | null; day: Day; i
       <div className="wa-small wa-dim">At {clock(at, day.tz)}</div>
       <h2>{titleOf(day, item, at)}</h2>
       <div className="wa-dim">{about()}</div>
+      {item?.kind === 'visit' && item.visit.activity && farOf(item.visit) && <div className="wa-dim">{DID[item.visit.activity]} {farOf(item.visit)} here</div>}
       {item?.kind === 'trip' && !item.trip.exact && <div className="wa-small wa-dim">No exact route, only a few positions</div>}
       {item?.kind === 'trip' && item.trip.parts && <div className="wa-small wa-dim">The dashed part is the way you usually take</div>}
       {item?.kind === 'visit' && item.visit.spot && <SpotQuestion key={item.visit.id} spot={item.visit.spot} ask={item.visit.spot.ask} on={on} />}

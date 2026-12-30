@@ -4,7 +4,7 @@
 // What the trips teach is kept in memory, and only new or changed ones are read again. Forgetting a time takes what it taught.
 //
 // PRIVACY: positions here are for the admin pages only, never /hub or MCP, errors or logs.
-const { dist, pathOf } = require('./locationPath');
+const { WAYS, dist, pathOf } = require('./locationPath');
 
 const HOLE_M = 150;                     // a longer step is a stretch without points, a shorter one follows the way and teaches it
 const AWAKE_MS = 15 * 1000;             // between points this close the phone was awake: he was only fast
@@ -54,7 +54,7 @@ let kept = null; // { db, key, trips: id -> { state, start_at, end_at, kind, str
 
 function keyOf(db) {
     const one = (sql) => db.prepare(sql).pluck().get();
-    return [one("SELECT COUNT(*) || ' ' || MAX(at) FROM location_points"), one("SELECT COUNT(*) || ' ' || MAX(updated_at) FROM location_trips"), one('SELECT COUNT(*) FROM location_forgotten')].join('/');
+    return [one("SELECT COUNT(*) || ' ' || MAX(at) FROM location_points"), one("SELECT COUNT(*) || ' ' || MAX(updated_at) FROM location_trips"), one("SELECT COUNT(*) || ' ' || MAX(updated_at) FROM location_visits WHERE activity IS NOT NULL"), one('SELECT COUNT(*) FROM location_forgotten')].join('/');
 }
 
 function* learn(db, now) {
@@ -63,7 +63,7 @@ function* learn(db, now) {
     if (kept.key === key) return;
     const mem = kept;
     const rows = db.prepare(`SELECT t.*, (SELECT COUNT(*) FROM location_points p WHERE p.at BETWEEN t.start_at AND COALESCE(t.end_at, @now)) AS inside
-        FROM location_trips t WHERE t.flight_id IS NULL AND t.mode IN (${Object.keys(KINDS).map((m) => `'${m}'`).join(', ')}) ORDER BY t.start_at DESC`).all({ now });
+        FROM ${WAYS} t WHERE t.flight_id IS NULL AND t.mode IN (${Object.keys(KINDS).map((m) => `'${m}'`).join(', ')}) ORDER BY t.start_at DESC`).all({ now });
     const there = new Set(rows.map((r) => r.id));
     for (const id of mem.trips.keys()) if (!there.has(id)) mem.trips.delete(id);
     for (const t of rows) {

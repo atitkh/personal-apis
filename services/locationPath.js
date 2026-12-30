@@ -11,6 +11,11 @@ const MAX_POINTS = 300;                 // per trip
 const JUMP = { ms: 2 * MIN, metres: 300 }; // between two points further apart than both the way is a guess
 const MAX_JUMPS = 0.3;                  // of the length, for a line that still is the route
 
+// Everything with a way of its own, as rows of a trip: the trips, and the visits he moved around in (`visit-12`)
+const WAYS = `(SELECT id, start_at, end_at, mode, flight_id, from_visit_id, to_visit_id, updated_at FROM location_trips
+    UNION ALL SELECT 'visit-' || id, start_at, end_at, activity, NULL, NULL, NULL, updated_at FROM location_visits WHERE activity IS NOT NULL)`;
+const wayOf = (v) => ({ id: `visit-${v.id}`, start_at: v.start_at, end_at: v.end_at, mode: v.activity, distance: v.distance, flight_id: null, from_visit_id: null, to_visit_id: null });
+
 const dist = (a, b) => places.haversine(a.lat, a.lon, b.lat, b.lon);
 
 // Douglas-Peucker in time: how far a point is from where he would have been going evenly from end to end. Keeps the shape and the stops.
@@ -67,4 +72,4 @@ function pathOf(db, trip, now) {
     return { points, exact: isRoute(points) };
 }
 
-module.exports = { JUMP, dist, thin, pathOf };
+module.exports = { JUMP, WAYS, wayOf, dist, thin, pathOf };
