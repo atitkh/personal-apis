@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Map of a day: every trip has its own colour, on the map and in the time bar, and trips on the same road lie side by side.
 - Locations: laps around a lake, a walk through a park or a market are one visit with what you did there, not trips: "At <place>, walked 3.2 mi" in the lifelog, and your way is drawn on the map. A walk from a stay and back, and a way from one stay to another, are still trips.
 - Map: a stretch of a trip without points, such as the first few hundred metres after leaving, shows the way you usually take there, dashed and lighter. It comes only from your own recorded trips, its length counts in the distance (then marked as about), and explored squares and heat leave it out.
 - Locations: a stay right next to a saved place, such as at a neighbour's, is a stay of its own and no longer part of being at that place. A Wi-Fi network known from one place says you are there, also with a rough position. The page of a place lists the networks it is recognised by, each with "Not this place".

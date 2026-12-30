@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { MapMarker, type ReadyMap } from '../components/MapMarker';
-import { addRouteLayers, along, arc, middle, showRoutes, WAYS, wholeLine, type Line, type Mode, type Part } from '../components/moving';
+import { addRouteLayers, along, arc, middle, showRoutes, tripColours, WAYS, wholeLine, type Line, type Mode, type Part } from '../components/moving';
 import { placeColour } from '../components/placeColours';
 import { useAct } from '../components/records';
 import { SpotQuestion } from '../components/SpotQuestion';
@@ -82,15 +82,18 @@ function pinsOf(items: Item[]): Pin[] {
   return [...pins.values()];
 }
 
+const coloursOf = (day: Day) => { const list = tripColours(day.trips); return new Map(day.trips.map((t, i) => [t.id, list[i]])); };
+
 /* ---------- the map ---------- */
 
 function DayOnMap({ on, day, items, at, onTime }: { on: ReadyMap; day: Day; items: Item[]; at: number; onTime: (ms: number) => void }) {
-  const trips = useMemo(() => day.trips.map((trip) => ({ trip, mode: trip.mode, exact: trip.exact, parts: trip.parts, line: lineOf(trip, day.now) })).filter((r) => r.line.length > 1), [day]);
+  const colours = useMemo(() => coloursOf(day), [day]);
+  const trips = useMemo(() => day.trips.map((trip) => ({ trip, mode: trip.mode, colour: colours.get(trip.id)!, exact: trip.exact, parts: trip.parts, line: lineOf(trip, day.now) })).filter((r) => r.line.length > 1), [day, colours]);
   const inside = useMemo(() => day.visits.flatMap((visit) => {
     if (!visit.activity || !visit.line) return [];
     const parts = visit.parts ?? null;
     const line = wholeLine({ line: visit.line, parts });
-    return line.length > 1 ? [{ visit, mode: visit.activity, exact: !!visit.exact, parts, line }] : [];
+    return line.length > 1 ? [{ visit, mode: visit.activity, colour: WAYS[visit.activity].colour, exact: !!visit.exact, parts, line }] : [];
   }), [day]);
   const routes = useMemo(() => [...trips, ...inside], [trips, inside]);
   const pins = useMemo(() => pinsOf(items), [items]);
@@ -113,8 +116,8 @@ function DayOnMap({ on, day, items, at, onTime }: { on: ReadyMap; day: Day; item
   const dot = trip ? along(trip.line, at) : now?.kind === 'visit' && now.visit.lon !== null && now.visit.lat !== null ? [now.visit.lon, now.visit.lat] as [number, number] : null;
   return (
     <>
-      {trips.map(({ trip: t, line, exact }) => {
-        const { icon: Icon, colour } = WAYS[t.mode];
+      {trips.map(({ trip: t, line, exact, colour }) => {
+        const { icon: Icon } = WAYS[t.mode];
         const start = Math.max(t.start_at, day.start_at);
         const text = t.airports ? `to ${t.airports.to.iata}` : t.mode === 'run' && t.distance ? farOf(t) : lasting((t.end_at ?? day.now) - t.start_at);
         return (
@@ -208,6 +211,7 @@ const KEYS: Record<string, number> = { ArrowLeft: -5 * MINUTE, ArrowDown: -5 * M
 interface Steps { at: number; steps: number }
 
 function TimeBar({ day, items, steps, at, onTime }: { day: Day; items: Item[]; steps: Steps[]; at: number; onTime: (ms: number) => void }) {
+  const colours = useMemo(() => coloursOf(day), [day]);
   const long = day.end_at - day.start_at;
   const last = Math.min(day.end_at - MINUTE, Math.max(day.start_at, day.now));
   const go = (ms: number) => onTime(Math.min(last, Math.max(day.start_at, ms)));
@@ -241,7 +245,7 @@ function TimeBar({ day, items, steps, at, onTime }: { day: Day; items: Item[]; s
           {items.map((i) => {
             const place = { left: percent(i.start - day.start_at), width: percent(i.end - i.start) };
             if (i.kind === 'gap') return <div key={`gap-${i.start}`} className="wa-seg" data-unknown title="Nothing known" style={place} />;
-            if (i.kind === 'trip') return <div key={`trip-${i.trip.id}`} className="wa-seg" data-trip style={{ ...place, backgroundColor: WAYS[i.trip.mode].colour }} />;
+            if (i.kind === 'trip') return <div key={`trip-${i.trip.id}`} className="wa-seg" data-trip style={{ ...place, backgroundColor: colours.get(i.trip.id) }} />;
             return <div key={`visit-${i.visit.id}`} className="wa-seg" style={{ ...place, backgroundColor: placeColour(i.visit) }}>{i.end - i.start > 1.5 * HOUR && <span>{i.visit.name ?? 'New spot'}</span>}</div>;
           })}
         </div>
