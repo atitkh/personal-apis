@@ -22,8 +22,10 @@ interface SettingsValues {
   backup: { enabled: boolean; dir: string | null; every_hours: number; keep: number; verify_after: boolean };
   papers: { dir: string | null; overleaf_pull_minutes: number; overleaf_autopublish_minutes?: number };
   gitea: { base_url: string | null; public_url: string | null; refresh_hours: number };
+  places: { search_url: string };
+  signals: { keep_days: number };
 }
-interface SettingsData {
+export interface SettingsData {
   trip_zone: { tz: string; trip: { id: number; title: string } } | null;
   settings: SettingsValues;
   defaults: SettingsValues;

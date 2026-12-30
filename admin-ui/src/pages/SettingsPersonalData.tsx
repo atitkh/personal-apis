@@ -7,35 +7,65 @@ import { Counts, Forget, ForgetModal, forgetDoomed, toLocal } from '../component
 import { Ask, ConfirmModal, DeleteModal, Doomed, toast, useAct } from '../components/records';
 import { Actions, SectionCard } from '../components/ui';
 import type { SourcesData } from './connectionsShared';
+import { Section, SettingsData, useSave } from './Settings';
 
 interface LifelogMode { mode: 'off' | 'write' }
 
 const num = (n: number) => n.toLocaleString();
 const count = (n: number, word: string) => `${num(n)} ${word}${n === 1 ? '' : 's'}`;
 
-function LifelogSwitch() {
-  const query = useQuery({ queryKey: ['personal-data', 'lifelog-mode'], queryFn: () => api<LifelogMode>('/locations/lifelog') });
+const VISITS = { path: '/locations/lifelog', label: 'Write visits and trips to the lifelog', text: 'Finished visits and trips become lifelog entries.', off: 'New visits and trips are then missing in the lifelog and the digest.' };
+const WORK = { path: '/locations/lifelog/work', label: 'Write work with agents to the lifelog', text: 'Work you were part of becomes a lifelog entry once it is over. What agents do alone does not.', off: 'New work with agents is then missing in the lifelog and the digest.' };
+
+function LifelogSwitch({ what }: { what: typeof VISITS }) {
+  const query = useQuery({ queryKey: ['personal-data', 'lifelog-mode', what.path], queryFn: () => api<LifelogMode>(what.path) });
   const act = useAct('personal-data');
   const [ask, setAsk] = useState<Ask | null>(null);
   const data = query.data;
-  const set = (mode: LifelogMode['mode']) => act(() => api('/locations/lifelog', { method: 'PUT', body: JSON.stringify({ mode }) }), mode === 'write' ? 'Writing is on' : 'Writing is off');
+  const set = (mode: LifelogMode['mode']) => act(() => api(what.path, { method: 'PUT', body: JSON.stringify({ mode }) }), mode === 'write' ? 'Writing is on' : 'Writing is off');
   if (!data) return query.error ? <Alert color="red">{query.error.message}</Alert> : <Skeleton h={50} />;
   return (
     <>
       <Switch
-        label="Write visits and trips to the lifelog"
-        description={`Finished visits and trips become lifelog entries. Now ${data.mode === 'write' ? 'on' : 'off'}.`}
+        label={what.label}
+        description={`${what.text} Now ${data.mode === 'write' ? 'on' : 'off'}.`}
         checked={data.mode === 'write'}
         onChange={(e) => (e.currentTarget.checked
           ? set('write')
-          : setAsk({ title: 'Stop writing to the lifelog?', body: 'New visits and trips are then missing in the lifelog and the digest.', confirm: 'Switch off', danger: true, run: () => set('off') }))}
+          : setAsk({ title: 'Stop writing to the lifelog?', body: what.off, confirm: 'Switch off', danger: true, run: () => set('off') }))}
       />
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
     </>
   );
 }
 
+function KeepAndSearch({ data }: { data: SettingsData }) {
+  const s = data.settings;
+  const [draft, setDraft] = useState<{ days?: string; url?: string }>({});
+  const days = draft.days ?? String(s.signals.keep_days);
+  const url = draft.url ?? s.places.search_url;
+  const { save, saving, error, setError } = useSave('Settings saved');
+  const err = (field: string) => (error?.field === field ? error.message : undefined);
+  const submit = async () => {
+    if (days.trim() === '') return setError({ message: 'Fill in the number of days (0 keeps them for good).', field: 'signals.keep_days' });
+    if (await save({ signals: { keep_days: Number(days) }, places: { search_url: url.trim() } })) setDraft({});
+  };
+  return (
+    <Section title="Work signals and place search" onSubmit={submit} note="Work signals say what kind of work an agent did, when and in which project, and when you wrote to it. Never what was written.">
+      <TextInput type="number" min={0} max={36500} label="Keep work signals (days)" value={days} error={err('signals.keep_days')}
+        onChange={(e) => { const v = e.currentTarget.value; setDraft((x) => ({ ...x, days: v })); }}
+        description="Older ones are removed once a day. 0 keeps them for good. Default 0." />
+      <TextInput label="Place search address" placeholder={data.defaults.places.search_url} value={url} error={err('places.search_url')}
+        onChange={(e) => { const v = e.currentTarget.value; setDraft((x) => ({ ...x, url: v })); }}
+        description={`Asked only when you press Search on the Places page. Default ${data.defaults.places.search_url}. Leave empty to switch the search off.`} />
+      {error && !['signals.keep_days', 'places.search_url'].includes(error.field ?? '') && <Alert color="red">{error.message}</Alert>}
+      <Actions><Button type="submit" loading={saving}>Save</Button></Actions>
+    </Section>
+  );
+}
+
 export function SettingsPersonalData() {
+  const settings = useQuery({ queryKey: ['settings'], queryFn: () => api<SettingsData>('/settings') });
   const query = useQuery({ queryKey: ['personal-data', 'sources'], queryFn: () => api<SourcesData>('/locations/sources'), refetchInterval: 60000 });
   // As on the lifelog page: location points only go when all sources are forgotten, so only lifelog sources are offered.
   const lifelog = useQuery({ queryKey: ['lifelog', 'sources'], queryFn: () => api<{ sources: { label: string }[] }>('/lifelog/sources') });
@@ -84,7 +114,9 @@ export function SettingsPersonalData() {
           <Text size="sm">Visits by place name: agents with lifelog access (later, when visits go to the lifelog).</Text>
         </Stack>
       </SectionCard>
-      <LifelogSwitch />
+      <LifelogSwitch what={VISITS} />
+      <LifelogSwitch what={WORK} />
+      {settings.data ? <KeepAndSearch data={settings.data} /> : settings.error && <Alert color="red">{settings.error.message}</Alert>}
       <SectionCard h="auto" title="Work out a day again" description="Makes the visits and trips of one day again from its points. What you changed by hand stays.">
         <Stack gap="xs">
           <Group align="flex-end">
