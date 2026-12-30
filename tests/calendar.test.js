@@ -96,6 +96,15 @@ describe('episodes', () => {
         expect(write([])).toEqual({ created: 0, changed: 0, cancelled: 0 });
     });
 
+    test('a flight the hub knows is no meeting, also when it was filed before', () => {
+        const e = one('f', 5 * 60 * MIN);
+        expect(write([e]).created).toBe(1);
+        conn().prepare(`INSERT INTO flights (airline_iata, flight_number, origin_iata, dest_iata, sched_dep, dep_local_date, created_at, updated_at, updated_by)
+            VALUES ('XX', '1', 'AAA', 'BBB', ?, '2026-11-20', '', '', 'test')`).run(new Date(e.start + 10 * MIN).toISOString());
+        expect(write([e, { ...e, event: 'g' }])).toEqual({ created: 0, changed: 0, cancelled: 1 });
+        conn().exec('DELETE FROM flights');
+    });
+
     test('what he edited or deleted stays; nothing from a pause', () => {
         const [a, b] = [one('a', DAY), one('b', 2 * DAY)];
         write([a, b]);

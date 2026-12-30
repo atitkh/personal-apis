@@ -6,6 +6,7 @@ const settings = require('./settings');
 const DAY = 24 * 60 * 60 * 1000;
 const BACK = 14 * DAY;
 const SAME_START = 5 * 60 * 1000;
+const SAME_FLIGHT = 30 * 60 * 1000;
 const ACTOR = 'calendar';
 const MARK = 'Auto: calendar (';    // then the key
 const AUTO = 'Auto: ';              // how the nightly job starts the detail of its own
@@ -35,9 +36,11 @@ function write(db, calendar, events, { complete = false, unsure = [], now = Date
         const put = db.prepare('INSERT INTO calendar_episodes (key, connection_id, event, episode_id) VALUES (?, ?, ?, ?)');
         const near = db.prepare(`SELECT title FROM lifelog_episodes WHERE kind IN ('meeting', 'class', 'flight') AND status = 'active' AND start_at BETWEEN ? AND ?
             AND substr(detail, 1, ${AUTO.length}) = '${AUTO}' AND substr(detail, 1, ${MARK.length}) != '${MARK}'`);
+        // A flight the hub knows is no meeting: the flights and the trips of the day have it, and mails put it in the calendar once or twice
+        const flight = db.prepare("SELECT 1 FROM flights WHERE CAST(strftime('%s', sched_dep) AS INTEGER) * 1000 BETWEEN ? AND ?");
         const keys = new Set();
         for (const e of events) {
-            if (e.end > now) continue;
+            if (e.end > now || flight.get(e.start - SAME_FLIGHT, e.start + SAME_FLIGHT)) continue;
             const key = `${calendar.id} ${e.event}`;
             keys.add(key);
             const title = titleOf(e.title);
