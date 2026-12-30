@@ -64,7 +64,10 @@ function isRoute(points) {
 function pathOf(db, trip, now) {
     const end = trip.end_at ?? now;
     const near = db.prepare('SELECT * FROM location_points WHERE at >= ? AND at <= ? ORDER BY at').all(trip.start_at - AROUND_MS, end + AROUND_MS);
-    const points = locationDays.usable(near).points.filter((p) => p.at >= trip.start_at && p.at <= end);
+    const inside = locationDays.usable(near).points.filter((p) => p.at >= trip.start_at && p.at <= end);
+    // Where a reported stay begins or ends at the time of a point, the point is the one on the way
+    const times = new Set(inside.filter((p) => !p.reported).map((p) => p.at));
+    const points = inside.filter((p) => !p.reported || !times.has(p.at));
     // It starts and ends at its stays, also when the phone was silent there
     const centre = (id, at) => {
         const v = id && db.prepare('SELECT lat, lon FROM location_visits WHERE id = ? AND lat IS NOT NULL AND lon IS NOT NULL').get(id);
