@@ -2,10 +2,12 @@ import { Accordion, Alert, Anchor, Badge, Button, Card, Group, Modal, SimpleGrid
 import { useQuery } from '@tanstack/react-query';
 import qrcode from 'qrcode-generator';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { Counts, Forget, ForgetModal, forgetDoomed, toLocal } from '../components/forgetRange';
 import { Ask, ConfirmModal, DeleteModal, Doomed, toast, useAct, when } from '../components/records';
 import { Actions, SectionCard } from '../components/ui';
+import type { ConnectionsData } from './connectionsShared';
 
 interface Source { source: string; key: { id: number; paused: boolean; last_used_at: string | null } | null; last_point_at: string | null; today: number; total: number }
 interface Data { timezone: string; sources: Source[]; points: number; visits: number; trips: number; first_date: string | null; overland_url: string | null }
@@ -129,6 +131,8 @@ function LifelogCard() {
 
 export function SettingsPersonalData() {
   const query = useQuery({ queryKey: ['personal-data', 'sources'], queryFn: () => api<Data>('/locations/sources'), refetchInterval: 60000 });
+  const connections = useQuery({ queryKey: ['connections', 'all'], queryFn: () => api<ConnectionsData>('/connections') });
+  const home = connections.data?.connections.find((c) => c.type === 'home-assistant');
   // As on the lifelog page: location points only go when all sources are forgotten, so only lifelog sources are offered.
   const lifelog = useQuery({ queryKey: ['lifelog', 'sources'], queryFn: () => api<{ sources: { label: string }[] }>('/lifelog/sources') });
   const act = useAct('personal-data');
@@ -185,6 +189,7 @@ export function SettingsPersonalData() {
                 <Text size="sm" c="dimmed">{s.last_point_at ? `Last data ${ago(s.last_point_at)}` : 'No data yet'} · {count(s.today, 'point')} today</Text>
                 {s.source === 'overland' && !data.overland_url && <Alert color="orange">The hub has no public HTTPS address (HUB_PUBLIC_URL), so the phone cannot be set up.</Alert>}
                 <Group gap="xs">
+                  {s.source === 'home-assistant' && <Button size="xs" variant="light" component={Link} to={home ? `/connections/${home.id}` : '/connections'}>{home ? 'Open the connection' : 'Connections'}</Button>}
                   {key && <Button size="xs" variant="default" onClick={() => act(() => api(`/location-keys/${key.id}`, { method: 'PATCH', body: JSON.stringify({ paused: !key.paused }) }), key.paused ? 'Resumed' : 'Paused')}>{key.paused ? 'Resume' : 'Pause'}</Button>}
                   {s.source === 'overland' && data.overland_url && !key && <Button size="xs" onClick={() => setUp(null)}>Set up</Button>}
                   {s.source === 'overland' && data.overland_url && key && <Button size="xs" variant="subtle" onClick={() => setAsk({ title: 'Make a new link?', body: 'The phone stops sending until you open the new link on it. Points already stored stay.', confirm: 'New link', danger: true, run: () => setUp(key.id) })}>New link</Button>}

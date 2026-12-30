@@ -44,6 +44,7 @@ const DOMAIN_TITLE: Record<string, string> = { digests: 'Digests', portfolio: 'P
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const strong = (text: ReactNode) => <strong>{text}</strong>;
+const connectionName = (d: { type?: unknown }) => strong(d.type === 'home-assistant' ? 'Home Assistant' : String(d.type || 'an app'));
 const pathOf = (item: ActivityItem) => (item.domain === 'outfit' ? `/wardrobe/outfit/${item.id}` : recordPath(item.domain, item.id, item));
 const open = (item: ActivityItem) => <Anchor href={`#${pathOf(item)}`} inherit>{item.title}</Anchor>;
 // The record as a link with its current title. Without one: what the row itself says, else plain words.
@@ -279,6 +280,12 @@ export function sentence(e: ActivityEvent): ReactNode[] {
     case 'place_rule_removed': return [who, ` removed ${ruleWord(d)} from `, placeRef(d)];
     case 'place_suggestion_accepted': return d.created ? [who, ' named a spot from the queue: ', placeRef(d)] : [who, ' added a spot from the queue to ', placeRef(d)];
     case 'place_suggestion_dismissed': return [who, ' dismissed a spot in the places queue'];
+    case 'connection_added': return [who, ' connected ', connectionName(d)];
+    case 'connection_updated': return [who, ' changed the settings of the connection ', connectionName(d)];
+    case 'connection_feeds_set': return [who, ' changed what comes in from ', connectionName(d)];
+    case 'connection_paused': return [who, ' paused the connection ', connectionName(d)];
+    case 'connection_resumed': return [who, ' resumed the connection ', connectionName(d)];
+    case 'connection_removed': return [who, ' deleted the connection ', connectionName(d), '; its data stays'];
     case 'connector_added': return [who, ' added the connector ', strong(d.name || 'a connector')];
     case 'connector_updated': return [who, ` changed a connector (${Array.isArray(d.fields) ? d.fields.join(', ') : 'settings'})`];
     case 'connector_mode_set': return [who, ` set connector #${d.id} to ${d.mode === 'off' ? 'off' : d.mode === 'write' ? 'read and write' : 'read only'}`];
