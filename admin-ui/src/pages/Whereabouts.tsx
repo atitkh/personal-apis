@@ -1,5 +1,5 @@
 // Where Atit was, on the map: one day (WhereaboutsDay), one week (WhereaboutsWeek), or a longer time (WhereaboutsViews), over the same map.
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { ReadyMap } from '../components/MapMarker';
 import { isDate, type Open } from '../components/whereabouts';
@@ -9,7 +9,7 @@ import { isLong, WhereaboutsViews, type LongView, type Range } from './Whereabou
 import { WhereaboutsWeek } from './WhereaboutsWeek';
 import './whereabouts.css';
 
-const VIEWS: ['week' | LongView, string][] = [['week', 'Routes'], ['heat', 'Heat'], ['habits', 'Habits'], ['explored', 'Explored']];
+const VIEWS: ['routes' | LongView, string][] = [['routes', 'Routes'], ['heat', 'Heat'], ['habits', 'Habits'], ['explored', 'Explored']];
 const RANGES: [Range, string][] = [['week', 'Week'], ['month', 'Month'], ['all', 'All time']];
 
 export function Whereabouts() {
@@ -28,6 +28,8 @@ export function Whereabouts() {
     if (isLong(as)) next.set('range', over); else next.delete('range');
     setParams(next);
   };
+  const routes = useRef<'day' | 'week'>('day'); // where Routes goes back to
+  if (view === 'day' || view === 'week') routes.current = view;
   const open: Open = (date, as) => go(date, as);
   return (
     <div className="wa">
@@ -35,17 +37,20 @@ export function Whereabouts() {
         {view === 'day' && <WhereaboutsDay on={on} asked={asked} onOpen={open} />}
         {view === 'week' && <WhereaboutsWeek on={on} asked={asked} onOpen={open} />}
         {isLong(view) && <WhereaboutsViews key={view} on={on} view={view} range={range} asked={asked} onOpen={(date) => go(date, view)} />}
-        <div className="wa-panel wa-switch" role="group" aria-label={isLong(view) ? 'Time' : 'Show'}>
-          {isLong(view)
-            ? RANGES.map(([r, label]) => <button key={r} type="button" aria-pressed={range === r} onClick={() => go(asked, view, r)}>{label}</button>)
-            : (['day', 'week'] as const).map((v) => <button key={v} type="button" aria-pressed={view === v} onClick={() => go(asked, v)}>{v === 'day' ? 'Day' : 'Week'}</button>)}
-        </div>
-        {/* The day has its time bar there */}
-        {view !== 'day' && (
-          <div className="wa-panel wa-switch wa-views" data-week={view === 'week' || undefined} role="group" aria-label="View">
-            {VIEWS.map(([v, label]) => <button key={v} type="button" aria-pressed={view === v} onClick={() => go(asked, v)}>{label}</button>)}
+        {/* The views keep their place; how much time there is to choose from depends on them */}
+        <div className="wa-top">
+          <div className="wa-panel wa-switch wa-views" role="group" aria-label="View">
+            {VIEWS.map(([v, label]) => {
+              const here = v === 'routes' ? !isLong(view) : view === v;
+              return <button key={v} type="button" aria-pressed={here} onClick={() => { if (!here) go(asked, v === 'routes' ? routes.current : v); }}>{label}</button>;
+            })}
           </div>
-        )}
+          <div className="wa-panel wa-switch" role="group" aria-label="Time">
+            {isLong(view)
+              ? RANGES.map(([r, label]) => <button key={r} type="button" aria-pressed={range === r} onClick={() => go(asked, view, r)}>{label}</button>)
+              : (['day', 'week'] as const).map((v) => <button key={v} type="button" aria-pressed={view === v} onClick={() => go(asked, v)}>{v === 'day' ? 'Day' : 'Week'}</button>)}
+          </div>
+        </div>
       </WorldMap>
     </div>
   );

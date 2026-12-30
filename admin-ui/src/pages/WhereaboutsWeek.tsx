@@ -80,7 +80,7 @@ function WeekOnMap({ on, week, picked, onPick }: { on: ReadyMap; week: Week; pic
     const all = area.places.map((p): [number, number] => [p.lon, p.lat]);
     const bounds = all.reduce((b, p) => b.extend(p), new on.library.LngLatBounds(all[0], all[0]));
     const { clientHeight } = on.map.getContainer();
-    const room = onPhone() ? { top: 110, bottom: clientHeight * 0.52 + 100, left: 60, right: 60 } : { top: 110, bottom: 130, left: 460, right: 130 };
+    const room = onPhone() ? { top: 140, bottom: clientHeight * 0.52 + 50, left: 60, right: 60 } : { top: 110, bottom: 80, left: 460, right: 130 };
     on.map.fitBounds(bounds, { padding: roomFor(on.map, room), maxZoom: 14, duration });
   };
   // Each week is shown once, where most of its time went; after that the map stays where it was moved to

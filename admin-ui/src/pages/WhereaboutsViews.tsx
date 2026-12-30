@@ -78,7 +78,7 @@ function OnMap({ on, found, picked }: { on: ReadyMap; found: Found; picked: Pair
     shown.current = which;
     const [west, south, east, north] = data.bounds;
     const left = view === 'heat' ? 130 : 340;
-    on.map.fitBounds([[west, south], [east, north]], { padding: roomFor(on.map, onPhone() ? { top: 160, bottom: view === 'heat' ? 100 : 230, left: 40, right: 40 } : { top: 120, bottom: 130, left, right: 130 }), maxZoom: 14, duration: 0 });
+    on.map.fitBounds([[west, south], [east, north]], { padding: roomFor(on.map, onPhone() ? { top: 214, bottom: view === 'heat' ? 60 : 190, left: 40, right: 40 } : { top: 120, bottom: 130, left, right: 130 }), maxZoom: 14, duration: 0 });
   }, [on, view, data, which]);
 
   const [moved, setMoved] = useState(0); // the names are placed again when the map has come to rest

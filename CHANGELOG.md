@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Map: Routes, Heat, Habits and Explored are always at the top right, also in the day view, with the time to choose beside them.
 - Map: opens where it is needed at once, instead of drawing the whole world first, and keeps the pieces it has read for the rest of the visit.
 - Map of a day: every trip has its own colour, on the map and in the time bar, and trips on the same road lie side by side.
 - Locations: laps around a lake, a walk through a park or a market are one visit with what you did there, not trips: "At <place>, walked 3.2 mi" in the lifelog, and your way is drawn on the map. A walk from a stay and back, and a way from one stay to another, are still trips.
