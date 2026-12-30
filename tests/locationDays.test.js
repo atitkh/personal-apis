@@ -140,6 +140,14 @@ describe('stays and ways', () => {
         expect(r.trips.map((t) => t.mode)).toEqual(['walk']);
         near(r.trips[0].distance, 2200, 250);
     });
+    test('an arrival reported while he was still on the road close by does not put him there and back', () => {
+        const road = move('10:01', '10:21', 0, 6000, 'driving'); // 150 m a step
+        const r = work([...still('08:00', '10:00', 0), ...road, ...still('10:22', '11:52', 6000, {}, 5), point('10:25', 6000, { visit: 1, arrived_at: ms('10:20') + 25000 })]);
+        expect(ways(r)).toEqual([['10:00', '10:21', 'drive']]);
+        const { points } = days.usable([...road, point('10:25', 6000, { visit: 1, arrived_at: ms('10:20') + 25000 })]);
+        const xs = points.map((p) => p.lon);
+        expect(xs).toEqual([...xs].sort((a, b) => a - b));
+    });
     test('a visit the phone reports itself, sent late from elsewhere, may be short', () => {
         const road = [...move('10:00', '10:20', 0, 15000, 'driving'), ...move('10:32', '10:50', 15000, 30000, 'driving')];
         const r = work([...road, point('10:36', 15000, { visit: 1, arrived_at: ms('10:19'), left_at: ms('10:33') })]);

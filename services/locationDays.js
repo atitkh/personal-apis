@@ -20,6 +20,7 @@ const DAY = 24 * HOUR;
 const MAIN = 'overland';               // comes first; any other source fills its gaps
 const BAD_ACCURACY_M = 200;            // a cell tower or a guess: would move him streets away
 const STAY_RADIUS_M = 200;             // a building and its car park, plus what GPS is off indoors
+const THERE_M = 60;                    // this near to a reported stay he is at it, further off within STAY_RADIUS_M he may still be on the road
 const STAY_MS = 20 * MIN;              // rule 1: longer than fuel or a long red light
 const REPORTED_MS = 5 * MIN;           // the phone itself said arrived and left, so shorter counts too
 const MAIN_GAP_MS = 135 * MIN;         // Overland sends one point an hour while still: one lost is fine, two are missing data
@@ -103,7 +104,8 @@ function usable(points) {
 }
 
 // A visit report comes late, so its own time says nothing once he has left. The phone rounds both times: where points show him elsewhere at
-// an end, the end moves to the first or last point that is there.
+// an end, the end moves to the first or last point that is there. A time that is minutes early has him on the road close by: the line would jump to
+// the stay and back.
 function report(p, plain) {
     const sane = (t) => (t != null && t <= p.at + LEG_MS && t > p.at - 60 * DAY ? t : null);
     const [arrived, left] = [sane(p.arrived_at), sane(p.left_at)];
@@ -114,6 +116,12 @@ function report(p, plain) {
     if (inside.length && !there.length) return null;
     if (inside.length && inside[0] !== there[0]) start = there[0].at;
     if (inside.length && inside[inside.length - 1] !== there[there.length - 1]) end = there[there.length - 1].at;
+    const at = there.filter((q) => dist(p, q) <= THERE_M);
+    if (at.length) {
+        const [first, last] = [at[0], at[at.length - 1]];
+        if (there[0] !== first && first.at - start <= LEG_MS) start = first.at;
+        if (there[there.length - 1] !== last && end - last.at <= LEG_MS) end = last.at;
+    }
     return { start, end, lat: p.lat, lon: p.lon, full: arrived !== null && left !== null };
 }
 
