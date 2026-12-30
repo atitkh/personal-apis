@@ -10,7 +10,7 @@ import { Actions, SectionCard } from '../components/ui';
 import { ago, AppIcon, domainOf, Dot, lookOf, type SourcesData, type Tone } from './connectionsShared';
 import './connections.css';
 
-const PROFILE = 'overland://profile?kind=tracking&name=Hub&tracking_mode=both&visit_tracking=true&desired_accuracy=10m&activity_type=other&logging_mode=all&batch_size=200&min_distance=10m&min_time=10s&auto_stop_radius=75&auto_stop_time=300&resume_with_geofence=100m&discard_stationary=true';
+const PROFILE = 'overland://profile?kind=tracking&name=Hub&tracking_mode=both&visit_tracking=true&desired_accuracy=10m&activity_type=other&logging_mode=all&batch_size=200&min_distance=10m&min_time=5s&auto_stop_radius=75&auto_stop_time=300&resume_with_geofence=100m&discard_stationary=true';
 const BRINGS = ['Routes', 'Arrivals and leaving', 'Walk, run, bike, drive', 'Wi-Fi'];
 const count = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 

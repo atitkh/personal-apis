@@ -114,8 +114,10 @@ describe('stays and ways', () => {
         expect(ways(work(pts('automotive')))).toEqual([['09:00', '09:30', 'drive']]);
         expect(ways(work(pts('walking')))).toEqual([['09:00', '09:30', 'unknown']]); // 50 km/h is no walk
     });
-    test('missing data splits a stay', () => {
-        expect(stays(work([...still('08:00', '10:00', 0), ...still('13:00', '15:00', 0)]))).toHaveLength(2);
+    test('a stay next to a time that was forgotten is not filled up to it', () => {
+        const around = [...still('08:00', '10:00', 0), ...still('13:00', '15:00', 0)];
+        expect(stays(work(around))).toHaveLength(1);
+        expect(stays(work(around, { forgotten: [{ start: ms('11:00'), end: ms('12:00') }] }))).toEqual([['08:00', '10:00', 'reports'], ['13:00', '15:00', 'reports']]);
         expect(stays(work([...still('08:00', '10:00', 0), ...still('12:00', '14:00', 0)]))).toHaveLength(1); // one lost point
     });
     test('a single drive-by report is passing through', () => {
@@ -140,6 +142,14 @@ describe('stays and ways', () => {
         expect(r.trips.map((t) => t.mode)).toEqual(['walk']);
         near(r.trips[0].distance, 2200, 250);
     });
+    test('an arrival reported while he was still on the road close by does not put him there and back', () => {
+        const road = move('10:01', '10:21', 0, 6000, 'driving'); // 150 m a step
+        const r = work([...still('08:00', '10:00', 0), ...road, ...still('10:22', '11:52', 6000, {}, 5), point('10:25', 6000, { visit: 1, arrived_at: ms('10:20') + 25000 })]);
+        expect(ways(r)).toEqual([['10:00', '10:21', 'drive']]);
+        const { points } = days.usable([...road, point('10:25', 6000, { visit: 1, arrived_at: ms('10:20') + 25000 })]);
+        const xs = points.map((p) => p.lon);
+        expect(xs).toEqual([...xs].sort((a, b) => a - b));
+    });
     test('a visit the phone reports itself, sent late from elsewhere, may be short', () => {
         const road = [...move('10:00', '10:20', 0, 15000, 'driving'), ...move('10:32', '10:50', 15000, 30000, 'driving')];
         const r = work([...road, point('10:36', 15000, { visit: 1, arrived_at: ms('10:19'), left_at: ms('10:33') })]);
@@ -159,6 +169,14 @@ describe('stays and ways', () => {
         expect(work(both)).toEqual(work(drive));
         const gap = [...still('08:00', '10:00', 0), other('11:30', 40), other('13:00', 40), ...still('14:30', '16:30', 0)];
         expect(work(gap).visits).toHaveLength(1);
+    });
+    test('a long gap with the same spot before and after is one stay, unless something shows him away', () => {
+        const night = (...more) => work([...still('08:00', '09:00', 0), ...more, ...still('19:00', '20:00', 30)]).visits.length;
+        expect(night()).toBe(1);
+        expect(night(other('12:00', 900, { accuracy: 1000 }))).toBe(1);
+        expect(night(other('12:00', 4000, { accuracy: 1000 }))).toBe(2);
+        expect(night(other('12:00', 4000))).toBe(2);
+        expect(work([...still('00:00', '01:00', 0), ...still('14:00', '15:00', 0)]).visits).toHaveLength(2); // too long without a word
     });
     test('still there, still on the way', () => {
         const open = work(still('08:00', '10:00', 0), { now: ms('10:30') });
