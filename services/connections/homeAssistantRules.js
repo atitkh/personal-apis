@@ -1,5 +1,4 @@
-// What Home Assistant's rows mean: points and health values out of state changes. Pure, the rules of scripts/home-assistant-source.py and
-// scripts/home-assistant-health.py, which run beside this for a while under the same source name: both must give the same point the same time.
+// What Home Assistant's rows mean: points and health values out of state changes. Pure.
 //
 // A ROW is { t, s, a }: when the state was written (microseconds since 1970, as exact as Home Assistant has it), the state, its attributes.
 // The first row of an item may be the state it had at the start of the window, under the time of the start: known, but not a change.
