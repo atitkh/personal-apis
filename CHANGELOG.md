@@ -5,6 +5,8 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Lifelog tool, `day`: also what agents worked on that day by project, with and without you. It is no episode, your day stays yours.
+- Connections, Add: apps of which one is possible stay in the list, marked connected.
 - Connections: calendars by their private iCal link (migration 081). A meeting goes to the lifelog once it is over, and follows when it is moved or cancelled; an entry you edit or delete stays as it is. Several calendars can be added, each with a name and how often it is read (15 minutes unless changed), and a link can be tested before it is saved. The link is stored encrypted and never shown. `lifelog_from_calendar` switches it off, in Settings, Personal data.
 - Work you were part of goes to the lifelog by itself (migration 080): "Worked on <project> with <agent>", from the work signals within half an hour after you wrote to the agent, filed once it is over. What agents do alone stays out, and an entry you edit or delete stays as it is. `lifelog_from_work` switches it off, in Settings, Personal data.
 - Settings, Personal data: how long work signals are kept, and the address of the place search.
