@@ -22,6 +22,25 @@ const did = (a, b, { agent = 'quill', title = FERN, kind = 'testing' } = {}) => 
     else for (let m = a; m < b; m += 5) add.run(agent, kind, id(title), T + m * MIN, T + Math.min(m + 5, b) * MIN, Math.min(5, b - m) * MIN);
 };
 const wrote = (m, { agent = 'quill', title = null } = {}) => conn().prepare('INSERT INTO work_presence (agent, project_id, at) VALUES (?, ?, ?)').run(agent, id(title), T + m * MIN);
+// A task that an agent finished at minute m
+const task = (title, m, { agent = 'quill', project = FERN } = {}) => {
+    const at = new Date(T + m * MIN).toISOString();
+    const t = Number(conn().prepare(`INSERT INTO agent_tasks (title, project_id, status, created_by, created_at, updated_at) VALUES (?, ?, 'done', 'seed', ?, ?)`).run(title, id(project), at, at).lastInsertRowid);
+    conn().prepare("INSERT INTO agent_task_log (task_id, at, actor, status) VALUES (?, ?, ?, 'done')").run(t, at, agent);
+    return t;
+};
+const linked = (episode) => conn().prepare("SELECT from_id FROM links WHERE from_domain = 'agent_tasks' AND to_id = ? ORDER BY id").all(String(episode)).map((l) => Number(l.from_id));
+const times = () => active().map(([, a, b]) => [a, b]);
+const dates = () => [...new Set(all().map((e) => e.local_date))]; // the run can cross midnight
+const line = () => dates().flatMap((d) => workLifelog.forDay(conn(), d)).reduce((n, w) => ({ minutes: n.minutes + w.minutes, sessions: n.sessions + w.sessions }), { minutes: 0, sessions: 0 });
+// One entry over minutes a to b, as the longer pauses of before gave it
+const old = (a, b) => {
+    const start = T + a * MIN;
+    const key = `quillfern-tools ${new Date(start).toISOString().slice(0, 16)}Z`;
+    const e = lifelog.createEpisode(conn(), { kind: 'work', title: 'Worked on Quillfern Tools with Quill', start_at: new Date(start).toISOString(), end_at: new Date(T + b * MIN).toISOString(), source: 'derived', detail: `Auto: work (${key}). 1 hour.` }, 'work');
+    conn().prepare('INSERT INTO work_episodes VALUES (?, ?, ?, ?, ?)').run(key, e.id, 'quillfern-tools', start, T + b * MIN);
+    return e.id;
+};
 const run = (m = 24 * 60) => workLifelog.run(conn(), T + m * MIN);
 const all = () => conn().prepare('SELECT * FROM lifelog_episodes ORDER BY start_at, id').all();
 const active = () => all().filter((e) => e.status === 'active').map((e) => [e.title, (Date.parse(e.start_at) - T) / MIN, (Date.parse(e.end_at) - T) / MIN]);
@@ -31,7 +50,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
     workLifelog.reset();
-    conn().exec('DELETE FROM work_signals; DELETE FROM work_presence; DELETE FROM work_episodes; DELETE FROM lifelog_episodes; DELETE FROM links; DELETE FROM location_forgotten');
+    conn().exec('DELETE FROM work_signals; DELETE FROM work_presence; DELETE FROM work_episodes; DELETE FROM lifelog_episodes; DELETE FROM links; DELETE FROM agent_tasks; DELETE FROM location_forgotten');
     settings.set(conn(), 'lifelog_from_work', null);
     settings.set(conn(), 'signals.keep_days', null);
 });
@@ -59,15 +78,15 @@ test('a message about another project does not count; short work gives nothing',
     expect(all()).toEqual([]);
 });
 
-test('pauses up to 45 minutes and several agents are one block, longer pauses are two', () => {
+test('pauses up to 15 minutes and several agents are one block, longer pauses are two', () => {
     wrote(0, { title: FERN });
     did(0, 10);
-    wrote(50, { agent: 'moth' });
-    did(55, 70, { agent: 'moth' });
-    wrote(120);
-    did(120, 130);
+    wrote(20, { agent: 'moth' });
+    did(25, 40, { agent: 'moth' });
+    wrote(56);
+    did(56, 66);
     run();
-    expect(active()).toEqual([['Worked on Quillfern Tools with Moth and Quill', 0, 70], ['Worked on Quillfern Tools with Quill', 120, 130]]);
+    expect(active()).toEqual([['Worked on Quillfern Tools with Moth and Quill', 0, 40], ['Worked on Quillfern Tools with Quill', 56, 66]]);
 });
 
 test('a long session is cut into blocks of at most five hours, without a hole and without a double', () => {
@@ -87,9 +106,9 @@ test('filed once it is over, not while a step is open; one that grows later stay
     wrote(0);
     did(0, 10);
     expect(run(20)).toMatchObject({ created: 0, waiting: 1 });
-    expect(run(56)).toMatchObject({ created: 1 });
+    expect(run(26)).toMatchObject({ created: 1 });
     did(10, null);
-    expect(run(57)).toMatchObject({ waiting: 1, cancelled: 0 });
+    expect(run(27)).toMatchObject({ waiting: 1, cancelled: 0 });
     conn().prepare('UPDATE work_signals SET end_at = ?, ms = ? WHERE end_at IS NULL').run(T + 25 * MIN, 15 * MIN);
     expect(run(80)).toMatchObject({ created: 0, changed: 1 });
     expect(active()).toEqual([['Worked on Quillfern Tools with Quill', 0, 25]]);
@@ -146,4 +165,73 @@ test('forgetting a range takes the keys inside it, and cuts an episode that reac
     expect(conn().prepare('SELECT COUNT(*) AS n FROM work_episodes').get().n).toBe(1);
     workLifelog.reset();
     expect(run()).toMatchObject({ created: 0 });
+});
+
+test('five breaks are six sessions, and a save alone neither makes nor stretches one', () => {
+    const sessions = [[0, 20], [51, 66], [117, 146], [182, 216], [396, 443], [463, 480]];
+    for (const [a, b] of sessions) { wrote(a); wrote(a + 25); did(a, b); }
+    wrote(300);
+    for (const m of [300, 90]) conn().prepare('INSERT INTO work_signals (agent, kind, project_id, start_at, end_at, ms) VALUES (?, ?, ?, ?, ?, NULL)').run('quill', 'editing', id(FERN), T + m * MIN, T + m * MIN);
+    run();
+    expect(times()).toEqual(sessions);
+    expect(line()).toEqual({ minutes: 162, sessions: 6 });
+    expect(workLifelog.forDay(conn(), dates()[0])[0].project).toEqual({ slug: 'quillfern-tools', title: FERN });
+});
+
+test('a long entry of before becomes its sessions, without doubles', () => {
+    for (const m of [0, 50, 100]) { wrote(m); did(m, m + 20); }
+    const e = old(0, 120);
+    expect(run()).toMatchObject({ created: 2, changed: 1, cancelled: 0 });
+    expect(times()).toEqual([[0, 20], [50, 70], [100, 120]]);
+    expect(all()[0].id).toBe(e);
+    workLifelog.reset();
+    expect(run()).toMatchObject({ created: 0, changed: 0, cancelled: 0 });
+});
+
+test('one that begins at another minute is cancelled for its sessions; one from before the range stays, alone', () => {
+    for (const m of [10, 60]) { wrote(m); did(m, m + 20); }
+    old(0, 80);
+    expect(run()).toMatchObject({ created: 2, cancelled: 1 });
+    expect(times()).toEqual([[10, 30], [60, 80]]);
+    conn().exec('DELETE FROM work_episodes; DELETE FROM lifelog_episodes');
+    old(0, 80);
+    workLifelog.write(conn(), T + 5 * MIN, T + 24 * HOUR, T + 24 * HOUR);
+    expect(times()).toEqual([[0, 80]]);
+});
+
+test('a long entry he edited stays whole, a deleted one stays away, with all the sessions in them; later ones are filed', () => {
+    for (const m of [0, 50, 200, 250, 400]) { wrote(m); did(m, m + 20); }
+    const [a, b] = [old(0, 70), old(200, 270)];
+    lifelog.updateEpisode(conn(), a, { detail: 'Mine' }, 'admin');
+    lifelog.removeEpisode(conn(), b, { confirm: true });
+    run();
+    expect(times()).toEqual([[0, 70], [400, 420]]);
+    expect(line()).toEqual({ minutes: 80, sessions: 2 });
+});
+
+test('a finished task belongs to its session or the one before, also when it comes later; the tool gives its title only with agent tasks', () => {
+    for (const m of [0, 60]) { wrote(m); did(m, m + 20); }
+    const inside = task('Oil the gate', 10);
+    task('By another', 10, { agent: 'moth' });
+    task('Elsewhere', 10, { project: MOSS });
+    task('Too late', 141);
+    run();
+    const [a, b] = all();
+    expect(linked(a.id)).toEqual([inside]);
+    expect(a.detail).toMatch(/ 1 task finished\.$/);
+    expect(b.detail).not.toMatch(/finished/);
+    const between = task('Paint the fence', 40);
+    const after = task('Sweep the shed', 139);
+    expect(run()).toMatchObject({ created: 0, changed: 2 });
+    expect([linked(a.id), linked(b.id)]).toEqual([[inside, between], [after]]);
+    expect(workLifelog.finishedOn(conn(), a.local_date)).toContainEqual({ episode_id: a.id, id: between, title: 'Paint the fence' });
+
+    const tool = require('../services/mcp/domains/lifelog');
+    const day = (scopes) => JSON.stringify(dates().map((date) => tool.run('day', { date }, { db: conn(), key: { name: 'quill', scopes } })));
+    expect(day(['lifelog:read'])).toMatch(/"sessions":/);
+    expect(day(['lifelog:read'])).not.toMatch(/Oil the gate|Paint the fence|Sweep the shed/);
+
+    conn().prepare("UPDATE agent_tasks SET status = 'claimed' WHERE id = ?").run(between);
+    run();
+    expect(linked(a.id)).toEqual([inside]);
 });
