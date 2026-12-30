@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { EmptyState, SectionCard } from '../components/ui';
 import { NAV } from '../shell/nav';
+import { AgentsToday } from './AgentsToday';
 
 interface Leg { from: string; to: string; dep: string; arr: string; dep_date: string; done: boolean }
 interface Trip {
@@ -16,7 +17,7 @@ interface Trip {
 interface Need { id: string; domain: string; severity: 'urgent' | 'attention' | 'info'; text: string; detail?: string; url?: string | null }
 interface Due { id: number; title: string; kind: string; due_date: string; days_left: number; window: 'urgent' | 'attention' | 'later' }
 interface Work { days: string[]; projects: { slug: string; title: string; n: number }[]; values: number[][]; total: number }
-interface Agents { calls: { name: string; calls: number }[]; tasks: { open: number; claimed: number; done: number }; working: { id: number; title: string; by: string }[] }
+interface Agents { tasks: { open: number; claimed: number; done: number } }
 interface Entry { id: number; at: string; type: 'shipped' | 'decision' | 'blocker'; text: string; slug: string; title: string }
 // A part that could not be read is null; the rest still shows
 interface Today { tz: string; home_tz: string; trip: Trip | null; needs: Need[] | null; due: Due[] | null; work: Work | null; agents: Agents | null; latest: Entry[] | null }
@@ -145,36 +146,6 @@ function DueNext({ items }: { items: Due[] | null }) {
   );
 }
 
-function AgentCard({ agents }: { agents: Agents | null }) {
-  const most = Math.max(1, ...(agents?.calls.map((c) => c.calls) ?? []));
-  return (
-    <SectionCard title="Agents" description="Calls to the hub, last 24 hours" action={<Anchor component={Link} to="/activity?type=agents" size="sm">Activity</Anchor>}>
-      {!agents ? <Missing /> : (
-        <Stack gap="md">
-          {!agents.calls.length && <Text size="sm" c="dimmed">No calls in the last 24 hours.</Text>}
-          <Stack gap={10}>
-            {agents.calls.map((c) => (
-              <Group key={c.name} gap="sm" wrap="nowrap">
-                <Text size="sm" w={112} truncate title={c.name}>{c.name}</Text>
-                <Progress value={(c.calls / most) * 100} size={8} style={{ flex: 1 }} aria-label={`${c.name}: ${c.calls} calls`} />
-                <Text size="sm" w={36} ta="right">{c.calls.toLocaleString()}</Text>
-              </Group>
-            ))}
-          </Stack>
-          <Box pt="sm" style={{ borderTop: '1px solid var(--app-border)' }}>
-            {agents.working.map((t) => <Text key={t.id} size="sm" mb={6} lineClamp={2}><Text span fw={600}>{t.by}</Text> is on {t.title}</Text>)}
-            <Group gap={6}>
-              <Badge component={Link} to="/agent-tasks" variant="light" color={agents.tasks.open ? 'blue' : 'gray'} tt="none" style={{ cursor: 'pointer' }}>{agents.tasks.open} open</Badge>
-              <Badge variant="light" color={agents.tasks.claimed ? 'teal' : 'gray'} tt="none">{agents.tasks.claimed} in progress</Badge>
-              <Badge variant="light" color="gray" tt="none">{agents.tasks.done} done</Badge>
-            </Group>
-          </Box>
-        </Stack>
-      )}
-    </SectionCard>
-  );
-}
-
 function Latest({ items }: { items: Entry[] | null }) {
   return (
     <SectionCard title="Latest" description="What shipped, was decided or got stuck">
@@ -221,9 +192,9 @@ export function Overview() {
         <Grid gutter="md">
           {t.trip && <Grid.Col span={{ base: 12, md: 7, lg: 8 }}><TripCard trip={t.trip} /></Grid.Col>}
           <Grid.Col span={t.trip ? { base: 12, md: 5, lg: 4 } : 12}><Needs items={t.needs} /></Grid.Col>
-          <Grid.Col span={{ base: 12, lg: 5 }}><WorkedOn work={t.work} /></Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, lg: 4 }}><DueNext items={t.due} /></Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, lg: 3 }}><AgentCard agents={t.agents} /></Grid.Col>
+          <Grid.Col span={12}><AgentsToday tasks={t.agents?.tasks} /></Grid.Col>
+          <Grid.Col span={{ base: 12, md: 7 }}><WorkedOn work={t.work} /></Grid.Col>
+          <Grid.Col span={{ base: 12, md: 5 }}><DueNext items={t.due} /></Grid.Col>
           <Grid.Col span={12}><Latest items={t.latest} /></Grid.Col>
         </Grid>
       )}
