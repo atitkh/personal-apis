@@ -128,11 +128,29 @@ function ItemInputsForm({ c, tools, onDone }: { c: Connector; tools: CTool[]; on
   );
 }
 
+// A new token for a server: the old one is replaced at once and never shown. Tools and approvals stay.
+function TokenModal({ c, onClose, onSaved }: { c: Connector; onClose: () => void; onSaved: () => void }) {
+  const act = useAct('connectors');
+  const [secret, setSecret] = useState('');
+  const save = async () => {
+    if (await act(() => api(`/connectors/${c.id}`, { method: 'PATCH', body: JSON.stringify({ secret: secret.trim() }) }), 'Token saved.')) { onClose(); onSaved(); }
+  };
+  return (
+    <DetailModal title={`${c.has_secret ? 'Change' : 'Add'} the token of ${c.title || c.name}`} onClose={onClose} size="min(480px, 94vw)">
+      <Stack>
+        <PasswordInput label="New token" description="Stored encrypted. It is never shown again. The tools and their approvals stay." value={secret} autoComplete="off" onChange={(e) => setSecret(e.currentTarget.value)} />
+        <Group justify="flex-end"><Button variant="default" onClick={onClose}>Cancel</Button><Button disabled={!secret.trim()} onClick={save}>Save and test</Button></Group>
+      </Stack>
+    </DetailModal>
+  );
+}
+
 // The page of one MCP server: its tools, their approvals and what agents may use.
 export function ConnectorPage() {
   const id = Number(useParams().id);
   const go = useNavigate();
   const act = useAct('connectors');
+  const [tokenOpen, setTokenOpen] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
   const q = useQuery({ queryKey: ['connectors', 'one', id], queryFn: () => api<{ tool_list: CTool[] } & Connector>(`/connectors/${id}`) });
   const refresh = () => q.refetch();
@@ -147,6 +165,7 @@ export function ConnectorPage() {
   return (
     <Stack>
       <Breadcrumbs><Anchor component={Link} to="/connections" size="sm" c="dimmed">Connections</Anchor><Text size="sm" c="dimmed">{c ? c.title || c.name : 'Tools for agents'}</Text></Breadcrumbs>
+      {c && tokenOpen && <TokenModal c={c} onClose={() => setTokenOpen(false)} onSaved={() => { refresh(); run('test', (r) => (r.ok ? `Reachable, ${r.tools} tools.` : r.error)); }} />}
       {!c ? (q.error ? <Alert color="red">{q.error.message}</Alert> : <Skeleton h={200} />) : (
         <Stack>
           <Group wrap="nowrap"><AppIcon {...toolLook(c)} size={56} /><div><Title order={2} fz={26}>{c.title || c.name}</Title><Text size="sm" c="dimmed">Tools for agents: {c.mode === 'off' ? 0 : c.exposed} of {c.tools} offered, as <Code>{c.prefix}_…</Code></Text></div></Group>
@@ -162,6 +181,7 @@ export function ConnectorPage() {
           {c.tool_list.length > 0 && <ItemInputsForm key={JSON.stringify(c.item_inputs)} c={c} tools={c.tool_list} onDone={refresh} />}
           <Group>
             <Button leftSection={<IconRefresh size={16} />} variant="light" onClick={() => run('discover', (r) => `${r.added.length} new, ${r.changed.length} changed, ${r.gone.length} gone.`)}>Discover tools</Button>
+            {c.auth_kind !== 'none' && <Button variant="default" onClick={() => setTokenOpen(true)}>{c.has_secret ? 'Change token' : 'Add token'}</Button>}
             <Button variant="default" onClick={() => run('test', (r) => (r.ok ? `Reachable, ${r.tools} tools.` : r.error))}>Test connection</Button>
             <Button variant="subtle" color="red" ml="auto" onClick={() => setAsk({ title: 'Remove connector', body: `Remove ${c.name}, its tool approvals and its stored credential? Agents lose these tools at once.`, confirm: 'Remove', danger: true, run: () => api(`/connectors/${id}`, { method: 'DELETE' }).then(() => { go('/connections'); return act(async () => {}, 'Removed.'); }) })}>Remove</Button>
           </Group>

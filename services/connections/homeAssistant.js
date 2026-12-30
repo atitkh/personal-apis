@@ -128,7 +128,7 @@ function start(ctx) {
     let stopWaiting;
     const stopping = new Promise((resolve) => { stopWaiting = resolve; });
     const timers = new Set();
-    const later = (fn, wait) => { const t = setTimeout(() => { timers.delete(t); fn(); }, wait); timers.add(t); return t; };
+    const later = (fn, wait) => { if (stopped) return null; const t = setTimeout(() => { timers.delete(t); fn(); }, wait); t.unref(); timers.add(t); return t; };
 
     const roles = new Map();
     for (const f of ctx.feeds) roles.set(f.item, (roles.get(f.item) || new Set()).add(f.role));
