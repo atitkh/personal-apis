@@ -1,0 +1,47 @@
+/* The Connections pages: apps on the left, where their data goes on the right, lines in between. */
+.cn-icon { display: grid; place-items: center; flex: none; border-radius: 13px; color: #0a0e1a; }
+.cn-dot { display: inline-block; flex: none; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--mantine-color-gray-6); }
+.cn-dot[data-tone='good'] { background: #14a878; }
+[data-mantine-color-scheme='dark'] .cn-dot[data-tone='good'] { background: #7ff0c2; }
+.cn-dot[data-tone='warn'] { background: var(--mantine-color-orange-6); }
+.cn-dot[data-tone='bad'] { background: var(--mantine-color-red-6); }
+.cn-list { list-style: none; margin: 0; padding: 0; }
+.cn-box { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border: 1px solid var(--app-border); border-radius: 18px; background: var(--app-surface); color: inherit; text-decoration: none; transition: border-color 120ms ease, opacity 120ms ease; }
+.cn-box:hover, .cn-box:focus-visible { border-color: var(--mantine-color-brand-5); }
+.cn-box:focus-visible { outline: 2px solid var(--mantine-primary-color-filled); outline-offset: 2px; }
+.cn-name { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
+
+.cn-map { position: relative; display: grid; grid-template-columns: minmax(240px, 350px) minmax(200px, 1fr) minmax(220px, 340px); }
+.cn-map .cn-list { display: flex; flex-direction: column; gap: 20px; position: relative; z-index: 1; }
+.cn-map .cn-to { grid-column: 3; padding: 6px 0; }
+.cn-map .cn-to .cn-tools { margin-top: auto; }
+.cn-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.cn-line { fill: none; stroke: var(--c); stroke-width: 3; opacity: .75; transition: opacity 120ms ease; }
+[data-mantine-color-scheme='light'] .cn-line { stroke: color-mix(in srgb, var(--c) 72%, #0a0e1a); }
+.cn-line[data-kind='tools'] { stroke-width: 1.6; stroke-dasharray: 3 6; opacity: .4; }
+.cn-line[data-still] { opacity: .3; }
+.cn-line[data-lit] { opacity: 1; }
+.cn-line[data-kind='tools'][data-lit] { stroke-width: 2.2; }
+.cn-line[data-dim] { opacity: .1; }
+.cn-word { position: absolute; z-index: 1; transform: translate(-50%, -50%); padding: 3px 10px; border: 1px solid var(--app-border); border-radius: 20px; background: var(--mantine-color-gray-1); font-size: 12px; white-space: nowrap; pointer-events: none; transition: opacity 120ms ease; }
+[data-mantine-color-scheme='dark'] .cn-word { background: #1c2540; color: #b9c3e0; }
+.cn-word[data-dim] { opacity: .2; }
+
+.cn-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 16px; }
+.cn-cards .cn-box { flex-direction: column; align-items: stretch; height: 100%; padding: 18px; }
+.cn-pill { display: inline-block; padding: 3px 10px; border-radius: 20px; background: var(--mantine-color-brand-light); font-size: 12px; }
+.cn-add { justify-content: center; align-items: center !important; border-style: dashed; background: none; font: inherit; color: var(--mantine-color-dimmed); cursor: pointer; }
+
+.cn-one { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+.cn-row { display: grid; grid-template-columns: minmax(0, 1.3fr) 180px minmax(90px, .7fr) auto; align-items: center; gap: 6px 16px; padding: 12px 0; border-top: 1px solid var(--app-border); }
+.cn-goes { display: flex; align-items: center; gap: 8px; min-width: 0; color: inherit; text-decoration: none; }
+.cn-goes:hover { text-decoration: underline; }
+.cn-items { padding: 0 0 10px 28px; }
+.cn-item { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.cn-days { display: flex; align-items: flex-end; gap: 9px; height: 84px; margin: 0; padding: 0; list-style: none; }
+.cn-days li { display: flex; flex: 1; align-items: flex-end; height: 100%; }
+.cn-days i { display: block; width: 100%; min-height: 3px; border-radius: 5px; background: var(--c); opacity: .45; }
+.cn-days li:last-child i { opacity: 1; }
+@media (max-width: 75em) { .cn-one { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 40em) { .cn-row { grid-template-columns: minmax(0, 1fr) auto; } .cn-row > :nth-child(1) { grid-column: 1; } .cn-row > :nth-child(4) { grid-column: 2; grid-row: 1; } }
+@media (prefers-reduced-motion: reduce) { .cn-box, .cn-line, .cn-word { transition: none; } }

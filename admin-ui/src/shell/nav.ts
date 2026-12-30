@@ -36,7 +36,7 @@ export const NAV_GROUPS = [
     ],
   },
   { label: 'Knowledge', items: [{ to: '/notes', label: 'Notes', icon: IconNotes }, { to: '/entities', label: 'Entities', icon: IconUsers }, { to: '/graph', label: 'Graph', icon: IconTopologyStar3 }] },
-  { label: 'System', items: [{ to: '/assets', label: 'Assets', icon: IconPhoto }, { to: '/agents', label: 'Agents', icon: IconRobot }, { to: '/keys', label: 'API keys', icon: IconKey }, { to: '/apps', label: 'Apps', icon: IconPlugConnected }, { to: '/connectors', label: 'Connectors', icon: IconPlugConnected }, { to: '/settings', label: 'Settings', icon: IconSettings }] },
+  { label: 'System', items: [{ to: '/assets', label: 'Assets', icon: IconPhoto }, { to: '/agents', label: 'Agents', icon: IconRobot }, { to: '/keys', label: 'API keys', icon: IconKey }, { to: '/apps', label: 'Apps', icon: IconPlugConnected }, { to: '/connections', label: 'Connections', icon: IconPlugConnected }, { to: '/settings', label: 'Settings', icon: IconSettings }] },
 ];
 
 export const NAV = NAV_GROUPS.flatMap((g) => g.items);

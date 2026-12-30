@@ -196,7 +196,7 @@ export function Places() {
   const [doomed, setDoomed] = useState<Doomed | null>(null);
   const act = useAct('places');
   const list = useQuery({ queryKey: ['places', 'list'], queryFn: () => api<{ places: Place[] }>('/places') });
-  const sugg = useQuery({ queryKey: ['places', 'queue', status], queryFn: () => api<Queue>(`/places/suggestions?status=${status}&limit=200`), enabled: queue });
+  const sugg = useQuery({ queryKey: ['places', 'queue', status], queryFn: () => api<Queue>(`/places/suggestions?status=${status}&limit=200`) });
   const item = useQuery({ queryKey: ['places', 'item', openId], queryFn: () => api<Place>(`/places/${openId}`), enabled: !!openId });
   const past = useQuery({ queryKey: ['places', 'history', openId], queryFn: () => api<{ revisions: Revision[] }>(`/places/${openId}/history`), enabled: !!openId });
   const all = list.data?.places ?? [];
@@ -233,10 +233,12 @@ export function Places() {
       <PageHeader title="Places" description="Where you go, and the rules that recognise it."
         actions={<Button leftSection={<IconPlus size={16} />} onClick={() => set({ new: '1', id: '' })}>New place</Button>} />
       {!queue && <Spots places={all} />}
-      <Group gap="xs">
-        <Button size="xs" variant={queue ? 'default' : 'filled'} onClick={() => set({ tab: '' })}>Places</Button>
-        <Button size="xs" variant={queue ? 'filled' : 'default'} onClick={() => set({ tab: 'queue' })}>From addresses (old way)</Button>
-      </Group>
+      {(queue || !!counts?.pending) && (
+        <Group gap="xs">
+          <Button size="xs" variant={queue ? 'default' : 'filled'} onClick={() => set({ tab: '' })}>Places</Button>
+          <Button size="xs" variant={queue ? 'filled' : 'default'} onClick={() => set({ tab: 'queue' })}>From addresses (old way)</Button>
+        </Group>
+      )}
       {!queue && all.length > 0 && (
         <Group gap="xs" wrap="wrap">
           <Button size="compact-md" radius="xl" variant={kind ? 'default' : 'filled'} onClick={() => set({ kind: '' })}>All <Badge ml={6} size="sm" variant="white" color="dark" circle>{all.length}</Badge></Button>

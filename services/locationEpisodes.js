@@ -9,7 +9,7 @@ const tz = require('./lib/tz');
 const MIN = 60 * 1000;
 const DAY = 24 * 60 * MIN;
 const ACTOR = 'locations';
-const MARK = 'Auto: locations (';   // then the key, `visit 12` or `trip 5`: a later run finds its episode by it
+const MARK = 'Auto: locations (';   // then the key, `visit 12` or `trip 5`; the nightly job leaves these alone
 const AUTO = 'Auto: ';              // how the nightly job starts the detail of its own
 const UNNAMED_MS = 20 * MIN;
 const MODES = { drive: 'Drive', walk: 'Walk', run: 'Run', bike: 'Bike ride', train: 'Train', bus: 'Bus', flight: 'Flight' };
@@ -85,13 +85,16 @@ function write(db, date, now = Date.now()) {
     return db.transaction(() => {
         const plan = planFor(db, date, now);
         const old = nightly(db, date);
-        const find = db.prepare("SELECT * FROM lifelog_episodes WHERE source = 'derived' AND substr(detail, 1, length(@mark)) = @mark ORDER BY id DESC LIMIT 1");
+        const filed = db.prepare('SELECT episode_id AS id FROM location_episodes WHERE key = ?');
+        const there = db.prepare('SELECT 1 FROM lifelog_episodes WHERE id = ?');
         for (const { key, place_id: placeId, ...fields } of plan) {
-            const row = find.get({ mark: `${MARK}${key})` });
+            const row = filed.get(key);
+            if (row && !there.get(row.id)) continue; // deleted for good
             const input = { ...fields, source: 'derived', status: 'active', note: 'locations' };
             if (!row) {
                 if (old.some((o) => group(o.kind) === group(fields.kind) && shared(fields, o) * 2 >= shorter(fields, o) && shared(fields, o) > 0)) continue;
-                lifelog.createEpisode(db, input, ACTOR, at);
+                const made = lifelog.createEpisode(db, input, ACTOR, at);
+                db.prepare('INSERT INTO location_episodes (key, episode_id) VALUES (?, ?)').run(key, made.id);
                 out.created += 1;
             } else if (!touched(db, row.id) && lifelog.updateEpisode(db, row.id, input, ACTOR, at).status === 'updated') {
                 out.changed += 1;
@@ -100,10 +103,10 @@ function write(db, date, now = Date.now()) {
         // What the date no longer has: a visit or trip that was worked out differently
         const keys = new Set(plan.map((p) => p.key));
         const { lo, hi } = locationDays.dayBounds(db, date, now);
-        const mine = db.prepare(`SELECT id, detail FROM lifelog_episodes WHERE source = 'derived' AND status = 'active'
-            AND substr(detail, 1, ?) = ? AND start_at >= ? AND start_at < ?`).all(MARK.length, MARK, iso(lo), iso(hi));
+        const mine = db.prepare(`SELECT e.id, f.key FROM location_episodes f JOIN lifelog_episodes e ON e.id = f.episode_id
+            WHERE e.status = 'active' AND e.start_at >= ? AND e.start_at < ?`).all(iso(lo), iso(hi));
         for (const e of mine) {
-            if (keys.has(e.detail.slice(MARK.length, e.detail.indexOf(')'))) || touched(db, e.id)) continue;
+            if (keys.has(e.key) || touched(db, e.id)) continue;
             lifelog.updateEpisode(db, e.id, { status: 'cancelled', note: 'locations' }, ACTOR, at);
             out.cancelled += 1;
         }

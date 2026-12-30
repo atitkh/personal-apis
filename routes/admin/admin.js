@@ -182,6 +182,7 @@ function createAdminRouter({ loginMax = 5, loginWindowMs = 15 * 60 * 1000 } = {}
     require('./api/wardrobe')(api, ctx);
     require('./api/vehicles')(api, ctx);
     require('./api/connectors')(api, ctx);
+    require('./api/connections')(api, ctx);
     require('./api/assets')(api, ctx);
     require('./api/live')(api, ctx);
     require('./api/signals')(api, ctx);

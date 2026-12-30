@@ -1,11 +1,13 @@
-import { Alert, Badge, Button, Card, Code, Group, PasswordInput, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Switch, Text, TextInput } from '@mantine/core';
-import { IconPlugConnected, IconPlus, IconRefresh } from '@tabler/icons-react';
+import { Alert, Anchor, Badge, Breadcrumbs, Button, Card, Code, Group, PasswordInput, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
+import { IconRefresh } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { DetailModal } from '../components/DetailModal';
 import { Ask, ConfirmModal, toast, useAct, when } from '../components/records';
-import { EmptyState, PageHeader } from '../components/ui';
+import { AppIcon, toolLook } from './connectionsShared';
+import './connections.css';
 
 export interface ItemInputs { place: string[]; numbers: { input: string; label: string }[] }
 export interface Connector {
@@ -28,25 +30,7 @@ function Health({ c }: { c: Connector }) {
   return <Badge color="gray" variant="light">not checked</Badge>;
 }
 
-function ConnectorCard({ c, onOpen }: { c: Connector; onOpen: () => void }) {
-  return (
-    <Card withBorder radius="lg" p="md" style={{ cursor: 'pointer' }} onClick={onOpen}>
-      <Group justify="space-between" wrap="nowrap">
-        <Group gap="xs" wrap="nowrap"><IconPlugConnected size={20} /><Text fw={600} truncate>{c.title || c.name}</Text></Group>
-        <Badge variant="light" color={c.mode === 'off' ? 'gray' : c.mode === 'write' ? 'orange' : 'brand'}>{MODES.find((m) => m.value === c.mode)?.label}</Badge>
-      </Group>
-      <Text size="xs" c="dimmed" mt={4}>tools appear as <Code>{c.prefix}_…</Code> · scope <Code>{c.scope}</Code></Text>
-      <Group gap="xs" mt="sm">
-        <Health c={c} />
-        <Badge variant="outline" color="gray">{c.exposed} of {c.tools} offered</Badge>
-        {c.changed > 0 && <Badge color="orange">{c.changed} changed</Badge>}
-      </Group>
-      <Text size="xs" c="dimmed" mt="xs">{c.last_call_at ? `Last call ${when(c.last_call_at)}` : 'No calls yet'}</Text>
-    </Card>
-  );
-}
-
-function AddWindow({ onClose }: { onClose: () => void }) {
+export function AddConnector({ onClose }: { onClose: () => void }) {
   const act = useAct('connectors');
   const [v, setV] = useState({ name: '', prefix: '', url: '', auth_kind: 'bearer', auth_header: '', secret: '' });
   const set = (k: string, val: string) => setV((p) => ({ ...p, [k]: val }));
@@ -58,7 +42,7 @@ function AddWindow({ onClose }: { onClose: () => void }) {
     if (await act(() => api('/connectors', { method: 'POST', body: JSON.stringify(body) }), 'Connector added. It is off until you approve tools.')) onClose();
   };
   return (
-    <DetailModal title="Add a connector" onClose={onClose} size="min(560px, 94vw)">
+    <DetailModal title="Add a remote MCP server" onClose={onClose} size="min(560px, 94vw)">
       <Stack>
         <Text size="sm" c="dimmed">A remote MCP server (Streamable HTTP). Nothing is offered to agents until you discover its tools and approve them one by one.</Text>
         <TextInput label="Name" description="Lowercase word, used in the access scope (mcp-name)." value={v.name} onChange={(e) => set('name', e.currentTarget.value)} />
@@ -144,8 +128,29 @@ function ItemInputsForm({ c, tools, onDone }: { c: Connector; tools: CTool[]; on
   );
 }
 
-function ConnectorWindow({ id, onClose }: { id: number; onClose: () => void }) {
+// A new token for a server: the old one is replaced at once and never shown. Tools and approvals stay.
+function TokenModal({ c, onClose, onSaved }: { c: Connector; onClose: () => void; onSaved: () => void }) {
   const act = useAct('connectors');
+  const [secret, setSecret] = useState('');
+  const save = async () => {
+    if (await act(() => api(`/connectors/${c.id}`, { method: 'PATCH', body: JSON.stringify({ secret: secret.trim() }) }), 'Token saved.')) { onClose(); onSaved(); }
+  };
+  return (
+    <DetailModal title={`${c.has_secret ? 'Change' : 'Add'} the token of ${c.title || c.name}`} onClose={onClose} size="min(480px, 94vw)">
+      <Stack>
+        <PasswordInput label="New token" description="Stored encrypted. It is never shown again. The tools and their approvals stay." value={secret} autoComplete="off" onChange={(e) => setSecret(e.currentTarget.value)} />
+        <Group justify="flex-end"><Button variant="default" onClick={onClose}>Cancel</Button><Button disabled={!secret.trim()} onClick={save}>Save and test</Button></Group>
+      </Stack>
+    </DetailModal>
+  );
+}
+
+// The page of one MCP server: its tools, their approvals and what agents may use.
+export function ConnectorPage() {
+  const id = Number(useParams().id);
+  const go = useNavigate();
+  const act = useAct('connectors');
+  const [tokenOpen, setTokenOpen] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
   const q = useQuery({ queryKey: ['connectors', 'one', id], queryFn: () => api<{ tool_list: CTool[] } & Connector>(`/connectors/${id}`) });
   const refresh = () => q.refetch();
@@ -158,9 +163,12 @@ function ConnectorWindow({ id, onClose }: { id: number; onClose: () => void }) {
     await act(async () => {}); refresh();
   };
   return (
-    <DetailModal title={c ? c.title || c.name : 'Connector'} onClose={onClose}>
-      {!c ? <Skeleton h={200} /> : (
+    <Stack>
+      <Breadcrumbs><Anchor component={Link} to="/connections" size="sm" c="dimmed">Connections</Anchor><Text size="sm" c="dimmed">{c ? c.title || c.name : 'Tools for agents'}</Text></Breadcrumbs>
+      {c && tokenOpen && <TokenModal c={c} onClose={() => setTokenOpen(false)} onSaved={() => { refresh(); run('test', (r) => (r.ok ? `Reachable, ${r.tools} tools.` : r.error)); }} />}
+      {!c ? (q.error ? <Alert color="red">{q.error.message}</Alert> : <Skeleton h={200} />) : (
         <Stack>
+          <Group wrap="nowrap"><AppIcon {...toolLook(c)} size={56} /><div><Title order={2} fz={26}>{c.title || c.name}</Title><Text size="sm" c="dimmed">Tools for agents: {c.mode === 'off' ? 0 : c.exposed} of {c.tools} offered, as <Code>{c.prefix}_…</Code></Text></div></Group>
           <Group justify="space-between">
             <Stack gap={2}><Text size="sm"><Code>{c.url}</Code></Text><Text size="xs" c="dimmed">Scope <Code>{c.scope}</Code> · credential {c.has_secret ? 'stored' : 'none'}</Text></Stack>
             <Health c={c} />
@@ -173,8 +181,9 @@ function ConnectorWindow({ id, onClose }: { id: number; onClose: () => void }) {
           {c.tool_list.length > 0 && <ItemInputsForm key={JSON.stringify(c.item_inputs)} c={c} tools={c.tool_list} onDone={refresh} />}
           <Group>
             <Button leftSection={<IconRefresh size={16} />} variant="light" onClick={() => run('discover', (r) => `${r.added.length} new, ${r.changed.length} changed, ${r.gone.length} gone.`)}>Discover tools</Button>
+            {c.auth_kind !== 'none' && <Button variant="default" onClick={() => setTokenOpen(true)}>{c.has_secret ? 'Change token' : 'Add token'}</Button>}
             <Button variant="default" onClick={() => run('test', (r) => (r.ok ? `Reachable, ${r.tools} tools.` : r.error))}>Test connection</Button>
-            <Button variant="subtle" color="red" ml="auto" onClick={() => setAsk({ title: 'Remove connector', body: `Remove ${c.name}, its tool approvals and its stored credential? Agents lose these tools at once.`, confirm: 'Remove', danger: true, run: () => api(`/connectors/${id}`, { method: 'DELETE' }).then(() => { onClose(); return act(async () => {}, 'Removed.'); }) })}>Remove</Button>
+            <Button variant="subtle" color="red" ml="auto" onClick={() => setAsk({ title: 'Remove connector', body: `Remove ${c.name}, its tool approvals and its stored credential? Agents lose these tools at once.`, confirm: 'Remove', danger: true, run: () => api(`/connectors/${id}`, { method: 'DELETE' }).then(() => { go('/connections'); return act(async () => {}, 'Removed.'); }) })}>Remove</Button>
           </Group>
           {fresh.length > 0 && (
             <Alert variant="light" color="blue" title={`${fresh.length} new tool${fresh.length === 1 ? '' : 's'} not approved`}>
@@ -191,24 +200,6 @@ function ConnectorWindow({ id, onClose }: { id: number; onClose: () => void }) {
         </Stack>
       )}
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
-    </DetailModal>
-  );
-}
-
-export function Connectors() {
-  const q = useQuery({ queryKey: ['connectors'], queryFn: () => api<{ connectors: Connector[] }>('/connectors') });
-  const [open, setOpen] = useState<number | null>(null);
-  const [adding, setAdding] = useState(false);
-  const list = q.data?.connectors || [];
-  return (
-    <Stack>
-      <PageHeader title="Connectors" description="Remote MCP servers whose tools the hub relays. You approve each tool; agents need the connector's scope."
-        actions={<Button leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>Add connector</Button>} />
-      {q.isLoading ? <Skeleton h={120} /> : list.length === 0
-        ? <EmptyState icon={IconPlugConnected}>No connectors yet. Add a remote MCP server, discover its tools and approve the ones you want agents to use.</EmptyState>
-        : <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>{list.map((c) => <ConnectorCard key={c.id} c={c} onOpen={() => setOpen(c.id)} />)}</SimpleGrid>}
-      {open != null && <ConnectorWindow id={open} onClose={() => { setOpen(null); q.refetch(); }} />}
-      {adding && <AddWindow onClose={() => setAdding(false)} />}
     </Stack>
   );
 }

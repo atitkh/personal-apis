@@ -5,6 +5,8 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Connections: a page that takes the place of Connectors (the old address leads there). It shows the apps, where their data goes and which tools agents may use, with lines in between. The page of an app says what it brings in, switches it on and off, and adds more from what was found, with suggestions for one phone. The tools of a remote MCP server and their approvals work as before.
+- Connections, the server: the hub signs in to Home Assistant itself and follows the chosen entities live, positions to Places and steps and other values to Health, and reads what it missed after a break. Address and token are set in the dashboard API (`/admin/api/connections`), the token is stored encrypted and never shown. The two scripts run beside it for a while under the same source name.
 - Live screen: a new line on an agent's tile no longer jumps to the top of the tile for half a second; its class was also the one of the day's boxes.
 - Live screen, map: zoom with two fingers, a double tap or the wheel and drag it to look around; it follows the agents again after 20 seconds. A tap on an agent in the strip keeps the map on that one until it is tapped again. A tap on a dot says what it is (`GET /live/places/at`), with the screen's own switches.
 - Live screen: the line at the bottom of an agent's tile is a thin bar of its last ten minutes, or "Step 3 of 6" while it works through a list of steps. Work signals can carry the two numbers (`kind: steps`), never the words.

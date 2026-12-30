@@ -78,3 +78,16 @@ test('a visit that moved changes its episode, a gone one is cancelled, an edited
     expect(rows().find((r) => r.title === 'At a spot without a name').status).toBe('cancelled');
     mode('compare');
 });
+
+test('what Atit deleted for good is not filed again, and a new detail makes no second one', () => {
+    conn().exec('DELETE FROM lifelog_episodes; DELETE FROM location_trips; DELETE FROM location_visits; DELETE FROM location_episodes;');
+    mode('write');
+    visit('08:00', '10:00', place('Lab'));
+    visit('11:00', '12:00', place('Cafe'));
+    write();
+    const [a, b] = rows();
+    lifelog.updateEpisode(conn(), b.id, { detail: 'with Sam' }, 'admin', { now: new Date(NOW) });
+    conn().prepare('DELETE FROM lifelog_episodes WHERE id = ?').run(a.id);
+    expect(write()).toEqual({ created: 0, changed: 0, cancelled: 0 });
+    expect(rows().map((r) => [r.id, r.detail])).toEqual([[b.id, 'with Sam']]);
+});
