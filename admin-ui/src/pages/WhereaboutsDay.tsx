@@ -93,7 +93,7 @@ function DayOnMap({ on, day, items, at, onTime }: { on: ReadyMap; day: Day; item
     if (!visit.activity || !visit.line) return [];
     const parts = visit.parts ?? null;
     const line = wholeLine({ line: visit.line, parts });
-    return line.length > 1 ? [{ visit, mode: visit.activity, colour: WAYS[visit.activity].colour, exact: !!visit.exact, parts, line }] : [];
+    return line.length > 1 ? [{ visit, mode: visit.activity, colour: WAYS[visit.activity].colour, around: true, exact: !!visit.exact, parts, line }] : [];
   }), [day]);
   const routes = useMemo(() => [...trips, ...inside], [trips, inside]);
   const pins = useMemo(() => pinsOf(items), [items]);
@@ -106,7 +106,7 @@ function DayOnMap({ on, day, items, at, onTime }: { on: ReadyMap; day: Day; item
     const all = [...pins.map((p) => p.at), ...routes.flatMap((r) => r.line.map(([lon, lat]): [number, number] => [lon, lat]))];
     if (shown.current === day.date || !all.length) return;
     const bounds = all.reduce((b, p) => b.extend(p), new on.library.LngLatBounds(all[0], all[0]));
-    const room = onPhone() ? { top: 110, bottom: 290, left: 40, right: 70 } : { top: 90, bottom: 210, left: 350, right: 190 };
+    const room = onPhone() ? { top: 160, bottom: 290, left: 40, right: 70 } : { top: 90, bottom: 210, left: 350, right: 190 };
     on.map.fitBounds(bounds, { padding: roomFor(on.map, room), maxZoom: 15, duration: 0 });
     shown.current = day.date;
   }, [on, day.date, pins, routes]);

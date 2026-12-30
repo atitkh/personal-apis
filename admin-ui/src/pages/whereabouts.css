@@ -18,12 +18,11 @@
 .wa-card .sq { margin-top: 12px; }
 .wa-step:disabled { opacity: 0.35; cursor: default; }
 
-.wa-switch { right: var(--edge); top: 24px; display: flex; padding: 4px; border-radius: 14px; }
+/* The views at the right edge, the time beside them */
+.wa-top { position: absolute; z-index: 4; right: var(--edge); top: 24px; display: flex; flex-direction: row-reverse; align-items: flex-end; gap: 8px; pointer-events: none; }
+.wa-switch { position: static; display: flex; padding: 4px; border-radius: 14px; pointer-events: auto; }
 .wa-switch button { border: 0; border-radius: 10px; padding: 8px 15px; background: none; color: #cfd6ea; font: inherit; cursor: pointer; }
 .wa-switch button[aria-pressed='true'] { background: #fff; color: #0a0e1a; font-weight: 600; }
-/* Which view, at the bottom of the map; beside the panel of the week */
-.wa-views { top: auto; right: auto; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 4; }
-.wa-views[data-week] { left: calc((100% + var(--edge) + 348px) / 2); }
 
 .wa-card { left: var(--edge); top: 116px; width: 290px; max-height: calc(100% - 116px - var(--bar) - 48px); overflow-y: auto; padding: 18px 20px; overflow-wrap: anywhere; }
 .wa-card h2 { font-size: 20px; line-height: 1.3; margin: 2px 0; }
@@ -92,7 +91,7 @@
 .wa-away { position: absolute; z-index: 3; right: var(--edge); top: 84px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .wa-away button { position: static; display: flex; align-items: center; gap: 6px; min-height: 36px; max-width: 240px; padding: 6px 14px 6px 10px; border-radius: 12px; color: #fff; font: inherit; font-size: 13px; cursor: pointer; }
 .wa-away button > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wa-new { right: var(--edge); bottom: 88px; max-width: 470px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; padding: 14px 18px; }
+.wa-new { right: var(--edge); bottom: 24px; max-width: 470px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; padding: 14px 18px; }
 .wa-new > i { width: 12px; height: 12px; border-radius: 50%; }
 .wa-new { max-height: calc(100% - 190px); overflow-y: auto; }
 .wa-new .sq { flex: 1 1 100%; margin-top: 10px; }
@@ -110,16 +109,27 @@
 .wa-hourly i { flex: 1; max-width: 26px; border-radius: 5px; background: #5a63c9; }
 .wa-hourly i[data-slow] { background: #ffd8a8; }
 .wa-between { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; white-space: nowrap; }
-.wa-missing { left: 50%; bottom: 88px; transform: translateX(-50%); width: max-content; max-width: min(460px, calc(100% - 2 * var(--edge))); padding: 12px 18px; border-radius: 14px; }
+.wa-missing { left: 50%; bottom: 32px; transform: translateX(-50%); width: max-content; max-width: min(460px, calc(100% - 2 * var(--edge))); padding: 12px 18px; border-radius: 14px; }
 
+@media (max-width: 80em) {
+  .wa-top { flex-direction: column; }
+  .wa-away { top: 138px; }
+  .wa-new { max-width: min(470px, calc(100% - 348px - 3 * var(--edge))); }
+}
+@media (max-width: 64em) { /* the title and the panels under the switches */
+  .wa-head { top: 124px; }
+  .wa-card { top: 220px; max-height: calc(100% - 220px - var(--bar) - 48px); }
+  .wa-view-card { max-height: calc(100% - 220px - 40px); }
+  .wa-week { top: 132px; }
+}
 @media (max-width: 48em) {
   .wa { --bar: 104px; --edge: 10px; bottom: calc(56px + env(safe-area-inset-bottom)); }
-  .wa-head { left: 16px; top: 10px; }
+  .wa-head { left: 16px; top: 64px; }
   .wa-head h1 { font-size: 26px; }
-  .wa-head[data-long] { top: 58px; } /* under the three times to choose from */
+  .wa-head[data-long] { top: 120px; } /* under the three times to choose from */
   .wa-step { width: 44px; height: 44px; }
   .wa-pick { padding: 11px 6px 11px 0; }
-  .wa-switch { top: 10px; }
+  .wa-top { top: 10px; left: var(--edge); }
   .wa-switch button { min-height: 40px; }
   .wa-card { top: auto; bottom: calc(var(--bar) + 30px); right: var(--edge); width: auto; max-height: 42%; padding: 12px 16px; }
   .wa-card h2 { font-size: 17px; }
@@ -141,17 +151,16 @@
   .wa-scale { padding: 44px 0 24px; }
   .wa-totals { margin-top: 6px; padding: 8px 6px 0; }
   .wa-totals b { font-size: 18px; }
-  .wa-away { top: 70px; }
+  .wa-away { top: 122px; }
   .wa-away button { min-height: 44px; }
-  .wa-views { bottom: 20px; }
-  .wa-views button { padding: 8px 12px; }
-  .wa-views[data-week] { left: 50%; bottom: calc(52% + 28px); }
-  .wa-view-card, .wa-view-card[data-short] { left: var(--edge); right: auto; bottom: 80px; width: min(270px, calc(100% - 2 * var(--edge))); max-height: 40%; }
+  .wa-views { align-self: stretch; }
+  .wa-views button { flex: 1; padding: 8px 6px; }
+  .wa-view-card, .wa-view-card[data-short] { left: var(--edge); right: auto; bottom: 20px; width: min(270px, calc(100% - 2 * var(--edge))); max-height: 40%; }
   .wa-view-card[data-short] { width: 170px; }
   .wa-big { font-size: 22px; margin: 2px 0 0; }
   .wa-hourly { height: 36px; margin-top: 8px; }
   .wa-fresh { margin-top: 4px; }
   /* Under the title: the card has the bottom */
-  .wa-missing { top: 144px; bottom: auto; padding: 10px 14px; font-size: 13px; }
-  .wa-new { left: var(--edge); bottom: calc(52% + 86px); max-width: none; max-height: calc(48% - 156px); padding: 10px 14px; gap: 0 12px; }
+  .wa-missing { top: 202px; bottom: auto; padding: 10px 14px; font-size: 13px; }
+  .wa-new { left: var(--edge); bottom: calc(52% + 28px); max-width: none; max-height: calc(48% - 150px); padding: 10px 14px; gap: 0 12px; }
 }
