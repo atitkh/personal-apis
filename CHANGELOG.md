@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Map: a stretch of a trip without points, such as the first few hundred metres after leaving, shows the way you usually take there, dashed and lighter. It comes only from your own recorded trips, its length counts in the distance (then marked as about), and explored squares and heat leave it out.
 - Locations: a stay right next to a saved place, such as at a neighbour's, is a stay of its own and no longer part of being at that place. A Wi-Fi network known from one place says you are there, also with a rough position. The page of a place lists the networks it is recognised by, each with "Not this place".
 - Setting places on the map: the page says which place is being set, also on the save button, and the other button says "Skip to" instead of "Next". Spots had been saved one place off.
 - Locations: a warning when Home Assistant shows you moved and Overland sent nothing, and when no source sent a point for 24 hours (Settings, Personal data). It is in the briefing and on the Overland and Home Assistant pages. The Overland page also shows the last failed call.

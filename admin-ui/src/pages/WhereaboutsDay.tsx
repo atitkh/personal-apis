@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { MapMarker, type ReadyMap } from '../components/MapMarker';
-import { addRouteLayers, along, arc, middle, showRoutes, WAYS, type Line, type Mode } from '../components/moving';
+import { addRouteLayers, along, arc, middle, showRoutes, WAYS, wholeLine, type Line, type Mode, type Part } from '../components/moving';
 import { placeColour } from '../components/placeColours';
 import { useAct } from '../components/records';
 import { SpotQuestion } from '../components/SpotQuestion';
@@ -17,7 +17,7 @@ interface Visit {
 interface Airport { iata: string; name: string; lat: number; lon: number }
 interface Trip {
   id: number; from_visit_id: number | null; to_visit_id: number | null; start_at: number; end_at: number | null; ongoing: boolean; distance: number | null; mode: Mode; ask: number;
-  line: Line; exact: boolean; airports: { from: Airport; to: Airport } | null;
+  line: Line; exact: boolean; parts: Part[] | null; about_m: number | null; airports: { from: Airport; to: Airport } | null;
 }
 interface Day { date: string; today: string; now: number; tz: string; start_at: number; end_at: number; visits: Visit[]; trips: Trip[]; gaps: { start_at: number; end_at: number }[] }
 type Item = { start: number; end: number } & ({ kind: 'visit'; visit: Visit } | { kind: 'trip'; trip: Trip } | { kind: 'gap' });
@@ -38,6 +38,7 @@ function endsOf(d: Day, t: Trip) {
   const name = (id: number | null) => { const v = id !== null && d.visits.find((x) => x.id === id); return v ? nameOf(v) : null; };
   return t.airports ? { from: t.airports.from.iata, to: t.airports.to.iata } : { from: name(t.from_visit_id), to: name(t.to_visit_id) };
 }
+const farOf = (t: Trip) => (t.about_m !== null ? `about ${miles(t.about_m)}` : t.distance ? miles(t.distance) : null);
 const wayTo = (d: Day, t: Trip, word: string) => { const { to } = endsOf(d, t); return to ? `${word} to ${to}` : word; };
 
 function titleOf(d: Day, item: Item | undefined, at: number) {
@@ -60,7 +61,7 @@ function itemsOf(d: Day): Item[] {
 // The last one that has started: small holes belong to what was before them
 const itemAt = (items: Item[], at: number, now: number) => (at > now ? undefined : items.filter((i) => i.start <= at).pop());
 const asks = (i: Item) => (i.kind === 'visit' ? !!i.visit.spot?.ask : i.kind === 'trip' && i.trip.ask === 1);
-const lineOf = (t: Trip, now: number) => (t.airports ? arc(t.airports.from, t.airports.to, t.start_at, t.end_at ?? now) : t.line);
+const lineOf = (t: Trip, now: number) => (t.airports ? arc(t.airports.from, t.airports.to, t.start_at, t.end_at ?? now) : wholeLine(t));
 
 interface Pin { key: string; visit: Visit; at: [number, number]; ms: number; longest: number; first: number }
 function pinsOf(items: Item[]): Pin[] {
@@ -81,7 +82,7 @@ function pinsOf(items: Item[]): Pin[] {
 /* ---------- the map ---------- */
 
 function DayOnMap({ on, day, items, at, onTime }: { on: ReadyMap; day: Day; items: Item[]; at: number; onTime: (ms: number) => void }) {
-  const routes = useMemo(() => day.trips.map((trip) => ({ trip, mode: trip.mode, exact: trip.exact, line: lineOf(trip, day.now) })).filter((r) => r.line.length > 1), [day]);
+  const routes = useMemo(() => day.trips.map((trip) => ({ trip, mode: trip.mode, exact: trip.exact, parts: trip.parts, line: lineOf(trip, day.now) })).filter((r) => r.line.length > 1), [day]);
   const pins = useMemo(() => pinsOf(items), [items]);
   useEffect(() => addRouteLayers(on.map), [on]); // before the routes are put in them
   useEffect(() => { showRoutes(on.map, routes); }, [on, routes]);
@@ -105,7 +106,7 @@ function DayOnMap({ on, day, items, at, onTime }: { on: ReadyMap; day: Day; item
       {routes.map(({ trip: t, line, exact }) => {
         const { icon: Icon, colour } = WAYS[t.mode];
         const start = Math.max(t.start_at, day.start_at);
-        const text = t.airports ? `to ${t.airports.to.iata}` : t.mode === 'run' && t.distance ? miles(t.distance) : lasting((t.end_at ?? day.now) - t.start_at);
+        const text = t.airports ? `to ${t.airports.to.iata}` : t.mode === 'run' && t.distance ? farOf(t) : lasting((t.end_at ?? day.now) - t.start_at);
         return (
           <MapMarker key={`trip-${t.id}`} on={on} at={middle(line)} level={2}>
             <div className="wa-tag" style={{ background: colour }} onClick={() => onTime(start)}><Icon size={16} stroke={2.2} />{text}{!exact && <small>no exact route</small>}</div>
@@ -162,7 +163,8 @@ function Card({ on, day, items, at, onTime }: { on: ReadyMap | null; day: Day; i
     const took = lasting((r.end_at ?? day.now) - r.start_at);
     if (item.kind === 'visit') return `${between(day, r.start_at, r.end_at)}, ${took}`;
     const { from } = endsOf(day, item.trip);
-    return `${item.trip.distance ? `${miles(item.trip.distance)}, ` : ''}${took}${from ? ` from ${from}` : ''}`;
+    const far = farOf(item.trip);
+    return `${far ? `${far}, ` : ''}${took}${from ? ` from ${from}` : ''}`;
   };
   return (
     <section className="wa-panel wa-card" aria-label="At this time">
@@ -170,6 +172,7 @@ function Card({ on, day, items, at, onTime }: { on: ReadyMap | null; day: Day; i
       <h2>{titleOf(day, item, at)}</h2>
       <div className="wa-dim">{about()}</div>
       {item?.kind === 'trip' && !item.trip.exact && <div className="wa-small wa-dim">No exact route, only a few positions</div>}
+      {item?.kind === 'trip' && item.trip.parts && <div className="wa-small wa-dim">The dashed part is the way you usually take</div>}
       {item?.kind === 'visit' && item.visit.spot && <SpotQuestion key={item.visit.id} spot={item.visit.spot} ask={item.visit.spot.ask} on={on} />}
       {item?.kind === 'trip' && item.trip.ask === 1 && <TrainQuestion key={item.trip.id} trip={item.trip} />}
       {(next || open.length > 0) && (

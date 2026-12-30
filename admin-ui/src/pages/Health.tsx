@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'r
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { MapMarker, type ReadyMap } from '../components/MapMarker';
-import { addRouteLayers, arc as flightArc, showRoutes } from '../components/moving';
+import { addRouteLayers, arc as flightArc, showRoutes, wholeLine } from '../components/moving';
 import WorldMap from '../components/WorldMap';
 import {
   about, clock, compared, count, during, HOUR, lasting, miles, MINUTE, piecesOf, plural, rowsOf, timesOf,
@@ -192,7 +192,7 @@ function SmallMap({ places, rows }: { places: PlacesDay; rows: Row[] }) {
     setOn({ map, library });
   }, []);
   const routes = useMemo(() => places.trips.map((t) => ({
-    mode: t.mode, exact: t.exact, line: t.airports ? flightArc(t.airports.from, t.airports.to, t.start_at, t.end_at ?? places.now) : t.line,
+    mode: t.mode, exact: t.exact, parts: t.parts, line: t.airports ? flightArc(t.airports.from, t.airports.to, t.start_at, t.end_at ?? places.now) : wholeLine(t),
   })).filter((r) => r.line.length > 1), [places]);
   const pins = useMemo(() => rows.flatMap((row): Pin[] => {
     const long = row.runs.filter((r) => r.visit && r.visit.lat !== null && r.visit.lon !== null).sort((a, b) => b.end - b.start - (a.end - a.start))[0]?.visit;

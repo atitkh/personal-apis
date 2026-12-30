@@ -10,6 +10,7 @@
 // PRIVACY: exact points are for the admin pages only, never /hub or MCP. Nothing here puts a coordinate, a Wi-Fi name or a time in an error or a
 // log; what goes back to the source is counts.
 const locationDays = require('./locationDays');
+const locationLikely = require('./locationLikely');
 const locationViews = require('./locationViews');
 const places = require('./places');
 
@@ -168,6 +169,7 @@ function forgetRange(db, from, to, now = Date.now()) {
     if (lo <= now) db.prepare('INSERT INTO location_forgotten (from_at, to_at) VALUES (?, ?)').run(lo, Math.min(hi, now));
     locationDays.workOut(db, lo - 1, hi + 1, now);
     locationViews.clear();
+    locationLikely.forget(lo, hi);
 }
 
 module.exports = { store, fromOverland, countRange, forgetRange };

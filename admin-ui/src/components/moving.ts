@@ -30,14 +30,20 @@ export const WAYS: Record<Mode, Way> = {
 const MODES = Object.keys(WAYS) as Mode[];
 const DARK = '#0a0e1a';
 
-export interface Route { mode: Mode; line: Line; exact: boolean }
+/** A stretch of a way. A likely one has no points: it is the way he usually takes there. */
+export interface Part { likely: boolean; line: Line }
+export interface Route { mode: Mode; line: Line; exact: boolean; parts: Part[] | null }
+
+/** The whole way of a trip, with its likely stretches. */
+export const wholeLine = (t: { line: Line; parts: Part[] | null }): Line => (t.parts ? t.parts.flatMap((p) => p.line) : t.line);
 
 const SOURCE = 'routes';
+const LIKELY = { width: 4, dash: [2, 1.6], opacity: 0.6 }; // dashed and lighter, whatever the way of moving
 const collection = (routes: Route[]): GeoJSON.FeatureCollection => ({
   type: 'FeatureCollection',
-  features: routes.filter((r) => r.line.length > 1).map((r) => ({
-    type: 'Feature', properties: { mode: r.mode, exact: r.exact }, geometry: { type: 'LineString', coordinates: r.line.map(([lon, lat]) => [lon, lat]) },
-  })),
+  features: routes.flatMap((r) => (r.parts ?? [{ likely: false, line: r.line }]).filter((p) => p.line.length > 1).map((p) => ({
+    type: 'Feature' as const, properties: { mode: r.mode, exact: r.exact, likely: p.likely }, geometry: { type: 'LineString' as const, coordinates: p.line.map(([lon, lat]) => [lon, lat]) },
+  }))),
 });
 
 /** Adds the empty layers. The answer takes them away again. */
@@ -51,14 +57,15 @@ export function addRouteLayers(map: MapLibre.Map): () => void {
   const thick = (width: number): MapLibre.ExpressionSpecification => ['case', ['get', 'exact'], width, width * 0.55];
   const colour = ['match', ['get', 'mode'], ...MODES.flatMap((m) => [m, WAYS[m].colour]), WAYS.unknown.colour] as unknown as MapLibre.ExpressionSpecification;
   map.addSource(SOURCE, { type: 'geojson', data: collection([]) });
-  add('glow', { 'line-color': colour, 'line-width': 17, 'line-blur': 14, 'line-opacity': 0.45 }, ['get', 'exact'] as unknown as MapLibre.FilterSpecification);
+  add('glow', { 'line-color': colour, 'line-width': 17, 'line-blur': 14, 'line-opacity': 0.45 }, ['all', ['get', 'exact'], ['!', ['get', 'likely']]] as unknown as MapLibre.FilterSpecification);
   add('casing', { 'line-color': DARK, 'line-width': thick(9), 'line-opacity': 0.6 });
   for (const m of MODES) {
     const { width, dash, cap, inner } = WAYS[m];
-    const only: MapLibre.FilterSpecification = ['==', ['get', 'mode'], m];
+    const only = ['all', ['==', ['get', 'mode'], m], ['!', ['get', 'likely']]] as unknown as MapLibre.FilterSpecification;
     add(m, { 'line-color': WAYS[m].colour, 'line-width': thick(width), ...(dash ? { 'line-dasharray': dash } : {}) }, only, cap);
     if (inner) add(`${m}-inner`, { 'line-color': DARK, 'line-width': thick(inner.width), 'line-dasharray': inner.dash }, only, inner.cap);
   }
+  add('likely', { 'line-color': colour, 'line-width': LIKELY.width, 'line-opacity': LIKELY.opacity, 'line-dasharray': LIKELY.dash }, ['get', 'likely'] as unknown as MapLibre.FilterSpecification, 'butt');
   return () => {
     try {
       for (const id of layers) map.removeLayer(id);

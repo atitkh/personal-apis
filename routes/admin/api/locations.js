@@ -4,6 +4,7 @@ const locationKeys = require('../../../services/locationKeys');
 const locationDays = require('../../../services/locationDays');
 const locationSpots = require('../../../services/locationSpots');
 const locationWifi = require('../../../services/locationWifi');
+const locationLikely = require('../../../services/locationLikely');
 const locationMap = require('../../../services/locationMap');
 const locationQuiet = require('../../../services/locationQuiet');
 const locationEpisodes = require('../../../services/locationEpisodes');
@@ -49,8 +50,8 @@ function overview(conn, now = new Date()) {
 
 module.exports = (api, ctx) => {
     const { db, audit } = ctx;
-    const handle = (fn) => (req, res, next) => {
-        try { fn(req, res, db.get()); } catch (err) {
+    const handle = (fn) => async (req, res, next) => {
+        try { await fn(req, res, db.get()); } catch (err) {
             if (err instanceof HubError || err instanceof places.PlaceError) return res.status(err.status).json({ error: err.message, code: err.code, ...(err.field ? { field: err.field } : {}) });
             next(err);
         }
@@ -66,11 +67,13 @@ module.exports = (api, ctx) => {
         res.json({ date, ...counts });
     }));
     // Without a date: today, where Atit is
-    api.get('/locations/day', handle((req, res, conn) => {
+    api.get('/locations/day', handle(async (req, res, conn) => {
+        await locationLikely.ready(conn);
         res.set('Cache-Control', 'no-store').json(locationMap.dayOnMap(conn, req.query.date === undefined ? undefined : dateOf(req.query.date)));
     }));
     // The week that holds the date, Monday to Sunday
-    api.get('/locations/week', handle((req, res, conn) => {
+    api.get('/locations/week', handle(async (req, res, conn) => {
+        await locationLikely.ready(conn);
         res.set('Cache-Control', 'no-store').json(locationMap.weekOnMap(conn, req.query.date === undefined ? undefined : dateOf(req.query.date)));
     }));
     api.post('/locations/trips/:id/mode', handle((req, res, conn) => {

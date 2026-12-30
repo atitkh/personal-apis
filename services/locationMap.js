@@ -2,85 +2,32 @@
 //
 // PRIVACY: positions here are for the admin pages only, never /hub or MCP, errors or logs.
 const health = require('./health');
-const places = require('./places');
 const locationDays = require('./locationDays');
+const locationLikely = require('./locationLikely');
+const { JUMP, dist, thin, pathOf } = require('./locationPath');
 const locationSpots = require('./locationSpots');
 const tz = require('./lib/tz');
 const { HubError } = require('./errors');
 
 const MIN = 60 * 1000;
 const DAY = 24 * 60 * MIN;
-const AROUND_MS = 3 * 60 * MIN;         // points around a trip, to know which source counts
-const DETAIL_M = 4;                     // a point is dropped when the line passes this near to it at its time
-const MAX_POINTS = 300;                 // per trip
-const JUMP = { ms: 2 * MIN, metres: 300 }; // between two points further apart than both the way is a guess
-const MAX_JUMPS = 0.3;                  // of the length, for a line that still is the route
 const MIN_RADIUS_M = 75;
 const MAX_RADIUS_M = 400;
 const NEAR_M = 2000;                    // a new spot is described by the saved place this near
 const ANSWERS = ['walk', 'run', 'bike', 'drive', 'train', 'bus'];
 
-const dist = (a, b) => places.haversine(a.lat, a.lon, b.lat, b.lon);
-
 /* ---------- lines ---------- */
 
-// Douglas-Peucker in time: how far a point is from where he would have been going evenly from end to end. Keeps the shape and the stops.
-function thin(points) {
-    if (points.length < 3) return points;
-    const off = (p, a, b) => {
-        const f = b.at > a.at ? (p.at - a.at) / (b.at - a.at) : 0;
-        return dist(p, { lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f });
-    };
-    const found = []; // [index, how much it matters]
-    const todo = [[0, points.length - 1, Infinity]];
-    while (todo.length) {
-        const [i0, i1, above] = todo.pop();
-        let [most, at] = [DETAIL_M, 0];
-        for (let i = i0 + 1; i < i1; i += 1) {
-            const d = off(points[i], points[i0], points[i1]);
-            if (d > most) [most, at] = [d, i];
-        }
-        if (!at) continue;
-        const weight = Math.min(most, above); // never more than the one it was split from
-        found.push([at, weight]);
-        todo.push([i0, at, weight], [at, i1, weight]);
-    }
-    const keep = new Set([0, points.length - 1, ...found.sort((a, b) => b[1] - a[1]).slice(0, MAX_POINTS - 2).map(([i]) => i)]);
-    return points.filter((p, i) => keep.has(i));
-}
-
-function isRoute(points) {
-    let [all, jumps] = [0, 0];
-    points.forEach((p, i) => {
-        if (!i) return;
-        const d = dist(points[i - 1], p);
-        all += d;
-        if (d > JUMP.metres && p.at - points[i - 1].at > JUMP.ms) jumps += d;
-    });
-    return points.length > 1 && jumps <= all * MAX_JUMPS;
-}
-
-// The points of a trip from its start to its end, and whether they are the route he took
-function pathOf(db, trip, now) {
-    const end = trip.end_at ?? now;
-    const near = db.prepare('SELECT * FROM location_points WHERE at >= ? AND at <= ? ORDER BY at').all(trip.start_at - AROUND_MS, end + AROUND_MS);
-    const inside = locationDays.usable(near).points.filter((p) => p.at >= trip.start_at && p.at <= end);
-    // Where a reported stay begins or ends at the time of a point, the point is the one on the way
-    const times = new Set(inside.filter((p) => !p.reported).map((p) => p.at));
-    const points = inside.filter((p) => !p.reported || !times.has(p.at));
-    // It starts and ends at its stays, also when the phone was silent there
-    const centre = (id, at) => {
-        const v = id && db.prepare('SELECT lat, lon FROM location_visits WHERE id = ? AND lat IS NOT NULL AND lon IS NOT NULL').get(id);
-        return v ? [{ ...v, at }] : [];
-    };
-    if (!points.length || points[0].at > trip.start_at) points.unshift(...centre(trip.from_visit_id, trip.start_at));
-    if (trip.end_at !== null && points.length && points[points.length - 1].at < end) points.push(...centre(trip.to_visit_id, end));
-    return { points, exact: isRoute(points) };
-}
+const drawn = (points) => thin(points).map((p) => [Number(p.lon.toFixed(5)), Number(p.lat.toFixed(5)), Math.round(p.at)]);
 
 function lineOf(db, trip, now) {
     const { points, exact } = pathOf(db, trip, now);
-    return { line: thin(points).map((p) => [Number(p.lon.toFixed(5)), Number(p.lat.toFixed(5)), p.at]), exact };
+    const filled = locationLikely.fill(trip, points);
+    return {
+        line: drawn(points), exact,
+        parts: filled && filled.parts.map((p) => ({ likely: p.likely, line: drawn(p.points) })),
+        about_m: filled && trip.distance ? Math.round(trip.distance + filled.more) : null,
+    };
 }
 
 function airportsOf(db, flightId) {
@@ -119,13 +66,16 @@ function placed(db, visits, lo, hi, now) {
 /* ---------- the day ---------- */
 
 // trips get `line` [[lon, lat, ms]] and `exact` (false = straight lines between far points), or `airports` { from, to } for a flight.
+// Where the usual way is known for a stretch without points: `parts`, the whole way as [{ likely, line }], each beginning where the one before
+// ended, and `about_m`, the distance with the likely stretches. Both are null otherwise.
 function dayOnMap(db, date, now = Date.now()) {
     const today = tz.todayIn(tz.hubTz(db, new Date(now)), new Date(now));
     const day = locationDays.dayOf(db, date ?? today, now);
     const visits = placed(db, day.visits, day.start_at, day.end_at, now);
+    locationLikely.refresh(db, now);
     const trips = day.trips.map((t) => {
         const airports = airportsOf(db, t.flight_id);
-        return airports ? { ...t, airports, line: [], exact: true } : { ...t, airports: null, ...lineOf(db, t, now) };
+        return airports ? { ...t, airports, line: [], exact: true, parts: null, about_m: null } : { ...t, airports: null, ...lineOf(db, t, now) };
     });
     return { ...day, visits, trips, today, now };
 }
@@ -151,7 +101,8 @@ function placesOf(visits) {
 }
 
 // Monday to Sunday around the date. days: `segments` cut at midnight in the zone he was in, `steps` when there are any. places: one for each
-// place, airport or unnamed spot, most time first, with `key` as in the segments. A drive counts in the week it began.
+// place, airport or unnamed spot, most time first, with `key` as in the segments. A drive counts in the week it began, with its likely stretches:
+// then `driven_about` is true.
 function weekOnMap(db, date, now = Date.now()) {
     const today = tz.todayIn(tz.hubTz(db, new Date(now)), new Date(now));
     const asked = date ?? today;
@@ -184,12 +135,14 @@ function weekOnMap(db, date, now = Date.now()) {
         date: d.date, tz: d.zone, start_at: d.lo, end_at: d.hi, steps: steps.get(d.date),
         segments: all.map(({ row, ...more }) => ({ ...cut(row, d.lo, d.hi), ...more })).filter((s) => s.end_at > s.start_at).sort((a, b) => a.start_at - b.start_at || a.end_at - b.end_at),
     }));
+    locationLikely.refresh(db, now);
+    const drives = span.trips.filter((t) => t.mode === 'drive' && t.start_at >= lo && t.distance).map((t) => ({ ...t, more: locationLikely.fill(t, pathOf(db, t, now).points)?.more }));
     const sum = (list) => (list.length ? list.reduce((a, b) => a + b, 0) : null);
     return {
         date: asked, from, to: bounds[6].date, today, now, days, places: found,
         totals: {
             steps: sum(days.map((d) => d.steps).filter((n) => n !== null)), places: found.length,
-            driven_m: sum(span.trips.filter((t) => t.mode === 'drive' && t.start_at >= lo && t.distance).map((t) => t.distance)),
+            driven_m: sum(drives.map((t) => Math.round(t.distance + (t.more ?? 0)))), driven_about: drives.some((t) => t.more !== undefined),
         },
     };
 }
