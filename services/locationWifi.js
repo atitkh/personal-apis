@@ -21,7 +21,8 @@ function placeId(db, id) {
     return row.id;
 }
 
-// { networks: [{ network, name, access_points, visits }], marked: [{ network, name }] }. `network` is what mark() takes; name is null without one.
+// { networks: [{ network, name, access_points, visits }], noticed: [{ network, name, elsewhere }], marked: [{ network, name }] }. `noticed` was seen here and
+// does not count: in too few visits yet, or (`elsewhere`) at another place too. `network` is what mark() takes; name is null without one.
 function ofPlace(db, id, now = Date.now()) {
     const place = placeId(db, id);
     const all = marksOf(db);
@@ -40,7 +41,14 @@ function ofPlace(db, id, now = Date.now()) {
             networks.set(r.network, n);
         }
     }
+    const noticed = new Map();
+    for (const r of rows.filter((x) => x.place_id === place && !networks.has(x.network))) {
+        const n = noticed.get(r.network) || { network: r.network, name: r.name, elsewhere: false };
+        n.elsewhere = n.elsewhere || elsewhere.has(r.bssid);
+        noticed.set(r.network, n);
+    }
     return {
+        noticed: [...noticed.values()].sort((a, b) => a.network.localeCompare(b.network)),
         networks: [...networks.values()].map((n) => ({ network: n.network, name: n.name, access_points: n.bssids.size, visits: n.visits.size })).sort((a, b) => b.visits - a.visits || a.network.localeCompare(b.network)),
         marked: all.filter((m) => m.place_id === place).map((m) => ({ network: m.network, name: /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/.test(m.network) ? null : m.network })),
     };

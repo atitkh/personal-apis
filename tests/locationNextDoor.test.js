@@ -94,11 +94,14 @@ describe('the networks of a place', () => {
         });
     });
     test('grouped by name, without the hotspot; marked and back again; no name in the audit rows', async () => {
+        const phone = { network: 'Fern Phone', name: 'Fern Phone', elsewhere: true };
         const net = { network: 'Moss Net', name: 'Moss Net', access_points: 2, visits: 2 };
-        expect((await admin('get', HOME)).body).toEqual({ networks: [net], marked: [] });
+        expect((await admin('get', HOME)).body).toEqual({ networks: [net], noticed: [phone], marked: [] });
         expect((await admin('get', OFFICE)).body.networks).toEqual([]);
-        expect((await admin('post', HOME).send({ network: 'Moss Net', here: false })).body).toEqual({ networks: [], marked: [{ network: 'Moss Net', name: 'Moss Net' }] });
-        expect((await admin('post', HOME).send({ network: 'Moss Net', here: true })).body).toEqual({ networks: [net], marked: [] });
+        conn().prepare("INSERT INTO location_points (source, at, lat, lon, wifi, bssid) SELECT 'overland', start_at + 9, 1, 1, 'Cedar Net', '3c:02:fb:1a:00:55' FROM location_visits WHERE place_id = ?").run(OFFICE);
+        expect((await admin('get', OFFICE)).body.noticed).toEqual([{ network: 'Cedar Net', name: 'Cedar Net', elsewhere: false }, phone]);
+        expect((await admin('post', HOME).send({ network: 'Moss Net', here: false })).body).toEqual({ networks: [], noticed: [phone], marked: [{ network: 'Moss Net', name: 'Moss Net' }] });
+        expect((await admin('post', HOME).send({ network: 'Moss Net', here: true })).body).toEqual({ networks: [net], noticed: [phone], marked: [] });
         expect((await admin('post', HOME).send({ network: 'Unknown Net', here: false })).status).toBe(404);
         expect((await admin('post', HOME).send({ network: 'Moss Net' })).status).toBe(400);
         expect((await admin('get', 99)).status).toBe(404);
