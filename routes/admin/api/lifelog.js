@@ -4,6 +4,7 @@
 // names, ranges and counts (lifelog.auditDetail / forgetAuditDetail), never text, titles or detail.
 // Fixed words (day, calendar, observations, episodes, sources, stats, forget-preview) come before /:id.
 const lifelog = require('../../../services/lifelog');
+const workLifelog = require('../../../services/workLifelog');
 const { adminHandler } = require('../../lib/handle');
 const { adminChanged } = require('../../lib/changed');
 const { removal } = require('../../lib/remove');
@@ -15,7 +16,8 @@ module.exports = (api) => {
     const bad = (code, message, status) => new lifelog.LifelogError(status || 400, code, message);
 
     api.get('/lifelog/day/:date', handler((req, res, conn) => {
-        res.json(lifelog.day(conn, req.params.date));
+        const d = lifelog.day(conn, req.params.date);
+        res.json({ ...d, work: workLifelog.forDay(conn, d.date), finished: workLifelog.finishedOn(conn, d.date) });
     }));
 
     api.get('/lifelog/observations', handler((req, res, conn) => {

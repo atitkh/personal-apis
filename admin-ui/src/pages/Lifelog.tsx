@@ -16,7 +16,7 @@ import { EmptyState, PageHeader, SectionCard, StatCard } from '../components/ui'
 
 interface Episode { id: number; kind: string; title: string; start_at: string; end_at: string | null; local_date: string; place: string | null; detail: string | null; confidence: number | null; status: string; observation_count: number; rev: number; history?: Revision[]; observations?: Line[] }
 interface Line { id: number; at: string; source: string; kind: string | null; text: string; local_date: string }
-interface Day { date: string; timezone: string; episodes: Episode[]; observations: { count: number; first_at: string | null; last_at: string | null; by_source: { source: string | null; count: number }[]; by_kind: { kind: string | null; count: number }[] } }
+interface Day { date: string; timezone: string; episodes: Episode[]; observations: { count: number; first_at: string | null; last_at: string | null; by_source: { source: string | null; count: number }[]; by_kind: { kind: string | null; count: number }[] }; work: { project: { slug: string; title: string }; minutes: number; sessions: number }[]; finished: { episode_id: number; id: number; title: string }[] }
 interface Page { observations: Line[]; total: number }
 interface Stats { observations: number; episodes: number; links: number; sources: number; approx_bytes: number; oldest: string | null; newest: string | null }
 interface Source { label: string; count: number; first_seen: string; last_seen: string }
@@ -45,6 +45,7 @@ const useLines = (params: Record<string, string>, enabled: boolean) => useInfini
   },
 });
 
+const worked = (min: number) => [min >= 60 && `${Math.floor(min / 60)} h`, (min % 60 || min < 60) && `${min % 60} min`].filter(Boolean).join(' ');
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function LinkLines({ episode, tz, onLink }: { episode: Episode; tz: string; onLink: (ids: number[]) => Promise<unknown> }) {
@@ -250,7 +251,9 @@ export function Lifelog() {
             </Stack>
           </SectionCard>
           <SectionCard title="Episodes">
-            <Stack gap="sm"><LifelogTimeline episodes={day.data.episodes} lineKinds={(hourly.data ?? []).map((l) => l.kind ?? '')} tz={tz} onOpen={(id) => set({ id: String(id), new: '' })} />{!day.data.episodes.length && <EmptyState icon={IconMoodEmpty} action={<Button size="xs" onClick={() => set({ new: 'note', id: '' })}>Add note</Button>}>Nothing recorded for this day.</EmptyState>}</Stack>
+            <Stack gap="sm">
+              {day.data.work.map((w) => <Text key={w.project.slug} size="sm"><Text span fw={500}>{w.project.title}</Text>, {worked(w.minutes)} in {plural(w.sessions, 'session')}</Text>)}
+              <LifelogTimeline episodes={day.data.episodes} finished={day.data.finished} lineKinds={(hourly.data ?? []).map((l) => l.kind ?? '')} tz={tz} onOpen={(id) => set({ id: String(id), new: '' })} />{!day.data.episodes.length && <EmptyState icon={IconMoodEmpty} action={<Button size="xs" onClick={() => set({ new: 'note', id: '' })}>Add note</Button>}>Nothing recorded for this day.</EmptyState>}</Stack>
           </SectionCard>
           {raw && <SectionCard title="Raw lines"><Stack gap="sm">{picker}{lineList(lines, false, 'No raw lines match.')}</Stack></SectionCard>}
         </>
