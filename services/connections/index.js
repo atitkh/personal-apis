@@ -8,6 +8,10 @@
 //                                connected(); handled(until, [{ item, at }]) after a look at everything up to `until`
 // What is on is chosen per feed. A connection without one that is on does not connect.
 //
+// A type that is read on a schedule (calendar.js) has every: { default, min, max } seconds and no feeds, roles or discover, and may be there several
+// times. Its address is the secret: secret(input) makes { token, address } of the link, with only the host as the address. Its ctx has token, every,
+// zone(), memory (kept between tries, gone after a change), file(events, found) and connected(); counted(db, id, since) gives { days, last }.
+//
 // SECRET: the token is one encrypted hub_settings row per connection (secretRow), write-only as with the connectors.
 // `error` holds our own sentences only (HubError), so that no address, name or value of the other side gets into it.
 const { HubError } = require('../errors');
@@ -17,8 +21,9 @@ const locations = require('../locations');
 const health = require('../health');
 const tz = require('../lib/tz');
 const address = require('./address');
+const calendarEpisodes = require('../calendarEpisodes');
 
-const TYPES = { 'home-assistant': require('./homeAssistant') };
+const TYPES = { 'home-assistant': require('./homeAssistant'), calendar: require('./calendar') };
 const RETRY_MS = 5000;
 const RETRY_MAX_MS = 10 * 60 * 1000;
 const STEADY_MS = 60 * 1000; // a connection that held this long starts again without a long wait
@@ -42,10 +47,10 @@ const keyOf = (db, source) => ({ source, paused: Boolean(db.prepare('SELECT paus
 
 /* ---------- reading ---------- */
 
-function lastDays(db, id, now = Date.now()) {
+function lastDays(db, id, type, now = Date.now()) {
     const today = tz.todayIn(tz.hubTz(db, new Date(now)), new Date(now));
     const dates = [6, 5, 4, 3, 2, 1, 0].map((n) => new Date(Date.parse(`${today}T00:00:00Z`) - n * DAY_MS).toISOString().slice(0, 10));
-    const counts = new Map(db.prepare('SELECT date, count FROM connection_days WHERE connection_id = ? AND date >= ?').all(id, dates[0]).map((r) => [r.date, r.count]));
+    const counts = type?.counted ? type.counted(db, id, dates[0]).days : new Map(db.prepare('SELECT date, count FROM connection_days WHERE connection_id = ? AND date >= ?').all(id, dates[0]).map((r) => [r.date, r.count]));
     return dates.map((date) => ({ date, count: counts.get(date) || 0 }));
 }
 
@@ -54,20 +59,20 @@ function shape(db, r) {
     const feeds = feedsOf(db, r.id);
     return {
         id: r.id, type: r.type, title: r.title, address: r.address, has_token: secrets.read(db, rowName(r.id)) !== null,
-        paused: r.paused === 1, source_paused: type ? keyOf(db, type.source).paused : false, live: r.every_seconds === null, every_seconds: r.every_seconds,
+        paused: r.paused === 1, source_paused: type?.source ? keyOf(db, type.source).paused : false, live: r.every_seconds === null, every_seconds: r.every_seconds,
         status: r.paused ? 'paused' : r.status, error: r.paused ? null : r.error,
-        last_connected_at: r.last_connected_at, last_break_at: r.last_break_at, last_value_at: iso(feeds.reduce((max, f) => (f.last_value_at > max ? f.last_value_at : max), null)),
+        last_connected_at: r.last_connected_at, last_break_at: r.last_break_at, last_value_at: iso(type?.counted ? type.counted(db, r.id).last : feeds.reduce((max, f) => (f.last_value_at > max ? f.last_value_at : max), null)),
         feeds: feeds.map((f) => ({
             id: f.id, item: f.item, name: f.name, device: f.device, role: f.role, label: type?.roles[f.role]?.label ?? f.role, domain: f.domain,
             enabled: f.enabled === 1, every_seconds: f.every_seconds, last_value_at: iso(f.last_value_at),
         })),
-        days: lastDays(db, r.id), created_at: r.created_at, updated_at: r.updated_at,
+        days: lastDays(db, r.id, type), created_at: r.created_at, updated_at: r.updated_at,
     };
 }
 const list = (db) => db.prepare('SELECT * FROM connections ORDER BY id').all().map((r) => shape(db, r));
 const get = (db, id) => shape(db, row(db, id));
 // What can be added, and what an item of it can be
-const types = () => Object.entries(TYPES).map(([type, t]) => ({ type, title: t.title, live: t.live, settings: t.settings, roles: Object.entries(t.roles).map(([role, { label, domain, many = false }]) => ({ role, label, domain, many })) }));
+const types = () => Object.entries(TYPES).map(([type, t]) => ({ type, title: t.title, live: t.live, settings: t.settings, several: Boolean(t.every), every: t.every || null, roles: Object.entries(t.roles).map(([role, { label, domain, many = false }]) => ({ role, label, domain, many })) }));
 
 /* ---------- changing ---------- */
 
@@ -79,17 +84,31 @@ function cleanToken(v) {
 }
 const cleanTitle = (v) => text((code, message) => bad(code, message, 400, 'title'), v, 'title', 80, { collapse: true });
 
+function cleanEvery(type, v) {
+    if (!type.every) throw bad('bad_every', 'This one follows changes as they come.', 400, 'every_seconds');
+    if (!Number.isInteger(v) || v < type.every.min || v > type.every.max) throw bad('bad_every', `Between ${type.every.min / 60} minutes and ${type.every.max / 3600} hours.`, 400, 'every_seconds');
+    return v;
+}
+// Where the link is the secret, one sent as the address would be stored readable
+function noAddress(input) {
+    if (input.address !== undefined) throw bad('bad_address', 'The link goes in `token`: it is stored as a secret.', 400, 'address');
+}
+
 async function create(db, input) {
     const type = Object.hasOwn(TYPES, String(input?.type)) ? TYPES[input.type] : null;
     if (!type) throw bad('bad_type', 'There is no such kind of connection.', 400, 'type');
-    const token = cleanToken(input.token);
+    if (type.secret) noAddress(input);
+    let token = cleanToken(input.token);
     const title = cleanTitle(input.title) || type.title;
-    const where = await address.clean(input.address);
+    const every = input.every_seconds === undefined ? type.every?.default ?? null : cleanEvery(type, input.every_seconds);
+    let where;
+    if (type.secret) ({ token, address: where } = await type.secret(token));
+    else where = await address.clean(input.address);
     const id = db.transaction(() => {
         // Both would write under one source name
-        if (db.prepare('SELECT 1 FROM connections WHERE type = ?').get(input.type)) throw bad('exists', `${type.title} is connected already.`, 409);
+        if (!type.every && db.prepare('SELECT 1 FROM connections WHERE type = ?').get(input.type)) throw bad('exists', `${type.title} is connected already.`, 409);
         const at = stamp();
-        const made = Number(db.prepare('INSERT INTO connections (type, title, address, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(input.type, title, where, at, at).lastInsertRowid);
+        const made = Number(db.prepare('INSERT INTO connections (type, title, address, every_seconds, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(input.type, title, where, every, at, at).lastInsertRowid);
         secrets.write(db, rowName(made), token);
         return made;
     })();
@@ -97,19 +116,23 @@ async function create(db, input) {
     return get(db, id);
 }
 
-// Title, address or token. A field that is not sent stays.
+// Title, address, token or how often. A field that is not sent stays.
 async function edit(db, id, input) {
     const r = row(db, id);
     const given = input || {};
     const title = given.title !== undefined ? cleanTitle(given.title) || r.title : r.title;
-    const token = given.token !== undefined ? cleanToken(given.token) : null;
-    const where = given.address !== undefined ? await address.clean(given.address) : r.address;
+    const type = TYPES[r.type];
+    if (type.secret) noAddress(given);
+    let token = given.token !== undefined ? cleanToken(given.token) : null;
+    const every = given.every_seconds !== undefined ? cleanEvery(type, given.every_seconds) : r.every_seconds;
+    let where = r.address;
+    if (type.secret) { if (token) ({ token, address: where } = await type.secret(token)); } else if (given.address !== undefined) where = await address.clean(given.address);
     db.transaction(() => {
         row(db, id); // looking up the name took a moment
-        db.prepare('UPDATE connections SET title = ?, address = ?, updated_at = ? WHERE id = ?').run(title, where, stamp(), r.id);
+        db.prepare('UPDATE connections SET title = ?, address = ?, every_seconds = ?, updated_at = ? WHERE id = ?').run(title, where, every, stamp(), r.id);
         if (token) secrets.write(db, rowName(r.id), token);
     })();
-    if (token || where !== r.address) refresh(db, r.id);
+    if (token || where !== r.address || every !== r.every_seconds) refresh(db, r.id);
     return get(db, r.id);
 }
 
@@ -177,12 +200,22 @@ const plain = (err) => (err instanceof HubError ? err : bad('failed', 'Something
 
 async function discover(db, id) {
     const { type, ...where } = access(db, id);
+    if (!type.discover) throw bad('nothing_to_choose', 'There is nothing to choose here: all of it is read.');
     try { return await type.discover(where); } catch (err) { throw plain(err); }
 }
 
 async function test(db, id) {
     const { type, ...where } = access(db, id);
-    try { await type.test(where); return { ok: true, error: null }; } catch (err) { return { ok: false, error: plain(err).message }; }
+    try { return { ok: true, error: null, ...await type.test({ ...where, zone: tz.hubTz(db, new Date()) }) }; } catch (err) { return { ok: false, error: plain(err).message }; }
+}
+
+// The same before anything is saved, for a type whose link is all there is to it
+async function tryLink(db, input) {
+    const type = Object.hasOwn(TYPES, String(input?.type)) ? TYPES[input.type] : null;
+    if (!type?.secret) throw bad('bad_type', 'This kind can only be tested once it is saved.', 400, 'type');
+    noAddress(input);
+    const { token } = await type.secret(cleanToken(input.token));
+    try { return { ok: true, error: null, ...await type.test({ token, zone: tz.hubTz(db, new Date()) }) }; } catch (err) { return { ok: false, error: plain(err).message }; }
 }
 
 /* ---------- running ---------- */
@@ -208,6 +241,10 @@ function contextOf(id, type, run, where) {
     const repeated = (p) => { const at = Date.parse(p.at); return p.still && Boolean(near.get(source, at - SAME_CHECK_IN_MS, at + SAME_CHECK_IN_MS, at)); };
     return {
         ...where,
+        every: row(db, id).every_seconds,
+        zone: () => tz.hubTz(db, new Date()),
+        memory: run.memory,
+        file: (events, found) => { const r = row(db, id); return calendarEpisodes.write(db, { id, title: r.title, notBefore: r.not_before ?? 0 }, events, found); },
         feeds: feedsOf(db, id).filter((f) => f.enabled),
         state: () => { const r = row(db, id); return { readUntil: r.read_until, notBefore: r.not_before ?? 0 }; },
         points: (points) => { for (let i = 0; i < points.length; i += BATCH) store(locations, points.slice(i, i + BATCH).filter((p) => !repeated(p))); },
@@ -252,7 +289,7 @@ async function launch(id, run) {
         const db = getDb();
         const r = db.prepare('SELECT * FROM connections WHERE id = ?').get(id);
         if (!r || r.paused || !TYPES[r.type]) { running.delete(id); return; }
-        if (!feedsOf(db, id).some((f) => f.enabled)) { running.delete(id); setStatus(id, 'empty'); return; }
+        if (!TYPES[r.type].every && !feedsOf(db, id).some((f) => f.enabled)) { running.delete(id); setStatus(id, 'empty'); return; }
         const { type, ...where } = access(db, id);
         if (!run.fails) setStatus(id, 'connecting');
         run.handle = type.start(contextOf(id, type, run, where));
@@ -279,7 +316,7 @@ async function launch(id, run) {
 function refresh(db, id) {
     halt(id);
     if (!getDb) return;
-    const run = { handle: null, timer: null, fails: 0, gone: false, connectedAt: null };
+    const run = { handle: null, timer: null, fails: 0, gone: false, connectedAt: null, memory: {} };
     running.set(id, run);
     launch(id, run);
 }
@@ -297,4 +334,4 @@ function stop() {
     getDb = null;
 }
 
-module.exports = { types, list, get, create, edit, setFeeds, setPaused, remove, discover, test, start, stop, timing: { retry: RETRY_MS } };
+module.exports = { types, list, get, create, edit, setFeeds, setPaused, remove, discover, test, tryLink, start, stop, timing: { retry: RETRY_MS } };

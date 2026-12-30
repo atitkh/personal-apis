@@ -149,7 +149,7 @@ test('the routes: sign-in needed, no token in an answer, a log or the audit rows
     }
     said.push((await choose(c.id).expect(200)).body);
     said.push((await agent.get('/admin/api/connections').expect(200)).body);
-    expect(said.at(-1)).toMatchObject({ tools: [], types: [{ type: 'home-assistant' }], counts: { points: 0, health_days: 0 } });
+    expect(said.at(-1)).toMatchObject({ tools: [], types: [{ type: 'home-assistant' }, { type: 'calendar' }], counts: { points: 0, health_days: 0 } });
     await agent.delete(`/admin/api/connections/${c.id}`).set(H).expect(200);
     await agent.get(`/admin/api/connections/${c.id}`).expect(404);
     expect(conn().prepare("SELECT COUNT(*) AS n FROM hub_settings WHERE key LIKE 'secret.connection.%'").get().n).toBe(0);

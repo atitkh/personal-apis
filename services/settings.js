@@ -12,6 +12,8 @@
 //   lifelog_from_locations  write (default) or off: whether visits and trips are filed as lifelog episodes
 //   lifelog_from_work       write (default) or off: whether work Atit was part of is filed as lifelog episodes (services/workLifelog.js)
 //                       (services/locationEpisodes.js)
+//   lifelog_from_calendar  write (default) or off: whether calendar events that are over are filed as lifelog episodes
+//                       (services/calendarEpisodes.js)
 //   papers.dir          absolute path inside /papers, default null = <PAPERS_DIR>/repo (the Papers-Hub clone)
 //   gitea_base_url      http(s) URL the hub reaches Gitea at, no credentials (default http://host.docker.internal:9999).
 //                       The API token is NOT a setting: it is read from the GITEA_ACCESS_TOKEN environment variable.
@@ -197,6 +199,10 @@ DEFS['publications.every'] = {
 };
 DEFS.lifelog_from_locations = {
     parse: (v) => { if (v !== 'off' && v !== 'write') throw new SettingError('lifelog_from_locations is off or write.', 'lifelog_from_locations'); return v; },
+    def: () => 'write',
+};
+DEFS.lifelog_from_calendar = {
+    parse: (v) => { if (v !== 'off' && v !== 'write') throw new SettingError('lifelog_from_calendar is off or write.', 'lifelog_from_calendar'); return v; },
     def: () => 'write',
 };
 DEFS.lifelog_from_work = {

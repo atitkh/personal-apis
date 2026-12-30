@@ -2,6 +2,7 @@
 // are changed through /connectors as before. The token is never in an answer. Audited with the id and type, never the address, a name or an item.
 const connections = require('../../../services/connections');
 const connectors = require('../../../services/connectors');
+const settings = require('../../../services/settings');
 const audit = require('../../../services/audit');
 const tz = require('../../../services/lib/tz');
 const { HubError } = require('../../../services/errors');
@@ -34,8 +35,19 @@ module.exports = (api) => {
         note(req, conn, 'connection_added', c);
         res.status(201).json(c);
     }));
+    // A calendar's link before it is saved: { type, token } -> { ok, error, name, events }
+    api.post('/connections/test', handler(async (req, res, conn) => { res.set('Cache-Control', 'no-store').json(await connections.tryLink(conn, req.body || {})); }));
+    // Whether calendar events are filed in the lifelog. Before /:id
+    api.get('/connections/lifelog', handler((req, res, conn) => { res.json({ mode: settings.get(conn, 'lifelog_from_calendar') }); }));
+    api.put('/connections/lifelog', handler((req, res, conn) => {
+        const mode = req.body?.mode;
+        if (mode !== 'off' && mode !== 'write') throw Object.assign(new HubError(400, 'bad_request', 'Send { mode: "off" or "write" }.'), { extra: { field: 'mode' } });
+        settings.set(conn, 'lifelog_from_calendar', mode);
+        audit.record(conn, 'admin', 'lifelog_from_calendar_changed', {}, req.ip);
+        res.json({ mode });
+    }));
     api.get('/connections/:id', handler((req, res, conn) => { res.set('Cache-Control', 'no-store').json(connections.get(conn, req.params.id)); }));
-    // Title, address or token
+    // Title, address, token or every_seconds
     api.patch('/connections/:id', handler(async (req, res, conn) => {
         const c = await connections.edit(conn, req.params.id, req.body || {});
         note(req, conn, 'connection_updated', c);

@@ -1,4 +1,4 @@
-import { IconBrain, IconCalendar, IconCube, IconGitBranch, IconHeartbeat, IconHome, IconListCheck, IconMail, IconMap2, IconMapPin, IconPlugConnected, IconRobot, type Icon } from '@tabler/icons-react';
+import { IconBrain, IconCalendar, IconCube, IconGitBranch, IconHeartbeat, IconHome, IconListCheck, IconListDetails, IconMail, IconMap2, IconMapPin, IconPlugConnected, IconRobot, type Icon } from '@tabler/icons-react';
 import type { CSSProperties } from 'react';
 import { when } from '../components/records';
 
@@ -9,7 +9,7 @@ export interface Connection {
 }
 export interface ToolsEntry { id: number; name: string; title: string | null; mode: 'off' | 'read' | 'write'; tools: number; allowed: number; changed: number; last_status: string | null; last_call_at: string | null }
 export interface Role { role: string; label: string; domain: string; many: boolean }
-export interface ConnectionType { type: string; title: string; live: boolean; settings: { address: string; token: string }; roles: Role[] }
+export interface ConnectionType { type: string; title: string; live: boolean; settings: { address?: string; token: string }; several: boolean; every: { default: number; min: number; max: number } | null; roles: Role[] }
 export interface ConnectionsData { connections: Connection[]; tools: ToolsEntry[]; types: ConnectionType[]; counts: { points: number; health_days: number } }
 
 export interface Source { source: string; key: { id: number; paused: boolean; last_used_at: string | null } | null; last_point_at: string | null; today: number; total: number }
@@ -24,7 +24,7 @@ export const ago = (iso: string) => {
 
 /* ---------- looks ---------- */
 
-const KNOWN: Record<string, { icon: Icon; color: string }> = { 'home-assistant': { icon: IconHome, color: '#18bcf2' }, overland: { icon: IconMapPin, color: '#7ff0c2' } };
+const KNOWN: Record<string, { icon: Icon; color: string }> = { 'home-assistant': { icon: IconHome, color: '#18bcf2' }, calendar: { icon: IconCalendar, color: '#ff9f5a' }, overland: { icon: IconMapPin, color: '#7ff0c2' } };
 const TOOL_COLORS = ['#ffc861', '#ff7d92', '#ff9f5a', '#b795ff', '#7c9bff', '#e58ad0'];
 // Only the picture goes by the name
 const TOOL_ICONS: [RegExp, Icon][] = [[/calendar/i, IconCalendar], [/mail/i, IconMail], [/git/i, IconGitBranch], [/task|todo|track/i, IconListCheck], [/blender|3d|cad/i, IconCube], [/memory|think/i, IconBrain]];
@@ -40,13 +40,17 @@ export function AppIcon({ icon: I, color, size = 44 }: { icon: Icon; color: stri
 export type Tone = 'good' | 'warn' | 'bad' | 'none';
 export const Dot = ({ tone }: { tone: Tone }) => <i className="cn-dot" data-tone={tone} aria-hidden />;
 
+// Read by its private link: nothing to choose, and the address is only the host
+export const isCalendar = (c: { type: string }) => c.type === 'calendar';
+
 export function stateOf(c: Connection): { tone: Tone; text: string } {
   if (c.paused) return { tone: 'none', text: 'paused' };
   if (c.source_paused) return { tone: 'warn', text: 'its data is paused' };
+  if (c.status === 'connected' && isCalendar(c)) return { tone: 'good', text: c.last_connected_at ? `read ${ago(c.last_connected_at)}` : 'connected' };
   if (c.status === 'connected') return { tone: 'good', text: c.last_value_at ? `${c.live ? 'live' : 'connected'}, ${ago(c.last_value_at)}` : 'connected, no value yet' };
   if (c.status === 'connecting') return { tone: 'none', text: 'connecting' };
   if (c.status === 'retrying') return { tone: 'warn', text: 'not connected, trying again' };
-  if (c.status === 'refused') return { tone: 'bad', text: 'stopped, the token needs a look' };
+  if (c.status === 'refused') return { tone: 'bad', text: `stopped, the ${isCalendar(c) ? 'link' : 'token'} needs a look` };
   return { tone: 'none', text: 'nothing chosen yet' };
 }
 
@@ -55,6 +59,7 @@ export function stateOf(c: Connection): { tone: Tone; text: string } {
 export const DOMAINS: Record<string, { title: string; short: string; icon: Icon; to: string; color: string }> = {
   locations: { title: 'Places and map', short: 'Map', icon: IconMap2, to: '/whereabouts', color: '#b795ff' },
   health: { title: 'Health', short: 'Health', icon: IconHeartbeat, to: '/health', color: '#2fbf8f' },
+  lifelog: { title: 'Lifelog', short: 'Lifelog', icon: IconListDetails, to: '/lifelog', color: '#ffc861' },
   tools: { title: 'Tools for agents', short: 'Agents', icon: IconRobot, to: '/agents', color: 'var(--mantine-color-dimmed)' },
 };
 export const domainOf = (d: string) => DOMAINS[d] ?? { title: d, short: d, icon: IconPlugConnected, to: '/overview', color: 'var(--mantine-color-dimmed)' };
@@ -80,6 +85,7 @@ export function groupsOf(feeds: Feed[]): FeedGroup[] {
 
 // What flows, in words, per domain. Only what is switched on.
 export function flowsOf(c: Connection): { domain: string; words: string[] }[] {
+  if (isCalendar(c)) return [{ domain: 'lifelog', words: ['meetings'] }];
   const on = c.feeds.filter((f) => f.enabled);
   return [...new Set(on.map((f) => f.domain))].map((domain) => {
     const mine = on.filter((f) => f.domain === domain);
@@ -91,6 +97,6 @@ export function flowsOf(c: Connection): { domain: string; words: string[] }[] {
 }
 export const wordsShort = (words: string[]) => `${words.slice(0, 2).join(', ')}${words.length > 2 ? ', …' : ''}`;
 
-// The tools connector of the same app, by its name
+// The tools connector of the same app, by its name. A calendar has none: a connector called Calendar is not this link.
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
-export const toolsOf = (c: Connection, tools: ToolsEntry[]) => tools.find((t) => [t.name, t.title || ''].some((n) => plain(n) === plain(c.type)));
+export const toolsOf = (c: Connection, tools: ToolsEntry[]) => (isCalendar(c) ? undefined : tools.find((t) => [t.name, t.title || ''].some((n) => plain(n) === plain(c.type))));

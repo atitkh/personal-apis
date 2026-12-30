@@ -16,6 +16,7 @@ const count = (n: number, word: string) => `${num(n)} ${word}${n === 1 ? '' : 's
 
 const VISITS = { path: '/locations/lifelog', label: 'Write visits and trips to the lifelog', text: 'Finished visits and trips become lifelog entries.', off: 'New visits and trips are then missing in the lifelog and the digest.' };
 const WORK = { path: '/locations/lifelog/work', label: 'Write work with agents to the lifelog', text: 'Work you were part of becomes a lifelog entry once it is over. What agents do alone does not.', off: 'New work with agents is then missing in the lifelog and the digest.' };
+const CALENDAR = { path: '/connections/lifelog', label: 'Write calendar meetings to the lifelog', text: 'Meetings of the connected calendars become lifelog entries once they are over.', off: 'New meetings are then missing in the lifelog and the digest.' };
 
 function LifelogSwitch({ what }: { what: typeof VISITS }) {
   const query = useQuery({ queryKey: ['personal-data', 'lifelog-mode', what.path], queryFn: () => api<LifelogMode>(what.path) });
@@ -116,6 +117,7 @@ export function SettingsPersonalData() {
       </SectionCard>
       <LifelogSwitch what={VISITS} />
       <LifelogSwitch what={WORK} />
+      <LifelogSwitch what={CALENDAR} />
       {settings.data ? <KeepAndSearch data={settings.data} /> : settings.error && <Alert color="red">{settings.error.message}</Alert>}
       <SectionCard h="auto" title="Work out a day again" description="Makes the visits and trips of one day again from its points. What you changed by hand stays.">
         <Stack gap="xs">
