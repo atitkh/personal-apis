@@ -12,5 +12,5 @@ export default defineConfig({
     outDir: path.resolve(here, '../routes/admin/dist-next'),
     emptyOutDir: true,
   },
-  server: { proxy: { '/admin/api': 'http://localhost:3000' } },
+  server: { proxy: { '/admin/api': 'http://localhost:3000', '/live': 'http://localhost:3000' } },
 });

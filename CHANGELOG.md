@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Agents: a new first tab, Overview, and a page for each agent. Who worked on what by day, week and month, with you and on its own, by project and by kind of work, and what each agent does now. An agent that sends no work signals shows its changes, not a time.
 - Lifelog tool, `day`: also what agents worked on that day by project, with and without you. It is no episode, your day stays yours.
 - Connections, Add: apps of which one is possible stay in the list, marked connected.
 - Connections: calendars by their private iCal link (migration 081). A meeting goes to the lifelog once it is over, and follows when it is moved or cancelled; an entry you edit or delete stays as it is. Several calendars can be added, each with a name and how often it is read (15 minutes unless changed), and a link can be tested before it is saved. The link is stored encrypted and never shown. `lifelog_from_calendar` switches it off, in Settings, Personal data.

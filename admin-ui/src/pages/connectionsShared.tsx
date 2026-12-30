@@ -60,7 +60,7 @@ export const DOMAINS: Record<string, { title: string; short: string; icon: Icon;
   locations: { title: 'Places and map', short: 'Map', icon: IconMap2, to: '/whereabouts', color: '#b795ff' },
   health: { title: 'Health', short: 'Health', icon: IconHeartbeat, to: '/health', color: '#2fbf8f' },
   lifelog: { title: 'Lifelog', short: 'Lifelog', icon: IconListDetails, to: '/lifelog', color: '#ffc861' },
-  tools: { title: 'Tools for agents', short: 'Agents', icon: IconRobot, to: '/agents', color: 'var(--mantine-color-dimmed)' },
+  tools: { title: 'Tools for agents', short: 'Agents', icon: IconRobot, to: '/agents?tab=access', color: 'var(--mantine-color-dimmed)' },
 };
 export const domainOf = (d: string) => DOMAINS[d] ?? { title: d, short: d, icon: IconPlugConnected, to: '/overview', color: 'var(--mantine-color-dimmed)' };
 

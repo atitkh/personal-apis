@@ -9,6 +9,7 @@ import { DetailModal } from '../components/DetailModal';
 import { when } from '../components/records';
 import { EmptyState, PageHeader, SectionCard } from '../components/ui';
 import { WorkSignalsModal } from '../components/WorkSignals';
+import { AgentsOverview } from './AgentsOverview';
 import { Key, KeyEditor } from './Keys';
 
 interface Tool { tool: string; title?: string; domain: string; readScope: string; alwaysOn?: boolean; general?: boolean; actions: { name: string; scope: string; write?: boolean }[] }
@@ -65,7 +66,8 @@ export function Agents() {
   const conns = cq.data?.connectors ?? [];
   const d = useQuery({ queryKey: ['domains'], queryFn: () => api<{ domains: Domain[] }>('/domains') });
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'keys' ? 'keys' : 'access';
+  const asked = params.get('tab');
+  const tab = asked === 'keys' || asked === 'access' ? asked : 'overview';
   const [cell, setCell] = useState<{ id: number; tool: string } | null>(null);
   const [connCell, setConnCell] = useState<{ id: number; conn: number } | null>(null);
   const [signals, setSignals] = useState<string | null>(null);
@@ -78,9 +80,10 @@ export function Agents() {
   const tool = tools.find((t) => t.tool === cell?.tool);
   return (
     <Stack>
-      <PageHeader title="Agents" description="What agents may reach, and what each key can do through the agent endpoint." actions={<Button component={Link} to="/keys?new=1">New key</Button>} />
-      <Tabs value={tab} onChange={(v) => setParams(v === 'keys' ? { tab: 'keys' } : {}, { replace: true })} keepMounted={false}>
-        <Tabs.List mb="md"><Tabs.Tab value="access">Access</Tabs.Tab><Tabs.Tab value="keys">Keys and calls</Tabs.Tab></Tabs.List>
+      <PageHeader title="Agents" description="Who works on what, what agents may reach, and what each key can do." actions={tab === 'overview' ? undefined : <Button component={Link} to="/keys?new=1">New key</Button>} />
+      <Tabs value={tab} onChange={(v) => setParams(v && v !== 'overview' ? { tab: v } : {}, { replace: true })} keepMounted={false}>
+        <Tabs.List mb="md"><Tabs.Tab value="overview">Overview</Tabs.Tab><Tabs.Tab value="access">Access</Tabs.Tab><Tabs.Tab value="keys">Keys and calls</Tabs.Tab></Tabs.List>
+        <Tabs.Panel value="overview"><AgentsOverview /></Tabs.Panel>
         <Tabs.Panel value="access"><ChannelBoard /></Tabs.Panel>
         <Tabs.Panel value="keys"><Stack>
       {error && <Alert color="red">{error.message}</Alert>}
