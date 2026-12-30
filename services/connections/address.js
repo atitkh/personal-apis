@@ -18,7 +18,12 @@ const NEVER_V6 = listOf('::/128', '::ffff:0:0/96', '64:ff9b::/96', 'fe80::/10', 
 // Two lists: in one, the rule for IPv4 written as IPv6 could match every IPv4 address
 const inList = (list, ip) => list.check(ip, net.isIPv6(ip) ? 'ipv6' : 'ipv4');
 const never = (ip) => inList(net.isIPv4(ip) ? NEVER_V4 : NEVER_V6, ip);
-const allowed = (ip, secure) => !never(ip) && (secure || inList(PRIVATE, ip));
+// The internet only: no private, reserved or documentation address, and no IPv6 one that carries an IPv4 one inside
+const RESERVED_V4 = listOf('192.0.0.0/24', '192.0.2.0/24', '192.88.99.0/24', '198.18.0.0/15', '198.51.100.0/24', '203.0.113.0/24');
+const GLOBAL_V6 = listOf('2000::/3');
+const RESERVED_V6 = listOf('2001::/23', '2001:db8::/32', '2002::/16', '3fff::/20');
+const isPublic = (ip) => !never(ip) && !inList(PRIVATE, ip) && (net.isIPv4(ip) ? !inList(RESERVED_V4, ip) : inList(GLOBAL_V6, ip) && !inList(RESERVED_V6, ip));
+const fits = (ip, secure) => !never(ip) && (secure || inList(PRIVATE, ip));
 
 const hostOf = (u) => u.hostname.replace(/^\[|\]$/g, '');
 const secureOf = (u) => u.protocol === 'https:';
@@ -34,13 +39,14 @@ async function clean(v) {
     // A name that is not found now may be found later; connecting checks it again
     if (!net.isIP(host)) ips = (await dns.promises.lookup(host, { all: true }).catch(() => [])).map((a) => a.address);
     if (ips.some(never)) throw bad('bad_address', 'That address is not allowed.');
-    if (!ips.every((ip) => allowed(ip, secureOf(u)))) throw bad('http_public', HTTP_PUBLIC);
+    if (!ips.every((ip) => fits(ip, secureOf(u)))) throw bad('http_public', HTTP_PUBLIC);
     return u.origin + u.pathname.replace(/\/+$/, '');
 }
 
 // For http.request: fails unless every address of the name is allowed. A plain IP address is never looked up, so guard() checks that one itself.
-function guard(address) {
+function guard(address, { publicOnly = false } = {}) {
     const u = new URL(address);
+    const allowed = (ip, secure) => (publicOnly ? isPublic(ip) : fits(ip, secure));
     const refuse = () => Object.assign(new Error('address_refused'), { code: 'address_refused' });
     if (net.isIP(hostOf(u)) && !allowed(hostOf(u), secureOf(u))) throw refuse();
     return (host, options, done) => dns.lookup(host, { ...options, all: true }, (err, found) => {
@@ -50,4 +56,4 @@ function guard(address) {
     });
 }
 
-module.exports = { clean, guard };
+module.exports = { clean, guard, isPublic };

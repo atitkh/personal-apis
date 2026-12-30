@@ -380,6 +380,8 @@
     "DELETE /admin/api/connectors/:id",
     "GET /admin/api/connections",
     "POST /admin/api/connections",
+    "GET /admin/api/connections/lifelog",
+    "PUT /admin/api/connections/lifelog",
     "GET /admin/api/connections/:id",
     "PATCH /admin/api/connections/:id",
     "POST /admin/api/connections/:id/test",
