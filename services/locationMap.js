@@ -4,7 +4,7 @@
 const health = require('./health');
 const locationDays = require('./locationDays');
 const locationLikely = require('./locationLikely');
-const { JUMP, dist, thin, pathOf } = require('./locationPath');
+const { JUMP, wayOf, dist, thin, pathOf } = require('./locationPath');
 const locationSpots = require('./locationSpots');
 const tz = require('./lib/tz');
 const { HubError } = require('./errors');
@@ -13,6 +13,7 @@ const MIN = 60 * 1000;
 const DAY = 24 * 60 * MIN;
 const MIN_RADIUS_M = 75;
 const MAX_RADIUS_M = 400;
+const MAX_AREA_M = locationSpots.SET_RADIUS_M[1]; // of a spot he moved around in
 const NEAR_M = 2000;                    // a new spot is described by the saved place this near
 const ANSWERS = ['walk', 'run', 'bike', 'drive', 'train', 'bus'];
 
@@ -55,10 +56,10 @@ function placed(db, visits, lo, hi, now) {
         const place = id !== null && rules.find((r) => r.place_id === id);
         if (place) return { ...out, place_id: id, place: place.label, place_kind: place.kind, name: place.label };
         spots ??= locationSpots.newSpots(db, new Date(now));
-        const spot = spots.find((s) => dist(s, out) <= s.radius_m);
+        const spot = spots.find((s) => s.area === Boolean(v.activity) && dist(s, out) <= s.radius_m);
         out.spot = spot
             ? { lat: spot.lat, lon: spot.lon, radius_m: spot.radius_m, ask: true, near: spot.nearest?.distance_m <= NEAR_M ? spot.nearest.label : null, time_of_day: spot.time_of_day }
-            : { lat, lon, radius_m: Math.min(MAX_RADIUS_M, Math.max(MIN_RADIUS_M, spread ?? 0)), ask: false };
+            : { lat, lon, radius_m: Math.min(v.activity ? MAX_AREA_M : MAX_RADIUS_M, Math.max(MIN_RADIUS_M, spread ?? 0)), ask: false };
         return out;
     });
 }
@@ -66,13 +67,14 @@ function placed(db, visits, lo, hi, now) {
 /* ---------- the day ---------- */
 
 // trips get `line` [[lon, lat, ms]] and `exact` (false = straight lines between far points), or `airports` { from, to } for a flight.
+// A visit with an activity has `line`, `exact`, `parts` and `about_m` too: the way he went there.
 // Where the usual way is known for a stretch without points: `parts`, the whole way as [{ likely, line }], each beginning where the one before
 // ended, and `about_m`, the distance with the likely stretches. Both are null otherwise.
 function dayOnMap(db, date, now = Date.now()) {
     const today = tz.todayIn(tz.hubTz(db, new Date(now)), new Date(now));
     const day = locationDays.dayOf(db, date ?? today, now);
-    const visits = placed(db, day.visits, day.start_at, day.end_at, now);
     locationLikely.refresh(db, now);
+    const visits = placed(db, day.visits, day.start_at, day.end_at, now).map((v) => (v.activity ? { ...v, ...lineOf(db, wayOf(v), now) } : v));
     const trips = day.trips.map((t) => {
         const airports = airportsOf(db, t.flight_id);
         return airports ? { ...t, airports, line: [], exact: true, parts: null, about_m: null } : { ...t, airports: null, ...lineOf(db, t, now) };

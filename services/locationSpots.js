@@ -23,7 +23,7 @@ const TIMES = [[5, 'at night'], [11, 'in the morning'], [14, 'around lunch'], [1
 const dist = (a, b) => places.haversine(a.lat, a.lon, b.lat, b.lon);
 const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
 const centreOf = (list) => ({ lat: Number(median(list.map((p) => p.lat)).toFixed(6)), lon: Number(median(list.map((p) => p.lon)).toFixed(6)) });
-const radiusFor = (spread) => Math.min(MAX_RADIUS_M, Math.max(MIN_RADIUS_M, Math.ceil(spread / RADIUS_STEP_M) * RADIUS_STEP_M));
+const radiusFor = (spread, most = MAX_RADIUS_M) => Math.min(most, Math.max(MIN_RADIUS_M, Math.ceil(spread / RADIUS_STEP_M) * RADIUS_STEP_M));
 
 // Metres east and north of the centre, for the small picture
 function dots(centre, points) {
@@ -70,12 +70,12 @@ function newSpots(db, now = new Date()) {
     const zone = tz.hubTz(db, now);
     const hour = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', hourCycle: 'h23' });
     const last = db.prepare('SELECT MAX(at) AS at FROM location_points').get().at ?? 0;
-    const stays = db.prepare('SELECT start_at, end_at, lat, lon FROM location_visits WHERE place_id IS NULL AND airport_iata IS NULL AND edited = 0 ORDER BY start_at').all()
+    const stays = db.prepare('SELECT start_at, end_at, lat, lon, spread, activity FROM location_visits WHERE place_id IS NULL AND airport_iata IS NULL AND edited = 0 ORDER BY start_at').all()
         .map((v) => ({ ...v, end_at: v.end_at ?? Math.max(last, v.start_at) }));
     const groups = [];
     for (const s of stays) {
-        const g = groups.find((x) => dist(x.centre, s) <= GROUP_M);
-        if (!g) groups.push({ centre: { lat: s.lat, lon: s.lon }, stays: [s] });
+        const g = groups.find((x) => x.area === Boolean(s.activity) && dist(x.centre, s) <= GROUP_M);
+        if (!g) groups.push({ area: Boolean(s.activity), centre: { lat: s.lat, lon: s.lon }, stays: [s] });
         else { g.stays.push(s); g.centre = centreOf(g.stays); }
     }
     const rules = radiusRules(db);
@@ -89,11 +89,12 @@ function newSpots(db, now = new Date()) {
         .map((g) => {
             const lengths = g.stays.map((s) => s.end_at - s.start_at);
             const points = g.stays.flatMap((s) => during.all(s.start_at, s.end_at, BAD_ACCURACY_M, MAX_DOTS)).filter((p) => dist(g.centre, p) <= MAX_RADIUS_M);
-            const radius = radiusFor(Math.max(...[...g.stays, ...points].map((p) => dist(g.centre, p))));
+            // One he moved around in is as wide as his way
+            const radius = g.area ? radiusFor(Math.max(...g.stays.map((s) => dist(g.centre, s) + (s.spread ?? 0))), SET_RADIUS_M[1]) : radiusFor(Math.max(...[...g.stays, ...points].map((p) => dist(g.centre, p))));
             const usualHour = median(g.stays.map((s) => Number(hour.format(s.start_at))));
             const near = rules.map((r) => ({ place_id: r.place_id, label: r.label, distance_m: Math.round(dist(g.centre, r)) })).sort((a, b) => a.distance_m - b.distance_m)[0] || null;
             return {
-                ...g.centre, radius_m: radius, stays: g.stays.length, total_ms: lengths.reduce((a, b) => a + b, 0), usual_ms: median(lengths),
+                ...g.centre, radius_m: radius, area: g.area, stays: g.stays.length, total_ms: lengths.reduce((a, b) => a + b, 0), usual_ms: median(lengths),
                 last_at: new Date(Math.max(...g.stays.map((s) => s.end_at))).toISOString(), time_of_day: TIMES.find(([until]) => usualHour < until)[1],
                 nearest: near, dots: dots(g.centre, points.length ? points : g.stays),
             };
@@ -172,4 +173,4 @@ function dismiss(db, input) {
     return {};
 }
 
-module.exports = { GROUP_M, centreOf, placesWithoutSpot, unset, newSpots, confirm, saveAs, partOf, setSpot, dismiss };
+module.exports = { GROUP_M, SET_RADIUS_M, centreOf, placesWithoutSpot, unset, newSpots, confirm, saveAs, partOf, setSpot, dismiss };

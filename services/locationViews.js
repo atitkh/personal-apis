@@ -7,6 +7,7 @@
 const places = require('./places');
 const locationDays = require('./locationDays');
 const locationMap = require('./locationMap');
+const { WAYS } = require('./locationPath');
 const tz = require('./lib/tz');
 
 const MIN = 60 * 1000;
@@ -169,7 +170,7 @@ async function learn(mem, now) {
         since = Date.now();
     };
     const rows = db.prepare(`SELECT t.*, (SELECT COUNT(*) FROM location_points p WHERE p.at BETWEEN t.start_at AND COALESCE(t.end_at, @now)) AS inside
-        FROM location_trips t WHERE t.mode != 'flight' AND t.flight_id IS NULL ORDER BY t.start_at`).all({ now });
+        FROM ${WAYS} t WHERE t.mode != 'flight' AND t.flight_id IS NULL ORDER BY t.start_at`).all({ now });
     const there = new Set(rows.map((r) => r.id));
     for (const id of mem.trips.keys()) if (!there.has(id)) mem.trips.delete(id);
     const made = [];
@@ -291,10 +292,11 @@ async function answer(view, make, db, range = 'month', date, now = Date.now()) {
 /* ---------- heat ---------- */
 
 // cells: [lon, lat, minutes] of each square of 100 m. A trip counts in the range it began.
-function heatOf({ db }, { lo, hi }, trips, now) {
+function heatOf({ db, trips: known }, { lo, hi }, trips, now) {
     const { visits, time, places: found } = placesIn(db, lo, hi, now);
     const cells = new Map();
-    for (const v of visits) if (v.lat !== null && v.lon !== null && time(v)) add(cells, HEAT.at(v.lat, v.lon), time(v));
+    // Where he moved around, his way has the time
+    for (const v of visits) if (!known.get(`visit-${v.id}`)?.exact && v.lat !== null && v.lon !== null && time(v)) add(cells, HEAT.at(v.lat, v.lon), time(v));
     for (const t of trips) for (const [key, ms] of t.time) add(cells, key, ms);
     const list = [...cells].sort((a, b) => b[1] - a[1]).slice(0, MAX_CELLS).map(([key, ms]) => ({ ...middleOf(HEAT.box(key)), ms }));
     return {

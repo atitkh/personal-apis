@@ -9,10 +9,12 @@
 // An ACCESS POINT seen in WIFI_VISITS earlier visits of one place and none of another puts him there, also with a rough position (knownFrom).
 // A NAME is a radius rule of a place, else a place whose access point it is, else an airport, else none.
 // A TRIP is only what the points show. Two reports with a long time between them say nothing about the way: no row, dayOf() calls it unknown.
+// Moving around in one area on foot or by bike, come to and left another way, is a visit with what he did there (services/locationAreas.js).
 // Nothing leads across a time Atit had the hub forget (location_forgotten).
 // Rows with edited = 1 stay as they are and the others make room. A mode Atit answered (mode_by "atit") stays with its trip.
 //
 // PRIVACY: positions and Wi-Fi are for the admin pages only; dayOf() returns neither and nothing here logs them. All times are UTC milliseconds.
+const { gather, movedOf } = require('./locationAreas');
 const places = require('./places');
 const tz = require('./lib/tz');
 
@@ -66,7 +68,7 @@ const TRIP_MODES = {
     walk: 'walk', walking: 'walk', run: 'run', running: 'run', bicycle: 'bike', bike: 'bike', cycling: 'bike', car: 'drive', drive: 'drive', driving: 'drive', taxi: 'drive',
     train: 'train', tram: 'train', metro: 'train', subway: 'train', monorail: 'train', bus: 'bus', plane: 'flight', flight: 'flight',
 };
-const CONFIDENCE = { reported: 0.95, flight: 0.9, reports: 0.8, silence: 0.7, wifi: 0.7, 'wifi-name': 0.6 };
+const CONFIDENCE = { reported: 0.95, flight: 0.9, reports: 0.8, area: 0.8, silence: 0.7, wifi: 0.7, 'wifi-name': 0.6 };
 
 /* ---------- small helpers ---------- */
 
@@ -334,6 +336,8 @@ function staysOf(pts, ctx, before, after) {
         s.points = members.filter((p) => !p.reported).length;
         s.spread = Math.round(Math.max(...members.map((p) => dist(p, centre))));
         s.put = !own.length;
+        s.heard = members.some((p) => ctx.known(p) !== null);
+        s.moved = movedOf(pts.slice(g.i0, g.i1 + 1).filter((p) => !p.byWifi), (p) => { const m = motionOf(p); return m && fits(m, p.speed) ? m : null; }, pathLength);
         s.bssids = [...new Set(members.map((p) => p.bssid).filter(Boolean))];
         s.index = [g.i0, g.i1];
         out.push(s);
@@ -513,6 +517,13 @@ function once({ points, rules = [], airports = [], flights = [], kept = {}, notH
         return cut;
     }).filter((t) => t.end > t.start);
 
+    // Going around in one area: before the names, which say where he stopped on the way
+    for (const v of visits) {
+        v.place_id = placeAt(v, rules);
+        v.named = v.place_id !== null || v.heard || Boolean(flightAirport(v, v.start, v.end, flew) || nearestAirport(v, airports));
+    }
+    ({ visits, trips } = gather({ visits, trips, held, points: use.points, placeAt: (p) => placeAt(p, rules) }));
+
     // Names, in time order: a visit teaches its access points to later ones, unless one of them named it
     const taught = [...before];
     const marked = new Set(notHere.map((m) => `${m.place_id} ${m.network}`));
@@ -522,12 +533,12 @@ function once({ points, rules = [], airports = [], flights = [], kept = {}, notH
     };
     for (const v of [...visits, ...heldVisits].sort(byStart)) {
         if (v.kept) {
-            if (v.place_id) for (const p of points) if (p.bssid && p.at >= v.start && (p.at < v.end || (p.at === v.end && ![...visits, ...heldVisits].some((o) => o !== v && o.start === v.end)))) learn(p.bssid, v.place_id, v);
+            if (v.place_id && !v.row.activity) for (const p of points) if (p.bssid && p.at >= v.start && (p.at < v.end || (p.at === v.end && ![...visits, ...heldVisits].some((o) => o !== v && o.start === v.end)))) learn(p.bssid, v.place_id, v);
             continue;
         }
         v.confidence = CONFIDENCE[v.how];
-        v.place_id = placeAt(v, rules);
         v.airport_iata = null;
+        if (v.activity) continue; // the networks he walked past are not those of a place
         if (v.place_id !== null && !v.put) { for (const b of v.bssids) learn(b, v.place_id, v); continue; }
         if (v.place_id === null) {
             const placeThen = knownFrom(taught);
@@ -544,7 +555,7 @@ function once({ points, rules = [], airports = [], flights = [], kept = {}, notH
     // A trip leads from the visit right before it to the one right after it
     const shape = (r) => ({ start_at: r.start, end_at: r.open ? null : r.end });
     const done = new Map(visits.map((v) => [v, {
-        ...shape(v), place_id: v.place_id, airport_iata: v.airport_iata, lat: Number(v.lat.toFixed(6)), lon: Number(v.lon.toFixed(6)), spread: v.spread, points: v.points, how: v.how, confidence: v.confidence,
+        ...shape(v), place_id: v.place_id, airport_iata: v.airport_iata, lat: Number(v.lat.toFixed(6)), lon: Number(v.lon.toFixed(6)), spread: v.spread, points: v.points, how: v.how, confidence: v.confidence, activity: v.activity ?? null, distance: v.distance ?? null,
     }]));
     for (const h of heldVisits) done.set(h, h.row);
     const line = [...visits, ...trips, ...held].sort(byStart);
@@ -562,7 +573,7 @@ function once({ points, rules = [], airports = [], flights = [], kept = {}, notH
 
 /* ---------- storing ---------- */
 
-const VISIT = ['start_at', 'end_at', 'place_id', 'airport_iata', 'lat', 'lon', 'spread', 'points', 'how', 'confidence'];
+const VISIT = ['start_at', 'end_at', 'place_id', 'airport_iata', 'lat', 'lon', 'spread', 'points', 'how', 'confidence', 'activity', 'distance'];
 const TRIP = ['from_visit_id', 'to_visit_id', 'start_at', 'end_at', 'distance', 'top_speed', 'mode', 'mode_by', 'ask', 'flight_id'];
 const TOUCHES = 'start_at < @hi AND COALESCE(end_at, @hi) > @lo';
 const OWN = { location_visits: 'edited = 0', location_trips: "edited = 0 AND COALESCE(mode_by, '') != 'atit'" };
@@ -584,7 +595,7 @@ function load(db, lo, hi, now) {
         kept: { visits: rows('location_visits', 'edited = 1'), trips: rows('location_trips', "(edited = 1 OR mode_by = 'atit')") },
         sightings: wifis === '[]' ? [] : all(`SELECT DISTINCT p.bssid, v.place_id, v.id AS visit_id FROM location_visits v JOIN location_points p ON p.at BETWEEN v.start_at AND v.end_at
                 AND ${ONLY_THERE}
-            WHERE v.place_id IS NOT NULL AND v.end_at <= @lo AND v.start_at >= @since AND COALESCE(v.how, '') != 'wifi-name' AND p.bssid IN (SELECT value FROM json_each(@wifis))
+            WHERE v.place_id IS NOT NULL AND v.end_at <= @lo AND v.start_at >= @since AND COALESCE(v.how, '') != 'wifi-name' AND v.activity IS NULL AND p.bssid IN (SELECT value FROM json_each(@wifis))
                 AND NOT EXISTS (SELECT 1 FROM place_wifi_not n WHERE n.place_id = v.place_id AND n.network = COALESCE(p.wifi, p.bssid))`, { lo, since: lo - WIFI_DAYS * DAY, wifis }),
         notHere: all('SELECT place_id, network FROM place_wifi_not'),
         forgotten: all('SELECT from_at AS start, to_at AS "end" FROM location_forgotten WHERE to_at >= @lo AND from_at <= @hi', { lo, hi }),
@@ -721,7 +732,7 @@ function spanOf(db, lo, hi, now = Date.now()) {
         return { ...r, end_at: ongoing ? null : r.end_at ?? Math.max(last, r.start_at), ongoing };
     };
     const touches = (r) => r.start_at < hi && (r.end_at ?? now) > lo;
-    const visits = db.prepare(`SELECT v.id, v.start_at, v.end_at, v.place_id, p.label AS place, p.kind AS place_kind, v.airport_iata, a.name AS airport, v.how, v.confidence, v.edited
+    const visits = db.prepare(`SELECT v.id, v.start_at, v.end_at, v.place_id, p.label AS place, p.kind AS place_kind, v.airport_iata, a.name AS airport, v.how, v.confidence, v.activity, v.distance, v.edited
         FROM location_visits v LEFT JOIN places p ON p.id = v.place_id LEFT JOIN airports a ON a.iata = v.airport_iata
         WHERE v.start_at < @hi AND COALESCE(v.end_at, @hi) > @lo ORDER BY v.start_at, v.id`).all({ lo, hi })
         .map((v) => ends({ ...v, name: v.place || v.airport || null }, OTHER_GAP_MS)).filter(touches);

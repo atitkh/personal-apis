@@ -12,6 +12,7 @@ export interface HealthRange { from: string; to: string; days: { date: string; v
 export interface Visit {
   id: number; start_at: number; end_at: number | null; place_id: number | null; name: string | null; place_kind: string | null; airport_iata: string | null;
   lat: number | null; lon: number | null; spot: { lat: number; lon: number } | null;
+  activity: 'walk' | 'run' | 'bike' | null; line?: Line; exact?: boolean; parts?: Part[] | null;
 }
 export interface Trip {
   id: number; start_at: number; end_at: number | null; mode: Mode; line: Line; exact: boolean; parts: Part[] | null;

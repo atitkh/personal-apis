@@ -63,7 +63,7 @@ describe('names', () => {
     test('no map file: not available; a bad position or radius is refused', async () => {
         mapNames.reader.tile = realTile;
         expect((await names()).body).toEqual({ available: false, names: [] });
-        expect((await names({ radius_m: 501 })).status).toBe(400);
+        expect((await names({ radius_m: 2001 })).status).toBe(400);
         expect((await names({ lat: 'x' })).status).toBe(400);
     });
 });
