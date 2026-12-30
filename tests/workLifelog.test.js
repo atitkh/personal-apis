@@ -1,0 +1,136 @@
+process.env.HUB_DB_FILE = ':memory:';
+
+// Work Atit was part of in the lifelog. Every name in this file is invented.
+const db = require('../db');
+const lifelog = require('../services/lifelog');
+const projects = require('../services/projects');
+const settings = require('../services/settings');
+const workLifelog = require('../services/workLifelog');
+
+const conn = () => db.get();
+const MIN = 60000;
+const HOUR = 60 * MIN;
+const NOW = Date.now();
+const T = Math.floor((NOW - 26 * HOUR) / MIN) * MIN;
+const id = (title) => (title ? conn().prepare('SELECT id FROM projects WHERE title = ?').get(title).id : null);
+const FERN = 'Quillfern Tools';
+const MOSS = 'Inner Moss';
+// Steps of five minutes, one after the other, from minute a to minute b after T; b null: still going on
+const did = (a, b, { agent = 'quill', title = FERN, kind = 'testing' } = {}) => {
+    const add = conn().prepare('INSERT INTO work_signals (agent, kind, project_id, start_at, end_at, ms) VALUES (?, ?, ?, ?, ?, ?)');
+    if (b === null) add.run(agent, kind, id(title), T + a * MIN, null, null);
+    else for (let m = a; m < b; m += 5) add.run(agent, kind, id(title), T + m * MIN, T + Math.min(m + 5, b) * MIN, Math.min(5, b - m) * MIN);
+};
+const wrote = (m, { agent = 'quill', title = null } = {}) => conn().prepare('INSERT INTO work_presence (agent, project_id, at) VALUES (?, ?, ?)').run(agent, id(title), T + m * MIN);
+const run = (m = 24 * 60) => workLifelog.run(conn(), T + m * MIN);
+const all = () => conn().prepare('SELECT * FROM lifelog_episodes ORDER BY start_at, id').all();
+const active = () => all().filter((e) => e.status === 'active').map((e) => [e.title, (Date.parse(e.start_at) - T) / MIN, (Date.parse(e.end_at) - T) / MIN]);
+
+beforeAll(() => {
+    for (const title of [FERN, MOSS]) projects.create(conn(), { title, status: 'active' }, 'seed');
+});
+beforeEach(() => {
+    workLifelog.reset();
+    conn().exec('DELETE FROM work_signals; DELETE FROM work_presence; DELETE FROM work_episodes; DELETE FROM lifelog_episodes; DELETE FROM links; DELETE FROM location_forgotten');
+    settings.set(conn(), 'lifelog_from_work', null);
+    settings.set(conn(), 'signals.keep_days', null);
+});
+afterAll(() => db.close());
+
+test('a long run after one message gives its first half hour, linked to the project; work alone gives nothing', () => {
+    wrote(-10);
+    did(0, 300);
+    did(0, 60, { agent: 'moth', title: MOSS });
+    expect(run()).toMatchObject({ created: 1 });
+    expect(active()).toEqual([['Worked on Quillfern Tools with Quill', 0, 20]]);
+    const [e] = all();
+    expect(e).toMatchObject({ kind: 'work', source: 'derived' });
+    expect(e.detail).toMatch(/^Auto: work \(quillfern-tools \S+Z\)\. 20 minutes, mostly testing\.$/);
+    expect(conn().prepare('SELECT from_domain, from_id, to_id, rel FROM links').all()).toEqual([{ from_domain: 'projects', from_id: 'quillfern-tools', to_id: String(e.id), rel: 'during' }]);
+    expect(run()).toBeNull(); // nothing new
+});
+
+test('a message about another project does not count; short work gives nothing', () => {
+    wrote(0, { title: MOSS });
+    did(0, 40);
+    wrote(100, { agent: 'moth' });
+    did(100, 104, { agent: 'moth' });
+    run();
+    expect(all()).toEqual([]);
+});
+
+test('pauses up to 15 minutes and several agents are one block, longer pauses are two', () => {
+    wrote(0, { title: FERN });
+    did(0, 10);
+    wrote(20, { agent: 'moth' });
+    did(25, 40, { agent: 'moth' });
+    wrote(60);
+    did(60, 70);
+    run();
+    expect(active()).toEqual([['Worked on Quillfern Tools with Moth and Quill', 0, 40], ['Worked on Quillfern Tools with Quill', 60, 70]]);
+});
+
+test('filed once it is over, not while a step is open; one that grows later stays the same episode', () => {
+    wrote(0);
+    did(0, 10);
+    expect(run(20)).toMatchObject({ created: 0, waiting: 1 });
+    expect(run(26)).toMatchObject({ created: 1 });
+    did(10, null);
+    expect(run(40)).toMatchObject({ waiting: 1, cancelled: 0 });
+    conn().prepare('UPDATE work_signals SET end_at = ?, ms = ? WHERE end_at IS NULL').run(T + 25 * MIN, 15 * MIN);
+    expect(run(60)).toMatchObject({ created: 0, changed: 1 });
+    expect(active()).toEqual([['Worked on Quillfern Tools with Quill', 0, 25]]);
+});
+
+test('deleted stays deleted and edited stays as it is, also when the block now begins earlier', () => {
+    wrote(0);
+    did(5, 15);
+    wrote(100, { agent: 'moth' });
+    did(105, 115, { agent: 'moth', title: MOSS });
+    run();
+    const [a, b] = all();
+    lifelog.removeEpisode(conn(), a.id, { confirm: true });
+    lifelog.updateEpisode(conn(), b.id, { title: 'Mine' }, 'admin');
+    did(0, 5);
+    did(100, 105, { agent: 'moth', title: MOSS });
+    run();
+    expect(active()).toEqual([['Mine', 105, 115]]);
+});
+
+test('a day the nightly job has for that project gets nothing for it, another project does', () => {
+    const at = new Date(T).toISOString();
+    lifelog.createEpisode(conn(), { kind: 'work', title: `Working on ${FERN}`, start_at: at, end_at: at, source: 'derived', detail: 'Auto: 4 messages.' }, 'nightly');
+    wrote(0);
+    did(0, 20);
+    did(0, 20, { title: MOSS });
+    run();
+    expect(active().map(([title]) => title).sort()).toEqual(['Worked on Inner Moss with Quill', 'Working on Quillfern Tools']);
+});
+
+test('off files nothing; signals removed for their age take no episode with them', () => {
+    wrote(0);
+    did(0, 20);
+    settings.set(conn(), 'lifelog_from_work', 'off');
+    run();
+    expect(all()).toEqual([]);
+    settings.set(conn(), 'lifelog_from_work', 'write');
+    run();
+    expect(active()).toHaveLength(1);
+    settings.set(conn(), 'signals.keep_days', 1);
+    conn().exec('DELETE FROM work_signals');
+    run(25 * 60);
+    expect(active()).toHaveLength(1);
+});
+
+test('forgetting a range takes the keys inside it, and cuts an episode that reaches into it', () => {
+    wrote(0);
+    did(0, 25);
+    wrote(60);
+    did(60, 80);
+    run();
+    lifelog.forget(conn(), { from: new Date(T + 15 * MIN).toISOString(), to: new Date(T + 90 * MIN).toISOString(), confirm: true });
+    expect(active().map(([, a, b]) => [a, b])).toEqual([[0, 10]]);
+    expect(conn().prepare('SELECT COUNT(*) AS n FROM work_episodes').get().n).toBe(1);
+    workLifelog.reset();
+    expect(run()).toMatchObject({ created: 0 });
+});

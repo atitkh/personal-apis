@@ -5,6 +5,8 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Work you were part of goes to the lifelog by itself (migration 080): "Worked on <project> with <agent>", from the work signals within half an hour after you wrote to the agent, filed once it is over. What agents do alone stays out, and an entry you edit or delete stays as it is. `lifelog_from_work` switches it off, in Settings, Personal data.
+- Settings, Personal data: how long work signals are kept, and the address of the place search.
 - Work signals are kept (migration 079): kind, project, folder inside it, start and end, beside the hour in memory. A new signal, `kind: presence`, says when Atit wrote to an agent, never what. `signals.keep_days` limits how long (0, the default, is for good), and "Forget a time range" removes both.
 - Connections: a page that takes the place of Connectors (the old address leads there). It shows the apps, where their data goes and which tools agents may use, with lines in between. The page of an app says what it brings in, switches it on and off, and adds more from what was found, with suggestions for one phone. The tools of a remote MCP server and their approvals work as before.
 - Connections, the server: the hub signs in to Home Assistant itself and follows the chosen entities live, positions to Places and steps and other values to Health, and reads what it missed after a break. Address and token are set in the dashboard API (`/admin/api/connections`), the token is stored encrypted and never shown. The two scripts run beside it for a while under the same source name.

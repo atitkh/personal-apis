@@ -273,6 +273,7 @@ if (!config.isTest()) {
         require('./services/liveShows').start(() => db.get());
         require('./services/connections').start(() => db.get());
         require('./services/signalStore').start(() => db.get());
+        require('./services/workLifelog').start(() => db.get());
     } catch (err) {
         console.error('Hub database failed to open:', err);
     }

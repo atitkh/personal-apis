@@ -574,6 +574,7 @@ function forget(db, input) {
             health.forgetRange(db, p.lo, p.hi);
             signalStore.forgetRange(db, p.lo, p.hi);
             locations.forgetRange(db, p.lo, p.hi);
+            require('./workLifelog').forgetRange(db, p.lo, p.hi); // here: it needs this file itself
         }
         return { status: 'forgotten', ...preview };
     })();

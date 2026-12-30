@@ -10,6 +10,7 @@
 //   lifelog.retention_days  integer 1..36500 or null (default null = keep forever). Stored only: no job deletes
 //                       anything yet, and the Settings page does not show it.
 //   lifelog_from_locations  write (default) or off: whether visits and trips are filed as lifelog episodes
+//   lifelog_from_work       write (default) or off: whether work Atit was part of is filed as lifelog episodes (services/workLifelog.js)
 //                       (services/locationEpisodes.js)
 //   lifelog_from_calendar  write (default) or off: whether calendar events that are over are filed as lifelog episodes
 //                       (services/calendarEpisodes.js)
@@ -202,6 +203,10 @@ DEFS.lifelog_from_locations = {
 };
 DEFS.lifelog_from_calendar = {
     parse: (v) => { if (v !== 'off' && v !== 'write') throw new SettingError('lifelog_from_calendar is off or write.', 'lifelog_from_calendar'); return v; },
+    def: () => 'write',
+};
+DEFS.lifelog_from_work = {
+    parse: (v) => { if (v !== 'off' && v !== 'write') throw new SettingError('lifelog_from_work is off or write.', 'lifelog_from_work'); return v; },
     def: () => 'write',
 };
 DEFS['places.search_url'] = {
