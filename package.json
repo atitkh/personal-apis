@@ -36,6 +36,7 @@
     "express-rate-limit": "^8.2.1",
     "googleapis": "^39.2.0",
     "helmet": "^8.1.0",
+    "ical.js": "2.2.1",
     "joi": "^17.6.0",
     "morgan": "^1.10.1",
     "node-fetch": "^2.6.7",
