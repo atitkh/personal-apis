@@ -1,10 +1,9 @@
-// Finished visits and trips as lifelog episodes. Beside the nightly job (workspace daily_hub_update.py) until that stops
-// filing its own: in `compare` (the default) nothing is written, in `write` the episodes are filed as derived ones.
+// Finished visits and trips as lifelog episodes, filed as derived ones. The setting lifelog_from_locations turns it off.
+// Until 2026-12-29 the nightly job filed stays and drives from addresses: those stay, and nothing is filed over one of them.
 // Never positions or Wi-Fi: agents with lifelog access read these.
 const lifelog = require('./lifelog');
 const locationDays = require('./locationDays');
 const settings = require('./settings');
-const tz = require('./lib/tz');
 
 const MIN = 60 * 1000;
 const DAY = 24 * 60 * MIN;
@@ -52,27 +51,6 @@ const nightly = (db, date) => lifelog.listEpisodes(db, { from: date, to: date, s
 const times = (e) => [Date.parse(e.start_at), Date.parse(e.end_at || e.start_at)];
 const shared = (a, b) => Math.min(times(a)[1], times(b)[1]) - Math.max(times(a)[0], times(b)[0]);
 const shorter = (a, b) => Math.min(times(a)[1] - times(a)[0], times(b)[1] - times(b)[0]);
-const brief = (e) => ({ kind: e.kind, title: e.title, start_at: e.start_at, end_at: e.end_at || null });
-
-// The plan beside what the nightly job filed. Shifts are in minutes, new minus old.
-function compare(db, date, now = Date.now()) {
-    const plan = planFor(db, date, now);
-    const old = nightly(db, date);
-    const pairs = plan.flatMap((p) => old.filter((o) => group(o.kind) === group(p.kind) && shared(p, o) > 0).map((o) => ({ p, o })))
-        .sort((a, b) => shared(b.p, b.o) - shared(a.p, a.o));
-    const used = new Set();
-    const matched = [];
-    for (const { p, o } of pairs) {
-        if (used.has(p) || used.has(o)) continue;
-        used.add(p).add(o);
-        const shift = (i) => Math.round((times(p)[i] - times(o)[i]) / MIN);
-        matched.push({ new: brief(p), old: brief(o), start_shift: shift(0), end_shift: shift(1), other_name: p.title !== o.title });
-    }
-    return {
-        date, tz: tz.zoneOn(db, date, new Date(now)), matched: matched.sort((a, b) => a.new.start_at.localeCompare(b.new.start_at)),
-        only_new: plan.filter((p) => !used.has(p)).map(brief), only_old: old.filter((o) => !used.has(o)).map(brief),
-    };
-}
 
 // Somebody else has a revision on it: it is theirs now.
 const touched = (db, id) => db.prepare('SELECT 1 FROM lifelog_episode_revisions WHERE episode_id = ? AND actor != ?').get(id, ACTOR) !== undefined;
@@ -126,17 +104,4 @@ function workedOut(db, lo, hi, now = Date.now()) {
     }
 }
 
-// The last `days` dates, newest first, with the date of the first visit: from then on there is something to compare.
-function overview(db, days = 7, now = Date.now()) {
-    const zone = tz.hubTz(db, new Date(now));
-    const today = tz.todayIn(zone, new Date(now));
-    const first = db.prepare('SELECT MIN(start_at) AS at FROM location_visits').get().at;
-    const dates = Array.from({ length: days }, (_, i) => iso(Date.parse(`${today}T00:00:00Z`) - i * DAY).slice(0, 10));
-    return {
-        mode: settings.get(db, 'lifelog_from_locations'),
-        since: first === null ? null : tz.todayIn(zone, new Date(first)),
-        days: dates.map((d) => compare(db, d, now)),
-    };
-}
-
-module.exports = { planFor, compare, write, workedOut, overview };
+module.exports = { planFor, write, workedOut };

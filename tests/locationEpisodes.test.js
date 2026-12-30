@@ -47,14 +47,11 @@ test('the plan: finished stays and trips in the nightly job’s words, with keys
     expect(JSON.stringify(plan)).not.toMatch(/12\.34|45\.67/);
 });
 
-test('compare finds what matches and what only one way has; compare mode writes nothing', () => {
+test('switched off it writes nothing', () => {
     nightly('stay', 'At North Hall', '15:05', '16:00');
     nightly('stay', 'At Cedar Court', '21:00', '22:00');
     nightly('work', 'Working on a thing', '15:00', '16:00');
-    const c = episodes.compare(conn(), DAY, NOW);
-    expect(c.matched).toMatchObject([{ new: { title: 'At North Hall' }, start_shift: -5, end_shift: 0, other_name: false }]);
-    expect(c.only_new.map((e) => e.title)).toEqual(['Drive from North Hall to Moss Library', 'At Moss Library', 'At a spot without a name']);
-    expect(c.only_old.map((e) => e.title)).toEqual(['At Cedar Court']);
+    mode('off');
     expect(write()).toEqual({ created: 0, changed: 0, cancelled: 0 });
     expect(rows()).toHaveLength(3);
 });
@@ -76,7 +73,7 @@ test('a visit that moved changes its episode, a gone one is cancelled, an edited
     expect(write()).toMatchObject({ cancelled: 1 });
     expect(rows().find((r) => r.id === edited)).toMatchObject({ title: 'Reading', status: 'active' });
     expect(rows().find((r) => r.title === 'At a spot without a name').status).toBe('cancelled');
-    mode('compare');
+    mode('off');
 });
 
 test('what Atit deleted for good is not filed again, and a new detail makes no second one', () => {
