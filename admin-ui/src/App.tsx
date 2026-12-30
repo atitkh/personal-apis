@@ -26,6 +26,7 @@ const Assets = lazy(() => import('./pages/Assets').then((m) => ({ default: m.Ass
 const Apps = lazy(() => import('./pages/Apps').then((m) => ({ default: m.Apps })));
 const Keys = lazy(() => import('./pages/Keys').then((m) => ({ default: m.Keys })));
 const Agents = lazy(() => import('./pages/Agents').then((m) => ({ default: m.Agents })));
+const AgentPage = lazy(() => import('./pages/AgentPage').then((m) => ({ default: m.AgentPage })));
 const Places = lazy(() => import('./pages/Places').then((m) => ({ default: m.Places })));
 const PlaceMap = lazy(() => import('./pages/PlaceMap').then((m) => ({ default: m.PlaceMap })));
 const Whereabouts = lazy(() => import('./pages/Whereabouts').then((m) => ({ default: m.Whereabouts })));
@@ -75,6 +76,7 @@ export function App() {
         <Route path="/wardrobe/outfit/:oid" element={<Wardrobe />} />
         <Route path="/wardrobe/:id" element={<Wardrobe />} />
         <Route path="/Agents" element={<Agents />} />
+        <Route path="/agents/:key" element={<AgentPage />} />
         <Route path="/Keys" element={<Keys />} />
         <Route path="/Apps" element={<Apps />} />
         <Route path="/assets" element={<Assets />} />

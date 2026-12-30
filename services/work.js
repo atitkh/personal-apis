@@ -5,6 +5,8 @@
 // STRETCH  work of one agent, helpers included, in one project, until a pause of more than PAUSE_MS.
 // PRESENT  Atit wrote to that agent during the stretch or up to NEAR_MS before it. `named` says whether one of these messages was in the
 //          same project: an agent has several chats, and a message in one says little about work in another.
+// WITH ATIT (withAtit) the part of some work within NEAR_MS after a message to that agent. A message about another project does not count; where the
+//          project of the message or of the work is not known, it does.
 const { hubTz, zoneOn, todayIn, startOfDay } = require('./lib/tz');
 
 const PAUSE_MS = 15 * 60 * 1000;
@@ -29,6 +31,29 @@ function union(pairs) {
         if (b > until) { total += b - Math.max(a, until); until = b; }
     }
     return total;
+}
+
+// What Atit wrote that can count for work in the range: agent -> [{ at, slug }] by time
+function messages(db, from, to) {
+    const by = new Map();
+    for (const { agent, at, slug } of db.prepare(`SELECT w.agent, w.at, p.slug FROM work_presence w LEFT JOIN projects p ON p.id = w.project_id
+        WHERE w.at >= ? AND w.at <= ? ORDER BY w.at`).all(from - NEAR_MS, to)) {
+        if (!by.has(agent)) by.set(agent, []);
+        by.get(agent).push({ at, slug });
+    }
+    return by;
+}
+
+// The parts with Atit of [start, end] pairs of one agent in one project (slug, or null). They can overlap (union) and be a moment without length.
+function withAtit(wrote, { agent, slug }, pairs) {
+    const near = (wrote.get(agent) || []).filter((m) => m.slug === null || slug === null || m.slug === slug);
+    const parts = [];
+    for (const [a, b] of pairs) {
+        let lo = 0;
+        for (let hi = near.length; lo < hi;) { const mid = (lo + hi) >> 1; if (near[mid].at < a - NEAR_MS) lo = mid + 1; else hi = mid; }
+        for (let i = lo; i < near.length && near[i].at <= b; i++) parts.push([Math.max(near[i].at, a), Math.min(near[i].at + NEAR_MS, b)]);
+    }
+    return parts;
 }
 
 // The local days that touch the range: [{ day, lo, hi }]
@@ -103,4 +128,4 @@ function stretches(db, { from, to }) {
     });
 }
 
-module.exports = { steps: rows, totals, stretches, union, PAUSE_MS, NEAR_MS };
+module.exports = { steps: rows, totals, stretches, messages, withAtit, daysOf, union, LONGEST_MS, PAUSE_MS, NEAR_MS };
