@@ -252,7 +252,10 @@ function laneOf(db, r, key, measured, stretches, wrote, named) {
 
 // All agents
 function all(db, query, now = Date.now()) {
-    const { range, signals_since, list } = read(db, query, now);
+    const { range, signals_since, list: every } = read(db, query, now);
+    // The most work first; one with nothing in the range and nothing in hand is left out, unless that is all of them
+    const busy = every.filter(({ shape: a }) => a.minutes || a.changes || a.tasks_finished || a.now);
+    const list = (busy.length ? busy : every).sort((x, y) => most(x.shape, y.shape));
     const projects = new Map();
     const kinds = zeros();
     for (const a of list) {
