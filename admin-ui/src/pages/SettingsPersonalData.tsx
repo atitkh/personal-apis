@@ -8,14 +8,13 @@ import { Ask, ConfirmModal, DeleteModal, Doomed, toast, useAct } from '../compon
 import { Actions, SectionCard } from '../components/ui';
 import type { SourcesData } from './connectionsShared';
 
-interface LifelogMode { mode: 'compare' | 'write' }
+interface LifelogMode { mode: 'off' | 'write' }
 
 const num = (n: number) => n.toLocaleString();
 const count = (n: number, word: string) => `${num(n)} ${word}${n === 1 ? '' : 's'}`;
 
 function LifelogSwitch() {
-  // The comparison answers with the mode; one day is the least it takes.
-  const query = useQuery({ queryKey: ['personal-data', 'lifelog-mode'], queryFn: () => api<LifelogMode>('/locations/compare?days=1') });
+  const query = useQuery({ queryKey: ['personal-data', 'lifelog-mode'], queryFn: () => api<LifelogMode>('/locations/lifelog') });
   const act = useAct('personal-data');
   const [ask, setAsk] = useState<Ask | null>(null);
   const data = query.data;
@@ -29,7 +28,7 @@ function LifelogSwitch() {
         checked={data.mode === 'write'}
         onChange={(e) => (e.currentTarget.checked
           ? set('write')
-          : setAsk({ title: 'Stop writing to the lifelog?', body: 'New visits and trips are then missing in the lifelog and the digest.', confirm: 'Switch off', danger: true, run: () => set('compare') }))}
+          : setAsk({ title: 'Stop writing to the lifelog?', body: 'New visits and trips are then missing in the lifelog and the digest.', confirm: 'Switch off', danger: true, run: () => set('off') }))}
       />
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
     </>

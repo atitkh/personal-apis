@@ -9,7 +9,7 @@
 //   backup.verify_after bool, default true: check each scheduled backup after writing it
 //   lifelog.retention_days  integer 1..36500 or null (default null = keep forever). Stored only: no job deletes
 //                       anything yet, and the Settings page does not show it.
-//   lifelog_from_locations  compare (default) or write: whether visits and trips are filed as lifelog episodes
+//   lifelog_from_locations  write (default) or off: whether visits and trips are filed as lifelog episodes
 //                       (services/locationEpisodes.js)
 //   papers.dir          absolute path inside /papers, default null = <PAPERS_DIR>/repo (the Papers-Hub clone)
 //   gitea_base_url      http(s) URL the hub reaches Gitea at, no credentials (default http://host.docker.internal:9999).
@@ -192,8 +192,8 @@ DEFS['publications.every'] = {
     def: () => 'daily',
 };
 DEFS.lifelog_from_locations = {
-    parse: (v) => { if (v !== 'compare' && v !== 'write') throw new SettingError('lifelog_from_locations is compare or write.', 'lifelog_from_locations'); return v; },
-    def: () => 'compare',
+    parse: (v) => { if (v !== 'off' && v !== 'write') throw new SettingError('lifelog_from_locations is off or write.', 'lifelog_from_locations'); return v; },
+    def: () => 'write',
 };
 const KEYS = Object.keys(DEFS);
 const INTERNAL = ['last_backup_error'];

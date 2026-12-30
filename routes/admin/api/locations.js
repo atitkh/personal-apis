@@ -99,15 +99,11 @@ module.exports = (api, ctx) => {
         audit.record(conn, 'admin', 'location_spot_dismissed', out, req.ip);
         res.json({ status: 'dismissed' });
     }));
-    // The new way beside the nightly job's episodes, and whether it writes
-    api.get('/locations/compare', handle((req, res, conn) => {
-        const days = req.query.days === undefined ? 7 : Number(req.query.days);
-        if (!Number.isInteger(days) || days < 1 || days > 31) throw Object.assign(new HubError(400, 'bad_request', 'days is 1 to 31.'), { field: 'days' });
-        res.set('Cache-Control', 'no-store').json(locationEpisodes.overview(conn, days));
-    }));
+    // Whether visits and trips are filed in the lifelog
+    api.get('/locations/lifelog', handle((req, res, conn) => res.json({ mode: settings.get(conn, 'lifelog_from_locations') })));
     api.put('/locations/lifelog', handle((req, res, conn) => {
         const mode = req.body?.mode;
-        if (mode !== 'compare' && mode !== 'write') throw Object.assign(new HubError(400, 'bad_request', 'Send { mode: "compare" or "write" }.'), { field: 'mode' });
+        if (mode !== 'off' && mode !== 'write') throw Object.assign(new HubError(400, 'bad_request', 'Send { mode: "off" or "write" }.'), { field: 'mode' });
         settings.set(conn, 'lifelog_from_locations', mode);
         audit.record(conn, 'admin', 'lifelog_from_locations_changed', {}, req.ip);
         res.json({ mode });
