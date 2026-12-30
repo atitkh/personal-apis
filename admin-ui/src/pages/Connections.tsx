@@ -9,18 +9,17 @@ import { DetailModal } from '../components/DetailModal';
 import { useAct } from '../components/records';
 import { PageHeader } from '../components/ui';
 import { AddConnector } from './Connectors';
-import { ago, AppIcon, type Connection, type ConnectionsData, type ConnectionType, domainOf, Dot, flowsOf, lookOf, stateOf, type Tone, toolLook, toolsOf, wordsShort } from './connectionsShared';
+import { ago, AppIcon, type Connection, type ConnectionsData, type ConnectionType, domainOf, Dot, flowsOf, lookOf, type SourcesData, stateOf, type Tone, toolLook, toolsOf, wordsShort } from './connectionsShared';
 import './connections.css';
 
 interface Flow { domain: string; words: string[] }
 interface AppEntry { key: string; title: string; to: string; icon: Icon; color: string; tone: Tone; text: string; flows: Flow[]; allowed: number; still: boolean }
-interface Sources { sources: { source: string; key: { paused: boolean } | null; last_point_at: string | null; total: number }[] }
 
 const WIDE = 860; // room for the lines
 const FOLD = 6;
 const count = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 
-function appsOf(data: ConnectionsData, sources?: Sources): AppEntry[] {
+function appsOf(data: ConnectionsData, sources?: SourcesData): AppEntry[] {
   const out: AppEntry[] = [];
   const shown = new Set<number>();
   for (const c of data.connections) {
@@ -33,7 +32,7 @@ function appsOf(data: ConnectionsData, sources?: Sources): AppEntry[] {
     const { key, last_point_at: last } = overland;
     const fresh = last !== null && Date.now() - Date.parse(last) < 15 * 60000;
     out.push({
-      key: 'overland', title: 'Overland', to: '/settings/data', ...lookOf('overland'), flows: key ? [{ domain: 'locations', words: ['routes'] }] : [], allowed: 0, still: !key || key.paused,
+      key: 'overland', title: 'Overland', to: '/connections/overland', ...lookOf('overland'), flows: key ? [{ domain: 'locations', words: ['routes'] }] : [], allowed: 0, still: !key || key.paused,
       ...(!key ? { tone: 'none' as Tone, text: 'not set up now' } : key.paused ? { tone: 'none' as Tone, text: 'paused' }
         : { tone: (fresh ? 'good' : 'none') as Tone, text: last ? `${fresh ? 'live' : 'last data'}, ${ago(last)}` : 'no data yet' }),
     });
@@ -183,7 +182,8 @@ function AddApp({ type, onClose }: { type: ConnectionType; onClose: () => void }
   );
 }
 
-function AddConnection({ data, onClose }: { data: ConnectionsData; onClose: () => void }) {
+function AddConnection({ data, overland, onClose }: { data: ConnectionsData; overland: boolean; onClose: () => void }) {
+  const go = useNavigate();
   const [what, setWhat] = useState<ConnectionType | 'tools' | null>(null);
   if (what === 'tools') return <AddConnector onClose={onClose} />;
   if (what) return <AddApp type={what} onClose={onClose} />;
@@ -194,6 +194,7 @@ function AddConnection({ data, onClose }: { data: ConnectionsData; onClose: () =
     <DetailModal title="Add a connection" onClose={onClose} size="min(560px, 94vw)">
       <Stack>
         {data.types.filter((t) => !data.connections.some((c) => c.type === t.type)).map((t) => choice(t.type, lookOf(t.type), t.title, 'Brings values into the hub. You choose which.', () => setWhat(t)))}
+        {overland && choice('overland', lookOf('overland'), 'Overland', 'Your phone sends where you are, with exact routes.', () => go('/connections/overland'))}
         {choice('tools', lookOf(''), 'A remote MCP server', 'Tools for agents. You approve each one.', () => setWhat('tools'))}
       </Stack>
     </DetailModal>
@@ -202,7 +203,7 @@ function AddConnection({ data, onClose }: { data: ConnectionsData; onClose: () =
 
 export function Connections() {
   const q = useQuery({ queryKey: ['connections', 'all'], queryFn: () => api<ConnectionsData>('/connections'), refetchInterval: 30000 });
-  const sources = useQuery({ queryKey: ['personal-data', 'sources'], queryFn: () => api<Sources>('/locations/sources'), refetchInterval: 60000 });
+  const sources = useQuery({ queryKey: ['personal-data', 'sources'], queryFn: () => api<SourcesData>('/locations/sources'), refetchInterval: 60000 });
   const { ref, width } = useElementSize();
   const [all, setAll] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -224,7 +225,7 @@ export function Connections() {
           : <Cards apps={shown} onAdd={() => setAdding(true)} />}
       </div>
       {data && apps.length > fixed + 1 && <Button variant="subtle" onClick={() => setAll(!all)} aria-expanded={all} style={{ alignSelf: 'flex-start' }}>{all ? 'Show fewer' : `Show ${apps.length - fixed} more`}</Button>}
-      {adding && data && <AddConnection data={data} onClose={() => { setAdding(false); q.refetch(); }} />}
+      {adding && data && <AddConnection data={data} overland={Boolean(sources.data) && !sources.data?.sources.some((s) => s.source === 'overland' && s.key)} onClose={() => { setAdding(false); q.refetch(); sources.refetch(); }} />}
     </Stack>
   );
 }

@@ -16,6 +16,7 @@ const Flights = lazy(() => import('./pages/Flights').then((m) => ({ default: m.F
 const Trips = lazy(() => import('./pages/Trips').then((m) => ({ default: m.Trips })));
 const Vehicles = lazy(() => import('./pages/Vehicles').then((m) => ({ default: m.Vehicles })));
 const Connections = lazy(() => import('./pages/Connections').then((m) => ({ default: m.Connections })));
+const ConnectionOverland = lazy(() => import('./pages/ConnectionOverland').then((m) => ({ default: m.ConnectionOverland })));
 const Connection = lazy(() => import('./pages/Connection').then((m) => ({ default: m.Connection })));
 const ConnectorPage = lazy(() => import('./pages/Connectors').then((m) => ({ default: m.ConnectorPage })));
 const Wardrobe = lazy(() => import('./pages/Wardrobe').then((m) => ({ default: m.Wardrobe })));
@@ -64,6 +65,7 @@ export function App() {
         <Route path="/trips" element={<Trips />} />
         <Route path="/connections" element={<Connections />} />
         <Route path="/connections/tools/:id" element={<ConnectorPage />} />
+        <Route path="/connections/overland" element={<ConnectionOverland />} />
         <Route path="/connections/:id" element={<Connection />} />
         <Route path="/connectors" element={<Navigate to="/connections" replace />} />
         <Route path="/vehicles" element={<Vehicles />} />

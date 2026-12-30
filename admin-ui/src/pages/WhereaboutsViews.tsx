@@ -213,7 +213,7 @@ export function WhereaboutsViews({ on, view, range, asked, onOpen }: { on: Ready
       {!data && !answer.error && <div className="wa-panel wa-missing" role="status">Working it out</div>}
       {found?.view === 'habits' && <HabitsCard data={found.data} pair={pair} onPick={setPicked} />}
       {found?.view === 'explored' && found.data.counts.squares > 0 && <ExploredCard data={found.data} />}
-      {sentence && <div className="wa-panel wa-missing" role="status">{sentence}{data && !data.trips.exact && (data.trips.all > 0 || !data.places.length) && <> The sources are in <Link className="wa-link" to="/settings/data">Settings, Personal data</Link>.</>}</div>}
+      {sentence && <div className="wa-panel wa-missing" role="status">{sentence}{data && !data.trips.exact && (data.trips.all > 0 || !data.places.length) && <> See <Link className="wa-link" to="/connections/overland">Overland under Connections</Link>.</>}</div>}
       {data && <VisuallyHidden><ul>{data.places.map((p) => <li key={p.key}>{nameOf(p)}, {hoursOf(p.ms)}</li>)}</ul></VisuallyHidden>}
     </>
   );

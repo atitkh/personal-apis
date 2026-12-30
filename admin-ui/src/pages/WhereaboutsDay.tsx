@@ -147,7 +147,7 @@ function Card({ day, items, at, onTime }: { day: Day; items: Item[]; at: number;
     return (
       <section className="wa-panel wa-card" aria-label="This day">
         <h2>Nothing on this day</h2>
-        <div className="wa-dim">No location reached the hub. The sources are in <Link className="wa-link" to="/settings/data">Settings, Personal data</Link>.</div>
+        <div className="wa-dim">No location reached the hub. See <Link className="wa-link" to="/connections/overland">Overland under Connections</Link>.</div>
       </section>
     );
   }
