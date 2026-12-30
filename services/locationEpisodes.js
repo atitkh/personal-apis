@@ -97,8 +97,13 @@ function workedOut(db, lo, hi, now = Date.now()) {
     try {
         if (settings.get(db, 'lifelog_from_locations') !== 'write') return;
         const end = Math.min(hi, now) + DAY;
-        // A day either side: a local date is not the UTC one
-        for (let at = lo - DAY; at < end + DAY; at += DAY) write(db, iso(Math.min(at, end)).slice(0, 10), now);
+        // Only dates that have something, not every day of a range that may be years long. A day either side: a local date is not the UTC one
+        const starts = db.prepare(`SELECT start_at AS at FROM location_visits WHERE start_at BETWEEN @lo AND @hi
+            UNION SELECT start_at FROM location_trips WHERE start_at BETWEEN @lo AND @hi
+            UNION SELECT CAST(strftime('%s', e.start_at) AS INTEGER) * 1000 FROM location_episodes f JOIN lifelog_episodes e ON e.id = f.episode_id
+                WHERE e.status = 'active' AND e.start_at BETWEEN @from AND @to`).all({ lo: lo - DAY, hi: end, from: iso(lo - DAY), to: iso(end) });
+        const dates = new Set(starts.flatMap(({ at }) => [at - DAY, at, at + DAY].map((t) => iso(Math.min(t, end)).slice(0, 10))));
+        for (const date of [...dates].sort()) write(db, date, now);
     } catch (err) {
         console.error('location episodes failed:', err.code || err.name); // not the message: it may be about a row
     }

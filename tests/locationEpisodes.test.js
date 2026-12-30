@@ -88,3 +88,16 @@ test('what Atit deleted for good is not filed again, and a new detail makes no s
     expect(write()).toEqual({ created: 0, changed: 0, cancelled: 0 });
     expect(rows().map((r) => [r.id, r.detail])).toEqual([[b.id, 'with Sam']]);
 });
+
+test('a range of centuries asks only for the dates that have something', () => {
+    conn().exec('DELETE FROM lifelog_episodes; DELETE FROM location_trips; DELETE FROM location_visits; DELETE FROM location_episodes;');
+    mode('write');
+    visit('08:00', '10:00', place('Mill'));
+    const began = Date.now();
+    episodes.workedOut(conn(), Date.UTC(1000, 0, 1), NOW, NOW);
+    expect(Date.now() - began).toBeLessThan(2000);
+    expect(rows().map((r) => r.title)).toEqual(['At Mill']);
+    conn().prepare('DELETE FROM location_visits').run();
+    episodes.workedOut(conn(), Date.UTC(1000, 0, 1), NOW, NOW);
+    expect(rows().map((r) => r.status)).toEqual(['cancelled']);
+});

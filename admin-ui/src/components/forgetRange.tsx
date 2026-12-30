@@ -13,9 +13,9 @@ export const fromLocal = (v: string, tz: string) => {
   return new Date(guess - (Date.parse(`${toLocal(new Date(guess).toISOString(), tz)}Z`) - guess)).toISOString();
 };
 export interface Forget { from: string; to: string; source?: string }
-export interface Counts { observations: number; episodes: number; links: number; location_points: number; location_visits: number; location_trips: number; health_hours: number; health_days: number }
-const whereabouts = (c: Counts) => c.location_points + c.location_visits + c.location_trips + c.health_hours + c.health_days;
-const whereaboutsText = (c: Counts) => `${plural(c.location_points, 'location point')}, ${plural(c.location_visits, 'visit')}, ${plural(c.location_trips, 'trip')} and ${plural(c.health_hours + c.health_days, 'health value')}`;
+export interface Counts { observations: number; episodes: number; links: number; location_points: number; location_visits: number; location_trips: number; health_hours: number; health_days: number; work_signals: number; work_presence: number }
+const whereabouts = (c: Counts) => c.location_points + c.location_visits + c.location_trips + c.health_hours + c.health_days + c.work_signals + c.work_presence;
+const whereaboutsText = (c: Counts) => `${plural(c.location_points, 'location point')}, ${plural(c.location_visits, 'visit')}, ${plural(c.location_trips, 'trip')}, ${plural(c.health_hours + c.health_days, 'health value')} and ${plural(c.work_signals + c.work_presence, 'work signal')}`;
 
 // Pick a range, see what it holds, then confirm in the delete dialog. Nothing is deleted here.
 export function ForgetModal({ date, tz, sources, onClose, onPick }: { date: string; tz: string; sources: { label: string }[]; onClose: () => void; onPick: (range: Forget, counts: Counts) => void }) {
