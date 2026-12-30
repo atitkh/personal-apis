@@ -3,19 +3,31 @@
 const connections = require('../../../services/connections');
 const connectors = require('../../../services/connectors');
 const audit = require('../../../services/audit');
+const tz = require('../../../services/lib/tz');
 const { HubError } = require('../../../services/errors');
 const { adminHandler } = require('../../lib/handle');
 
 module.exports = (api) => {
     const handler = adminHandler(HubError, 'admin connections error:', { extra: true, async: true });
     const note = (req, conn, action, c) => audit.record(conn, 'admin', action, { id: c.id, type: c.type }, req.ip);
+    // How much the domains hold. The steps by the hour are cut into days where he is now: near enough for a count.
+    const counts = (conn) => {
+        const now = new Date();
+        const zone = tz.hubTz(conn, now);
+        const today = tz.todayIn(zone, now);
+        const offset = Date.parse(`${today}T00:00:00Z`) - tz.startOfDay(today, zone);
+        return {
+            points: conn.prepare('SELECT COUNT(*) AS n FROM location_points').get().n,
+            health_days: conn.prepare("SELECT COUNT(*) AS n FROM (SELECT date FROM health_days UNION SELECT date((at + ?) / 1000, 'unixepoch') FROM health_hours)").get(offset).n,
+        };
+    };
     const toolsOf = (c) => ({
         id: c.id, name: c.name, title: c.title, mode: c.mode, tools: c.tools, allowed: c.mode === 'off' ? 0 : c.exposed, changed: c.changed,
         last_status: c.last_status, last_checked_at: c.last_checked_at, last_call_at: c.last_call_at,
     });
 
     api.get('/connections', handler((req, res, conn) => {
-        res.set('Cache-Control', 'no-store').json({ connections: connections.list(conn), tools: connectors.list(conn).map(toolsOf), types: connections.types() });
+        res.set('Cache-Control', 'no-store').json({ connections: connections.list(conn), tools: connectors.list(conn).map(toolsOf), types: connections.types(), counts: counts(conn) });
     }));
     api.post('/connections', handler(async (req, res, conn) => {
         const c = await connections.create(conn, req.body || {});
