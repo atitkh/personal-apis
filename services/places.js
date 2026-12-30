@@ -287,6 +287,13 @@ function create(db, input, actor, { source = 'create' } = {}) {
     })();
 }
 
+// Another name: the stays there and their lifelog episodes get it a little later (locationDays.later). Required here: it reads places through this file.
+function renamed(db, id, was, label) {
+    if (was === label) return;
+    const first = db.prepare('SELECT MIN(start_at) AS at FROM location_visits WHERE place_id = ?').get(id).at;
+    if (first !== null) require('./locationDays').later(first);
+}
+
 // Changes label, kind or notes; a field that is not sent stays as it is (notes: null clears them).
 function update(db, id, input, actor, { source = 'edit' } = {}) {
     const given = input || {};
@@ -302,6 +309,7 @@ function update(db, id, input, actor, { source = 'edit' } = {}) {
         labelFree(db, label, p.id);
         db.prepare('UPDATE places SET label = ?, kind = ?, notes = ? WHERE id = ?').run(label, kind, notes, p.id);
         const note = given.note ? String(given.note).slice(0, 200) : null;
+        renamed(db, p.id, p.label, label);
         return { status: 'updated', id: p.id, label, rev: commit(db, p.id, { source, actor, note }) };
     })();
 }
@@ -317,6 +325,7 @@ function restore(db, id, rev, actor) {
         labelFree(db, was.label, p.id);
         db.prepare('UPDATE places SET label = ?, kind = ?, notes = ? WHERE id = ?').run(was.label, was.kind, was.notes, p.id);
         db.prepare('DELETE FROM place_rules WHERE place_id = ?').run(p.id);
+        renamed(db, p.id, p.label, was.label);
         const at = now();
         for (const rule of was.rules) insertRule(db, p.id, rule, at, rule.id);
         return { status: 'updated', id: p.id, label: was.label, rev: commit(db, p.id, { source: 'restore', actor, note: `Restored revision ${old.rev}` }) };
@@ -621,6 +630,6 @@ module.exports = {
     PlaceError, KINDS, RULE_TYPES, STATUSES,
     list, get, history, stats,
     create, update, restore, addRule, updateRule, removeRule, auditDetail,
-    cleanRule, resolve, suggestions, suggestionCounts, acceptSuggestion, dismissSuggestion, suggestionAuditDetail,
+    cleanPoint, cleanRule, resolve, suggestions, suggestionCounts, acceptSuggestion, dismissSuggestion, suggestionAuditDetail,
     streetOf, haversine, fold, zoneId,
 };
