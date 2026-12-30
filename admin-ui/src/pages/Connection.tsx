@@ -118,12 +118,13 @@ function AddItems({ c, roles, onSave, onClose }: { c: Conn; roles: Role[]; onSav
 
 /* ---------- the side ---------- */
 
-function ChangeModal({ c, onClose }: { c: Conn; onClose: () => void }) {
+function EditModal({ c, onClose }: { c: Conn; onClose: () => void }) {
   const act = useAct('connections');
+  const [title, setTitle] = useState(c.title);
   const [address, setAddress] = useState(c.address);
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
-  const body = { ...(address.trim() !== c.address ? { address: address.trim() } : {}), ...(token.trim() ? { token: token.trim() } : {}) };
+  const body = { ...(title.trim() !== c.title ? { title: title.trim() } : {}), ...(address.trim() !== c.address ? { address: address.trim() } : {}), ...(token.trim() ? { token: token.trim() } : {}) };
   const save = async () => {
     setBusy(true);
     const ok = await act(() => api(`/connections/${c.id}`, { method: 'PATCH', body: JSON.stringify(body) }), 'Saved.');
@@ -131,11 +132,12 @@ function ChangeModal({ c, onClose }: { c: Conn; onClose: () => void }) {
     if (ok) onClose();
   };
   return (
-    <DetailModal title="Change address or token" onClose={onClose} size="min(560px, 94vw)">
+    <DetailModal title="Edit details" onClose={onClose} size="min(560px, 94vw)">
       <Stack>
+        <TextInput label="Name" value={title} onChange={(e) => setTitle(e.currentTarget.value)} />
         <TextInput label="Address" value={address} onChange={(e) => setAddress(e.currentTarget.value)} />
         <PasswordInput label="New token" description="Leave it empty to keep the saved one." value={token} onChange={(e) => setToken(e.currentTarget.value)} autoComplete="off" />
-        <Group justify="flex-end"><Button variant="default" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={!address.trim() || !Object.keys(body).length} onClick={save}>Save</Button></Group>
+        <Group justify="flex-end"><Button variant="default" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={!title.trim() || !address.trim() || !Object.keys(body).length} onClick={save}>Save</Button></Group>
       </Stack>
     </DetailModal>
   );
@@ -239,7 +241,7 @@ export function Connection() {
               <Fact label="Last break">{c.last_break_at && c.last_break_at > weekAgo ? ago(c.last_break_at) : 'none this week'}</Fact>
               <Group gap="xs" mt="xs">
                 <Button size="xs" variant="default" loading={testing} onClick={test}>Test</Button>
-                <Button size="xs" variant="default" onClick={() => setChanging(true)}>Change address or token</Button>
+                <Button size="xs" variant="default" onClick={() => setChanging(true)}>Edit details</Button>
                 <Button size="xs" variant="subtle" color="red" onClick={remove}>Delete</Button>
               </Group>
             </Stack>
@@ -253,7 +255,7 @@ export function Connection() {
         </Stack>
       </div>
       {adding && type && <AddItems c={c} roles={roles} onClose={() => setAdding(false)} onSave={(more) => put([...c.feeds, ...more], `${more.length} added. The hub now reads what the app still has.`)} />}
-      {changing && <ChangeModal c={c} onClose={() => setChanging(false)} />}
+      {changing && <EditModal c={c} onClose={() => setChanging(false)} />}
       <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
     </Stack>
   );
