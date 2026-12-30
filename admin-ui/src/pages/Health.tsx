@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'r
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { MapMarker, type ReadyMap } from '../components/MapMarker';
-import { addRouteLayers, arc as flightArc, showRoutes, wholeLine } from '../components/moving';
+import { addRouteLayers, arc as flightArc, showRoutes, tripColours, WAYS, wholeLine } from '../components/moving';
 import WorldMap from '../components/WorldMap';
 import {
   about, clock, compared, count, during, HOUR, lasting, miles, MINUTE, piecesOf, plural, rowsOf, timesOf,
@@ -191,9 +191,10 @@ function SmallMap({ places, rows }: { places: PlacesDay; rows: Row[] }) {
     map.getCanvas().tabIndex = -1; // a picture here: the link over it goes to the real one
     setOn({ map, library });
   }, []);
-  const routes = useMemo(() => [...places.trips.map((t) => ({
-    mode: t.mode, exact: t.exact, parts: t.parts, line: t.airports ? flightArc(t.airports.from, t.airports.to, t.start_at, t.end_at ?? places.now) : wholeLine(t),
-  })), ...places.visits.flatMap((v) => (v.activity && v.line ? [{ mode: v.activity, exact: !!v.exact, parts: v.parts ?? null, line: wholeLine({ line: v.line, parts: v.parts ?? null }) }] : []))].filter((r) => r.line.length > 1), [places]);
+  const colours = useMemo(() => tripColours(places.trips), [places]);
+  const routes = useMemo(() => [...places.trips.map((t, i) => ({
+    mode: t.mode, colour: colours[i], exact: t.exact, parts: t.parts, line: t.airports ? flightArc(t.airports.from, t.airports.to, t.start_at, t.end_at ?? places.now) : wholeLine(t),
+  })), ...places.visits.flatMap((v) => (v.activity && v.line ? [{ mode: v.activity, colour: WAYS[v.activity].colour, exact: !!v.exact, parts: v.parts ?? null, line: wholeLine({ line: v.line, parts: v.parts ?? null }) }] : []))].filter((r) => r.line.length > 1), [places, colours]);
   const pins = useMemo(() => rows.flatMap((row): Pin[] => {
     const long = row.runs.filter((r) => r.visit && r.visit.lat !== null && r.visit.lon !== null).sort((a, b) => b.end - b.start - (a.end - a.start))[0]?.visit;
     return long ? [{ row, at: [long.lon!, long.lat!] }] : [];

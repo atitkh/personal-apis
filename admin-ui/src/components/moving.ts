@@ -28,21 +28,35 @@ export const WAYS: Record<Mode, Way> = {
   unknown: { noun: 'Way', doing: 'On the way', colour: '#a9b4d0', icon: IconRoute, width: 4, dash: [1.5, 1.5], cap: 'butt' },
 };
 const MODES = Object.keys(WAYS) as Mode[];
+
+// The first trip of a kind has the colour of its kind, the next ones get their own: there and back on one road are told apart
+const MORE = ['#ffb25e', '#f58af0', '#5ec8ff', '#f0e86c', '#ff8a70', '#6fe39a', '#c9a0ff', '#e6c7a3'];
+export function tripColours(trips: { mode: Mode }[]): string[] {
+  const seen = new Set<Mode>();
+  let next = 0;
+  return trips.map(({ mode }) => {
+    if (!seen.has(mode)) { seen.add(mode); return WAYS[mode].colour; }
+    return MORE[next++ % MORE.length];
+  });
+}
 const DARK = '#0a0e1a';
 
 /** A stretch of a way. A likely one has no points: it is the way he usually takes there. */
 export interface Part { likely: boolean; line: Line }
-export interface Route { mode: Mode; line: Line; exact: boolean; parts: Part[] | null }
+export interface Route { mode: Mode; colour: string; line: Line; exact: boolean; parts: Part[] | null }
 
 /** The whole way of a trip, with its likely stretches. */
 export const wholeLine = (t: { line: Line; parts: Part[] | null }): Line => (t.parts ? t.parts.flatMap((p) => p.line) : t.line);
 
 const SOURCE = 'routes';
 const LIKELY = { width: 4, dash: [2, 1.6], opacity: 0.6 }; // dashed and lighter, whatever the way of moving
+// To the right of the way he went, in pixels: two ways on one road lie side by side, there and back as in traffic. Further trips lie further out
+const SHIFT = [3, 3, 8, 8];
+const shiftOf = (routes: Route[], i: number) => (routes.length < 2 || routes[i].mode === 'flight' ? 0 : SHIFT[i % SHIFT.length]);
 const collection = (routes: Route[]): GeoJSON.FeatureCollection => ({
   type: 'FeatureCollection',
-  features: routes.flatMap((r) => (r.parts ?? [{ likely: false, line: r.line }]).filter((p) => p.line.length > 1).map((p) => ({
-    type: 'Feature' as const, properties: { mode: r.mode, exact: r.exact, likely: p.likely }, geometry: { type: 'LineString' as const, coordinates: p.line.map(([lon, lat]) => [lon, lat]) },
+  features: routes.flatMap((r, i) => (r.parts ?? [{ likely: false, line: r.line }]).filter((p) => p.line.length > 1).map((p) => ({
+    type: 'Feature' as const, properties: { mode: r.mode, colour: r.colour, shift: shiftOf(routes, i), exact: r.exact, likely: p.likely }, geometry: { type: 'LineString' as const, coordinates: p.line.map(([lon, lat]) => [lon, lat]) },
   }))),
 });
 
@@ -51,18 +65,18 @@ export function addRouteLayers(map: MapLibre.Map): () => void {
   const layers: string[] = [];
   // The pattern is one per layer, so each way of moving has its own. Lines that are no exact route are thinner
   const add = (id: string, paint: MapLibre.LineLayerSpecification['paint'], filter?: MapLibre.FilterSpecification, cap: 'round' | 'butt' = 'round') => {
-    map.addLayer({ id: `routes-${id}`, type: 'line', source: SOURCE, ...(filter ? { filter } : {}), layout: { 'line-cap': cap, 'line-join': 'round' }, paint });
+    map.addLayer({ id: `routes-${id}`, type: 'line', source: SOURCE, ...(filter ? { filter } : {}), layout: { 'line-cap': cap, 'line-join': 'round' }, paint: { 'line-offset': ['get', 'shift'], ...paint } });
     layers.push(`routes-${id}`);
   };
   const thick = (width: number): MapLibre.ExpressionSpecification => ['case', ['get', 'exact'], width, width * 0.55];
-  const colour = ['match', ['get', 'mode'], ...MODES.flatMap((m) => [m, WAYS[m].colour]), WAYS.unknown.colour] as unknown as MapLibre.ExpressionSpecification;
+  const colour: MapLibre.ExpressionSpecification = ['get', 'colour'];
   map.addSource(SOURCE, { type: 'geojson', data: collection([]) });
   add('glow', { 'line-color': colour, 'line-width': 17, 'line-blur': 14, 'line-opacity': 0.45 }, ['all', ['get', 'exact'], ['!', ['get', 'likely']]] as unknown as MapLibre.FilterSpecification);
   add('casing', { 'line-color': DARK, 'line-width': thick(9), 'line-opacity': 0.6 });
   for (const m of MODES) {
     const { width, dash, cap, inner } = WAYS[m];
     const only = ['all', ['==', ['get', 'mode'], m], ['!', ['get', 'likely']]] as unknown as MapLibre.FilterSpecification;
-    add(m, { 'line-color': WAYS[m].colour, 'line-width': thick(width), ...(dash ? { 'line-dasharray': dash } : {}) }, only, cap);
+    add(m, { 'line-color': colour, 'line-width': thick(width), ...(dash ? { 'line-dasharray': dash } : {}) }, only, cap);
     if (inner) add(`${m}-inner`, { 'line-color': DARK, 'line-width': thick(inner.width), 'line-dasharray': inner.dash }, only, inner.cap);
   }
   add('likely', { 'line-color': colour, 'line-width': LIKELY.width, 'line-opacity': LIKELY.opacity, 'line-dasharray': LIKELY.dash }, ['get', 'likely'] as unknown as MapLibre.FilterSpecification, 'butt');
