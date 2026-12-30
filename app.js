@@ -271,6 +271,7 @@ if (!config.isTest()) {
         require('./services/publications').start(() => db.get());
         require('./services/taskPrs').start(() => db.get());
         require('./services/liveShows').start(() => db.get());
+        require('./services/connections').start(() => db.get());
     } catch (err) {
         console.error('Hub database failed to open:', err);
     }
@@ -287,6 +288,7 @@ if (!config.isTest()) {
 
     const shutdown = () => {
         server.close();
+        require('./services/connections').stop();
         db.close();
         process.exit(0);
     };
