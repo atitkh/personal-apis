@@ -646,7 +646,7 @@ function dayStart(db, now) {
 function build(db, screen, now = Date.now(), memo = {}) {
     const may = { titles: screen.titles, personal: screen.personal, notes: screen.notes && screen.titles, folders: screen.titles && domains.isEnabled(db, 'projects') };
     const { tz, start } = dayStart(db, now);
-    const off = new Set(screens.agents(db).filter((a) => !a.shown).map((a) => a.key));
+    const off = new Set(screen.hidden ? [] : screens.agents(db).filter((a) => !a.shown).map((a) => a.key)); // hidden: only for the admin (services/agentsBoard.js)
     // The hour before the last one as well: just after midnight there is no "earlier today" to tell who had been on a thing before
     const readFrom = Math.min(start, now - 2 * WINDOW_MS);
     const today = memo.events || (memo.events = eventsOf(db, read(db, readFrom), may).filter((e) => !off.has(e.key)));
@@ -769,7 +769,7 @@ const cache = new Map();
 function peek(db, screen, now = Date.now()) {
     const mark = db.prepare('SELECT (SELECT MAX(id) FROM audit_log) AS a, (SELECT MAX(id) FROM agent_task_log) AS l, (SELECT MAX(updated_at) FROM agent_tasks) AS t, (SELECT json_group_array(json_array(key_name, label, shown)) FROM live_agents) AS n, (SELECT json_group_array(json_array(name, title, personal)) FROM connectors) AS c').get();
     const map = screen.view === 'map'; // its own kind, as the lines: the other screens do not pay for it
-    const kind = `${+screen.titles}${+screen.notes}${+screen.personal}${map ? 'm' : screen.view === 'transit' ? 't' : ''}`;
+    const kind = `${+screen.titles}${+screen.notes}${+screen.personal}${map ? 'm' : screen.view === 'transit' ? 't' : ''}${screen.hidden ? 'h' : ''}`;
     const stamp = JSON.stringify(mark);
     const rev = () => `${signals.rev()} ${map ? places.version(db) : ''}`; // asked again after building, which may give out new places
     let kept = cache.get(kind);
@@ -812,4 +812,4 @@ function detail(db, screen, key, now = Date.now()) {
     };
 }
 
-module.exports = { isWrite, NOUN, detail, build, current, peek, present, WINDOW_MS, WORKING_MS, FRESH_MS, PERSONAL };
+module.exports = { isWrite, eventsOf, NOUN, detail, build, current, peek, present, WINDOW_MS, WORKING_MS, FRESH_MS, PERSONAL };

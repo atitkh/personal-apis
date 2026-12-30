@@ -1,6 +1,5 @@
 // Work Atit was part of as lifelog episodes, filed as derived ones. The setting lifelog_from_work turns it off.
-// PART   of a stretch (services/work.js), the time within NEAR_MS after a message Atit wrote to that agent. A message about another project does
-//        not count, one without a project does. What an agent goes on doing alone is not Atit's day.
+// PART   of a stretch, the time with Atit (services/work.js, withAtit). What an agent goes on doing alone is not Atit's day.
 // BLOCK  parts of one project with pauses of at most PAUSE_MS, whichever agents took part. Filed once it is over.
 // Commits are not used: agents commit under Atit's name, so nothing stored tells the two apart.
 const { hubTz, todayIn } = require('./lib/tz');
@@ -10,7 +9,7 @@ const liveScreens = require('./liveScreens');
 const settings = require('./settings');
 const work = require('./work');
 
-const { PAUSE_MS, NEAR_MS } = work;
+const { PAUSE_MS } = work;
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -32,17 +31,15 @@ function lasted(ms) {
 
 // The blocks that begin from `from` up to `to`, by project: [{ project, start, end, ms, agents }]
 function blocks(db, from, to) {
-    const wrote = db.prepare(`SELECT w.at FROM work_presence w LEFT JOIN projects p ON p.id = w.project_id
-        WHERE w.agent = @agent AND w.at >= @lo AND w.at <= @hi AND (p.slug IS NULL OR p.slug = @slug)`);
     const parts = new Map();
     // A day more on both sides: a block that began before `from` is not a new one, and one that goes on after `to` is whole
-    for (const s of work.stretches(db, { from: from - DAY, to: to + DAY })) {
+    const stretches = work.stretches(db, { from: from - DAY, to: to + DAY });
+    const wrote = work.messages(db, Math.min(from, ...stretches.map((s) => s.start)), Math.max(to, ...stretches.map((s) => s.end)));
+    for (const s of stretches) {
         if (!s.project) continue;
         const { slug } = s.project;
         if (!parts.has(slug)) parts.set(slug, []);
-        for (const { at } of wrote.all({ agent: s.agent, slug, lo: s.start - NEAR_MS, hi: s.end })) {
-            parts.get(slug).push({ project: s.project, agent: s.agent, start: Math.max(at, s.start), end: Math.min(at + NEAR_MS, s.end) });
-        }
+        for (const [start, end] of work.withAtit(wrote, { agent: s.agent, slug }, [[s.start, s.end]])) parts.get(slug).push({ project: s.project, agent: s.agent, start, end });
     }
     const all = [];
     for (const list of parts.values()) {
