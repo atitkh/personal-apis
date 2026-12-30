@@ -1,4 +1,7 @@
 const places = require('../../../services/places');
+const locationSpots = require('../../../services/locationSpots');
+const mapNames = require('../../../services/mapNames');
+const placeSearch = require('../../../services/placeSearch');
 const { adminHandler } = require('../../lib/handle');
 const { adminChanged } = require('../../lib/changed');
 const { removal } = require('../../lib/remove');
@@ -22,6 +25,15 @@ module.exports = (api, ctx) => {
     // Fixed words before /places/:id.
     api.post('/places/resolve', placeHandler((req, res, conn) => {
         res.json(places.resolve(conn, { ...(req.body || {}), suggest: false })); // the resolve box never files suggestions
+    }));
+
+    // Names on the map around a position, and the search. Positions are in the body: addresses are logged. Neither is audited.
+    api.post('/places/names', placeHandler(async (req, res) => {
+        res.set('Cache-Control', 'no-store').json(await mapNames.near(req.body || {}));
+    }));
+
+    api.post('/places/search', placeHandler(async (req, res, conn) => {
+        res.set('Cache-Control', 'no-store').json(await placeSearch.search(conn, req.body || {}));
     }));
 
     api.get('/places/suggestions', placeHandler((req, res, conn) => {
@@ -94,6 +106,13 @@ module.exports = (api, ctx) => {
 
     api.post('/places/:id/restore', placeHandler((req, res, conn) => {
         placeChanged(req, res, conn, 'place_restored', places.restore(conn, req.params.id, (req.body || {}).rev, 'admin'));
+    }));
+
+    // The circle of a place, set on the map. Answers what confirming a spot answers.
+    api.put('/places/:id/spot', placeHandler((req, res, conn) => {
+        const out = locationSpots.setSpot(conn, req.params.id, req.body, 'admin');
+        if (out.status !== 'unchanged') audit.record(conn, 'admin', 'place_spot_set', places.auditDetail(out), req.ip);
+        res.json({ id: out.id, label: out.label });
     }));
 
     api.post('/places/:id/rules', placeHandler((req, res, conn) => {

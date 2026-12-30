@@ -30,6 +30,8 @@
 //   publications.orcid        ORCID iD whose public works the publications sync reads (services/publications.js)
 //   publications.auto         bool, default false: sync the publications by itself
 //   publications.every        daily (default) or weekly
+//   places.search_url         https URL of the Nominatim search the Places page asks, only when Atit presses Search (services/placeSearch.js);
+//                             default OpenStreetMap's own, empty = off
 //   tailscale_socket          absolute path of tailscaled's socket (default /var/run/tailscale/tailscaled.sock)
 const path = require('path');
 
@@ -194,6 +196,18 @@ DEFS['publications.every'] = {
 DEFS.lifelog_from_locations = {
     parse: (v) => { if (v !== 'off' && v !== 'write') throw new SettingError('lifelog_from_locations is off or write.', 'lifelog_from_locations'); return v; },
     def: () => 'write',
+};
+DEFS['places.search_url'] = {
+    parse: (v) => {
+        const bad = () => new SettingError('places.search_url must be an https address such as https://nominatim.openstreetmap.org/search (no user name, password or query), or empty to switch the search off.', 'places.search_url');
+        if (typeof v !== 'string' || v.length > 200) throw bad();
+        if (!v.trim()) return '';
+        let u;
+        try { u = new URL(v.trim()); } catch (e) { throw bad(); }
+        if (u.protocol !== 'https:' || !u.hostname || u.username || u.password || u.search || u.hash) throw bad();
+        return `${u.origin}${u.pathname}`;
+    },
+    def: () => 'https://nominatim.openstreetmap.org/search',
 };
 const KEYS = Object.keys(DEFS);
 const INTERNAL = ['last_backup_error'];
