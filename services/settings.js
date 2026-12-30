@@ -32,6 +32,7 @@
 //   publications.every        daily (default) or weekly
 //   places.search_url         https URL of the Nominatim search the Places page asks, only when Atit presses Search (services/placeSearch.js);
 //                             default OpenStreetMap's own, empty = off
+//   signals.keep_days         integer 0..36500, default 0 (= for good): how long the work signals are kept (services/signalStore.js)
 //   tailscale_socket          absolute path of tailscaled's socket (default /var/run/tailscale/tailscaled.sock)
 const path = require('path');
 
@@ -209,6 +210,7 @@ DEFS['places.search_url'] = {
     },
     def: () => 'https://nominatim.openstreetmap.org/search',
 };
+DEFS['signals.keep_days'] = { parse: int('signals.keep_days', 0, 36500), def: () => 0 };
 const KEYS = Object.keys(DEFS);
 const INTERNAL = ['last_backup_error'];
 

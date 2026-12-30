@@ -17,6 +17,7 @@ const GITEA_KEYS = ['base_url', 'public_url', 'refresh_hours'];
 const TS_KEYS = ['sync', 'refresh_minutes', 'ignore_mobile', 'stale_days', 'offline_alert_hours', 'auto_prune', 'socket'];
 const PUB_KEYS = ['orcid', 'auto', 'every'];
 const PLACES_KEYS = ['search_url'];
+const SIGNALS_KEYS = ['keep_days'];
 
 const shape = (conn) => {
     const { values, defaults, custom } = settings.all(conn);
@@ -29,6 +30,7 @@ const shape = (conn) => {
         tailscale: Object.fromEntries(TS_KEYS.map((k) => [k, v[`tailscale_${k}`]])),
         publications: Object.fromEntries(PUB_KEYS.map((k) => [k, v[`publications.${k}`]])),
         places: Object.fromEntries(PLACES_KEYS.map((k) => [k, v[`places.${k}`]])),
+        signals: Object.fromEntries(SIGNALS_KEYS.map((k) => [k, v[`signals.${k}`]])),
     });
     // gitea_token_set: only whether GITEA_ACCESS_TOKEN is set in the environment, never the token.
     return { settings: pick(values), defaults: pick(defaults), custom, trip_zone: tripZone(conn), status: backup.status(conn), gitea_token_set: require('../../../services/adapters/gitea').configured() };
@@ -70,6 +72,11 @@ function flatten(body) {
             for (const [pk, pv] of Object.entries(v)) {
                 if (!PLACES_KEYS.includes(pk)) throw new settings.SettingError(`Unknown places setting ${String(pk).slice(0, 40)}.`, `places.${pk}`);
                 out.push([`places.${pk}`, pv]);
+            }
+        } else if (k === 'signals' && v && typeof v === 'object' && !Array.isArray(v)) {
+            for (const [pk, pv] of Object.entries(v)) {
+                if (!SIGNALS_KEYS.includes(pk)) throw new settings.SettingError(`Unknown signals setting ${String(pk).slice(0, 40)}.`, `signals.${pk}`);
+                out.push([`signals.${pk}`, pv]);
             }
         } else throw new settings.SettingError(`Unknown setting ${String(k).slice(0, 40)}.`, k);
     }

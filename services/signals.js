@@ -1,6 +1,8 @@
 // What agents say about their own work between two calls to the hub: the kind of work and the project folder (POST /hub/signals).
 //
-// KEPT     in memory only, for an hour, so a restart clears it. Nothing goes to the database or the activity log.
+// KEPT     in memory for an hour, for the live screens; a restart clears it. The same steps, as cleaned here, are kept in the database by
+//          services/signalStore.js. Nothing goes to the activity log.
+// PRESENCE { kind: 'presence', ago, folder }: Atit wrote to the agent, when and in which project. Only for signalStore.js; no live screen shows it.
 // FOLDERS  a folder counts only when it lies in a location of a project on the sending machine (projects.locations, services/machines.js).
 //          Then the project and the first INSIDE_MAX folders inside it are kept. Any other path is dropped here and only the kind stays:
 //          no path that the hub does not already know is stored, returned or logged.
@@ -12,6 +14,7 @@
 //          for the live screens is left out.
 const machines = require('./machines');
 const screens = require('./liveScreens');
+const store = require('./signalStore');
 
 const KINDS = new Set(['editing', 'reading', 'testing', 'running', 'scripting', 'searching', 'browsing', 'looking', 'drawing', 'saving', 'building', 'deploying']);
 const KEEP_MS = 60 * 60 * 1000;
@@ -126,8 +129,13 @@ function record(db, key, body, now = Date.now()) {
     const entries = work.get(key.agent) || new Map();
     let roots = null; // looked up once, and only when an event names a folder
     for (const ev of body.events) {
-        if (!ev || typeof ev !== 'object' || typeof ev.id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(ev.id)) continue;
-        if ((ev.state !== 'start' && ev.state !== 'end') || typeof ev.ago !== 'number' || !(ev.ago >= 0 && ev.ago <= KEEP_MS)) continue;
+        if (!ev || typeof ev !== 'object' || typeof ev.ago !== 'number' || !(ev.ago >= 0 && ev.ago <= KEEP_MS)) continue;
+        if (ev.kind === 'presence') {
+            if (ev.folder && !roots) roots = rootsOf(db, body.machine);
+            store.presence(key.agent, place(roots || [], ev.folder).project, now - Math.round(ev.ago));
+            continue;
+        }
+        if (typeof ev.id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(ev.id) || (ev.state !== 'start' && ev.state !== 'end')) continue;
         const id = `${key.id} ${ev.id}`;
         const at = now - Math.round(ev.ago);
         if (ev.kind === 'steps') { recordCard(key.agent, ev, at); continue; }
@@ -139,6 +147,7 @@ function record(db, key, body, now = Date.now()) {
                 if (!known.project && ev.folder) Object.assign(known, place(roots || (roots = rootsOf(db, body.machine)), ev.folder));
             }
             remember(key.agent, known);
+            store.step(key.agent, id, known);
             continue;
         }
         if (!KINDS.has(ev.kind)) continue;
@@ -146,6 +155,7 @@ function record(db, key, body, now = Date.now()) {
         newest = Math.max(newest + 1, now);
         entries.set(id, { n: newest, kind: ev.kind, sub: ev.sub === true, by: ev.sub === true && typeof ev.by === 'string' && BY.test(ev.by) ? ev.by : null, ...place(roots || [], ev.folder), start: ev.state === 'start' ? at : null, end: ev.state === 'end' ? at : null });
         remember(key.agent, entries.get(id));
+        store.step(key.agent, id, entries.get(id));
     }
     if (entries.size) work.set(key.agent, entries);
     changes += 1;
