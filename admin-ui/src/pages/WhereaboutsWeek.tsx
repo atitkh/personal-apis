@@ -184,7 +184,7 @@ function Column({ day, now, chosen, picked, onOpen }: { day: WeekDay; now: numbe
 function Totals({ week }: { week: Week }) {
   const { steps, places, driven_m } = week.totals;
   if (!places && steps === null && driven_m === null) {
-    return <div className="wa-totals wa-dim"><div>No location reached the hub this week. The sources are in <Link className="wa-link" to="/settings/data">Settings, Personal data</Link>.</div></div>;
+    return <div className="wa-totals wa-dim"><div>No location reached the hub this week. See <Link className="wa-link" to="/connections/overland">Overland under Connections</Link>.</div></div>;
   }
   return (
     <div className="wa-totals">

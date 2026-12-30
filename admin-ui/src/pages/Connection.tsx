@@ -7,7 +7,7 @@ import { api } from '../api';
 import { DetailModal } from '../components/DetailModal';
 import { Ask, ConfirmModal, toast, useAct } from '../components/records';
 import { EmptyState, SectionCard } from '../components/ui';
-import { ago, AppIcon, type Connection as Conn, type ConnectionsData, domainOf, Dot, type Feed, type FeedGroup, groupsOf, lookOf, type Role, stateOf, toolsOf } from './connectionsShared';
+import { ago, AppIcon, type Connection as Conn, type ConnectionsData, domainOf, Dot, type Feed, type FeedGroup, groupsOf, lookOf, type Role, type SourcesData, stateOf, toolsOf } from './connectionsShared';
 import './connections.css';
 
 type Choice = Pick<Feed, 'item' | 'role' | 'name' | 'device' | 'enabled'>;
@@ -164,6 +164,7 @@ export function Connection() {
   const [testing, setTesting] = useState(false);
   const [changing, setChanging] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
+  const sources = useQuery({ queryKey: ['personal-data', 'sources'], queryFn: () => api<SourcesData>('/locations/sources') });
   const adding = params.get('add') === '1';
   const setAdding = (on: boolean) => setParams(on ? { add: '1' } : {}, { replace: true });
 
@@ -175,6 +176,11 @@ export function Connection() {
   const tools = toolsOf(c, q.data.tools);
   const look = lookOf(c.type);
   const state = stateOf(c);
+  const sourceKey = sources.data?.sources.find((s) => s.source === c.type)?.key;
+  const resumeData = async (id: number) => {
+    await act(() => api(`/location-keys/${id}`, { method: 'PATCH', body: JSON.stringify({ paused: false }) }), 'Resumed.');
+    q.refetch();
+  };
   const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString();
 
   const put = async (feeds: Choice[], done: string) => {
@@ -218,7 +224,7 @@ export function Connection() {
         <Button variant="default" onClick={() => act(() => api(`/connections/${c.id}/${c.paused ? 'resume' : 'pause'}`, { method: 'POST' }), c.paused ? 'Resumed.' : 'Paused. What happens meanwhile is not fetched later.')}>{c.paused ? 'Resume' : 'Pause'}</Button>
       </Group>
       {c.error && <Alert color={c.status === 'refused' ? 'red' : 'orange'}>{c.error}</Alert>}
-      {c.source_paused && <Alert color="orange">Its data is paused in Settings, so nothing is stored. <Anchor component={Link} to="/settings/data" size="sm">Open Settings</Anchor></Alert>}
+      {c.source_paused && <Alert color="orange">Its data is paused, so nothing is stored. {sourceKey && <Button size="compact-sm" variant="default" ml="xs" onClick={() => resumeData(sourceKey.id)}>Resume</Button>}</Alert>}
       <div className="cn-one">
         <SectionCard h="auto" title="What it brings in, and where it goes" action={<Button size="xs" variant="default" disabled={!type} onClick={() => setAdding(true)}>Add</Button>}>
           {c.feeds.length === 0 && <EmptyState h={140}>Nothing chosen yet. Press Add to see what there is.</EmptyState>}

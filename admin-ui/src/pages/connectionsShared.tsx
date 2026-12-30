@@ -12,6 +12,9 @@ export interface Role { role: string; label: string; domain: string; many: boole
 export interface ConnectionType { type: string; title: string; live: boolean; settings: { address: string; token: string }; roles: Role[] }
 export interface ConnectionsData { connections: Connection[]; tools: ToolsEntry[]; types: ConnectionType[]; counts: { points: number; health_days: number } }
 
+export interface Source { source: string; key: { id: number; paused: boolean; last_used_at: string | null } | null; last_point_at: string | null; today: number; total: number }
+export interface SourcesData { timezone: string; sources: Source[]; points: number; visits: number; trips: number; first_date: string | null; overland_url: string | null }
+
 export const ago = (iso: string) => {
   const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
   if (s < 60) return `${s} s ago`;
@@ -39,7 +42,7 @@ export const Dot = ({ tone }: { tone: Tone }) => <i className="cn-dot" data-tone
 
 export function stateOf(c: Connection): { tone: Tone; text: string } {
   if (c.paused) return { tone: 'none', text: 'paused' };
-  if (c.source_paused) return { tone: 'warn', text: 'paused in Settings' };
+  if (c.source_paused) return { tone: 'warn', text: 'its data is paused' };
   if (c.status === 'connected') return { tone: 'good', text: c.last_value_at ? `${c.live ? 'live' : 'connected'}, ${ago(c.last_value_at)}` : 'connected, no value yet' };
   if (c.status === 'connecting') return { tone: 'none', text: 'connecting' };
   if (c.status === 'retrying') return { tone: 'warn', text: 'not connected, trying again' };
