@@ -44,6 +44,89 @@ const WORD: Record<string, string> = { pending: 'waiting ', accepted: 'named ', 
 const IMPORT_CMD = 'docker exec -i personal-hub node scripts/places-import.js - --dry-run < known-places.md';
 const matched = (r: Hit['matched_rule']) => `${r.type === 'radius' ? 'circle' : r.type} rule, ${r.type === 'street' ? `“${r.value}” in the address` : r.type === 'zone' ? r.value : `${r.radius_m} m around ${r.lat}, ${r.lon}`}${r.distance_m != null ? `, ${Math.round(r.distance_m)} m away` : ''}`;
 
+interface Dotted { lat: number; lon: number; radius_m: number; dots: [number, number][] }
+interface Proposal extends Dotted { place_id: number; label: string; points: number; days: number }
+interface NewSpot extends Dotted { stays: number; usual_ms: number; last_at: string; time_of_day: string; nearest: { label: string; distance_m: number } | null }
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const lasting = (ms: number) => { const m = Math.round(ms / 60000); return m < 90 ? `${m} min` : `${Math.round(m / 6) / 10} h`; };
+const spotText = (s: NewSpot) => [count(s.stays, 'stay'), `about ${lasting(s.usual_ms)}`, `mostly ${s.time_of_day}`,
+  ...(s.nearest ? [`${(s.nearest.distance_m / 1609.344).toFixed(1)} mi from ${s.nearest.label}`] : []), `last ${new Date(s.last_at).toLocaleDateString()}`].join(', ');
+
+// The points around the centre and the circle that would be saved. No map.
+function Dots({ spot }: { spot: Dotted }) {
+  const half = Math.max(spot.radius_m, ...spot.dots.map(([x, y]) => Math.max(Math.abs(x), Math.abs(y)))) * 1.15;
+  return (
+    <svg width={72} height={72} viewBox={`${-half} ${-half} ${half * 2} ${half * 2}`} role="img" aria-label={`${spot.radius_m} m circle`} style={{ flexShrink: 0 }}>
+      <circle r={spot.radius_m} fill="var(--mantine-color-blue-light)" stroke="var(--mantine-color-blue-6)" strokeWidth={half / 40} />
+      {spot.dots.map(([x, y], i) => <circle key={i} cx={x} cy={-y} r={half / 24} fill="var(--mantine-color-text)" />)}
+    </svg>
+  );
+}
+
+function NewSpotCard({ spot, places, answer }: { spot: NewSpot; places: Place[]; answer: (action: string, body: object, done: string) => Promise<boolean> }) {
+  const [naming, setNaming] = useState(false);
+  const [label, setLabel] = useState('');
+  const [kind, setKind] = useState('other');
+  const circle = { lat: spot.lat, lon: spot.lon, radius_m: spot.radius_m };
+  return (
+    <Card padding="sm">
+      <Group align="center" wrap="nowrap">
+        <Dots spot={spot} />
+        <Stack gap={6} style={{ minWidth: 0, flex: 1 }}>
+          <Text size="sm">{spotText(spot)}</Text>
+          {naming ? (
+            <Group gap="xs">
+              <TextInput size="xs" aria-label="Name" placeholder="Name" maxLength={80} value={label} onChange={(e) => setLabel(e.currentTarget.value)} data-autofocus autoFocus />
+              <Select size="xs" aria-label="Kind" data={KINDS} value={kind} allowDeselect={false} onChange={(x) => setKind(x ?? 'other')} />
+              <Button size="compact-sm" disabled={!label.trim()} onClick={() => answer('save', { ...circle, label, kind }, 'Saved')}>Save</Button>
+              <Button size="compact-sm" variant="subtle" onClick={() => setNaming(false)}>Cancel</Button>
+            </Group>
+          ) : (
+            <Group gap="xs">
+              <Button size="compact-sm" onClick={() => setNaming(true)}>Save as a place</Button>
+              <Select size="xs" aria-label="Part of" placeholder="Part of" searchable data={places.map((p) => ({ value: String(p.id), label: p.label }))} value={null}
+                onChange={(x) => x && answer('part-of', { ...circle, place_id: Number(x) }, 'Added')} />
+              <Button size="compact-sm" variant="subtle" onClick={() => answer('dismiss', circle, 'Dismissed')}>Not a place</Button>
+            </Group>
+          )}
+        </Stack>
+      </Group>
+    </Card>
+  );
+}
+
+// Spots to answer, from the positions of the phone. Shown only when there is one.
+function Spots({ places }: { places: Place[] }) {
+  const act = useAct('places');
+  const found = useQuery({ queryKey: ['places', 'spots'], queryFn: () => api<{ places: Proposal[]; spots: NewSpot[] }>('/locations/spots') });
+  const answer = (action: string, body: object, done: string) => act(() => api(`/locations/spots/${action}`, { method: 'POST', body: JSON.stringify(body) }), done);
+  if (found.error) return <Alert color="red">{(found.error as Error).message}</Alert>;
+  const { places: proposals = [], spots = [] } = found.data ?? {};
+  return (
+    <>
+      {proposals.length > 0 && <Text fw={600}>Where is it?</Text>}
+      {proposals.map((p) => (
+        <Card key={p.place_id} padding="sm">
+          <Group align="center" wrap="nowrap">
+            <Dots spot={p} />
+            <Stack gap={6} style={{ minWidth: 0, flex: 1 }}>
+              <Text size="sm" fw={500}>{p.label}</Text>
+              <Text size="xs" c="dimmed">{count(p.points, 'point')} on {count(p.days, 'day')}, {p.radius_m} m circle</Text>
+              <Group gap="xs">
+                <Button size="compact-sm" onClick={() => answer('confirm', { place_id: p.place_id }, 'Confirmed')}>Confirm</Button>
+                <Button size="compact-sm" variant="subtle" onClick={() => answer('dismiss', { place_id: p.place_id }, 'Cleared')}>Not here</Button>
+              </Group>
+            </Stack>
+          </Group>
+        </Card>
+      ))}
+      {spots.length > 0 && <Text fw={600}>New spots</Text>}
+      {spots.map((s) => <NewSpotCard key={`${s.lat},${s.lon}`} spot={s} places={places} answer={answer} />)}
+    </>
+  );
+}
+
 // Which place does an address, point or zone resolve to? Reads only: it never files a suggestion.
 function CheckLocation({ onOpen, onNew }: { onOpen: (id: number) => void; onNew: () => void }) {
   const [v, setV] = useState({ geocode: '', lat: '', lon: '', zone: '' });
@@ -149,9 +232,10 @@ export function Places() {
     <Stack gap="md">
       <PageHeader title="Places" description="Where you go, and the rules that recognise it."
         actions={<Button leftSection={<IconPlus size={16} />} onClick={() => set({ new: '1', id: '' })}>New place</Button>} />
+      {!queue && <Spots places={all} />}
       <Group gap="xs">
         <Button size="xs" variant={queue ? 'default' : 'filled'} onClick={() => set({ tab: '' })}>Places</Button>
-        <Button size="xs" variant={queue ? 'filled' : 'default'} onClick={() => set({ tab: 'queue' })}>Suggestions</Button>
+        <Button size="xs" variant={queue ? 'filled' : 'default'} onClick={() => set({ tab: 'queue' })}>From addresses (old way)</Button>
       </Group>
       {!queue && all.length > 0 && (
         <Group gap="xs" wrap="wrap">

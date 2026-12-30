@@ -142,6 +142,16 @@ const REGISTRY = {
         defaultEnabled: true,
         stats: (db) => require('./lifelog').stats(db),
     },
+    // Steps, heart rate, sleep (services/health.js), sent by the sources of the locations. SENSITIVE like the lifelog: a "*" key does not reach it.
+    // No briefing hook; agent tool services/mcp/domains/health.js, read only.
+    health: {
+        confirmOff: 'New values from Home Assistant are refused until this is turned back on. After more than two days off, the values of the days in between are missing.',
+        title: 'Health',
+        sensitivity: 'private',
+        storage: 'db',
+        defaultEnabled: true,
+        stats: (db) => require('./health').stats(db),
+    },
     // Work the agents propose and Atit approves (services/agentTasks.js, migration 041). Agent tool services/mcp/domains/agentTasks.js.
     agent_tasks: {
         title: 'Agent tasks',

@@ -135,7 +135,7 @@ describe('forget', () => {
         lifelog.link(conn(), inside.id, [ids[0]], 'test');
         lifelog.link(conn(), over.id, ids, 'test');
         const range = { from: '2026-11-10', to: '2026-11-10' };
-        expect(lifelog.forgetPreview(conn(), range).counts).toEqual({ observations: 1, episodes: 1, links: 2 });
+        expect(lifelog.forgetPreview(conn(), range).counts).toEqual({ observations: 1, episodes: 1, links: 2, location_points: 0, location_visits: 0, location_trips: 0, health_hours: 0, health_days: 0 });
         expect(code(() => lifelog.forget(conn(), range))).toBe('confirm_required');
         expect(code(() => lifelog.forgetPreview(conn(), { from: '2026-11-10' }))).toBe('bad_range');
         const r = lifelog.forget(conn(), { ...range, confirm: true });

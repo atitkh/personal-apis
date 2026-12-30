@@ -621,6 +621,6 @@ module.exports = {
     PlaceError, KINDS, RULE_TYPES, STATUSES,
     list, get, history, stats,
     create, update, restore, addRule, updateRule, removeRule, auditDetail,
-    resolve, suggestions, suggestionCounts, acceptSuggestion, dismissSuggestion, suggestionAuditDetail,
+    cleanRule, resolve, suggestions, suggestionCounts, acceptSuggestion, dismissSuggestion, suggestionAuditDetail,
     streetOf, haversine, fold, zoneId,
 };
