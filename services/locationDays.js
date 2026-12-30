@@ -25,6 +25,8 @@ const STAY_MS = 20 * MIN;              // rule 1: longer than fuel or a long red
 const REPORTED_MS = 5 * MIN;           // the phone itself said arrived and left, so shorter counts too
 const MAIN_GAP_MS = 135 * MIN;         // Overland sends one point an hour while still: one lost is fine, two are missing data
 const OTHER_GAP_MS = 3 * HOUR;         // half the reports of Home Assistant are more than 75 minutes apart
+const SAME_PLACE_MS = 24 * HOUR;       // at the same spot before and after a gap up to this long he was there all the time, when nothing says otherwise
+const SILENT_MS = 12 * HOUR;           // and the phone was never silent for longer than this in it: a night, not a day out
 const COVERED_MS = 75 * MIN;           // Overland points this close leave no gap for another source to fill
 const SAME_TIME_MS = 5 * MIN;          // another source this near to an Overland point tells the same, a little late
 const EXCURSION_MS = 5 * MIN;          // away and back within this is GPS, not a trip
@@ -191,8 +193,14 @@ function flown(flights, airports, points) {
 
 // Stays among points without a flight between them; `before` and `after` are the flights around them.
 function staysOf(pts, ctx, before, after) {
-    const { rules, reports, flights } = ctx;
+    const { rules, reports, flights, rough, forgotten } = ctx;
     const gapFine = (a, b) => b.at - a.at <= (a.source === MAIN && b.source === MAIN ? MAIN_GAP_MS : OTHER_GAP_MS) || reports.some((r) => r.start <= a.at && r.end >= b.at);
+    // Rough positions between the two say nothing about where he was, but they can say that he was away
+    const stayed = (a, b) => {
+        if (b.at - a.at > SAME_PLACE_MS || moving(a) || forgotten.some((w) => w.start < b.at && w.end > a.at)) return false;
+        const between = rough.filter((p) => p.at > a.at && p.at < b.at);
+        return between.every((p) => dist(a, p) - p.accuracy <= STAY_RADIUS_M) && [...between, b].every((p, i) => p.at - (i ? between[i - 1] : a).at <= SILENT_MS);
+    };
     const siteOf = (p) => placeAt(p, rules) ?? flightAirport(p, p.at, p.at, flights);
     const near = (a, b) => dist(a, b) <= STAY_RADIUS_M || (a.site !== null && a.site === b.site); // walking about a campus or a terminal is one stay
 
@@ -201,7 +209,7 @@ function staysOf(pts, ctx, before, after) {
     pts.forEach((p, i) => {
         const q = { lat: p.lat, lon: p.lon, site: siteOf(p) };
         const g = groups[groups.length - 1];
-        if (g && near(g, q) && gapFine(pts[i - 1], p)) {
+        if (g && near(g, q) && (gapFine(pts[i - 1], p) || stayed(pts[i - 1], p))) {
             const n = g.members.push(p);
             g.lat += (p.lat - g.lat) / n;
             g.lon += (p.lon - g.lon) / n;
@@ -372,7 +380,7 @@ function tripsOf(path, rules, fromStay, toStay) {
 function fromPoints({ points, rules = [], airports = [], flights = [], kept = {}, sightings = [], forgotten = [], now = Date.now() }) {
     const use = usable(points);
     const flew = flown([...flights].sort(byStart), airports, use.points);
-    const ctx = { rules, reports: use.reports, flights: flew };
+    const ctx = { rules, reports: use.reports, flights: flew, forgotten, rough: points.filter((p) => p.accuracy > BAD_ACCURACY_M).sort((a, b) => a.at - b.at) };
     let visits = [];
     let trips = flew.map((f) => ({ start: f.start, end: f.end, distance: f.distance, top_speed: f.top_speed, mode: 'flight', mode_by: 'flight', ask: 0, flight_id: f.id }));
     for (let i = 0; i <= flew.length; i += 1) {
@@ -552,8 +560,8 @@ function workOut(db, fromMs, toMs, now = Date.now()) {
                     [lo, hi, grew] = [Math.min(lo, s.start), Math.max(hi, s.end), true];
                 }
             }
-            const whole = (lo - first > OTHER_GAP_MS || beyond('SELECT 1 FROM location_points WHERE at < ? LIMIT 1', first))
-                && (last - hi > OTHER_GAP_MS || beyond('SELECT 1 FROM location_points WHERE at > ? LIMIT 1', last));
+            const whole = (lo - first > SAME_PLACE_MS || beyond('SELECT 1 FROM location_points WHERE at < ? LIMIT 1', first))
+                && (last - hi > SAME_PLACE_MS || beyond('SELECT 1 FROM location_points WHERE at > ? LIMIT 1', last));
             if (whole || margin >= MAX_MARGIN_MS) break;
         }
 

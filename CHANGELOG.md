@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Map: a gap with the same place before and after is filled as one stay, up to a day long, unless a point shows you were away or the phone was silent for more than 12 hours.
 - Map: a route no longer jumps to the place and back when the phone reports the arrival a little early, and lines follow the road more closely.
 - Agents: a new first tab, Overview, and a page for each agent. Who worked on what by day, week and month, with you and on its own, by project and by kind of work, and what each agent does now. An agent that sends no work signals shows its changes, not a time.
 - Work in the lifelog: pauses up to 45 minutes stay in one entry, less than 10 minutes of work gives none, and none is longer than 5 hours.
