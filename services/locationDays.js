@@ -54,6 +54,8 @@ const WIFI_DAYS = 180;                 // access points get replaced, and older 
 // fast, he walked to it and away from it, and neither end is a saved place, where a car would be. Slow and short trains are missed.
 const ASK = { tooFast: 50, tooFastPoints: 3, distance: 15000, ms: 20 * MIN, speed: 20, points: 10, steady: 0.75, walk: 4 * MIN };
 
+// A point at the moment one visit ends and the next begins is the next one's: where he was seen to be, not where he had been
+const ONLY_THERE = 'NOT (p.at = v.end_at AND EXISTS (SELECT 1 FROM location_visits w WHERE w.start_at = v.end_at AND w.id != v.id))';
 const MARGIN_MS = 12 * HOUR;           // looked at on both sides of the window, doubled while something reaches the edge
 const MAX_MARGIN_MS = 512 * DAY;
 const DELAY_MS = 60 * 1000;            // a phone that empties its queue sends many batches in a row
@@ -520,7 +522,7 @@ function once({ points, rules = [], airports = [], flights = [], kept = {}, notH
     };
     for (const v of [...visits, ...heldVisits].sort(byStart)) {
         if (v.kept) {
-            if (v.place_id) for (const p of points) if (p.bssid && p.at >= v.start && p.at <= v.end) learn(p.bssid, v.place_id, v);
+            if (v.place_id) for (const p of points) if (p.bssid && p.at >= v.start && (p.at < v.end || (p.at === v.end && ![...visits, ...heldVisits].some((o) => o !== v && o.start === v.end)))) learn(p.bssid, v.place_id, v);
             continue;
         }
         v.confidence = CONFIDENCE[v.how];
@@ -581,6 +583,7 @@ function load(db, lo, hi, now) {
             .map((f) => ({ ...f, start: Date.parse(f.dep), end: Date.parse(f.arr) })).filter((f) => f.end > lo && f.start < hi),
         kept: { visits: rows('location_visits', 'edited = 1'), trips: rows('location_trips', "(edited = 1 OR mode_by = 'atit')") },
         sightings: wifis === '[]' ? [] : all(`SELECT DISTINCT p.bssid, v.place_id, v.id AS visit_id FROM location_visits v JOIN location_points p ON p.at BETWEEN v.start_at AND v.end_at
+                AND ${ONLY_THERE}
             WHERE v.place_id IS NOT NULL AND v.end_at <= @lo AND v.start_at >= @since AND COALESCE(v.how, '') != 'wifi-name' AND p.bssid IN (SELECT value FROM json_each(@wifis))
                 AND NOT EXISTS (SELECT 1 FROM place_wifi_not n WHERE n.place_id = v.place_id AND n.network = COALESCE(p.wifi, p.bssid))`, { lo, since: lo - WIFI_DAYS * DAY, wifis }),
         notHere: all('SELECT place_id, network FROM place_wifi_not'),
@@ -741,4 +744,4 @@ function dayOf(db, date, now = Date.now()) {
     return { date, tz: zone, start_at: lo, end_at: hi, ...spanOf(db, lo, hi, now) };
 }
 
-module.exports = { fromPoints, workOut, later, dayOf, spanOf, dayBounds, usable, placeAt, dist, DELAY_MS, BAD_ACCURACY_M, WIFI_VISITS, WIFI_DAYS };
+module.exports = { ONLY_THERE, fromPoints, workOut, later, dayOf, spanOf, dayBounds, usable, placeAt, dist, DELAY_MS, BAD_ACCURACY_M, WIFI_VISITS, WIFI_DAYS };

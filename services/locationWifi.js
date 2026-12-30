@@ -10,7 +10,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 // Which visits of which place saw which access point, as load() of locationDays reads it. A row per network, access point and visit.
 const seen = (db, now) => db.prepare(`SELECT DISTINCT COALESCE(p.wifi, p.bssid) AS network, p.wifi AS name, p.bssid, v.place_id, v.id AS visit_id, v.start_at FROM location_visits v
-    JOIN location_points p ON p.at BETWEEN v.start_at AND COALESCE(v.end_at, @now)
+    JOIN location_points p ON p.at BETWEEN v.start_at AND COALESCE(v.end_at, @now) AND ${locationDays.ONLY_THERE}
     WHERE v.place_id IS NOT NULL AND v.start_at >= @since AND COALESCE(v.how, '') != 'wifi-name' AND p.bssid IS NOT NULL`).all({ now, since: now - locationDays.WIFI_DAYS * DAY });
 const marksOf = (db) => db.prepare('SELECT place_id, network FROM place_wifi_not').all();
 const key = (r) => `${r.place_id} ${r.network}`;

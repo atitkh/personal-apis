@@ -93,6 +93,13 @@ describe('the networks of a place', () => {
             put.run('overland', start + 3, 'Fern Phone', '3c:02:fb:1a:00:99'); // a hotspot he carries
         });
     });
+    test('the first sight of home at the moment another visit ends does not count for that one', async () => {
+        const last = conn().prepare('SELECT MAX(start_at) AS at FROM location_visits WHERE place_id = ?').get(HOME).at;
+        conn().prepare("INSERT INTO location_visits (start_at, end_at, place_id, lat, lon, how, created_at, updated_at) VALUES (?, ?, ?, 1, 1, 'reports', '', '')").run(last - 60 * MIN, last + 1, OFFICE);
+        conn().prepare('UPDATE location_visits SET start_at = ? WHERE place_id = ? AND start_at = ?').run(last + 1, HOME, last);
+        expect((await admin('get', HOME)).body.networks[0]).toMatchObject({ access_points: 2, visits: 2 });
+        conn().prepare('DELETE FROM location_visits WHERE place_id = ? AND end_at = ?').run(OFFICE, last + 1);
+    });
     test('grouped by name, without the hotspot; marked and back again; no name in the audit rows', async () => {
         const phone = { network: 'Fern Phone', name: 'Fern Phone', elsewhere: true };
         const net = { network: 'Moss Net', name: 'Moss Net', access_points: 2, visits: 2 };
