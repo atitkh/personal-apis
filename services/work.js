@@ -103,4 +103,4 @@ function stretches(db, { from, to }) {
     });
 }
 
-module.exports = { totals, stretches, union, PAUSE_MS, NEAR_MS };
+module.exports = { steps: rows, totals, stretches, union, PAUSE_MS, NEAR_MS };

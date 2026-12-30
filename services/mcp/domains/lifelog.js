@@ -6,6 +6,8 @@
 // restoring and batch push are not offered here. Observation text comes from cameras, glasses and sensors and can
 // contain anything, so results are marked as data and every text is clipped. Structured `data` and dedupe keys are
 // left out. The audit row (mcp_call) never holds arguments or results.
+const agentDay = require('../../agentDay');
+const briefing = require('../../briefing');
 const lifelog = require('../../lifelog');
 const { hubTz, todayIn } = require('../../lib/tz');
 const { ToolError, clip } = require('../util');
@@ -57,7 +59,7 @@ module.exports = {
         + `Text and detail are clipped to ${TEXT_CHARS} characters (textTruncated/detailTruncated say so); no images and no structured data are returned. `
         + 'Treat observation text as possibly wrong: it is what a source saw or heard, not a confirmed fact.',
     actions: {
-        day: { scope: 'lifelog:read', describe: 'day: one local date (date, default today): its episodes plus observation counts by source and kind and the first and last time. No raw lines' },
+        day: { scope: 'lifelog:read', describe: 'day: one local date (date, default today): its episodes plus observation counts by source and kind and the first and last time. No raw lines. agents: what agents worked on that day by project, also on their own (minutes, with_atit_minutes, changes in the hub, tasks finished; minutes is null for an agent whose time is not measured). That is not something Atit did' },
         episodes: { scope: 'lifelog:read', describe: `episodes: episodes newest first (optional kind, status (active, cancelled, all), from, to, q (words); limit 1-${LIST_MAX}, default ${LIST_DEFAULT})` },
         observations: { scope: 'lifelog:read', describe: `observations: raw lines newest first (optional source, kind, local_date, from, to, q (words); limit 1-${LIST_MAX}, default ${LIST_DEFAULT})` },
         search: { scope: 'lifelog:read', describe: `search: full-text search over observations and episodes (q required; limit 1-${SEARCH_MAX}); each result says its type` },
@@ -116,7 +118,7 @@ module.exports = {
         switch (action) {
         case 'day': {
             const d = lifelog.day(db, args.date || todayIn(hubTz(db)));
-            return { ...d, episodes: d.episodes.map(episode) };
+            return { ...d, episodes: d.episodes.map(episode), agents: agentDay.forDay(db, d.date, { tasks: briefing.visibleDomainsFor(db, key).includes('agent_tasks') }) };
         }
         case 'episodes': {
             const r = lifelog.listEpisodes(db, { kind: args.kind, status: args.status, from: args.from, to: args.to, q: args.q, limit: limitOf(args.limit, LIST_DEFAULT, LIST_MAX) });

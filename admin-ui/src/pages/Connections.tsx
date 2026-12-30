@@ -183,20 +183,20 @@ function AddApp({ type, onClose }: { type: ConnectionType; onClose: () => void }
   );
 }
 
-function AddConnection({ data, overland, onClose }: { data: ConnectionsData; overland: boolean; onClose: () => void }) {
+function AddConnection({ data, overland, onClose }: { data: ConnectionsData; overland: 'connected' | 'new' | null; onClose: () => void }) {
   const go = useNavigate();
   const [what, setWhat] = useState<ConnectionType | 'tools' | null>(null);
   if (what === 'tools') return <AddConnector onClose={onClose} />;
   if (what && isCalendar(what)) return <AddCalendar every={what.every?.default ?? 900} onClose={onClose} />;
   if (what) return <AddApp type={what} onClose={onClose} />;
-  const choice = (key: string, look: { icon: Icon; color: string }, title: string, text: string, pick: () => void) => (
-    <UnstyledButton key={key} className="cn-box" onClick={pick}><AppIcon {...look} /><span><span className="cn-name">{title}</span><Text size="sm" c="dimmed" component="span" display="block">{text}</Text></span></UnstyledButton>
+  const choice = (key: string, look: { icon: Icon; color: string }, title: string, text: string, pick: () => void, there = false) => (
+    <UnstyledButton key={key} className="cn-box" onClick={pick}><AppIcon {...look} /><span><span className="cn-name">{title}{there && <Text size="xs" c="teal" component="span" ml={8}>connected</Text>}</span><Text size="sm" c="dimmed" component="span" display="block">{there ? 'One is possible. Opens its page.' : text}</Text></span></UnstyledButton>
   );
   return (
     <DetailModal title="Add a connection" onClose={onClose} size="min(560px, 94vw)">
       <Stack>
-        {data.types.filter((t) => t.several || !data.connections.some((c) => c.type === t.type)).map((t) => choice(t.type, lookOf(t.type), t.title, isCalendar(t) ? 'Meetings go to the lifelog once they are over. You can add several.' : 'Brings values into the hub. You choose which.', () => setWhat(t)))}
-        {overland && choice('overland', lookOf('overland'), 'Overland', 'Your phone sends where you are, with exact routes.', () => go('/connections/overland'))}
+        {data.types.map((t) => ({ t, there: t.several ? undefined : data.connections.find((c) => c.type === t.type) })).map(({ t, there }) => choice(t.type, lookOf(t.type), t.title, isCalendar(t) ? 'Meetings go to the lifelog once they are over. You can add several.' : 'Brings values into the hub. You choose which.', () => (there ? go(`/connections/${there.id}`) : setWhat(t)), Boolean(there)))}
+        {overland && choice('overland', lookOf('overland'), 'Overland', 'Your phone sends where you are, with exact routes.', () => go('/connections/overland'), overland === 'connected')}
         {choice('tools', lookOf(''), 'A remote MCP server', 'Tools for agents. You approve each one.', () => setWhat('tools'))}
       </Stack>
     </DetailModal>
@@ -227,7 +227,7 @@ export function Connections() {
           : <Cards apps={shown} onAdd={() => setAdding(true)} />}
       </div>
       {data && apps.length > fixed + 1 && <Button variant="subtle" onClick={() => setAll(!all)} aria-expanded={all} style={{ alignSelf: 'flex-start' }}>{all ? 'Show fewer' : `Show ${apps.length - fixed} more`}</Button>}
-      {adding && data && <AddConnection data={data} overland={Boolean(sources.data) && !sources.data?.sources.some((s) => s.source === 'overland' && s.key)} onClose={() => { setAdding(false); q.refetch(); sources.refetch(); }} />}
+      {adding && data && <AddConnection data={data} overland={!sources.data ? null : sources.data.sources.some((s) => s.source === 'overland' && s.key) ? 'connected' : 'new'} onClose={() => { setAdding(false); q.refetch(); sources.refetch(); }} />}
     </Stack>
   );
 }
