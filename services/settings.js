@@ -10,6 +10,7 @@
 //   lifelog.retention_days  integer 1..36500 or null (default null = keep forever). Stored only: no job deletes
 //                       anything yet, and the Settings page does not show it.
 //   lifelog_from_locations  write (default) or off: whether visits and trips are filed as lifelog episodes
+//   lifelog_from_work       write (default) or off: whether work Atit was part of is filed as lifelog episodes (services/workLifelog.js)
 //                       (services/locationEpisodes.js)
 //   papers.dir          absolute path inside /papers, default null = <PAPERS_DIR>/repo (the Papers-Hub clone)
 //   gitea_base_url      http(s) URL the hub reaches Gitea at, no credentials (default http://host.docker.internal:9999).
@@ -196,6 +197,10 @@ DEFS['publications.every'] = {
 };
 DEFS.lifelog_from_locations = {
     parse: (v) => { if (v !== 'off' && v !== 'write') throw new SettingError('lifelog_from_locations is off or write.', 'lifelog_from_locations'); return v; },
+    def: () => 'write',
+};
+DEFS.lifelog_from_work = {
+    parse: (v) => { if (v !== 'off' && v !== 'write') throw new SettingError('lifelog_from_work is off or write.', 'lifelog_from_work'); return v; },
     def: () => 'write',
 };
 DEFS['places.search_url'] = {

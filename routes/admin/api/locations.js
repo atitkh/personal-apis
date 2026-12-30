@@ -99,15 +99,17 @@ module.exports = (api, ctx) => {
         audit.record(conn, 'admin', 'location_spot_dismissed', out, req.ip);
         res.json({ status: 'dismissed' });
     }));
-    // Whether visits and trips are filed in the lifelog
-    api.get('/locations/lifelog', handle((req, res, conn) => res.json({ mode: settings.get(conn, 'lifelog_from_locations') })));
-    api.put('/locations/lifelog', handle((req, res, conn) => {
-        const mode = req.body?.mode;
-        if (mode !== 'off' && mode !== 'write') throw Object.assign(new HubError(400, 'bad_request', 'Send { mode: "off" or "write" }.'), { field: 'mode' });
-        settings.set(conn, 'lifelog_from_locations', mode);
-        audit.record(conn, 'admin', 'lifelog_from_locations_changed', {}, req.ip);
-        res.json({ mode });
-    }));
+    // Whether visits and trips, and work with agents, are filed in the lifelog
+    for (const [path, name] of [['/locations/lifelog', 'lifelog_from_locations'], ['/locations/lifelog/work', 'lifelog_from_work']]) {
+        api.get(path, handle((req, res, conn) => res.json({ mode: settings.get(conn, name) })));
+        api.put(path, handle((req, res, conn) => {
+            const mode = req.body?.mode;
+            if (mode !== 'off' && mode !== 'write') throw Object.assign(new HubError(400, 'bad_request', 'Send { mode: "off" or "write" }.'), { field: 'mode' });
+            settings.set(conn, name, mode);
+            audit.record(conn, 'admin', `${name}_changed`, {}, req.ip);
+            res.json({ mode });
+        }));
+    }
     api.get('/location-keys', handle((req, res, conn) => res.json({ keys: locationKeys.list(conn) })));
     // The token is in this answer and never again. The actions start with key_ like those of API keys: the live screens leave these out.
     api.post('/location-keys', handle((req, res, conn) => {
