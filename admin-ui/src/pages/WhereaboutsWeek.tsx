@@ -9,7 +9,8 @@ import { placeLabels, radiusOf, type Bubble } from '../components/bubbles';
 import { MapMarker, type ReadyMap } from '../components/MapMarker';
 import { WAYS, type Mode } from '../components/moving';
 import { NEW_SPOT, placeColour } from '../components/placeColours';
-import { DateLine, dayAfter, HOUR, lasting, LoadError, miles, MINUTE, onDate, onPhone, roomFor, SpotQuestion, type Open, type Spot } from '../components/whereabouts';
+import { SpotQuestion } from '../components/SpotQuestion';
+import { DateLine, dayAfter, HOUR, lasting, LoadError, miles, MINUTE, onDate, onPhone, roomFor, type Open, type Spot } from '../components/whereabouts';
 
 interface Place {
   key: string; type: 'place' | 'airport' | 'unnamed'; place_id: number | null; name: string | null; place_kind: string | null; city: string | null;
@@ -246,7 +247,7 @@ export function WhereaboutsWeek({ on, asked, onOpen }: { on: ReadyMap | null; as
         <section className="wa-panel wa-new" aria-label="New spot">
           <i style={{ background: NEW_SPOT }} />
           <div><b>New spot, {counted(asking.visits, 'visit')}</b><div className="wa-small wa-dim">{about || hoursOf(asking.ms)}</div></div>
-          <SpotQuestion key={asking.key} spot={asking.spot!} />
+          <SpotQuestion key={asking.key} spot={asking.spot!} ask={asking.spot!.ask} short={onPhone()} on={on} />
         </section>
       )}
     </>

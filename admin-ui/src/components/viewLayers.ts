@@ -80,3 +80,24 @@ export function addExplored(map: MapLibre.Map, rows: Row[], fresh: Box[]) {
   const green = put(map, 'fresh', fresh.map((b) => square(...b)), [{ id: 'fresh', type: 'fill', source: 'fresh', paint: { 'fill-color': '#7ff0c2', 'fill-opacity': 0.3, 'fill-outline-color': '#7ff0c2' } }], 0);
   return () => { green(); cover(); };
 }
+
+/* ---------- circles of places ---------- */
+
+export interface Circle { lat: number; lon: number; radius_m: number; faint?: boolean }
+const M_PER_DEGREE = 111195;
+/** The point of the circle straight east (0) or further round, in radians. */
+export const onEdge = ({ lat, lon, radius_m }: Circle, turn = 0): [number, number] => [
+  lon + (radius_m / M_PER_DEGREE / Math.max(0.01, Math.cos((lat * Math.PI) / 180))) * Math.cos(turn), lat + (radius_m / M_PER_DEGREE) * Math.sin(turn),
+];
+
+export function addCircles(map: MapLibre.Map, colour: string) {
+  const strength = (faint: number, full: number) => ['case', ['get', 'faint'], faint, full] as unknown as MapLibre.ExpressionSpecification;
+  const remove = put(map, 'circles', [], [
+    { id: 'circles', type: 'fill', source: 'circles', paint: { 'fill-color': colour, 'fill-opacity': strength(0.08, 0.2) } },
+    { id: 'circles-edge', type: 'line', source: 'circles', paint: { 'line-color': colour, 'line-width': 2, 'line-dasharray': [3, 2], 'line-opacity': strength(0.5, 1) } },
+  ], 0);
+  const show = (circles: Circle[]) => map.getSource<MapLibre.GeoJSONSource>('circles')?.setData(collection(circles.map((c) => ({
+    type: 'Feature', properties: { faint: !!c.faint }, geometry: { type: 'Polygon', coordinates: [Array.from({ length: 73 }, (_, i) => onEdge(c, ((i % 72) * Math.PI) / 36))] },
+  }))));
+  return { show, remove };
+}
