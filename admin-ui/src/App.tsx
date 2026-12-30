@@ -27,6 +27,7 @@ const Apps = lazy(() => import('./pages/Apps').then((m) => ({ default: m.Apps })
 const Keys = lazy(() => import('./pages/Keys').then((m) => ({ default: m.Keys })));
 const Agents = lazy(() => import('./pages/Agents').then((m) => ({ default: m.Agents })));
 const Places = lazy(() => import('./pages/Places').then((m) => ({ default: m.Places })));
+const PlaceMap = lazy(() => import('./pages/PlaceMap').then((m) => ({ default: m.PlaceMap })));
 const Whereabouts = lazy(() => import('./pages/Whereabouts').then((m) => ({ default: m.Whereabouts })));
 const Health = lazy(() => import('./pages/Health').then((m) => ({ default: m.Health })));
 const Lifelog = lazy(() => import('./pages/Lifelog').then((m) => ({ default: m.Lifelog })));
@@ -80,6 +81,7 @@ export function App() {
         <Route path="/Portfolio" element={<Portfolio />} />
         <Route path="/preferences" element={<Preferences />} />
         <Route path="/Places" element={<Places />} />
+        <Route path="/places/map" element={<PlaceMap />} />
         <Route path="/whereabouts" element={<Whereabouts />} />
         <Route path="/health" element={<Health />} />
         <Route path="/Lifelog" element={<Lifelog />} />

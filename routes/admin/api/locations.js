@@ -76,7 +76,7 @@ module.exports = (api, ctx) => {
         res.json(out);
     }));
     api.get('/locations/spots', handle((req, res, conn) => {
-        res.set('Cache-Control', 'no-store').json({ places: locationSpots.placesWithoutSpot(conn), spots: locationSpots.newSpots(conn) });
+        res.set('Cache-Control', 'no-store').json({ places: locationSpots.placesWithoutSpot(conn), spots: locationSpots.newSpots(conn), unset: locationSpots.unset(conn) });
     }));
     // The audit rows: a place id and counts, never a position
     api.post('/locations/spots/confirm', handle((req, res, conn) => {

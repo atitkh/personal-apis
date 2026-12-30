@@ -1,11 +1,6 @@
-// What the views of the map page share: words, the date line, room for the panels, and the question for a new spot.
+// What the views of the map page share: words, the date line and room for the panels.
 import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { api } from '../api';
 import type { ReadyMap } from './MapMarker';
-import { PLACE_KINDS } from './placeColours';
-import { useAct } from './records';
 
 export type View = 'day' | 'week';
 /** Opens a day or a week; an empty date is today. */
@@ -67,45 +62,4 @@ export function roomFor(map: ReadyMap['map'], want: Room): Room {
   const { clientWidth: w, clientHeight: h } = map.getContainer();
   const [x, y] = [Math.min(1, (w * 0.7) / (want.left + want.right)), Math.min(1, (h * 0.7) / (want.top + want.bottom))];
   return { top: want.top * y, bottom: want.bottom * y, left: want.left * x, right: want.right * x };
-}
-
-/* ---------- questions ---------- */
-
-export function SpotQuestion({ spot }: { spot: Spot }) {
-  const client = useQueryClient();
-  const act = useAct('whereabouts');
-  const [naming, setNaming] = useState(false);
-  const [label, setLabel] = useState('');
-  const [kind, setKind] = useState('other');
-  const [busy, setBusy] = useState(false);
-  const places = useQuery({ queryKey: ['places', 'list'], queryFn: () => api<{ places: { id: number; label: string }[] }>('/places'), enabled: naming });
-  const answer = async (action: string, more: object, done: string) => {
-    setBusy(true);
-    const { lat, lon, radius_m } = spot;
-    await act(() => api(`/locations/spots/${action}`, { method: 'POST', body: JSON.stringify({ lat, lon, radius_m, ...more }) }), done);
-    client.invalidateQueries({ queryKey: ['places'] }); // the Places page asks about the same spots
-    setBusy(false);
-  };
-  if (!naming) {
-    return (
-      <div className="wa-ask">
-        <button type="button" className="wa-button" data-main={spot.ask || undefined} disabled={busy} onClick={() => setNaming(true)}>Name this spot</button>
-        {spot.ask && <button type="button" className="wa-button" data-quiet disabled={busy} onClick={() => answer('dismiss', {}, 'Ignored')}>Ignore</button>}
-      </div>
-    );
-  }
-  return (
-    <form className="wa-ask" onSubmit={(e) => { e.preventDefault(); if (label.trim()) answer('save', { label: label.trim(), kind }, 'Saved'); }} onKeyDown={(e) => { if (e.key === 'Escape') setNaming(false); }}>
-      <input className="wa-field" aria-label="Name" placeholder="Name" maxLength={80} autoFocus autoComplete="off" value={label} onChange={(e) => setLabel(e.currentTarget.value)} />
-      <select className="wa-field" aria-label="Kind" value={kind} onChange={(e) => setKind(e.currentTarget.value)}>{PLACE_KINDS.map((k) => <option key={k} value={k}>{k[0].toUpperCase() + k.slice(1)}</option>)}</select>
-      <button type="submit" className="wa-button" data-main disabled={busy || !label.trim()}>Save</button>
-      <button type="button" className="wa-button" data-quiet onClick={() => setNaming(false)}>Cancel</button>
-      {!!places.data?.places.length && (
-        <select className="wa-field" aria-label="Part of a saved place" value="" disabled={busy} onChange={(e) => answer('part-of', { place_id: Number(e.currentTarget.value) }, 'Added')}>
-          <option value="" disabled>Or part of a saved place</option>
-          {places.data.places.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-      )}
-    </form>
-  );
 }

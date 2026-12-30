@@ -15,6 +15,7 @@
 .wa-pick input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
 .wa-step { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 10px; background: none; color: #cfd6ea; cursor: pointer; }
 .wa-step:hover:not(:disabled) { background: #ffffff14; }
+.wa-card .sq { margin-top: 12px; }
 .wa-step:disabled { opacity: 0.35; cursor: default; }
 
 .wa-switch { right: var(--edge); top: 24px; display: flex; padding: 4px; border-radius: 14px; }
@@ -93,8 +94,8 @@
 .wa-away button > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wa-new { right: var(--edge); bottom: 88px; max-width: 470px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; padding: 14px 18px; }
 .wa-new > i { width: 12px; height: 12px; border-radius: 50%; }
-.wa-new .wa-ask { margin-top: 0; }
-.wa-new form.wa-ask { flex-basis: 100%; margin-top: 12px; }
+.wa-new { max-height: calc(100% - 190px); overflow-y: auto; }
+.wa-new .sq { flex: 1 1 100%; margin-top: 10px; }
 
 .wa-name[data-plain] { padding-left: 10px; cursor: default; pointer-events: none; }
 .wa-name[data-plain]::before { content: none; }
@@ -152,5 +153,5 @@
   .wa-fresh { margin-top: 4px; }
   /* Under the title: the card has the bottom */
   .wa-missing { top: 144px; bottom: auto; padding: 10px 14px; font-size: 13px; }
-  .wa-new { left: var(--edge); bottom: calc(52% + 86px); max-width: none; padding: 10px 14px; gap: 0 12px; }
+  .wa-new { left: var(--edge); bottom: calc(52% + 86px); max-width: none; max-height: calc(48% - 156px); padding: 10px 14px; gap: 0 12px; }
 }

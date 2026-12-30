@@ -11,6 +11,7 @@ const MIN = 60 * 1000;
 const MIN_RADIUS_M = 75;
 const MAX_RADIUS_M = 400;               // also how far from the rest a point may be
 const RADIUS_STEP_M = 25;
+const SET_RADIUS_M = [25, 2000];        // by hand
 const MIN_POINTS = 2;
 const GROUP_M = 150;                    // stays this close are one spot
 const LONG_STAY_MS = 60 * MIN;          // one stay this long is enough to ask
@@ -55,6 +56,12 @@ function placesWithoutSpot(db, now = new Date()) {
         const { used, ...spot } = found;
         return [{ place_id: p.id, label: p.label, kind: p.kind, ...spot, points: used.length, days: new Set(used.map((u) => tz.todayIn(zone, new Date(u.at)))).size, dots: dots(spot, used) }];
     });
+}
+
+// Every saved place without a circle, whether or not one can be proposed
+function unset(db) {
+    const have = new Set(radiusRules(db).map((r) => r.place_id));
+    return db.prepare('SELECT id AS place_id, label, kind FROM places ORDER BY label COLLATE NOCASE').all().filter((p) => !have.has(p.place_id));
 }
 
 /* ---------- new spots ---------- */
@@ -134,6 +141,22 @@ function partOf(db, input, actor) {
     return out;
 }
 
+// The circle set by hand on the map: the place's only one is changed, or it gets its first. Days are worked out around the old and the new one.
+function setSpot(db, placeId, input, actor) {
+    const spot = circle(input);
+    if (spot.radius_m < SET_RADIUS_M[0] || spot.radius_m > SET_RADIUS_M[1]) throw new places.PlaceError(400, 'bad_rule', `radius_m is a number of metres from ${SET_RADIUS_M[0]} to ${SET_RADIUS_M[1]}.`);
+    const { id, label, rules } = places.get(db, placeId);
+    const circles = rules.filter((r) => r.type === 'radius' && !r.exclude);
+    const chosen = input.rule_id === undefined || input.rule_id === null ? null : circles.find((r) => r.id === Number(input.rule_id));
+    if (chosen === undefined) throw new places.PlaceError(404, 'no_rule', `${label} has no such circle.`);
+    if (!chosen && circles.length > 1) throw new places.PlaceError(409, 'which', `${label} has several circles. Say which one.`);
+    const old = chosen || circles[0];
+    const fields = { type: 'radius', lat: spot.lat, lon: spot.lon, radius_m: spot.radius_m };
+    const out = old ? places.updateRule(db, id, old.id, fields, actor) : places.addRule(db, id, fields, actor);
+    if (out.status !== 'unchanged') for (const c of old ? [old, spot] : [spot]) workOutNear(db, c);
+    return out;
+}
+
 // { place_id }: the proposal is not where that place is, and later points may propose again. { lat, lon, radius_m }: not a place.
 function dismiss(db, input) {
     if (input?.place_id !== undefined) {
@@ -149,4 +172,4 @@ function dismiss(db, input) {
     return {};
 }
 
-module.exports = { GROUP_M, centreOf, placesWithoutSpot, newSpots, confirm, saveAs, partOf, dismiss };
+module.exports = { GROUP_M, centreOf, placesWithoutSpot, unset, newSpots, confirm, saveAs, partOf, setSpot, dismiss };
