@@ -17,8 +17,10 @@ export interface WorldMapProps {
   className?: string;
 }
 
+const KEPT = 150; // pieces, about 100 kB each
+
 async function load() {
-  const [csp, { Protocol }, styles] = await Promise.all([
+  const [csp, { Protocol, PMTiles, FetchSource }, styles] = await Promise.all([
     import('maplibre-gl/dist/maplibre-gl-csp'),
     import('pmtiles'),
     import('./worldMapStyle'),
@@ -26,7 +28,29 @@ async function load() {
   ]);
   const maplibre = csp.default as unknown as typeof MapLibre;
   maplibre.setWorkerUrl(workerUrl); // a file of our own: the page allows no blob workers
-  maplibre.addProtocol('pmtiles', new Protocol().tile);
+  // Pieces of the file that were read stay for this visit: the map asks for some of them again, and so does the next page with a map
+  class KeptSource extends FetchSource {
+    kept = new Map<string, ReturnType<InstanceType<typeof FetchSource>['getBytes']>>();
+    version: string | undefined;
+    getBytes(offset: number, length: number) {
+      const key = `${offset} ${length}`;
+      const had = this.kept.get(key);
+      if (had) this.kept.delete(key); // back in below, as the newest
+      const got = had ?? super.getBytes(offset, length); // without the signal to stop: another one may wait for the same piece
+      this.kept.set(key, got);
+      if (!had) {
+        got.then(({ etag }) => {
+          if (this.version && etag !== this.version) this.kept.clear(); // the file was replaced meanwhile
+          this.version = etag;
+        }, () => { if (this.kept.get(key) === got) this.kept.delete(key); });
+      }
+      if (this.kept.size > KEPT) this.kept.delete(this.kept.keys().next().value!);
+      return got;
+    }
+  }
+  const protocol = new Protocol();
+  protocol.add(new PMTiles(new KeptSource(`${window.location.origin}/admin/api/map/world.pmtiles`)));
+  maplibre.addProtocol('pmtiles', protocol.tile);
   return { maplibre, styles };
 }
 let library: ReturnType<typeof load> | undefined;
@@ -60,7 +84,8 @@ export default function WorldMap({ children, onReady, bounds, padding = 0, style
         ...(at.bounds ? { bounds: at.bounds, fitBoundsOptions: { padding: at.padding } } : { center: [0, 20], zoom: 1 }),
       });
       const made = map;
-      made.once('load', () => { if (!gone) ready.current?.(made, maplibre); });
+      // Not `load`: that waits until the whole world is drawn, and only then would the page move to where it wants to be
+      made.once('style.load', () => { if (!gone) ready.current?.(made, maplibre); });
     }).catch((err) => {
       library = undefined; // try again next time
       console.error('The map could not start', err);
