@@ -43,7 +43,7 @@ const DARK = '#0a0e1a';
 
 /** A stretch of a way. A likely one has no points: it is the way he usually takes there. */
 export interface Part { likely: boolean; line: Line }
-export interface Route { mode: Mode; colour: string; line: Line; exact: boolean; parts: Part[] | null }
+export interface Route { mode: Mode; colour: string; /** A way around inside one place: it shares no road. */ around?: boolean; line: Line; exact: boolean; parts: Part[] | null }
 
 /** The whole way of a trip, with its likely stretches. */
 export const wholeLine = (t: { line: Line; parts: Part[] | null }): Line => (t.parts ? t.parts.flatMap((p) => p.line) : t.line);
@@ -52,7 +52,13 @@ const SOURCE = 'routes';
 const LIKELY = { width: 4, dash: [2, 1.6], opacity: 0.6 }; // dashed and lighter, whatever the way of moving
 // To the right of the way he went, in pixels: two ways on one road lie side by side, there and back as in traffic. Further trips lie further out
 const SHIFT = [3, 3, 8, 8];
-const shiftOf = (routes: Route[], i: number) => (routes.length < 2 || routes[i].mode === 'flight' ? 0 : SHIFT[i % SHIFT.length]);
+const shared = (r: Route) => !r.around && r.mode !== 'flight';
+function shiftOf(routes: Route[], i: number) {
+  const ways = routes.filter(shared);
+  return ways.length < 2 || !shared(routes[i]) ? 0 : SHIFT[ways.indexOf(routes[i]) % SHIFT.length];
+}
+// From far away the pixels would be wider than the bends: no shift there. The zoom has to be outermost in such an expression
+const OFFSET: MapLibre.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 10, 0, 13, ['get', 'shift']];
 const collection = (routes: Route[]): GeoJSON.FeatureCollection => ({
   type: 'FeatureCollection',
   features: routes.flatMap((r, i) => (r.parts ?? [{ likely: false, line: r.line }]).filter((p) => p.line.length > 1).map((p) => ({
@@ -65,7 +71,7 @@ export function addRouteLayers(map: MapLibre.Map): () => void {
   const layers: string[] = [];
   // The pattern is one per layer, so each way of moving has its own. Lines that are no exact route are thinner
   const add = (id: string, paint: MapLibre.LineLayerSpecification['paint'], filter?: MapLibre.FilterSpecification, cap: 'round' | 'butt' = 'round') => {
-    map.addLayer({ id: `routes-${id}`, type: 'line', source: SOURCE, ...(filter ? { filter } : {}), layout: { 'line-cap': cap, 'line-join': 'round' }, paint: { 'line-offset': ['get', 'shift'], ...paint } });
+    map.addLayer({ id: `routes-${id}`, type: 'line', source: SOURCE, ...(filter ? { filter } : {}), layout: { 'line-cap': cap, 'line-join': 'round' }, paint: { 'line-offset': OFFSET, ...paint } });
     layers.push(`routes-${id}`);
   };
   const thick = (width: number): MapLibre.ExpressionSpecification => ['case', ['get', 'exact'], width, width * 0.55];

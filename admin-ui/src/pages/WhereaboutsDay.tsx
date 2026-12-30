@@ -93,7 +93,7 @@ function DayOnMap({ on, day, items, at, onTime }: { on: ReadyMap; day: Day; item
     if (!visit.activity || !visit.line) return [];
     const parts = visit.parts ?? null;
     const line = wholeLine({ line: visit.line, parts });
-    return line.length > 1 ? [{ visit, mode: visit.activity, colour: WAYS[visit.activity].colour, exact: !!visit.exact, parts, line }] : [];
+    return line.length > 1 ? [{ visit, mode: visit.activity, colour: WAYS[visit.activity].colour, around: true, exact: !!visit.exact, parts, line }] : [];
   }), [day]);
   const routes = useMemo(() => [...trips, ...inside], [trips, inside]);
   const pins = useMemo(() => pinsOf(items), [items]);
