@@ -7,7 +7,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { Ask, ConfirmModal, useAct } from '../components/records';
 import { Actions, SectionCard } from '../components/ui';
-import { ago, AppIcon, domainOf, Dot, lookOf, type SourcesData, type Tone } from './connectionsShared';
+import { ago, AppIcon, domainOf, Dot, lookOf, QuietAlert, type SourcesData, type Tone } from './connectionsShared';
 import './connections.css';
 
 const PROFILE = 'overland://profile?kind=tracking&name=Hub&tracking_mode=both&visit_tracking=true&desired_accuracy=10m&activity_type=other&logging_mode=all&batch_size=200&min_distance=10m&min_time=5s&auto_stop_radius=75&auto_stop_time=300&resume_with_geofence=100m&discard_stationary=true';
@@ -68,6 +68,8 @@ export function ConnectionOverland() {
   const last = s?.last_point_at ?? null;
   const state: { tone: Tone; text: string } = !key ? { tone: 'none', text: 'not set up' } : key.paused ? { tone: 'none', text: 'paused' }
     : last ? { tone: 'good', text: 'connected' } : { tone: 'none', text: 'set up, no data yet' };
+  const failed = q.data.failures.find((f) => f.source === 'overland');
+  const unknown = q.data.failures.find((f) => f.source === null && f.route === 'overland');
   const { icon: To, title, to, color } = domainOf('locations');
 
   const setUp = (old: number | null) => act(async () => {
@@ -87,6 +89,7 @@ export function ConnectionOverland() {
         {key && <Button variant="default" onClick={() => act(() => api(`/location-keys/${key.id}`, { method: 'PATCH', body: JSON.stringify({ paused: !key.paused }) }), key.paused ? 'Resumed' : 'Paused')}>{key.paused ? 'Resume' : 'Pause'}</Button>}
       </Group>
       {!key && <div><Text size="sm">Overland is an app on your phone that sends the hub where you are.</Text><Text size="sm">With it the map has your exact routes, your visits and how you moved.</Text></div>}
+      <QuietAlert quiet={q.data.quiet} />
       {!url && <Alert color="orange">The hub has no public HTTPS address (HUB_PUBLIC_URL), so the phone cannot be set up.</Alert>}
       <div className="cn-one">
         <SectionCard h="auto" title="What it brings in, and where it goes">
@@ -103,6 +106,8 @@ export function ConnectionOverland() {
             <Fact label="State" value={!key ? 'not set up' : key.paused ? 'paused' : 'connected'} />
             <Fact label="Sends to" value={url ?? 'no address'} />
             <Fact label="Token" value={key ? 'saved, never shown' : 'none'} />
+            <Fact label="Last failed call" value={failed ? `HTTP ${failed.status}, ${ago(failed.last_at)} (${count(failed.count, 'time')})` : 'none since the hub started'} />
+            {unknown && <Fact label="Without a valid token" value={`HTTP ${unknown.status}, ${ago(unknown.last_at)} (${count(unknown.count, 'time')})`} />}
             {url && (
               <Group gap="xs" mt="xs">
                 {!key ? <Button size="xs" onClick={() => setUp(null)}>Set up</Button>

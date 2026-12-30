@@ -5,6 +5,7 @@ const express = require('express');
 const db = require('../../db');
 const { requireLocationKey, perToken, badBody } = require('../../middleware/locationKey');
 const locations = require('../../services/locations');
+const { watch } = require('../../services/locationQuiet');
 
 const router = express.Router();
 const fail = (res, status, error, message) => res.status(status).json({ error, message });
@@ -24,10 +25,10 @@ const receive = (field, read, answer) => (req, res) => {
     }
 };
 
-router.post('/', requireLocationKey, perToken, body, receive('points', (list) => list, (counts) => counts));
+router.post('/', watch('locations'), requireLocationKey, perToken, body, receive('points', (list) => list, (counts) => counts));
 // Overland sends a batch again until it reads exactly this, so points the hub refuses must not change the answer. `current` and `trip` are not
 // read: `current` comes again in a later batch.
-router.post('/overland', requireLocationKey, perToken, body, receive('locations', locations.fromOverland, () => ({ result: 'ok' })));
+router.post('/overland', watch('overland'), requireLocationKey, perToken, body, receive('locations', locations.fromOverland, () => ({ result: 'ok' })));
 
 router.use(badBody);
 

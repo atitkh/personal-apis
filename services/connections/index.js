@@ -334,4 +334,7 @@ function stop() {
     getDb = null;
 }
 
-module.exports = { types, list, get, create, edit, setFeeds, setPaused, remove, discover, test, tryLink, start, stop, timing: { retry: RETRY_MS } };
+// The source its location points are stored under, if it brings any
+const sourceOf = (type) => TYPES[type]?.source;
+
+module.exports = { types, sourceOf, list, get, create, edit, setFeeds, setPaused, remove, discover, test, tryLink, start, stop, timing: { retry: RETRY_MS } };

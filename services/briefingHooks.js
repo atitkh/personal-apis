@@ -336,4 +336,13 @@ function vehicles(db, { now } = {}) {
     return { attention, upcoming };
 }
 
-module.exports = { vehicles, wardrobe, flights, places, digests, deadlines, trips, entities, machines, projects, papers, agentTasks };
+// Location points that should have come (services/locationQuiet.js). The ids are fixed: a webhook fires again only after a case was over.
+function lifelog(db, { now }) {
+    const quiet = require('./locationQuiet').check(db, now.getTime());
+    const attention = [];
+    if (quiet.overland) attention.push({ id: 'lifelog:quiet:overland', severity: 'attention', text: 'You moved, but Overland sent nothing. Open Overland and press Send Now' });
+    if (quiet.all) attention.push({ id: 'lifelog:quiet:all', severity: 'attention', text: `No location points for ${plural(quiet.all.hours, 'hour')} or more. Open Overland and press Send Now, and check Home Assistant` });
+    return { attention, upcoming: [] };
+}
+
+module.exports = { lifelog, vehicles, wardrobe, flights, places, digests, deadlines, trips, entities, machines, projects, papers, agentTasks };

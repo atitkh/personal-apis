@@ -24,6 +24,7 @@ interface SettingsValues {
   gitea: { base_url: string | null; public_url: string | null; refresh_hours: number };
   places: { search_url: string };
   signals: { keep_days: number };
+  locations: { quiet_hours: number };
 }
 export interface SettingsData {
   trip_zone: { tz: string; trip: { id: number; title: string } } | null;

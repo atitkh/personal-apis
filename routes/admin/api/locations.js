@@ -4,6 +4,7 @@ const locationKeys = require('../../../services/locationKeys');
 const locationDays = require('../../../services/locationDays');
 const locationSpots = require('../../../services/locationSpots');
 const locationMap = require('../../../services/locationMap');
+const locationQuiet = require('../../../services/locationQuiet');
 const locationEpisodes = require('../../../services/locationEpisodes');
 const settings = require('../../../services/settings');
 const places = require('../../../services/places');
@@ -39,6 +40,7 @@ function overview(conn, now = new Date()) {
     return {
         timezone: zone, sources, points: count('location_points'), visits: count('location_visits'), trips: count('location_trips'),
         first_date: first === null ? null : tz.todayIn(zone, new Date(first)),
+        quiet: locationQuiet.check(conn, now.getTime()), failures: locationQuiet.failures(),
         // The token travels with every request to it, so only https
         overland_url: base?.startsWith('https:') ? `${base}/hub/locations/overland` : null,
     };
