@@ -1,8 +1,9 @@
 // Location sources (services/locationKeys.js): the write-only token of each, what each has sent, and working a day out again.
-// Also the spots of places (services/locationSpots.js): only /locations/spots, /locations/day and /locations/week answer with positions, to the admin; no Wi-Fi name ever leaves.
+// Also the spots of places (services/locationSpots.js): only /locations/spots, /locations/day and /locations/week answer with positions, to the admin, and only /locations/places/:id/wifi with Wi-Fi names.
 const locationKeys = require('../../../services/locationKeys');
 const locationDays = require('../../../services/locationDays');
 const locationSpots = require('../../../services/locationSpots');
+const locationWifi = require('../../../services/locationWifi');
 const locationMap = require('../../../services/locationMap');
 const locationQuiet = require('../../../services/locationQuiet');
 const locationEpisodes = require('../../../services/locationEpisodes');
@@ -100,6 +101,15 @@ module.exports = (api, ctx) => {
         const out = locationSpots.dismiss(conn, req.body || {});
         audit.record(conn, 'admin', 'location_spot_dismissed', out, req.ip);
         res.json({ status: 'dismissed' });
+    }));
+    // The network is in the body, not in the address: addresses are logged. The audit row has the place only
+    api.get('/locations/places/:id/wifi', handle((req, res, conn) => {
+        res.set('Cache-Control', 'no-store').json(locationWifi.ofPlace(conn, req.params.id));
+    }));
+    api.post('/locations/places/:id/wifi', handle((req, res, conn) => {
+        const out = locationWifi.mark(conn, req.params.id, req.body || {});
+        audit.record(conn, 'admin', req.body.here ? 'location_wifi_restored' : 'location_wifi_marked', { id: Number(req.params.id) }, req.ip);
+        res.set('Cache-Control', 'no-store').json(out);
     }));
     // Whether visits and trips, and work with agents, are filed in the lifelog
     for (const [path, name] of [['/locations/lifelog', 'lifelog_from_locations'], ['/locations/lifelog/work', 'lifelog_from_work']]) {
