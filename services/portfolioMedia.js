@@ -1,7 +1,7 @@
 // Media of the public portfolio: pictures and animations (kept as WebP), PDFs, and the 3D gallery's files (.glb, .env,
 // .dds), in `portfolio/media` next to the database file. Naming, safe writing and backup copying are services/assetStore.js.
 // PUBLIC: a file is served only when a published project, a paper or award on the website or a highlight points at it, or the website itself uses it (site = 1).
-const sharp = require('sharp');
+const sharp = require('./lib/pictures');
 const audit = require('./audit');
 const { HubError } = require('./errors');
 const { createStore, toWebp } = require('./assetStore');

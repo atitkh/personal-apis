@@ -3,7 +3,7 @@
 // The picture is made when the link is issued and held in memory; the link is a random token (kept hashed), shows the picture once,
 // lasts 10 minutes, and carries no right beyond that one picture. Nothing is written to disk.
 const crypto = require('crypto');
-const sharp = require('sharp');
+const sharp = require('./lib/pictures');
 
 const TTL_MS = 10 * 60 * 1000;
 const PENDING_MAX = 30;

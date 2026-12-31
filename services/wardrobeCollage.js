@@ -4,7 +4,7 @@
 // middle, tops above, accessories to the side). The picture is made from the CURRENT photos, so it never goes out of date.
 const fs = require('fs');
 const crypto = require('crypto');
-const sharp = require('sharp');
+const sharp = require('./lib/pictures');
 const photos = require('./wardrobePhotos');
 const wardrobe = require('./wardrobe');
 

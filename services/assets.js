@@ -5,7 +5,7 @@
 //   access: public (anyone with the link), hidden (portfolio file no published record uses: 404 outside), private (dashboard only).
 const fs = require('fs');
 const path = require('path');
-const sharp = require('sharp');
+const sharp = require('./lib/pictures');
 const audit = require('./audit');
 const { HubError } = require('./errors');
 const projection = require('./portfolioProjection');

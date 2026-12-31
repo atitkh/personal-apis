@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const sharp = require('sharp');
+const sharp = require('./lib/pictures');
 
 const inMemory = (conn) => !conn || conn.memory || !conn.name || conn.name === ':memory:';
 
