@@ -128,4 +128,17 @@ function stretches(db, { from, to }) {
     });
 }
 
-module.exports = { steps: rows, totals, stretches, messages, withAtit, daysOf, union, LONGEST_MS, PAUSE_MS, NEAR_MS };
+// When what an agent does now began: back from its last sign to the first pause of more than PAUSE_MS, but not before `floor`. `others`: times of
+// what it did that is no step of its own, like changes in the hub. null without any sign.
+function goingSince(db, agent, now, { others = [], floor = -Infinity } = {}) {
+    const steps = db.prepare('SELECT start_at AS a, COALESCE(end_at, start_at) AS b FROM work_signals WHERE agent = ? AND start_at >= ? AND start_at <= ?').all(agent, floor - LONGEST_MS, now);
+    let since = null;
+    // By their ends: a long step holds together what is inside it
+    for (const { a, b } of [...steps, ...others.filter((t) => t <= now).map((t) => ({ a: t, b: t }))].sort((x, y) => y.b - x.b)) {
+        if (since !== null && (since <= floor || since - b > PAUSE_MS)) break;
+        since = since === null ? a : Math.min(since, a);
+    }
+    return since === null ? null : Math.max(since, floor);
+}
+
+module.exports = { goingSince, steps: rows, totals, stretches, messages, withAtit, daysOf, union, LONGEST_MS, PAUSE_MS, NEAR_MS };

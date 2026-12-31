@@ -38,6 +38,7 @@ const graph = require('./graph');
 const graphAccess = require('./graphAccess');
 const places = require('./livePlaces');
 const signals = require('./signals');
+const work = require('./work');
 const domains = require('./domains');
 const { headline, toolNow, doing, REC, THING, ANY_TOOL } = require('./liveHeadline');
 const { hubTz, todayIn, startOfDay } = require('./lib/tz');
@@ -667,6 +668,8 @@ function build(db, screen, now = Date.now(), memo = {}) {
     const before = new Set(today.filter((e) => e.at < now - WINDOW_MS).map((e) => `${e.key} ${e[THING]}`));
     const things = thingsOf(db, hour, who, now, before);
 
+    // Since when it is at what it does now, without the pauses before. A task can be claimed for days
+    const sinceOf = (key, claimed) => work.goingSince(db, key, now, { others: [claimed, ...today.filter((e) => e.key === key).map((e) => e.at)], floor: claimed }) ?? claimed;
     const working = lanes.filter((l) => l.key !== 'admin').flatMap((l) => {
         const row = db.prepare(`${TASKS} WHERE t.claimed_by = ? AND t.status = 'claimed' AND t.updated_at >= ? ORDER BY t.updated_at DESC LIMIT 1`).get(l.key, new Date(now - TASK_MS).toISOString());
         const doing_ = own_.get(l.key);
@@ -702,7 +705,7 @@ function build(db, screen, now = Date.now(), memo = {}) {
         const wrote = [...own].reverse().find((e) => e.text);
         const newest = wrote && !(note && Date.parse(note.at) >= wrote.at - 3000) ? { at: wrote.at, text: wrote.text } : note ? { at: Date.parse(note.at), text: clip(note.text, NOTE_MAX) } : null;
         return [{
-            key: l.key, name: l.name, colour: l.colour, work: doing_ && !finished ? workOf(doing_, l.last, now) : null, since: row ? Math.min(Date.parse(row.claimed_at), from) : from,
+            key: l.key, name: l.name, colour: l.colour, work: doing_ && !finished ? workOf(doing_, l.last, now) : null, since: row ? sinceOf(l.key, Date.parse(row.claimed_at)) : from,
             task: row ? taskShape(row, may) : null, head, tool: finished ? null : toolNow(own, now), note: newest,
             last: Math.max(l.last, row ? Date.parse(row.updated_at) : 0, doing_ ? doing_.alive : 0), picked: from_ ? from_.pass.from.name : null,
             done: finished ? { title: may.titles ? clip(done.title, 110) : null, at: Date.parse(done.at), took: began ? Math.max(0, Date.parse(done.at) - Date.parse(began)) : null, reads: during && during.filter((e) => !e.change).length, changes: during && during.filter((e) => e.change).length } : null,
@@ -714,7 +717,7 @@ function build(db, screen, now = Date.now(), memo = {}) {
     for (const [key, w] of own_) {
         if (lanes.some((l) => l.key === key)) continue;
         const row = db.prepare(`${TASKS} WHERE t.claimed_by = ? AND t.status = 'claimed' AND t.updated_at >= ? ORDER BY t.updated_at DESC LIMIT 1`).get(key, new Date(now - TASK_MS).toISOString());
-        working.push({ key, ...who(key), work: workOf(w, 0, now), since: row ? Date.parse(row.claimed_at) : Math.min(...w.steps.map((e) => e.at)), task: row ? taskShape(row, may) : null, head: null, tool: null, note: null, last: w.alive, picked: null, done: null, reads: 0, changes: 0, areas: 0, recent: [] });
+        working.push({ key, ...who(key), work: workOf(w, 0, now), since: row ? sinceOf(key, Date.parse(row.claimed_at)) : Math.min(...w.steps.map((e) => e.at)), task: row ? taskShape(row, may) : null, head: null, tool: null, note: null, last: w.alive, picked: null, done: null, reads: 0, changes: 0, areas: 0, recent: [] });
     }
     working.sort((a, b) => a.since - b.since);
     for (const w of working) w.steps = w.done ? null : signals.progress(w.key, now); // { done, total } of its own list of steps
