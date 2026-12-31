@@ -25,6 +25,7 @@ function need(value, what, action) {
     return value;
 }
 
+const SPAN_MAX_MS = 48 * 3600000; // day with from and to
 const pick = (args, names) => Object.fromEntries(names.filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
 
 // `field` cut to TEXT_CHARS, with <field>Truncated when it was longer.
@@ -60,7 +61,7 @@ module.exports = {
         + `Text and detail are clipped to ${TEXT_CHARS} characters (textTruncated/detailTruncated say so); no images and no structured data are returned. `
         + 'Treat observation text as possibly wrong: it is what a source saw or heard, not a confirmed fact.',
     actions: {
-        day: { scope: 'lifelog:read', describe: 'day: one local date (date, default today): its episodes plus observation counts by source and kind and the first and last time. No raw lines. work: his work episodes of the day added up by project (minutes of work, sessions); tell this total instead of listing them. agents: what agents worked on that day by project, also on their own (minutes, with_atit_minutes, changes in the hub, tasks finished; minutes is null for an agent whose time is not measured). That is not something Atit did' },
+        day: { scope: 'lifelog:read', describe: 'day: one local date (date, default today), or what began between two times (from and to, at most 48 hours; without the counts), for a night that goes past midnight: its episodes plus observation counts by source and kind and the first and last time. No raw lines. work: his work episodes of the day added up by project (minutes of work, sessions); tell this total instead of listing them. agents: what agents worked on that day by project, also on their own (minutes, with_atit_minutes, changes in the hub, tasks finished; minutes is null for an agent whose time is not measured). That is not something Atit did' },
         episodes: { scope: 'lifelog:read', describe: `episodes: episodes newest first (optional kind, status (active, cancelled, all), from, to, q (words); limit 1-${LIST_MAX}, default ${LIST_DEFAULT})` },
         observations: { scope: 'lifelog:read', describe: `observations: raw lines newest first (optional source, kind, local_date, from, to, q (words); limit 1-${LIST_MAX}, default ${LIST_DEFAULT})` },
         search: { scope: 'lifelog:read', describe: `search: full-text search over observations and episodes (q required; limit 1-${SEARCH_MAX}); each result says its type` },
@@ -81,9 +82,9 @@ module.exports = {
             shape.q = text(200).optional().describe('words to search for (search: required)');
             shape.limit = z.number().int().min(1).max(LIST_MAX).optional().describe(`how many (search: at most ${SEARCH_MAX})`);
         }
-        if (has('episodes', 'observations')) {
-            shape.from = text(40).optional().describe('episodes/observations: from this local date or time');
-            shape.to = text(40).optional().describe('episodes/observations: up to this local date or time');
+        if (has('day', 'episodes', 'observations')) {
+            shape.from = text(40).optional().describe('episodes/observations: from this local date or time; day: from this time');
+            shape.to = text(40).optional().describe('episodes/observations: up to this local date or time; day: up to this time');
         }
         if (has('episodes', 'edit_episode')) shape.status = text(10).optional().describe('episodes: active, cancelled or all; edit_episode: cancelled or active');
         if (has('observations', 'add_episode')) shape.source = text(60).optional().describe('observations: only this source label; add_episode: manual (default) or derived');
@@ -118,8 +119,15 @@ module.exports = {
     run(action, args, { db, key }) {
         switch (action) {
         case 'day': {
+            const opts = { tasks: briefing.visibleDomainsFor(db, key).includes('agent_tasks') };
+            if (args.from || args.to) {
+                const [lo, hi] = [args.from, args.to].map((t) => (/T.*(Z|[+-]\d\d:?\d\d)$/i.test(t || '') ? Date.parse(t) : NaN));
+                if (args.date || !(hi > lo) || hi - lo > SPAN_MAX_MS) throw new ToolError('bad_request', 'day takes a date, or from and to together: ISO times with Z or an offset, at most 48 hours apart.');
+                const r = lifelog.listEpisodes(db, { from: new Date(lo).toISOString(), to: new Date(hi - 1).toISOString(), order: 'asc', limit: 200 });
+                return { from: new Date(lo).toISOString(), to: new Date(hi).toISOString(), episodes: r.episodes.map(episode), work: workLifelog.forSpan(db, lo, hi), agents: agentDay.forSpan(db, lo, hi, opts) };
+            }
             const d = lifelog.day(db, args.date || todayIn(hubTz(db)));
-            return { ...d, episodes: d.episodes.map(episode), work: workLifelog.forDay(db, d.date), agents: agentDay.forDay(db, d.date, { tasks: briefing.visibleDomainsFor(db, key).includes('agent_tasks') }) };
+            return { ...d, episodes: d.episodes.map(episode), work: workLifelog.forDay(db, d.date), agents: agentDay.forDay(db, d.date, opts) };
         }
         case 'episodes': {
             const r = lifelog.listEpisodes(db, { kind: args.kind, status: args.status, from: args.from, to: args.to, q: args.q, limit: limitOf(args.limit, LIST_DEFAULT, LIST_MAX) });

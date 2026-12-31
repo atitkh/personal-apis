@@ -47,10 +47,14 @@ function changes(db, lo, hi, agents) {
 }
 
 // [{ agent, project: { slug, title }, minutes, with_atit_minutes, kinds, changes, tasks_finished, tasks? }], the most work first
-function forDay(db, date, { tasks = false } = {}) {
+function forDay(db, date, opts) {
     const next = new Date(Date.parse(`${date}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
     const lo = Number(startOfDay(date, zoneOn(db, date)));
-    const hi = Number(startOfDay(next, zoneOn(db, next)));
+    return forSpan(db, lo, Number(startOfDay(next, zoneOn(db, next))), opts);
+}
+
+// The same from `lo` up to `hi` (ms)
+function forSpan(db, lo, hi, { tasks = false } = {}) {
     const span = [new Date(lo).toISOString(), new Date(hi).toISOString()];
     const groups = new Map();
     const group = (agent, slug) => {
@@ -89,4 +93,4 @@ function forDay(db, date, { tasks = false } = {}) {
     }).sort((a, b) => (b.minutes || 0) - (a.minutes || 0) || b.changes - a.changes);
 }
 
-module.exports = { forDay, changes, projectOf };
+module.exports = { forDay, forSpan, changes, projectOf };

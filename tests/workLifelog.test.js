@@ -226,6 +226,10 @@ test('a finished task belongs to its session or the one before, also when it com
     expect([linked(a.id), linked(b.id)]).toEqual([[inside, between], [after]]);
     expect(workLifelog.finishedOn(conn(), a.local_date)).toContainEqual({ episode_id: a.id, id: between, title: 'Paint the fence' });
 
+    const [from, to] = [Date.parse(a.start_at), Date.parse(b.start_at)];
+    expect(workLifelog.forSpan(conn(), from, to + 1)).toEqual([expect.objectContaining(line())]);
+    expect(workLifelog.forSpan(conn(), from, to)[0].sessions).toBe(1); // b began at the end, which is not in it
+
     const tool = require('../services/mcp/domains/lifelog');
     const day = (scopes) => JSON.stringify(dates().map((date) => tool.run('day', { date }, { db: conn(), key: { name: 'quill', scopes } })));
     expect(day(['lifelog:read'])).toMatch(/"sessions":/);
