@@ -56,10 +56,6 @@ const options = {
                 description: 'Blog post management endpoints',
             },
             {
-                name: 'NFT',
-                description: 'Non-Fungible Token search endpoints',
-            },
-            {
                 name: 'Portfolio',
                 description: 'Personal portfolio and project endpoints',
             },

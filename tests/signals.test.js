@@ -61,7 +61,7 @@ describe('who may send', () => {
     });
     test('a signal token opens nothing else', async () => {
         const { token } = make();
-        const tries = [['get', '/hub/timezone'], ['post', '/hub/mcp'], ['get', '/hub/digests'], ['put', '/hub/upload'], ['get', '/admin/api/signals'], ['get', '/live/data'], ['get', '/kerkarcreations/attendance/get']];
+        const tries = [['get', '/hub/timezone'], ['post', '/hub/mcp'], ['get', '/hub/digests'], ['put', '/hub/upload'], ['get', '/admin/api/signals'], ['get', '/live/data']];
         for (const [method, url] of tries) {
             keyLimits.reset();
             const res = await request(app)[method](url).set('Authorization', `Bearer ${token}`).set('X-Requested-With', 'hub-admin').send(method === 'get' ? undefined : {});

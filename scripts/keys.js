@@ -9,7 +9,7 @@ const apiKeys = require('../services/apiKeys');
 const [cmd, ...args] = process.argv.slice(2);
 
 function usage() {
-    console.error('Usage:\n  keys.js create <name> <scope[,scope...]>   (scopes look like attendance:read, flights:*, or *)\n  keys.js list\n  keys.js revoke <id|name>');
+    console.error('Usage:\n  keys.js create <name> <scope[,scope...]>   (scopes look like digests:read, flights:*, or *)\n  keys.js list\n  keys.js revoke <id|name>');
     process.exit(2);
 }
 

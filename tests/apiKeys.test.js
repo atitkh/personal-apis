@@ -8,21 +8,21 @@ const { requireScope } = require('../middleware/apiKey');
 
 describe('scopes', () => {
     test('parseScopes accepts domain:action, domain:* and *', () => {
-        expect(apiKeys.parseScopes('attendance:read, flights:*')).toEqual(['attendance:read', 'flights:*']);
+        expect(apiKeys.parseScopes('digests:read, flights:*')).toEqual(['digests:read', 'flights:*']);
         expect(apiKeys.parseScopes(['*'])).toEqual(['*']);
     });
 
     test('parseScopes rejects empty and malformed scopes', () => {
         expect(() => apiKeys.parseScopes('')).toThrow();
-        expect(() => apiKeys.parseScopes('attendance')).toThrow(/Invalid scope/);
-        expect(() => apiKeys.parseScopes('Attendance:Read')).toThrow(/Invalid scope/);
+        expect(() => apiKeys.parseScopes('digests')).toThrow(/Invalid scope/);
+        expect(() => apiKeys.parseScopes('Digests:Read')).toThrow(/Invalid scope/);
     });
 
     test('hasScope matches exact, domain wildcard and global', () => {
-        expect(apiKeys.hasScope(['attendance:read'], 'attendance:read')).toBe(true);
-        expect(apiKeys.hasScope(['attendance:read'], 'attendance:api-write')).toBe(false);
-        expect(apiKeys.hasScope(['attendance:*'], 'attendance:api-write')).toBe(true);
-        expect(apiKeys.hasScope(['attendance:*'], 'flights:read')).toBe(false);
+        expect(apiKeys.hasScope(['digests:read'], 'digests:read')).toBe(true);
+        expect(apiKeys.hasScope(['digests:read'], 'digests:api-write')).toBe(false);
+        expect(apiKeys.hasScope(['digests:*'], 'digests:api-write')).toBe(true);
+        expect(apiKeys.hasScope(['digests:*'], 'flights:read')).toBe(false);
         expect(apiKeys.hasScope(['*'], 'anything:at-all')).toBe(true);
     });
 });
@@ -35,11 +35,11 @@ describe('key lifecycle', () => {
     afterEach(() => conn.close());
 
     test('create stores only a hash and verify finds the key', () => {
-        const k = apiKeys.create(conn, { name: 'ha', scopes: 'attendance:read' });
+        const k = apiKeys.create(conn, { name: 'ha', scopes: 'digests:read' });
         expect(k.key).toMatch(/^pak_/);
         const stored = conn.prepare('SELECT * FROM api_keys WHERE id = ?').get(k.id);
         expect(JSON.stringify(stored)).not.toContain(k.key);
-        expect(apiKeys.verify(conn, k.key)).toMatchObject({ id: k.id, name: 'ha', scopes: ['attendance:read'] });
+        expect(apiKeys.verify(conn, k.key)).toMatchObject({ id: k.id, name: 'ha', scopes: ['digests:read'] });
     });
 
     test('unknown and malformed keys do not verify', () => {
@@ -77,13 +77,13 @@ describe('key lifecycle', () => {
 
 describe('requireScope middleware', () => {
     const app = express();
-    app.get('/read', requireScope('attendance:read'), (req, res) => res.json({ who: req.apiKey.name }));
+    app.get('/read', requireScope('digests:read'), (req, res) => res.json({ who: req.apiKey.name }));
     let keys;
 
     beforeAll(() => {
         const shared = db.get();
         keys = {
-            reader: apiKeys.create(shared, { name: 'reader', scopes: 'attendance:read' }).key,
+            reader: apiKeys.create(shared, { name: 'reader', scopes: 'digests:read' }).key,
             other: apiKeys.create(shared, { name: 'other', scopes: 'flights:read' }).key,
         };
     });
@@ -170,8 +170,8 @@ describe('editing a key in place', () => {
     });
 
     test('keeps scopes that are not in the catalogue as they are', () => {
-        const k = apiKeys.create(conn, { name: 'old', scopes: 'attendance:read, notes:*' });
-        const out = apiKeys.update(conn, k.id, { scopes: ['attendance:read', 'notes:*', 'places:read'] });
+        const k = apiKeys.create(conn, { name: 'old', scopes: 'digests:read, notes:*' });
+        const out = apiKeys.update(conn, k.id, { scopes: ['digests:read', 'notes:*', 'places:read'] });
         expect(out.added).toEqual(['places:read']);
         expect(out.removed).toEqual([]);
     });

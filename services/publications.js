@@ -9,7 +9,6 @@
 // A FAILED SOURCE changes nothing: saved data stays, its error is shown in Settings, and it is tried again at the next run. While CrossRef
 // fails (as opposed to not knowing the DOI) its fields are not filled from OpenAlex, because a filled field would stay that way.
 // Status, notes, brief, tags and files are never touched. Requests carry no contact details.
-const axios = require('axios');
 const papers = require('./papers');
 const settings = require('./settings');
 const { toId } = require('./lib/validate');
@@ -35,9 +34,32 @@ const URLS = {
     semanticscholar: (doi) => `https://api.semanticscholar.org/graph/v1/paper/DOI:${doiPath(doi)}?fields=title,abstract`,
 };
 
+const TIMEOUT_MS = 20000;
+const MAX_BYTES = 5 * 1024 * 1024;
+const failed = (code, response) => Object.assign(new Error(code), { code, response });
+
+// The parsed JSON. An error carries response.status when the source answered with one, else a short code.
 async function httpGet(url) {
-    const r = await axios.get(url, { timeout: 20000, maxContentLength: 5 * 1024 * 1024, headers: { Accept: 'application/json', 'User-Agent': 'personal-hub-publications/1.0' } });
-    return r.data;
+    try {
+        const res = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': 'personal-hub-publications/1.0' }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+        if (!res.ok) {
+            if (res.body) res.body.cancel().catch(() => {});
+            throw failed(`HTTP_${res.status}`, { status: res.status });
+        }
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of res.body || []) {
+            size += chunk.length;
+            if (size > MAX_BYTES) throw failed('ERR_TOO_LARGE');
+            chunks.push(chunk);
+        }
+        const body = Buffer.concat(chunks).toString('utf8');
+        try { return JSON.parse(body); } catch (err) { return body; } // the readers refuse what is not an object
+    } catch (err) {
+        if (err.name === 'TimeoutError') throw failed('ECONNABORTED');
+        if (err.cause && err.cause.code) throw failed(err.cause.code);
+        throw err;
+    }
 }
 
 // One short line without the address.

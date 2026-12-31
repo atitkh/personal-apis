@@ -198,7 +198,7 @@ await check('unticking All access leaves nothing picked; narrowing needs no conf
     ok(await page.locator('dialog.dialog[open]').count() === 0, 'no confirm dialog');
 });
 await check('a scope that is not in the list is shown and kept', async () => {
-    const r = await adminApi(page, '/keys', 'POST', { name: 'e2e-legacy', scopes: ['notes:*', 'attendance:read'] });
+    const r = await adminApi(page, '/keys', 'POST', { name: 'e2e-legacy', scopes: ['notes:*', 'places:read'] });
     eq(r.status, 201, 'seed legacy key');
     await page.keyboard.press('Escape');
     await drawer(page).waitFor({ state: 'detached' });
@@ -215,7 +215,7 @@ await check('a scope that is not in the list is shown and kept', async () => {
     await clearToasts(page);
     await drawer(page).getByRole('button', { name: 'Save changes' }).click();
     await saved(page, 'e2e-legacy');
-    eq(JSON.stringify((await keyByName(page, 'e2e-legacy')).scopes.sort()), JSON.stringify(['attendance:read', 'digests:read', 'notes:*']), 'kept');
+    eq(JSON.stringify((await keyByName(page, 'e2e-legacy')).scopes.sort()), JSON.stringify(['digests:read', 'notes:*', 'places:read']), 'kept');
 });
 
 // ---- Agent access ----

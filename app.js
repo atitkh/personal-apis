@@ -16,9 +16,7 @@ const { responseFormatter } = require('./middleware/responseFormatter');
 const { BaseError } = require('./utils/errors');
 
 //Import Routes
-const nftlisterRoute = require('./routes/nft/nftsearch');
 const portfolioRoute = require('./routes/portfolio/portfolio');
-const attendanceRoute = require('./routes/kerkarcreations/attendance');
 const { createAdminRouter } = require('./routes/admin/admin');
 const { createNextUiRouter } = require('./routes/admin/nextUi');
 const hubRoute = require('./routes/hub/hub');
@@ -115,14 +113,10 @@ app.use('/hub/upload', require('./routes/hub/upload')); // one-time upload links
 app.use('/hub/mcp', hubMcpRoute);
 app.use('/hub', hubRoute);
 
-app.use('/api/v1/nft', nftlisterRoute);
 app.use('/api/v1/portfolio', portfolioRoute);
-app.use('/api/v1/kerkarcreations/attendance', attendanceRoute);
 
 // Legacy routes (for backward compatibility)
-app.use('/nft', nftlisterRoute);
 app.use('/portfolio', portfolioRoute);
-app.use('/kerkarcreations/attendance', attendanceRoute);
 
 // Swagger API Documentation
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(specs, {
@@ -220,15 +214,11 @@ app.get('/api', (req, res) => {
         endpoints: {
             health: '/health',
             v1: {
-                nft: '/api/v1/nft',
-                portfolio: '/api/v1/portfolio',
-                attendance: '/api/v1/kerkarcreations/attendance'
+                portfolio: '/api/v1/portfolio'
             },
             legacy: {
                 note: 'Legacy endpoints maintained for backward compatibility',
-                nft: '/nft',
-                portfolio: '/portfolio',
-                attendance: '/kerkarcreations/attendance'
+                portfolio: '/portfolio'
             }
         },
         rateLimit: {

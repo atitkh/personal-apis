@@ -220,3 +220,29 @@ describe('the timer', () => {
         expect(() => settings.set(conn, 'publications.orcid', '0000-0002-1825-0098')).toThrow(/ORCID/);
     });
 });
+
+describe('the requests themselves', () => {
+    const realFetch = global.fetch;
+    afterEach(() => { global.fetch = realFetch; });
+    const errorsWith = async (answer) => {
+        global.fetch = jest.fn(answer);
+        return (await pubs.sync(conn, { dryRun: true, pauseMs: 0 })).errors.orcid;
+    };
+
+    test('JSON is asked for with no contact details, and with a time limit', async () => {
+        expect(await errorsWith(async () => Response.json(data.orcid))).toBeUndefined();
+        const [url, init] = global.fetch.mock.calls[0];
+        expect(url).toMatch(/^https:\/\/pub\.orcid\.org\//);
+        expect(init.headers).toEqual({ Accept: 'application/json', 'User-Agent': 'personal-hub-publications/1.0' });
+        expect(init.signal).toBeInstanceOf(AbortSignal);
+    });
+
+    test('each failure gives a short line', async () => {
+        expect(await errorsWith(async () => new Response('no', { status: 429 }))).toBe('Too many requests (HTTP 429)');
+        expect(await errorsWith(async () => new Response('no', { status: 500 }))).toBe('HTTP 500');
+        expect(await errorsWith(async () => { throw new DOMException('late', 'TimeoutError'); })).toBe('ECONNABORTED');
+        expect(await errorsWith(async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); })).toBe('ENOTFOUND');
+        expect(await errorsWith(async () => new Response('<html>'))).toBe('unexpected answer');
+        expect(await errorsWith(async () => new Response(Buffer.alloc(5 * 1024 * 1024 + 1)))).toBe('ERR_TOO_LARGE');
+    });
+});
