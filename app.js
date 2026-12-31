@@ -7,6 +7,7 @@ const helmet = require('helmet');
 const morgan = require('morgan');
 const compression = require('compression');
 const { specs, swaggerUi } = require('./config/swagger');
+const { trustedProxies } = require('./utils/trustedProxy');
 
 // Import utilities and config
 const config = require('./config');
@@ -37,10 +38,10 @@ app.use(compression());
 // reports "blocked by CORS policy" and hides that the real problem is the limit.
 app.use(cors());
 
-// Behind a Cloudflare tunnel every request reaches the container from the Docker gateway. Trusting
-// private/loopback hops makes req.ip the visitor's address (from X-Forwarded-For), so the limits below
-// are per visitor and not one bucket shared by the whole internet.
-app.set('trust proxy', 'loopback, linklocal, uniquelocal');
+// Behind a Cloudflare tunnel every request reaches the container from the Docker gateway. Trusting that one
+// makes req.ip the visitor's address (from X-Forwarded-For), so the limits below are per visitor and not one
+// bucket shared by the whole internet.
+app.set('trust proxy', trustedProxies());
 
 // The live screen asks every few seconds, so it comes before the shared limit and the request log; it has a limit of its own.
 app.use('/live', require('./routes/live'));

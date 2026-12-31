@@ -19,12 +19,14 @@ test.each(['png', 'jpeg', 'webp', 'gif'])('%s is opened', async (type) => {
 });
 test.each(['tiff', 'avif', 'svg'])('%s is not, from memory or from a file', async (type) => {
     await expect(sharp(files[type]).metadata()).rejects.toThrow();
-    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pictures-')), 'x.png');
-    fs.writeFileSync(file, files[type]);
-    await expect(sharp(file).metadata()).rejects.toThrow();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pictures-'));
+    try {
+        fs.writeFileSync(path.join(dir, 'x.png'), files[type]);
+        await expect(sharp(path.join(dir, 'x.png')).metadata()).rejects.toThrow();
+    } finally { fs.rmSync(dir, { recursive: true }); }
 });
 test('nothing else in the hub takes sharp directly', () => {
     const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (['node_modules', 'dist-next', 'public'].includes(e.name) ? [] : walk(path.join(dir, e.name))) : [path.join(dir, e.name)]));
-    const users = ['services', 'routes', 'utils', 'scripts'].flatMap((d) => walk(path.join(__dirname, '..', d))).filter((f) => f.endsWith('.js') && /require\('sharp'\)/.test(fs.readFileSync(f, 'utf8')));
+    const users = ['services', 'routes', 'utils', 'scripts'].flatMap((d) => walk(path.join(__dirname, '..', d))).filter((f) => f.endsWith('.js') && /require\(\s*['"`]sharp['"`]\s*\)/.test(fs.readFileSync(f, 'utf8')));
     expect(users.map((f) => path.basename(f))).toEqual(['pictures.js']);
 });
