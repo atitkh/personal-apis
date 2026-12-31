@@ -58,6 +58,20 @@ describe('links', () => {
 });
 
 describe('feed', () => {
+    test('since when it is at it: after its last pause, not since a claim of hours ago', () => {
+        const step = conn().prepare("INSERT INTO work_signals (agent, kind, start_at, end_at, ms) VALUES ('fern-bot', 'editing', ?, ?, 60000)");
+        const from = (min, long = 1) => step.run(NOW - min * 60000, NOW - (min - long) * 60000);
+        const ago = () => (NOW - see().working[0].since) / 60000;
+        const id = task('Fold the leaflets', 'claimed', 'fern-bot', 300);
+        for (const m of [299, 290, 200, 100, 90, 80, 70, 58, 46, 35, 24, 12]) from(m);
+        call(3, 'fern-bot', 'projects', 'get', { id: project.slug });
+        expect(ago()).toBe(100); // longer than the hour that is shown
+        call(110, 'fern-bot', 'projects', 'get', { id: project.slug });
+        expect(ago()).toBe(110); // what it did in the hub counts too
+        conn().prepare('UPDATE agent_tasks SET claimed_at = ? WHERE id = ?').run(iso(20), id);
+        expect(ago()).toBe(20);
+        conn().exec('DELETE FROM work_signals');
+    });
     test('an agent is working on its task, with what it read and changed', () => {
         task('Sort the ferns', 'claimed', 'fern-bot', 20, 'Half of them are sorted');
         call(3, 'fern-bot', 'projects', 'get', { ref: { slug: project.slug } });
