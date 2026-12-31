@@ -1,8 +1,9 @@
 // The hub's time zone, in one place. todayIn(tz, now) is a zone's calendar date as YYYY-MM-DD.
 //   homeTz(conn)      the zone picked in Settings (else DIGEST_TZ, else America/Chicago). For the hub's own upkeep: backups, stats ranges,
 //                     the check that yesterday's digest arrived.
-//   hubTz(conn, now)  where he is (or was, at that moment): the zone of the running trip (Settings, on by default), else home. For "today",
-//                     days left, clocks, and the day a lifelog line belongs to.
+//   hubTz(conn, now)  where he is (or was, at that moment): from the changes services/timeZone.js stored (location, trip, home). Before the first of
+//                     them the running trip (Settings, on by default), else home. For "today", days left, clocks, and the day a lifelog line belongs to.
+//   zoneInUse(conn, now)  the same with the reason: { tz, why: 'location' | 'trip' | 'home', since, trip }.
 const settings = require('../settings');
 
 const homeTz = (conn) => (conn ? settings.get(conn, 'timezone') : (process.env.DIGEST_TZ || settings.FALLBACK_TZ));
@@ -53,10 +54,11 @@ function stays(legs) {
     });
 }
 
+// The last stop of the running trip, { id, title, arr_tz, arr } (arr: since when), also when that is home again. Of tripZone:
 // { tz, trip } while he is away on a trip: the zone he last landed in, not counting a stop of less than a day on the way to somewhere else.
 // Null before the first landing, once he is back in the home zone, and after the trip's last day (or its last landing, when a flight is late).
 // A trip without flights uses its own time zone field from its first day to its last; without one it is not followed.
-function tripZone(conn, now) {
+function lastStop(conn, now) {
     const at = now == null ? Date.now() : new Date(now).getTime();
     const near = (days) => new Date(at + days * DAY_MS).toISOString().slice(0, 10);
     const rows = conn.prepare(`SELECT t.id, t.title, COALESCE(t.end_date, t.start_date) AS last_day, f.arr_tz, f.origin_iata, f.dest_iata,
@@ -89,14 +91,45 @@ function tripZone(conn, now) {
         // The trip that began last wins; of two that began together, the one added last
         if (today >= t.first_day && today <= t.last_day && (!best || arr >= best.arr)) best = { id: t.id, title: t.title, arr_tz: t.timezone, arr };
     }
+    return best;
+}
+function tripZone(conn, now) {
+    const best = lastStop(conn, now);
     return best && best.arr_tz !== homeTz(conn) ? { tz: best.arr_tz, trip: { id: best.id, title: best.title } } : null;
 }
 
-function hubTz(conn, now) {
+// What the trips say, else home: { tz, why, since, trip }. since is null when no landing or first day tells it.
+function planned(conn, now) {
     const home = homeTz(conn);
-    if (!conn || !settings.get(conn, 'timezone.follow_trips')) return home;
-    const away = tripZone(conn, now);
-    return away ? away.tz : home;
+    const best = settings.get(conn, 'timezone.follow_trips') ? lastStop(conn, now) : null;
+    if (!best || best.arr_tz === home) return { tz: home, why: 'home', since: best ? best.arr : null, trip: null };
+    return { tz: best.arr_tz, why: 'trip', since: best.arr, trip: { id: best.id, title: best.title } };
+}
+
+// The stored change that holds at a time, or null: before the first one, and in the future when the trips have him elsewhere by then.
+function stored(conn, at) {
+    const row = conn.prepare('SELECT * FROM time_zones WHERE from_at <= ? ORDER BY from_at DESC LIMIT 1').get(at);
+    if (!row) return null;
+    const now = Date.now();
+    return at > now && planned(conn, at).tz !== planned(conn, now).tz ? null : row;
+}
+const msOf = (now) => (now == null ? Date.now() : new Date(now).getTime());
+
+function zoneInUse(conn, now) {
+    const at = msOf(now);
+    const row = stored(conn, at);
+    if (!row) return planned(conn, at);
+    // Since when it is this zone, whatever the reasons were
+    const other = conn.prepare('SELECT MAX(from_at) AS at FROM time_zones WHERE from_at < ? AND tz != ?').get(row.from_at, row.tz).at ?? -1;
+    const since = conn.prepare('SELECT MIN(from_at) AS at FROM time_zones WHERE from_at > ?').get(other).at;
+    const trip = row.trip_id && conn.prepare('SELECT id, title FROM trips WHERE id = ?').get(row.trip_id);
+    return { tz: row.tz, why: row.why, since, trip: trip || null };
+}
+
+function hubTz(conn, now) {
+    if (!conn) return homeTz(conn);
+    const at = msOf(now);
+    return (stored(conn, at) || planned(conn, at)).tz;
 }
 
 const todayIn = (tz, now = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(now);
@@ -113,9 +146,7 @@ function stampIn(tz, now = new Date()) {
 }
 
 // The zone of a calendar date: today's is where he is now, another day's is where he was at noon UTC.
-const zoneOn = (conn, date, now = new Date()) => {
-    const tz = hubTz(conn, now);
-    return todayIn(tz, now) === date ? tz : hubTz(conn, new Date(`${date}T12:00:00Z`));
-};
+const momentOf = (conn, date, now = new Date()) => (todayIn(hubTz(conn, now), now) === date ? now : new Date(`${date}T12:00:00Z`));
+const zoneOn = (conn, date, now = new Date()) => hubTz(conn, momentOf(conn, date, now));
 
-module.exports = { hubTz, homeTz, tripZone, zoneOn, todayIn, startOfDay, hourIn, stampIn };
+module.exports = { hubTz, homeTz, tripZone, planned, zoneInUse, momentOf, zoneOn, LAYOVER_MS, todayIn, startOfDay, hourIn, stampIn };

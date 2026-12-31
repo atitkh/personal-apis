@@ -19,6 +19,7 @@ import { PapersGit } from './SettingsPapersGit';
 interface SettingsValues {
   timezone: string;
   timezone_follow_trips: boolean;
+  timezone_follow_location: boolean;
   backup: { enabled: boolean; dir: string | null; every_hours: number; keep: number; verify_after: boolean };
   papers: { dir: string | null; overleaf_pull_minutes: number; overleaf_autopublish_minutes?: number };
   gitea: { base_url: string | null; public_url: string | null; refresh_hours: number };
@@ -27,7 +28,7 @@ interface SettingsValues {
   locations: { quiet_hours: number };
 }
 export interface SettingsData {
-  trip_zone: { tz: string; trip: { id: number; title: string } } | null;
+  zone_in_use: { tz: string; why: 'location' | 'trip' | 'home'; since: number | null; trip: { id: number; title: string } | null };
   settings: SettingsValues;
   defaults: SettingsValues;
   status: { dir: string | null; dirIsDefault: boolean };
@@ -93,6 +94,7 @@ const ZONES: string[] = (Intl as unknown as { supportedValuesOf?: (k: string) =>
 function TimeZone({ data }: { data: SettingsData }) {
   const [draft, setDraft] = useState<string | null>(null);
   const value = draft ?? data.settings.timezone;
+  const used = data.zone_in_use;
   const { save, saving, error, setError } = useSave('Time zone saved');
   const [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 30000); return () => clearInterval(t); }, []);
@@ -106,9 +108,11 @@ function TimeZone({ data }: { data: SettingsData }) {
       <Autocomplete label="Hub time zone" data={ZONES} limit={50} value={value} onChange={(v) => { setDraft(v); setError(null); }} error={error?.message}
         description={`Default is ${data.defaults.timezone}. Pick from the list or type a name.`} />
       {zoneOk(value.trim()) && <Text size="sm" c="dimmed">Now there: {nowIn(value.trim())}.</Text>}
+      <Text size="sm">In use: {used.tz}, {used.why === 'location' ? 'from your location' : used.why === 'trip' ? `from the trip${used.trip ? ` ${used.trip.title}` : ''}` : 'home'}. Now there: {nowIn(used.tz)}.</Text>
+      <Switch label="Follow my location" checked={data.settings.timezone_follow_location} disabled={saving} onChange={(e) => save({ timezone_follow_location: e.currentTarget.checked })}
+        description="Use the zone where your phone shows you staying: after 6 hours there, or 1 hour when your trip says the same. Without a sign of the phone for 48 hours, the trip or the zone above counts." />
       <Switch label="Follow my trips" checked={data.settings.timezone_follow_trips} disabled={saving} onChange={(e) => save({ timezone_follow_trips: e.currentTarget.checked })}
         description="On a trip, use the zone of the last place you landed until you are back. The lifelog and the daily digest follow too. Stats ranges and backups keep the zone above." />
-      {data.settings.timezone_follow_trips && data.trip_zone && <Text size="sm">Following {data.trip_zone.trip.title}: {data.trip_zone.tz}, {nowIn(data.trip_zone.tz)}.</Text>}
       <Actions><Button type="submit" loading={saving}>Save time zone</Button></Actions>
     </Section>
   );

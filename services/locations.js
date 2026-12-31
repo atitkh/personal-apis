@@ -10,6 +10,7 @@
 // PRIVACY: exact points are for the admin pages only, never /hub or MCP. Nothing here puts a coordinate, a Wi-Fi name or a time in an error or a
 // log; what goes back to the source is counts.
 const locationDays = require('./locationDays');
+const timeZone = require('./timeZone');
 const locationLikely = require('./locationLikely');
 const locationViews = require('./locationViews');
 const places = require('./places');
@@ -167,7 +168,9 @@ function forgetRange(db, from, to, now = Date.now()) {
     for (const table of ['location_trips', 'location_visits', 'location_points']) db.prepare(`DELETE FROM ${table} WHERE ${INSIDE[table]}`).run(range(from, to));
     const { lo, hi } = range(from, to);
     if (lo <= now) db.prepare('INSERT INTO location_forgotten (from_at, to_at) VALUES (?, ?)').run(lo, Math.min(hi, now));
+    timeZone.forgetRange(db, lo, hi);
     locationDays.workOut(db, lo - 1, hi + 1, now);
+    timeZone.check(db, now);
     locationViews.clear();
     locationLikely.forget(lo, hi);
 }

@@ -28,7 +28,7 @@ const write = [requireScope('digests:api-write'), requireDomain('digests')];
 
 const handle = hubHandle;
 
-// The time zone he is in, for jobs that run on his clock (?date=YYYY-MM-DD: on that day). It hints at where he is, so it takes a key that may
+// The time zone he is in, for jobs that run on his clock (?date=YYYY-MM-DD: on that day), why (location, trip, home) and since when, if known. It hints at where he is, so it takes a key that may
 // read the lifelog or the trips anyway. Not in the activity log: jobs ask all day long.
 const realDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
 router.get('/timezone', requireKey(), handle((req, res, conn) => {
@@ -42,7 +42,10 @@ router.get('/timezone', requireKey(), handle((req, res, conn) => {
     if (date && date > tz.todayIn(tz.hubTz(conn)) && !on.includes('trips')) {
         return res.status(403).json({ error: 'Forbidden', message: 'A date in the future needs the "trips:read" scope' });
     }
-    return res.json({ timezone: date ? tz.zoneOn(conn, date) : tz.hubTz(conn) });
+    const zone = tz.zoneInUse(conn, date ? tz.momentOf(conn, date) : new Date());
+    // When he got somewhere by his phone is lifelog only
+    const since = zone.since !== null && (zone.why !== 'location' || on.includes('lifelog')) ? new Date(zone.since).toISOString() : null;
+    return res.json({ timezone: zone.tz, why: zone.why, since });
 }));
 
 // Fixed words first, so "search" is never read as a kind.

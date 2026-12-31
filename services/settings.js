@@ -2,6 +2,7 @@
 // Editable keys are the ones in DEFS (validated here); internal keys (last_backup_error) are written by the services.
 //   timezone            IANA zone the hub calls "today" in (default DIGEST_TZ, else America/Chicago)
 //   timezone.follow_trips  bool, default true: "today" follows the running trip's zone (services/lib/tz.js); filed days stay in timezone
+//   timezone.follow_location  bool, default true: the zone where the phone says he stays comes before the trip's (services/timeZone.js)
 //   backup.enabled      bool, default true
 //   backup.dir          absolute path, default <data dir>/backups
 //   backup.every_hours  integer 1..168, default 24
@@ -79,6 +80,7 @@ const DEFS = {
         def: () => defaultTz(),
     },
     'timezone.follow_trips': { parse: bool('timezone.follow_trips'), def: () => true },
+    'timezone.follow_location': { parse: bool('timezone.follow_location'), def: () => true },
     'backup.enabled': { parse: bool('backup.enabled'), def: () => true },
     'backup.dir': {
         parse: (v) => {
