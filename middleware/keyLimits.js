@@ -4,6 +4,8 @@
 //   - per key: one key gets a fixed number of calls per window, so a leaked key cannot use the whole
 //     per-IP allowance.
 // In memory and per process (one hub process), so a restart clears them. Fixed windows, small maps.
+const { ipKeyGenerator } = require('express-rate-limit');
+
 const WINDOW_MS = 15 * 60 * 1000;
 
 const num = (value, fallback) => {
@@ -16,7 +18,10 @@ const limits = () => ({
     perKeyMax: num(process.env.HUB_KEY_RATE_MAX, 600),
 });
 
-const failed = new Map(); // ip -> { count, resetAt }
+// One IPv6 network counts as one address, as in the express-rate-limit limiters; ::ffff:1.2.3.4 is 1.2.3.4.
+const addressOf = (ip) => (ip ? ipKeyGenerator(ip) : ip);
+
+const failed = new Map(); // address or network -> { count, resetAt }
 const perKey = new Map(); // key id -> { count, resetAt }
 
 function bucket(map, id, now) {
@@ -38,14 +43,14 @@ const retryAfter = (b, now) => Math.max(1, Math.ceil((b.resetAt - now) / 1000));
 
 // Seconds to wait if this address is over its failed-key allowance, else 0.
 function blockedFor(ip, now = Date.now()) {
-    const b = failed.get(ip);
+    const b = failed.get(addressOf(ip));
     if (!b || b.resetAt <= now) return 0;
     return b.count >= limits().failedMax ? retryAfter(b, now) : 0;
 }
 
 function recordFailure(ip, now = Date.now()) {
     sweep(failed, now);
-    bucket(failed, ip, now).count += 1;
+    bucket(failed, addressOf(ip), now).count += 1;
 }
 
 // Counts one call for a key. Returns 0 if allowed, else the seconds to wait.
