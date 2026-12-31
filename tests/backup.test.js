@@ -20,7 +20,7 @@ describe('daily backup', () => {
     });
 
     test('writes a restorable snapshot once per day', async () => {
-        apiKeys.create(conn, { name: 'ha', scopes: 'attendance:read' });
+        apiKeys.create(conn, { name: 'ha', scopes: 'digests:read' });
 
         const file = await backup.runOnce(conn);
         expect(file).toMatch(/hub-\d{4}-\d{2}-\d{2}\.db$/);
@@ -33,7 +33,7 @@ describe('daily backup', () => {
     });
 
     test('a pre-delete snapshot has its own name, is restorable, never collides, and is pruned on its own', async () => {
-        apiKeys.create(conn, { name: 'ha', scopes: 'attendance:read' });
+        apiKeys.create(conn, { name: 'ha', scopes: 'digests:read' });
         const at = new Date('2026-11-12T06:01:57.123Z');
         const a = await backup.snapshotBeforeDelete(conn, { at });
         const b = await backup.snapshotBeforeDelete(conn, { at });

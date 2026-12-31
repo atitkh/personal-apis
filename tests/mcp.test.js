@@ -31,7 +31,7 @@ beforeAll(() => {
     make('digests-all', 'digests:*');
     make('everything', '*');
     make('portfolio-only', 'portfolio:read');
-    make('flights', 'attendance:read');
+    make('flights', 'overview:read');
 });
 afterAll(() => db.close());
 

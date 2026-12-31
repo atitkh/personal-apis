@@ -23,7 +23,7 @@ if (!opt('db') || !opt('images')) { console.error('usage: node scripts/wardrobe-
         if (!fs.existsSync(file) || fs.statSync(file).size === 0) { c.no_file += 1; continue; }
         try {
             if (APPLY) await photos.store(conn, it.id, fs.readFileSync(file), 'wardrobe-import');
-            else await require('sharp')(fs.readFileSync(file)).metadata();
+            else await require('../services/lib/pictures')(fs.readFileSync(file)).metadata();
             c.stored += 1;
         } catch (e) { c.failed += 1; }
     }

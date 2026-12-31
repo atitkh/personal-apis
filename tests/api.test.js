@@ -36,17 +36,18 @@ describe('API Health and Info', () => {
 });
 
 describe('Protected routes', () => {
-    test('attendance routes demand an API key', async () => {
-        await request(app).get('/kerkarcreations/attendance/get').expect(401);
-        await request(app).post('/kerkarcreations/attendance/add?name=x').expect(401);
+    test('the old attendance and NFT routes are gone', async () => {
+        for (const base of ['', '/api/v1']) {
+            await request(app).get(`${base}/kerkarcreations/attendance`).expect(404);
+            await request(app).get(`${base}/kerkarcreations/attendance/get`).expect(404);
+            await request(app).post(`${base}/kerkarcreations/attendance/add?name=x`).expect(404);
+            await request(app).get(`${base}/nft`).expect(404);
+            await request(app).get(`${base}/nft/all`).expect(404);
+        }
     });
 
     test('the old login routes are gone', async () => {
         await request(app).post('/auth/login').expect(404);
         await request(app).post('/auth/register').expect(404);
-    });
-
-    test('the public welcome route still answers', async () => {
-        await request(app).get('/kerkarcreations/attendance').expect(200);
     });
 });

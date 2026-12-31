@@ -5,6 +5,10 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Limits per address: only the tunnel's word about who is calling is believed, no longer that of any device in the home network. The port is open over IPv4 only.
+- Admin: react-router 7.
+- Pictures: sharp 0.35, and only PNG, JPEG, WebP and GIF files are opened at all; other types are refused before anything reads them.
+- Security: the old NFT search (`/nft`) and Kerkar Creations attendance routes are gone (404), with the `attendance` scopes, their settings and the packages only they used; the other packages are updated within their major version, and wrong keys are counted per IPv6 network, not per address.
 - Places: "Add a Wi-Fi" on the page of a place puts a network your phone was on there by hand. It counts at once, from the first time it was seen, and has Undo; Places also says when you are on a Wi-Fi no place has. Two saved places close together are no longer joined into one stay when the Wi-Fi knows them apart.
 - Lifelog: agents can ask for a day between two times (`day` with `from` and `to`), with the work and the agents' part counted for it. The digest uses it for a night that goes past midnight.
 - Agents: a tool `now` (and `GET /hub/now`) says your local time, whether you are in a meeting, probably asleep, or working with an agent. Two levels, given per key and app: `now:read`, and `now:where`, which adds the place, trip and names and is never part of "*". Settings, Personal data shows what each level sees at this moment.

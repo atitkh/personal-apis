@@ -14,7 +14,8 @@ services:
       - PORT=3000
       - TZ=America/Chicago
     ports:
-      - "3000:3000"
+      # IPv4 only: over IPv6 Docker hides who is calling (utils/trustedProxy.js)
+      - "0.0.0.0:3000:3000"
     volumes:
       # The source is bind-mounted (dashboard files are served from disk; code changes apply on restart).
       - ./:/home/node/app

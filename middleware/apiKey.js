@@ -1,5 +1,5 @@
 // Guards a route with an API key: `Authorization: Bearer pak_...` or `x-api-key: pak_...`.
-//   router.get('/get', requireScope('attendance:read'), handler)
+//   router.get('/get', requireScope('digests:read'), handler)
 const db = require('../db');
 const apiKeys = require('../services/apiKeys');
 const keyLimits = require('./keyLimits');

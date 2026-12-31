@@ -309,7 +309,7 @@ describe('hub_briefing, GET /hub/briefing, GET /admin/api/briefing', () => {
         make('everything', '*');
         make('flights-reader', 'flights:read');
         make('places-reader', 'places:read');
-        make('nothing', 'attendance:read');
+        make('nothing', 'overview:read');
         addFlight(conn, { booking_ref: BOOKING, sched_dep: new Date(Date.now() + 5 * 86400000).toISOString(), sched_arr: new Date(Date.now() + 5.2 * 86400000).toISOString() });
         addSuggestion(conn);
         addDigest(conn, '2020-01-01');

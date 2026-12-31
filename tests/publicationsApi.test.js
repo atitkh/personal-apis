@@ -1,4 +1,4 @@
-// Admin routes and settings of the publications sync, and what agents see of it. axios is mocked with the recorded answers: no live calls.
+// Admin routes and settings of the publications sync, and what agents see of it. fetch is mocked with the recorded answers: no live calls.
 const KEY = 'g'.repeat(40);
 process.env.ADMIN_KEY = KEY;
 process.env.HUB_DB_FILE = ':memory:';
@@ -8,8 +8,6 @@ const hub = makeHub();
 process.env.PAPERS_DIR = hub.dir;
 process.env.PAPERS_REMOTE = hub.remote;
 
-jest.mock('axios');
-const axios = require('axios');
 const request = require('supertest');
 const db = require('../db');
 const papers = require('../services/papers');
@@ -19,23 +17,25 @@ const mockRecorded = require('./fixtures/publications.json');
 const app = require('../app');
 
 const GAZE = '10.1109/vrw66409.2025.00028';
+const realFetch = global.fetch;
 let down = false;
 let agent;
 const H = { 'X-Requested-With': 'hub-admin' };
 const post = (path, body = {}) => agent.post(`/admin/api${path}`).set(H).send(body);
 const read = async (path) => (await agent.get(`/admin/api${path}`).expect(200)).body;
 beforeAll(async () => {
-    axios.get.mockImplementation(async (url) => {
-        if (down) throw Object.assign(new Error('x'), { response: { status: 503 } });
-        if (url.includes('orcid.org')) return { data: mockRecorded.orcid };
+    global.fetch = jest.fn(async (url) => {
+        if (down) return new Response('x', { status: 503 });
+        if (url.includes('orcid.org')) return Response.json(mockRecorded.orcid);
         const source = url.includes('crossref') ? 'crossref' : url.includes('openalex') ? 'openalex' : 'semanticscholar';
-        return { data: mockRecorded[source][/10\.\d+\/[^?]+/.exec(url)[0]] };
+        const known = mockRecorded[source][/10\.\d+\/[^?]+/.exec(url)[0]];
+        return known === undefined ? new Response('') : Response.json(known);
     });
     papers.create(db.get(), { title: 'Gaze Insights in XR: Real-Time Eye-Tracking Analytics with Elasticsearch', slug: 'gaze', status: 'published', venue: 'A workshop' }, 'seed');
     agent = request.agent(app);
     await agent.post('/admin/api/login').set(H).send({ key: KEY }).expect(200);
 });
-afterAll(async () => { await papersGit.idle(papersGit.config(db.get())); db.close(); hub.cleanup(); });
+afterAll(async () => { global.fetch = realFetch; await papersGit.idle(papersGit.config(db.get())); db.close(); hub.cleanup(); });
 
 
 test('needs an admin session', async () => {

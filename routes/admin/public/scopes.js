@@ -194,14 +194,6 @@ export const CATALOGUE = [
             { scope: 'health:read', label: 'Read', text: 'Read health values through the agent tool: steps, distance and floors per hour, and heart rate, energy, sleep and the like per day. Nothing can be written with a key: the values come from the location sources.' },
         ],
     },
-    {
-        domain: 'attendance',
-        title: 'Attendance',
-        scopes: [
-            { scope: 'attendance:read', label: 'Read', text: 'Read Kerkar Creations attendance records.' },
-            { scope: 'attendance:api-write', label: 'API write', text: 'Write through the API (jobs and scripts). Add attendance records.', write: true },
-        ],
-    },
 ];
 
 const byScope = new Map(CATALOGUE.flatMap((d) => d.scopes.map((s) => [s.scope, { ...s, domain: d.domain, title: d.title }])));

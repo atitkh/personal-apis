@@ -10,16 +10,6 @@ const configSchema = Joi.object({
     RATE_LIMIT_WINDOW_MS: Joi.number().default(15 * 60 * 1000), // 15 minutes
     RATE_LIMIT_MAX_REQUESTS: Joi.number().default(100),
     
-    // External APIs
-    NFTPORTAL_KEY: Joi.string().optional(),
-    OPENSEA_KEY: Joi.string().optional(),
-    JSONRPCPROVIDER_ETH: Joi.string().uri().optional(),
-    SA_EMAIL: Joi.string().email().optional(),
-    SA_PRIVATE_KEY: Joi.string().optional(),
-    SHEETS_API_KEY: Joi.string().optional(),
-    ATTENDANCE_CLIENT_ID: Joi.string().optional(),
-    ATTENDANCE_CLIENT_SECRET: Joi.string().optional(),
-    ATTENDANCE_SHEET_ID: Joi.string().optional(),
     API_KEY: Joi.string().optional(),
     
     // Logging

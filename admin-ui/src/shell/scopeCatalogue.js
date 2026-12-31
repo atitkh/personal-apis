@@ -212,14 +212,6 @@ export const CATALOGUE = [
             { scope: 'health:read', label: 'Read', text: 'Read steps, distance, floors, heart rate, energy and what else the phone or a watch records, by day and by hour, through the agent endpoint. Nothing can be changed with it.' },
         ],
     },
-    {
-        domain: 'attendance',
-        title: 'Attendance',
-        scopes: [
-            { scope: 'attendance:read', label: 'Read', text: 'Read Kerkar Creations attendance records.' },
-            { scope: 'attendance:api-write', label: 'API write', text: 'Write through the API (jobs and scripts). Add attendance records.', write: true },
-        ],
-    },
 ];
 
 const byScope = new Map(CATALOGUE.flatMap((d) => d.scopes.map((s) => [s.scope, { ...s, domain: d.domain, title: d.title }])));

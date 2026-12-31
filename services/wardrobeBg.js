@@ -3,7 +3,7 @@
 // Background removal for wardrobe photos. The model runs in the local "rembg" container (services/rembg/server.py);
 // no photo leaves the server. removeBackground() resolves to a transparent PNG trimmed to the garment, or throws
 // a HubError (503 bg_unavailable) so the caller can keep the original photo.
-const sharp = require('sharp');
+const sharp = require('./lib/pictures');
 const { HubError } = require('./errors');
 
 const URL_BASE = () => (process.env.REMBG_URL || 'http://rembg:7000').replace(/\/+$/, '');

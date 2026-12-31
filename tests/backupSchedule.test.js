@@ -17,7 +17,7 @@ let conn;
 beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-sched-'));
     conn = db.open(path.join(dir, 'hub.db'));
-    apiKeys.create(conn, { name: 'ha', scopes: 'attendance:read' });
+    apiKeys.create(conn, { name: 'ha', scopes: 'digests:read' });
 });
 afterEach(() => {
     conn.close();
@@ -166,7 +166,7 @@ describe('scheduler tick', () => {
 describe('verify', () => {
     test('a good backup passes: integrity ok and row counts compared with the live data', async () => {
         const f = await backup.runOnce(conn);
-        apiKeys.create(conn, { name: 'later', scopes: 'attendance:read' }); // live moves on after the copy
+        apiKeys.create(conn, { name: 'later', scopes: 'digests:read' }); // live moves on after the copy
         const r = await backup.verifyNewest(conn);
         expect(r).toMatchObject({ ok: true, file: path.basename(f), integrity: 'ok', problems: [] });
         expect(r.tables.find((t) => t.table === 'api_keys')).toEqual({ table: 'api_keys', live: 2, backup: 1, status: 'live_newer' });

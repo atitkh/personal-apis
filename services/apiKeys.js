@@ -31,7 +31,7 @@ function storedScopes(json) {
 function parseScopes(scopes) {
     const list = Array.isArray(scopes) ? scopes : String(scopes || '').split(',');
     const clean = list.map((s) => String(s).trim()).filter(Boolean);
-    if (clean.length === 0) throw new Error('At least one scope is required (for example attendance:read)');
+    if (clean.length === 0) throw new Error('At least one scope is required (for example digests:read)');
     for (const s of clean) {
         if (!SCOPE_RE.test(s)) throw new Error(`Invalid scope "${s}". Use domain:action, domain:* or *`);
     }
