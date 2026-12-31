@@ -7,7 +7,8 @@ const overleafToken = require('../../../services/overleafToken');
 const papersGit = require('../../../services/papersGit');
 const papersGitToken = require('../../../services/papersGitToken');
 const papersOverleaf = require('../../../services/papersOverleaf');
-const { tripZone } = require('../../../services/lib/tz');
+const { zoneInUse } = require('../../../services/lib/tz');
+const timeZone = require('../../../services/timeZone');
 const fs = require('fs');
 const path = require('path');
 
@@ -25,6 +26,7 @@ const shape = (conn) => {
     const pick = (v) => ({
         timezone: v.timezone,
         timezone_follow_trips: v['timezone.follow_trips'],
+        timezone_follow_location: v['timezone.follow_location'],
         backup: Object.fromEntries(BACKUP_KEYS.map((k) => [k, v[`backup.${k}`]])),
         papers: Object.fromEntries(PAPERS_KEYS.map((k) => [k, v[`papers.${k}`]])),
         gitea: Object.fromEntries(GITEA_KEYS.map((k) => [k, v[`gitea_${k}`]])),
@@ -35,7 +37,7 @@ const shape = (conn) => {
         locations: Object.fromEntries(LOCATIONS_KEYS.map((k) => [k, v[`locations.${k}`]])),
     });
     // gitea_token_set: only whether GITEA_ACCESS_TOKEN is set in the environment, never the token.
-    return { settings: pick(values), defaults: pick(defaults), custom, trip_zone: tripZone(conn), status: backup.status(conn), gitea_token_set: require('../../../services/adapters/gitea').configured() };
+    return { settings: pick(values), defaults: pick(defaults), custom, zone_in_use: zoneInUse(conn), status: backup.status(conn), gitea_token_set: require('../../../services/adapters/gitea').configured() };
 };
 
 // { timezone, backup: {..} } -> [[key, value], ...]; unknown keys are a 400.
@@ -45,6 +47,7 @@ function flatten(body) {
     for (const [k, v] of Object.entries(body)) {
         if (k === 'timezone') out.push(['timezone', v]);
         else if (k === 'timezone_follow_trips') out.push(['timezone.follow_trips', v]);
+        else if (k === 'timezone_follow_location') out.push(['timezone.follow_location', v]);
         else if (k === 'backup' && v && typeof v === 'object' && !Array.isArray(v)) {
             for (const [bk, bv] of Object.entries(v)) {
                 if (!BACKUP_KEYS.includes(bk)) throw new settings.SettingError(`Unknown backup setting ${String(bk).slice(0, 40)}.`, `backup.${bk}`);
@@ -129,6 +132,7 @@ module.exports = (api, ctx) => {
                 const r = settings.set(conn, k, v);
                 if (r.changed) changes.push(r);
             }
+            if (changes.some((c) => c.key.startsWith('timezone'))) timeZone.check(conn, Date.now(), { notBefore: Date.now() });
         })();
         for (const c of changes) audit.record(conn, 'admin', 'setting_changed', { key: c.key, from: c.old, to: c.new }, req.ip);
         res.json({ ok: true, changed: changes.map((c) => c.key), ...shape(conn) });

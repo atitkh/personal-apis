@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Time zone: follows where your phone shows you staying (after 6 hours there, 1 hour when your trip says the same), then the trip, then home. Changes are kept, so past days keep their zone. Settings has a switch and shows the zone in use and why; `GET /hub/timezone` also gives `why` and `since`.
 - Overview: the day of the agents, with what each does now, its time and its lane, in place of the count of calls.
 - Map: Routes, Heat, Habits and Explored are always at the top right, also in the day view, with the time to choose beside them.
 - Map: opens where it is needed at once, instead of drawing the whole world first, and keeps the pieces it has read for the rest of the visit.

@@ -35,7 +35,7 @@ export const TYPES: [string, string][] = [
     ['signins', 'Sign-ins'],
 ];
 const SETTING_NAME: Record<string, string> = {
-    timezone: 'time zone', 'timezone.follow_trips': 'time zone on trips', 'backup.enabled': 'automatic backups', 'backup.dir': 'backup folder', 'papers.dir': 'Papers clone folder', 'backup.every_hours': 'backup frequency',
+    timezone: 'time zone', 'timezone.follow_trips': 'time zone on trips', 'timezone.follow_location': 'time zone from your location', 'backup.enabled': 'automatic backups', 'backup.dir': 'backup folder', 'papers.dir': 'Papers clone folder', 'backup.every_hours': 'backup frequency',
     'backup.keep': 'copies to keep', 'backup.verify_after': 'check each new backup', gitea_base_url: 'Gitea address', gitea_public_url: 'Gitea public address', gitea_refresh_hours: 'Gitea refresh interval',
     'places.search_url': 'place search address', 'signals.keep_days': 'days work signals are kept', 'locations.quiet_hours': 'hours without location points before a warning',
 };
