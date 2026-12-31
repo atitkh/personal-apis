@@ -65,7 +65,7 @@ function portfolio() {
     };
 }
 
-// The nightly job runs at 11 PM Central, so from 6 AM on, yesterday's daily digest should exist. Only
+// The digest of a day is written at about 5 AM of the next, where he is, so from 6 AM on, yesterday's daily digest should exist. Only
 // warns once the domain is on and at least one daily digest has ever arrived.
 function digestWatch(conn, now = new Date()) {
     const tz = homeTz(conn);

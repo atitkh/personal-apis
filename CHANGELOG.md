@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Lifelog: agents can ask for a day between two times (`day` with `from` and `to`), with the work and the agents' part counted for it. The digest uses it for a night that goes past midnight.
 - Agents: a tool `now` (and `GET /hub/now`) says your local time, whether you are in a meeting, probably asleep, or working with an agent. Two levels, given per key and app: `now:read`, and `now:where`, which adds the place, trip and names and is never part of "*". Settings, Personal data shows what each level sees at this moment.
 - Time zone: follows where your phone shows you staying (after 6 hours there, 1 hour when your trip says the same), then the trip, then home. Changes are kept, so past days keep their zone. Settings has a switch and shows the zone in use and why; `GET /hub/timezone` also gives `why` and `since`.
 - Overview: the day of the agents, with what each does now, its time and its lane, in place of the count of calls.

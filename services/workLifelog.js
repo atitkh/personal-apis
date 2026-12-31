@@ -214,12 +214,16 @@ function forgetRange(db, from, to, now = Date.now()) {
 
 // The line for a local day, from the active entries filed here: [{ project: { slug, title }, minutes, sessions }], the most work first. Minutes of
 // work, not from start to end: as this file last wrote them in the detail, whose revision stays when the entry is edited or the signals are gone.
-function forDay(db, date) {
+const forDay = (db, date) => addUp(db, 'e.local_date = ?', [date]);
+// The entries that began from `lo` up to `hi` (ms)
+const forSpan = (db, lo, hi) => addUp(db, 'e.start_at >= ? AND e.start_at < ?', [new Date(lo).toISOString(), new Date(hi).toISOString()]);
+
+function addUp(db, where, args) {
     const wrote = db.prepare('SELECT snapshot FROM lifelog_episode_revisions WHERE episode_id = ? AND actor = ? ORDER BY rev DESC LIMIT 1');
     const name = db.prepare('SELECT title FROM projects WHERE slug = ?');
     const by = new Map();
     for (const e of db.prepare(`SELECT DISTINCT e.id, e.start_at, e.end_at, w.project AS slug FROM work_episodes w JOIN lifelog_episodes e ON e.id = w.episode_id
-        WHERE e.local_date = ? AND e.kind = 'work' AND e.source = 'derived' AND e.status = 'active'`).all(date)) {
+        WHERE ${where} AND e.kind = 'work' AND e.source = 'derived' AND e.status = 'active'`).all(...args)) {
         const { detail } = JSON.parse(wrote.get(e.id, ACTOR)?.snapshot || '{}');
         const [, hours, min] = /^Auto: work \([^)]*\)\. (?:(\d+) hours?)? ?(?:(\d+) minutes?)?/.exec(detail || '') || [];
         const span = e.end_at ? Math.round((Date.parse(e.end_at) - Date.parse(e.start_at)) / MIN) : Infinity; // he can have made it shorter
@@ -245,4 +249,4 @@ function start(getDb) {
 }
 const reset = () => { last = null; };
 
-module.exports = { planFor, write, run, forDay, finishedOn, forgetRange, start, reset };
+module.exports = { planFor, write, run, forDay, forSpan, finishedOn, forgetRange, start, reset };

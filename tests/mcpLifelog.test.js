@@ -97,6 +97,15 @@ describe('reads', () => {
         expect(d.episodes[0].detail.length).toBeLessThan(400);
     });
 
+    test('day between two times: what began in them, also past midnight', async () => {
+        const ids = async (from, to) => jsonOf(await call('reader', { action: 'day', from, to })).episodes?.map((e) => e.id);
+        expect(await ids('2026-11-10T09:00:00-06:00', '2026-11-11T04:00:00-06:00')).toEqual([epId]);
+        expect(await ids('2026-11-09T04:00:00-06:00', '2026-11-10T09:00:00-06:00')).toEqual([]);
+        for (const args of [{ from: '2026-11-10T10:00:00Z' }, { from: '2026-11-10', to: '2026-11-11' }, { from: '2026-11-10T10:00:00Z', to: '2026-11-13T10:00:00Z' }]) {
+            expect(errorOf(await call('reader', { action: 'day', ...args }))).toBe('bad_request');
+        }
+    });
+
     test('observations: newest first, filtered, clipped with a flag; no data or dedupe', async () => {
         const all = jsonOf(await call('reader', { action: 'observations' }));
         expect(all.observations.map((o) => o.source)).toEqual(['glasses', 'cam-a', 'cam-a']);
