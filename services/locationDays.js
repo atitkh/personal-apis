@@ -11,6 +11,7 @@
 //   position clearly elsewhere still wins: a hotspot, a router that moved (reaches).
 // TWO SAVED PLACES within STAY_RADIUS_M are two stays when the Wi-Fi knows them apart (clash): one ends where the other begins.
 // A NAME is a radius rule of a place, else a place whose access point it is, else an airport, else none. Between two such neighbours the Wi-Fi decides.
+// A SHORT WAY, under TRIP_M, is a trip when it leads from one stay to another one with a different name (shortWay). About one place it never is.
 // A TRIP is only what the points show. Two reports with a long time between them say nothing about the way: no row, dayOf() calls it unknown.
 // Moving around in one area on foot or by bike, come to and left another way, is a visit with what he did there (services/locationAreas.js).
 // Nothing leads across a time Atit had the hub forget (location_forgotten).
@@ -44,6 +45,10 @@ const LEG_MS = 10 * MIN;               // points this close together show a way
 const LONG_LEG_MS = 60 * MIN;          // further apart they do only when he had to keep moving to get there:
 const LONG_LEG_SPEED = 5;              // m/s in a straight line
 const TRIP_M = 250;                    // less is moving about the same spot
+const WAY_ACCURACY_M = 25;             // a shorter way counts between two stays, when points this good show it
+const WAY_POINTS = 3;                  // and this many of them on the way each get him on
+const WAY_ON_M = 3;                    // by this much: indoors GPS wanders further, but does not keep going one way
+const WAY_SPEED = 0.5;                 // m/s: going somewhere, when the phone has no word for it
 const FLICKER_MS = 2 * MIN;            // the phone's guess changes for a moment at a light or a turn
 const STEP_M = 20;                     // shorter steps are GPS noise and would add up to a longer way
 const DRIVE_SPEED = 3;                 // m/s: faster than walking, so not a part of a stay
@@ -181,6 +186,12 @@ const reaches = (p, place, rules) => circlesOf(rules, place).some((r) => dist(r,
 // One is a part of the other, like a building of a campus
 const nested = (one, two, rules) => circlesOf(rules, one).some((a) => circlesOf(rules, two).some((b) => dist(a, b) <= Math.max(a.radius_m, b.radius_m)));
 
+// The place of a stay: by its middle, or by the Wi-Fi where that knows better
+function placeOfStay(s, rules) {
+    const there = placeAt(s, rules);
+    return s.place != null && (s.hand || (there !== null && !nested(there, s.place, rules))) ? s.place : there;
+}
+
 // Networks put at a place by hand: point => { place_id } or undefined. An access point that was seen with its name counts without it too.
 function handFrom(byHand, points) {
     if (!byHand.length) return () => undefined;
@@ -267,6 +278,34 @@ function nextDoor(pts, { rules, reports, heard }) {
     return spots;
 }
 
+// The way from stay a to stay b when it is too short for tripsOf: [first, last] as indexes of pts, or null. From where one ends and the other
+// begins, back and on as long as the points get nearer to a and to b.
+function shortWay(pts, a, b, rules) {
+    const [from, to] = [placeOfStay(a, rules), placeOfStay(b, rules)];
+    const apart = dist(a, b);
+    if (from === to || (from !== null && to !== null && nested(from, to, rules)) || apart >= TRIP_M) return null;
+    if (pts.slice(a.index[1], b.index[0] + 1).some((p) => dist(a.last, p) >= TRIP_M)) return null; // a trip like any other
+    const good = pts.slice(a.index[0], b.index[1] + 1).filter((p) => p.source === MAIN && !p.byWifi && !p.reported && p.accuracy != null && p.accuracy <= WAY_ACCURACY_M);
+    const seed = good.filter((p) => p.at <= a.last.at).length - 1;
+    if (seed < 0) return null;
+    const on = (p) => (dist(p, a) - dist(p, b)) / 2; // how far on the way, 0 in the middle
+    const follow = (list, sign) => {
+        const steps = [list[0]];
+        for (const p of list) {
+            const last = steps[steps.length - 1];
+            if (Math.abs(p.at - last.at) > DENSE_MS) break;
+            if ((on(p) - on(last)) * sign >= WAY_ON_M) steps.push(p);
+        }
+        return steps;
+    };
+    const steps = [...follow(good.slice(0, seed + 1).reverse(), -1).reverse(), ...follow(good.slice(seed), 1).slice(1)];
+    const [first, last] = [steps[0], steps[steps.length - 1]];
+    if (steps.length < WAY_POINTS + 2 || on(first) >= 0 || on(last) <= 0 || dist(first, last) * 2 < apart) return null;
+    const way = good.filter((p) => p.at > first.at && p.at <= last.at);
+    const goes = way.filter((p) => { const m = motionOf(p); return m ? fits(m, p.speed) : p.speed >= WAY_SPEED; });
+    return goes.length * 2 > way.length ? [pts.indexOf(first), pts.indexOf(last)] : null;
+}
+
 // Stays among points without a flight between them; `before` and `after` are the flights around them.
 function staysOf(pts, ctx, before, after) {
     const { rules, reports, flights, rough, forgotten, live } = ctx;
@@ -336,8 +375,7 @@ function staysOf(pts, ctx, before, after) {
         if (!g.done) merged.push(g);
     }
 
-    const out = [];
-    merged.forEach((g, k) => {
+    const stayOf = (g, k) => {
         // Driving in and out belongs to the way
         while (g.i0 < g.i1 && moving(pts[g.i0]) && pts[g.i0 + 1].at - pts[g.i0].at <= DENSE_MS) g.i0 += 1;
         while (g.i1 > g.i0 && moving(pts[g.i1]) && pts[g.i1].at - pts[g.i1 - 1].at <= DENSE_MS) g.i1 -= 1;
@@ -358,7 +396,7 @@ function staysOf(pts, ctx, before, after) {
         if (!moving(last) && quiet(last, next)) s.end = Math.round(Math.max(s.end, next.at - way(last, next, next)));
         if (!moving(first) && prev && moving(prev) && quiet(prev, first)) s.start = Math.round(Math.min(s.start, prev.at + way(prev, first, prev)));
         // From next door to the place or back, with nothing known in between: until the other begins
-        const beside = merged[k + 1];
+        const beside = g.cut ? null : merged[k + 1];
         const parted = beside && clash(g, beside);
         // On a network of neither in between, he had left: until the last sign of this one
         const strange = () => { const own = new Set(g.members.map(networkOf)); return rough.some((p) => p.at > last.at && p.at < next.at && networkOf(p) && !own.has(networkOf(p)) && ctx.known(p) !== g.wifi); };
@@ -377,8 +415,8 @@ function staysOf(pts, ctx, before, after) {
         }
         // An access point says it at once, as long as nothing newer says otherwise
         const now = live && last === live && members.some((p) => ctx.known(p) !== null);
-        if (!now && s.end - s.start < (s.how === 'reported' ? REPORTED_MS : STAY_MS)) return;
-        if (members.every((p) => p.speed > FLIGHT_SPEED)) return;
+        if (!now && s.end - s.start < (s.how === 'reported' ? REPORTED_MS : STAY_MS)) return null;
+        if (members.every((p) => p.speed > FLIGHT_SPEED)) return null;
         s.points = members.filter((p) => !p.reported).length;
         s.spread = Math.round(Math.max(...members.map((p) => dist(p, centre))));
         s.put = !own.length;
@@ -388,9 +426,22 @@ function staysOf(pts, ctx, before, after) {
         s.moved = movedOf(pts.slice(g.i0, g.i1 + 1).filter((p) => !p.byWifi), (p) => { const m = motionOf(p); return m && fits(m, p.speed) ? m : null; }, pathLength);
         s.bssids = [...new Set(members.map((p) => p.bssid).filter(Boolean))];
         s.index = [g.i0, g.i1];
-        out.push(s);
-    });
-    return out;
+        return s;
+    };
+    const out = merged.map((g, k) => ({ g, k, s: stayOf(g, k) })).filter((o) => o.s);
+
+    // A short way between two of them is no part of either, when both are stays without it too
+    for (let n = 1; n < out.length; n += 1) {
+        const [a, b] = [out[n - 1], out[n]];
+        const way = shortWay(pts, a.s, b.s, rules);
+        if (!way) continue;
+        const [left, came] = [{ ...a.g, i1: way[0], cut: true }, { ...b.g, i0: way[1] }];
+        const [one, two] = [stayOf(left, a.k), stayOf(came, b.k)];
+        if (!one || !two) continue;
+        Object.assign(a, { g: left, s: { ...one, came: a.s.came } });
+        Object.assign(b, { g: came, s: { ...two, came: true } });
+    }
+    return out.map((o) => o.s);
 }
 
 /* ---------- trips ---------- */
@@ -449,7 +500,7 @@ function maybeTrain(t, run, runs, i, rules) {
         && placeAt(run.legs[0].a, rules) === null && placeAt(run.legs[run.legs.length - 1].b, rules) === null;
 }
 
-// The ways along `path`, cut where the points do not show what happened.
+// The ways along `path`, cut where the points do not show what happened. toStay.came: shortWay found one, so its length does not matter.
 function tripsOf(path, rules, fromStay, toStay) {
     const chains = [];
     path.forEach((b, i) => {
@@ -467,9 +518,10 @@ function tripsOf(path, rules, fromStay, toStay) {
         if (!(fromStay && k === 0)) while (legs.length && still(legs[0])) legs.shift();
         if (!(toStay && k === chains.length - 1)) while (legs.length && still(legs[legs.length - 1])) legs.pop();
         if (!legs.length) return;
+        const short = toStay && toStay.came;
         const away = legs.map((l) => dist(legs[0].a, l.b));
-        if (Math.max(...away) < TRIP_M) return;
-        if (away[away.length - 1] < TRIP_M && away.filter((d) => d >= TRIP_M).length < 2) return; // one report elsewhere and back
+        if (!short && Math.max(...away) < TRIP_M) return;
+        if (!short && away[away.length - 1] < TRIP_M && away.filter((d) => d >= TRIP_M).length < 2) return; // one report elsewhere and back
         const runs = runsOf(legs);
         runs.forEach((run, i) => {
             const nodes = [run.legs[0].a, ...run.legs.map((l) => l.b)];
@@ -577,8 +629,7 @@ function once({ points, rules = [], airports = [], flights = [], kept = {}, notH
 
     // Going around in one area: before the names, which say where he stopped on the way
     for (const v of visits) {
-        const there = placeAt(v, rules);
-        v.place_id = v.place != null && (v.hand || (there !== null && !nested(there, v.place, rules))) ? v.place : there;
+        v.place_id = placeOfStay(v, rules);
         v.named = v.place_id !== null || v.heard || Boolean(flightAirport(v, v.start, v.end, flew) || nearestAirport(v, airports));
     }
     ({ visits, trips } = gather({ visits, trips, held, points: use.points, placeAt: (p) => placeAt(p, rules) }));
