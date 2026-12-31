@@ -334,7 +334,11 @@ function stop() {
     getDb = null;
 }
 
+// Every calendar that is not paused, also one that cannot be read at the moment: [{ every (ms), readAt, events }]
+const calendars = (db) => db.prepare("SELECT id, every_seconds FROM connections WHERE type = 'calendar' AND paused = 0").all()
+    .map((r) => ({ every: r.every_seconds * 1000, ...TYPES.calendar.reading(running.get(r.id)?.memory) }));
+
 // The source its location points are stored under, if it brings any
 const sourceOf = (type) => TYPES[type]?.source;
 
-module.exports = { types, sourceOf, list, get, create, edit, setFeeds, setPaused, remove, discover, test, tryLink, start, stop, timing: { retry: RETRY_MS } };
+module.exports = { calendars, types, sourceOf, list, get, create, edit, setFeeds, setPaused, remove, discover, test, tryLink, start, stop, timing: { retry: RETRY_MS } };

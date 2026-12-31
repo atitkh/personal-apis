@@ -122,7 +122,7 @@ async function test({ token, zone }) {
 function start(ctx) {
     const stopper = new AbortController();
     const { signal } = stopper;
-    const m = ctx.memory; // { events, unsure, complete, readAt, etag, modified }
+    const m = ctx.memory; // { events, unsure, complete, readAt, checkedAt, etag, modified }
     const sleep = (ms) => new Promise((resolve) => {
         const wake = () => { clearTimeout(timer); signal.removeEventListener('abort', wake); resolve(); };
         const timer = setTimeout(wake, ms);
@@ -138,6 +138,7 @@ function start(ctx) {
             const fresh = m.readAt && Date.now() - m.readAt < AHEAD_MS / 2;
             const got = await fetchFile(ctx.token, fresh ? { etag: m.etag, modified: m.modified } : {}, signal);
             if (signal.aborted) return;
+            m.checkedAt = Date.now();
             if (got) {
                 const readAt = Date.now();
                 const { events, unsure, complete } = await understand(ctx.token, got.text, ctx.zone(), readAt);
@@ -159,6 +160,9 @@ function start(ctx) {
     return { ended, stop: () => { stopper.abort(); return ended; } };
 }
 
+// What is in memory, for services/now.js: { readAt (the last read that worked, null before the first), events: [{ start, end, title }] }
+const reading = (m) => ({ readAt: (m?.events && m.checkedAt) || null, events: (m?.events || []).map(({ start: from, end, title }) => ({ start: from, end, title })) });
+
 module.exports = {
     title: 'Calendar',
     live: false,
@@ -166,5 +170,5 @@ module.exports = {
     settings: { token: 'The private link of the calendar in iCal format (https:// or webcal://)' },
     roles: {},
     secret, test, start, counted: calendarEpisodes.counted,
-    fetchFile, limits, wire,
+    fetchFile, reading, limits, wire,
 };

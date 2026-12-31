@@ -154,6 +154,15 @@ const REGISTRY = {
         defaultEnabled: true,
         stats: (db) => require('./health').stats(db),
     },
+    // What is true about Atit at this moment (services/now.js), worked out when asked. Two levels: now:read, and now:where, which "*" does not
+    // reach (services/apiKeys.js SENSITIVE_SCOPES). Agent tool services/mcp/domains/now.js. Not a set of records.
+    now: {
+        title: 'Now',
+        sensitivity: 'private',
+        storage: 'db',
+        defaultEnabled: true,
+        stats: () => ({}),
+    },
     // Work the agents propose and Atit approves (services/agentTasks.js, migration 041). Agent tool services/mcp/domains/agentTasks.js.
     agent_tasks: {
         title: 'Agent tasks',

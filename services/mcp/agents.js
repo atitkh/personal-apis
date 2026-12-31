@@ -24,7 +24,10 @@ function tools() {
             domain: def.domain,
             title: def.title || domains.REGISTRY[def.domain].title,
             readScope: def.readScope,
-            actions: Object.entries(def.actions).map(([name, a]) => ({ name, scope: a.scope, write: Boolean(a.write) })),
+            actions: [
+                ...Object.entries(def.actions).map(([name, a]) => ({ name, scope: a.scope, write: Boolean(a.write) })),
+                ...Object.entries(def.levels || {}).map(([name, scope]) => ({ name, scope, write: false })),
+            ],
         })),
     ];
 }
@@ -34,7 +37,7 @@ function visibleFor(conn, key) {
     if (key.revoked_at) return [];
     return registry.visibleTools(conn, key).map(({ def, actions }) => ({
         tool: def.tool || def.domain,
-        actions,
+        actions: [...actions, ...Object.entries(def.levels || {}).filter(([, scope]) => apiKeys.hasScope(key.scopes, scope)).map(([name]) => name)],
         writes: actions.some((a) => def.actions[a].write),
     }));
 }

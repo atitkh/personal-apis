@@ -7,6 +7,7 @@ import { Counts, Forget, ForgetModal, forgetDoomed, toLocal } from '../component
 import { Ask, ConfirmModal, DeleteModal, Doomed, toast, useAct } from '../components/records';
 import { Actions, SectionCard } from '../components/ui';
 import type { SourcesData } from './connectionsShared';
+import { NowCard } from './NowCard';
 import { Section, SettingsData, useSave } from './Settings';
 
 interface LifelogMode { mode: 'off' | 'write' }
@@ -132,6 +133,7 @@ export function SettingsPersonalData() {
           <Text size="sm">Visits by place name: agents with lifelog access (later, when visits go to the lifelog).</Text>
         </Stack>
       </SectionCard>
+      <NowCard />
       <LifelogSwitch what={VISITS} />
       <LifelogSwitch what={WORK} />
       <LifelogSwitch what={CALENDAR} />

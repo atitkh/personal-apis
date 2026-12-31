@@ -33,8 +33,8 @@ export function ScopePicker({ value, onChange, only }: { value: string[]; onChan
   const connScopes = new Set(conns.flatMap((c) => [`${c.scope}:read`, `${c.scope}:agent-write`]));
   const [other, setOther] = useState(() => value.filter((s) => s !== '*' && !KNOWN.has(s) && !s.startsWith('mcp-')).join(', '));
   const star = value.includes('*');
-  // "*" does not reach the sensitive domains.
-  const covered = (s: string) => star && !/^(lifelog|papers):/.test(s);
+  // "*" does not reach the sensitive domains and levels.
+  const covered = (s: string) => star && !/^((lifelog|papers|health):|now:(where|\*)$)/.test(s);
   const toggle = (s: string, on: boolean) => onChange(on ? [...value, s] : value.filter((x) => x !== s));
   const box = (d: ScopeDef) => <Checkbox key={d.scope} checked={covered(d.scope) || value.includes(d.scope)} disabled={covered(d.scope)} onChange={(e) => toggle(d.scope, e.currentTarget.checked)}
     label={<>{d.label} {d.write && <Badge size="xs" color="orange" variant="light">changes data</Badge>}</>} description={d.text} />;

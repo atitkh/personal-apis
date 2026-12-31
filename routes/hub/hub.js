@@ -5,6 +5,7 @@ const db = require('../../db');
 const apiKeys = require('../../services/apiKeys');
 const digests = require('../../services/digests');
 const domains = require('../../services/domains');
+const now = require('../../services/now');
 const tz = require('../../services/lib/tz');
 const { hubHandle } = require('../lib/handle');
 const briefing = require('../../services/briefing');
@@ -47,6 +48,9 @@ router.get('/timezone', requireKey(), handle((req, res, conn) => {
     const since = zone.since !== null && (zone.why !== 'location' || on.includes('lifelog')) ? new Date(zone.since).toISOString() : null;
     return res.json({ timezone: zone.tz, why: zone.why, since });
 }));
+
+// What is true about him now, at the level of the key (services/now.js)
+router.get('/now', requireScope('now:read'), requireDomain('now'), handle((req, res, conn) => res.json(now.answer(conn, now.levelOf(req.apiKey.scopes)))));
 
 // Fixed words first, so "search" is never read as a kind.
 router.get('/digests', read, handle((req, res, conn) => {
