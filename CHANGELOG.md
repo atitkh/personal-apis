@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Places: "Add a Wi-Fi" on the page of a place puts a network your phone was on there by hand. It counts at once, from the first time it was seen, and has Undo; Places also says when you are on a Wi-Fi no place has. Two saved places close together are no longer joined into one stay when the Wi-Fi knows them apart.
 - Lifelog: agents can ask for a day between two times (`day` with `from` and `to`), with the work and the agents' part counted for it. The digest uses it for a night that goes past midnight.
 - Agents: a tool `now` (and `GET /hub/now`) says your local time, whether you are in a meeting, probably asleep, or working with an agent. Two levels, given per key and app: `now:read`, and `now:where`, which adds the place, trip and names and is never part of "*". Settings, Personal data shows what each level sees at this moment.
 - Time zone: follows where your phone shows you staying (after 6 hours there, 1 hour when your trip says the same), then the trip, then home. Changes are kept, so past days keep their zone. Settings has a switch and shows the zone in use and why; `GET /hub/timezone` also gives `why` and `since`.

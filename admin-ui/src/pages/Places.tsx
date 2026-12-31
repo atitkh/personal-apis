@@ -169,36 +169,89 @@ function CheckLocation({ onOpen, onNew }: { onOpen: (id: number) => void; onNew:
 }
 
 interface Network { network: string; name: string | null; access_points: number; visits: number }
-interface Wifi { networks: Network[]; noticed: (Pick<Network, 'network' | 'name'> & { elsewhere: boolean })[]; marked: Pick<Network, 'network' | 'name'>[] }
+interface Wifi { networks: Network[]; noticed: (Pick<Network, 'network' | 'name'> & { elsewhere: boolean })[]; marked: Pick<Network, 'network' | 'name'>[]; by_hand?: Pick<Network, 'network' | 'name' | 'access_points'>[] }
+interface Recent { network: string; name: string | null; last_at: number; now: boolean; place: { id: number; label: string } | null; by_hand: boolean }
+interface RecentWifi { networks: Recent[]; unknown: { network: string; name: string | null; since: number } | null }
+const NAMELESS = 'Network without a name';
+const useRecentWifi = () => useQuery({ queryKey: ['places', 'wifi', 'recent'], queryFn: () => api<RecentWifi>('/locations/wifi') });
+const addWifi = (id: number, network: string, by_hand: boolean, move = false) => api(`/locations/places/${id}/wifi`, { method: 'POST', body: JSON.stringify({ network, by_hand, move }) });
+
+// A network the phone was on lately, chosen for this place. One that is at another place asks first
+function AddWifi({ id, mine }: { id: number; mine: string[] }) {
+  const act = useAct('places');
+  const recent = useRecentWifi();
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const list = (recent.data?.networks ?? []).filter((n) => !mine.includes(n.network));
+  if (recent.error) return <Alert color="red">{(recent.error as Error).message}</Alert>;
+  if (!list.length) return null;
+  const add = (n: Recent, move = false) => act(() => addWifi(id, n.network, true, move), 'Added. The days since it was first seen are worked out again');
+  const choose = (n: Recent) => (n.place && n.place.id !== id
+    ? setAsk({ title: `Move it from ${n.place.label}?`, body: `${n.name ?? NAMELESS} says you are at ${n.place.label} now. It will count for this place only, also for past days.`, confirm: 'Move', run: () => add(n, true) })
+    : add(n));
+  return (
+    <>
+      <Select label="Add a Wi-Fi" description="Networks your phone was on lately. It counts at once, from the first time it was seen." placeholder="Choose a network" value={null}
+        data={list.map((n) => ({ value: n.network, label: `${n.name ?? NAMELESS}, ${n.now ? 'on it now' : `last ${new Date(n.last_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`}${n.place ? `, ${n.place.id === id ? 'this place' : n.place.label}` : ''}` }))}
+        onChange={(x) => { const n = list.find((l) => l.network === x); if (n) choose(n); }} />
+      <ConfirmModal ask={ask} onClose={() => setAsk(null)} />
+    </>
+  );
+}
+
+// On a network for a while that no place has
+function UnknownWifi({ places }: { places: Place[] }) {
+  const act = useAct('places');
+  const unknown = useRecentWifi().data?.unknown;
+  const data = places.filter(hasCircle).map((p) => ({ value: String(p.id), label: p.label }));
+  if (!unknown || !data.length) return null;
+  return (
+    <Card padding="sm">
+      <Group justify="space-between" gap="xs">
+        <Text size="sm" style={{ overflowWrap: 'anywhere' }}>On a Wi-Fi no place has: {unknown.name ?? NAMELESS}, since {new Date(unknown.since).toLocaleTimeString([], { timeStyle: 'short' })}</Text>
+        <Select aria-label="Place of this Wi-Fi" placeholder="Choose the place" searchable data={data} value={null}
+          onChange={(x) => x && act(() => addWifi(Number(x), unknown.network, true), 'Added. The days since it was first seen are worked out again')} />
+      </Group>
+    </Card>
+  );
+}
+
 // The networks that tell the hub he is here, and those that no longer do
 function PlaceWifi({ id }: { id: number }) {
   const act = useAct('places');
   const wifi = useQuery({ queryKey: ['places', 'wifi', id], queryFn: () => api<Wifi>(`/locations/places/${id}/wifi`) });
   if (wifi.error) return <Alert color="red">{(wifi.error as Error).message}</Alert>;
-  if (!wifi.data || (!wifi.data.networks.length && !wifi.data.noticed.length && !wifi.data.marked.length)) return null;
-  const { networks, noticed, marked } = wifi.data;
+  if (!wifi.data) return null;
+  const { networks, noticed, marked, by_hand: byHand = [] } = wifi.data;
+  const known = networks.length + byHand.length;
   const mark = (network: string, here: boolean) => act(() => api(`/locations/places/${id}/wifi`, { method: 'POST', body: JSON.stringify({ network, here }) }), here ? 'Counts again' : 'No longer counts for this place');
   return (
     <Stack gap="xs">
-      <Text fw={600}>{networks.length ? `Recognised by ${count(networks.length, 'Wi-Fi network')}` : 'Not recognised by any Wi-Fi network yet'}</Text>
+      <Text fw={600}>{known ? `Recognised by ${count(known, 'Wi-Fi network')}` : 'Not recognised by any Wi-Fi network yet'}</Text>
+      {byHand.map((n) => (
+        <Group key={n.network} justify="space-between" wrap="nowrap">
+          <Text size="sm" style={{ overflowWrap: 'anywhere' }}>{n.name ?? NAMELESS} <Text span size="xs" c="dimmed">added by hand{n.access_points > 1 ? `, ${n.access_points} access points` : ''}</Text></Text>
+          <Button size="compact-xs" variant="subtle" style={{ flexShrink: 0 }} onClick={() => act(() => addWifi(id, n.network, false), 'No longer added by hand')}>Undo</Button>
+        </Group>
+      ))}
       {networks.map((n) => (
         <Group key={n.network} justify="space-between" wrap="nowrap">
-          <Text size="sm" style={{ overflowWrap: 'anywhere' }}>{n.name ?? 'Network without a name'} <Text span size="xs" c="dimmed">{count(n.visits, 'visit')}{n.access_points > 1 ? `, ${n.access_points} access points` : ''}</Text></Text>
+          <Text size="sm" style={{ overflowWrap: 'anywhere' }}>{n.name ?? NAMELESS} <Text span size="xs" c="dimmed">{count(n.visits, 'visit')}{n.access_points > 1 ? `, ${n.access_points} access points` : ''}</Text></Text>
           <Button size="compact-xs" variant="subtle" style={{ flexShrink: 0 }} onClick={() => mark(n.network, false)}>Not this place</Button>
         </Group>
       ))}
       {noticed.map((n) => (
         <Group key={n.network} justify="space-between" wrap="nowrap">
-          <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>{n.name ?? 'Network without a name'} <Text span size="xs">{n.elsewhere ? 'seen at another place too, not used' : 'seen here, not used before a second visit'}</Text></Text>
+          <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>{n.name ?? NAMELESS} <Text span size="xs">{n.elsewhere ? 'seen at another place too, not used' : 'seen here, not used before a second visit'}</Text></Text>
           <Button size="compact-xs" variant="subtle" style={{ flexShrink: 0 }} onClick={() => mark(n.network, false)}>Not this place</Button>
         </Group>
       ))}
       {marked.map((n) => (
         <Group key={n.network} justify="space-between" wrap="nowrap">
-          <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>{n.name ?? 'Network without a name'}, not this place</Text>
+          <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>{n.name ?? NAMELESS}, not this place</Text>
           <Button size="compact-xs" variant="subtle" style={{ flexShrink: 0 }} onClick={() => mark(n.network, true)}>Undo</Button>
         </Group>
       ))}
+      <AddWifi id={id} mine={byHand.map((n) => n.network)} />
     </Stack>
   );
 }
@@ -258,6 +311,7 @@ export function Places() {
     <Stack gap="md">
       <PageHeader title="Places" description="Where you go, and the rules that recognise it."
         actions={<Button leftSection={<IconPlus size={16} />} onClick={() => set({ new: '1', id: '' })}>New place</Button>} />
+      {!queue && <UnknownWifi places={all} />}
       {!queue && <Spots />}
       {(queue || !!counts?.pending) && (
         <Group gap="xs">
