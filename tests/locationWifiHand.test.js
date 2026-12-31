@@ -122,4 +122,20 @@ describe('added on the page', () => {
         expect(rows).toMatch(/location_wifi_added/);
         expect(rows).not.toMatch(/Moss Net|Fern Net|Cedar Net/);
     });
+    test('on an unknown network since the last long silence, not since the day before; points forgotten: nothing is worked out again', async () => {
+        const add = conn().prepare("INSERT INTO location_points (source, at, lat, lon, accuracy, wifi, bssid) VALUES ('home-assistant', @at, @lat, @lon, 1000, @wifi, @bssid)");
+        const now = Date.now();
+        const see = (...ago) => { conn().prepare("DELETE FROM location_points WHERE wifi = 'Cedar Net'").run(); for (const m of ago) add.run({ ...at(60), ...CEDAR, at: now - m * MIN }); };
+        conn().prepare('DELETE FROM location_points').run();
+        see(1000, 970, 2);
+        expect((await send('get', 'wifi')).body.unknown).toBeNull();
+        see(1000, 970, 40, 2);
+        expect((await send('get', 'wifi')).body.unknown.since).toBe(now - 40 * MIN);
+        await post(HOUSE, { network: 'Cedar Net', by_hand: true });
+        see();
+        const later = jest.spyOn(days, 'later').mockImplementation(() => {});
+        expect((await post(HOUSE, { network: 'Cedar Net', here: false })).body).toMatchObject({ by_hand: [{ network: 'Fern Net' }], marked: [{ network: 'Cedar Net' }] });
+        expect(later).not.toHaveBeenCalled();
+        later.mockRestore();
+    });
 });

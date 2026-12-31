@@ -184,9 +184,9 @@ function AddWifi({ id, mine }: { id: number; mine: string[] }) {
   const list = (recent.data?.networks ?? []).filter((n) => !mine.includes(n.network));
   if (recent.error) return <Alert color="red">{(recent.error as Error).message}</Alert>;
   if (!list.length) return null;
-  const add = (n: Recent) => act(() => addWifi(id, n.network, true, true), 'Added. The days since it was first seen are worked out again');
+  const add = (n: Recent, move = false) => act(() => addWifi(id, n.network, true, move), 'Added. The days since it was first seen are worked out again');
   const choose = (n: Recent) => (n.place && n.place.id !== id
-    ? setAsk({ title: `Move it from ${n.place.label}?`, body: `${n.name ?? NAMELESS} says you are at ${n.place.label} now. It will count for this place only, also for past days.`, confirm: 'Move', run: () => add(n) })
+    ? setAsk({ title: `Move it from ${n.place.label}?`, body: `${n.name ?? NAMELESS} says you are at ${n.place.label} now. It will count for this place only, also for past days.`, confirm: 'Move', run: () => add(n, true) })
     : add(n));
   return (
     <>

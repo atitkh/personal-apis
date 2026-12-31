@@ -69,12 +69,14 @@ function mark(db, id, { network, here } = {}, now = Date.now()) {
     const place = placeId(db, id);
     if (typeof network !== 'string' || !network || network.length > 64 || typeof here !== 'boolean') throw new HubError(400, 'bad_request', 'Send { network, here: true or false }.');
     const at = seen(db, now).filter((r) => r.place_id === place && r.network === network).map((r) => r.start_at);
-    if (!here && handOf(db).get(network) === place) {
+    const byHand = !here && handOf(db).get(network) === place;
+    if (byHand) {
         db.prepare('DELETE FROM place_wifi_hand WHERE network = ?').run(network);
-        at.push(db.prepare(`SELECT MIN(at) AS at ${SEEN}`).get(network).at - 1);
+        const first = db.prepare(`SELECT MIN(at) AS at ${SEEN}`).get(network).at;
+        if (first !== null) at.push(first - 1); // its points can be forgotten
     }
     if (here) db.prepare('DELETE FROM place_wifi_not WHERE place_id = ? AND network = ?').run(place, network);
-    else if (!at.length) throw new HubError(404, 'not_found', 'That network was not seen at this place.');
+    else if (!at.length && !byHand) throw new HubError(404, 'not_found', 'That network was not seen at this place.');
     else db.prepare('INSERT OR IGNORE INTO place_wifi_not (place_id, network) VALUES (?, ?)').run(place, network);
     if (at.length) locationDays.later(Math.min(...at));
     return ofPlace(db, place, now);
@@ -95,8 +97,12 @@ function recent(db, now = Date.now()) {
     });
     const [on] = networks;
     if (!on || !on.now || on.place) return { networks, unknown: null };
-    const other = db.prepare('SELECT MAX(at) AS at FROM location_points WHERE at < ? AND COALESCE(wifi, bssid) IS NOT NULL AND COALESCE(wifi, bssid) != ?').get(on.last_at, on.network).at ?? 0;
-    const since = db.prepare(`SELECT MIN(at) AS at ${SEEN} AND at > ?`).get(on.network, other).at;
+    // From the last report back, until another network or too long without this one
+    let since = on.last_at;
+    for (const p of db.prepare(`SELECT at, COALESCE(wifi, bssid) AS network FROM location_points WHERE at < ? AND COALESCE(wifi, bssid) IS NOT NULL ORDER BY at DESC`).iterate(on.last_at)) {
+        if (p.network !== on.network || since - p.at > locationDays.OTHER_GAP_MS) break;
+        since = p.at;
+    }
     return { networks, unknown: on.last_at - since >= UNKNOWN_MS ? { network: on.network, name: on.name, since } : null };
 }
 
