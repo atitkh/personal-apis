@@ -435,11 +435,11 @@ function staysOf(pts, ctx, before, after) {
         const [a, b] = [out[n - 1], out[n]];
         const way = shortWay(pts, a.s, b.s, rules);
         if (!way) continue;
-        const [left, came] = [{ ...a.g, i1: way[0], cut: true }, { ...b.g, i0: way[1] }];
+        const [left, came] = [{ ...a.g, i1: way[0], cut: true }, { ...b.g, i0: Math.max(b.g.i0, way[1]) }]; // it can end before b's own points begin
         const [one, two] = [stayOf(left, a.k), stayOf(came, b.k)];
         if (!one || !two) continue;
         Object.assign(a, { g: left, s: { ...one, came: a.s.came } });
-        Object.assign(b, { g: came, s: { ...two, came: true } });
+        Object.assign(b, { g: came, s: { ...two, came: pts[way[1]].at } });
     }
     return out.map((o) => o.s);
 }
@@ -500,7 +500,8 @@ function maybeTrain(t, run, runs, i, rules) {
         && placeAt(run.legs[0].a, rules) === null && placeAt(run.legs[run.legs.length - 1].b, rules) === null;
 }
 
-// The ways along `path`, cut where the points do not show what happened. toStay.came: shortWay found one, so its length does not matter.
+// The ways along `path`, cut where the points do not show what happened. toStay.came: until when a short way goes that
+// shortWay found, so its length does not matter.
 function tripsOf(path, rules, fromStay, toStay) {
     const chains = [];
     path.forEach((b, i) => {
@@ -514,11 +515,11 @@ function tripsOf(path, rules, fromStay, toStay) {
     });
     const out = [];
     chains.forEach((legs, k) => {
+        const short = k === 0 && toStay && toStay.came;
         const still = (l) => l.d < STEP_M && !handMode(l.b);
         if (!(fromStay && k === 0)) while (legs.length && still(legs[0])) legs.shift();
-        if (!(toStay && k === chains.length - 1)) while (legs.length && still(legs[legs.length - 1])) legs.pop();
+        if (!(toStay && k === chains.length - 1)) while (legs.length && still(legs[legs.length - 1]) && !(short && legs[legs.length - 1].b.at <= short)) legs.pop();
         if (!legs.length) return;
-        const short = toStay && toStay.came;
         const away = legs.map((l) => dist(legs[0].a, l.b));
         if (!short && Math.max(...away) < TRIP_M) return;
         if (!short && away[away.length - 1] < TRIP_M && away.filter((d) => d >= TRIP_M).length < 2) return; // one report elsewhere and back

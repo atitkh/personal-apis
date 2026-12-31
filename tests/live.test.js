@@ -68,6 +68,11 @@ describe('feed', () => {
         expect(ago()).toBe(100); // longer than the hour that is shown
         call(110, 'fern-bot', 'projects', 'get', { id: project.slug });
         expect(ago()).toBe(110); // what it did in the hub counts too
+        // A long step goes on over what is inside it: something in the hub, and a helper's short step
+        conn().exec('DELETE FROM work_signals; DELETE FROM audit_log');
+        for (const [m, long] of [[2, 1], [50, 45], [40, 1]]) from(m, long);
+        call(35, 'fern-bot', 'projects', 'get', { id: project.slug });
+        expect(ago()).toBe(50);
         conn().prepare('UPDATE agent_tasks SET claimed_at = ? WHERE id = ?').run(iso(20), id);
         expect(ago()).toBe(20);
         conn().exec('DELETE FROM work_signals');

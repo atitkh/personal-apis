@@ -63,6 +63,15 @@ test('no way is made up from too few points, rough ones, none, or a phone that l
     }
 });
 
+test('the second stay begins with its own points, not with a way that ended long before them', () => {
+    const later = every('13:00:00', '14:00:00', 240, 0);
+    const r = work([...friend, ...way(), ...later], { forgotten: [{ start: ms('10:00:00'), end: ms('11:00:00') }] });
+    expect(stays(r)).toEqual([['08:00:00', '09:00:00', FRIEND], ['13:00:00', '14:00:00', HOME]]);
+    expect(trips(r)).toEqual([['09:00:00', '09:01:30', 'walk', FRIEND, null]]);
+    // Only quiet in between: he was there from his arrival on
+    expect(stays(work([...friend, ...way(), ...later]))[1]).toEqual(['09:01:30', '14:00:00', HOME]);
+});
+
 test('there and back within minutes is no trip', () => {
     const back = every('09:03:00', '09:04:20', 10, (i) => i * 10, WALKING);
     const r = work([...friend, ...way(), point('09:02:00', 0), ...back, ...every('09:05:00', '10:00:00', 240, 85)]);

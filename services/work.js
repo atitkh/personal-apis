@@ -131,19 +131,13 @@ function stretches(db, { from, to }) {
 // When what an agent does now began: back from its last sign to the first pause of more than PAUSE_MS, but not before `floor`. `others`: times of
 // what it did that is no step of its own, like changes in the hub. null without any sign.
 function goingSince(db, agent, now, { others = [], floor = -Infinity } = {}) {
-    const steps = db.prepare('SELECT start_at AS a, COALESCE(end_at, start_at) AS b FROM work_signals WHERE agent = ? AND start_at <= ? ORDER BY start_at DESC').iterate(agent, now);
-    const marks = others.filter((t) => t <= now).sort((x, y) => y - x);
+    const steps = db.prepare('SELECT start_at AS a, COALESCE(end_at, start_at) AS b FROM work_signals WHERE agent = ? AND start_at >= ? AND start_at <= ?').all(agent, floor - LONGEST_MS, now);
     let since = null;
-    const goesOn = (a, b) => {
-        if (since !== null && since - b > PAUSE_MS) return false;
+    // By their ends: a long step holds together what is inside it
+    for (const { a, b } of [...steps, ...others.filter((t) => t <= now).map((t) => ({ a: t, b: t }))].sort((x, y) => y.b - x.b)) {
+        if (since !== null && (since <= floor || since - b > PAUSE_MS)) break;
         since = since === null ? a : Math.min(since, a);
-        return since > floor;
-    };
-    for (const { a, b } of steps) {
-        while (marks.length && marks[0] >= a) { const t = marks.shift(); if (!goesOn(t, t)) return Math.max(since, floor); }
-        if (!goesOn(a, b)) return Math.max(since, floor);
     }
-    for (const t of marks) if (!goesOn(t, t)) break;
     return since === null ? null : Math.max(since, floor);
 }
 
