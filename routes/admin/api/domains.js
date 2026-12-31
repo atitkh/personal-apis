@@ -1,5 +1,6 @@
 // Domain switches and how agents may reach each domain.
 const domains = require('../../../services/domains');
+const now = require('../../../services/now');
 const agents = require('../../../services/mcp/agents');
 
 module.exports = (api, ctx) => {
@@ -7,6 +8,12 @@ module.exports = (api, ctx) => {
 
     // ---- domains ----
     api.get('/domains', (req, res) => res.json({ domains: agents.domainsWithTools(db.get()) }));
+
+    // What agents see right now at each level of the domain `now`, for the card in Settings
+    api.get('/now', (req, res) => {
+        const at = Date.now();
+        res.json({ enabled: domains.isEnabled(db.get(), 'now'), read: now.answer(db.get(), 'read', at), where: now.answer(db.get(), 'where', at) });
+    });
 
     api.put('/domains/:name', (req, res) => {
         const conn = db.get();

@@ -17,6 +17,7 @@ function instructionsFor(visible) { // visible: Map(tool name -> [actions])
     if (can('projects', 'note') || can('papers', 'note')) {
         out.push('Before you finish, without being asked: log what shipped, was decided or is blocked (projects note / papers note), and update next_step and brief if they changed. Project fields hold the context and a task only its own work: add what you had to work out to gotchas or commands. Long designs go in notes.');
     }
+    if (visible.has('now')) out.push('Before you message Atit or name a time: call now for his local time and whether he is busy. Do not guess his time zone.');
     if (visible.has('preferences')) out.push("Check preferences (area work) before you start: they hold Atit's always and never rules.");
     if (can('wardrobe', 'propose_outfit') || can('wardrobe', 'propose_change')) {
         out.push('Wardrobe: suggest outfits and item fixes with propose_outfit / propose_change, with a short reason; Atit approves them on the Wardrobe page. Check proposals first so you do not repeat a waiting one. A suggestion changes nothing by itself.');

@@ -16,6 +16,7 @@ function scopesSupported() {
     const all = new Set(Object.values(registry.GENERAL));
     for (const def of registry.TOOLS) {
         all.add(def.readScope);
+        for (const scope of Object.values(def.levels || {})) all.add(scope);
         for (const a of Object.values(def.actions)) all.add(apiKeys.normaliseScope(a.scope));
     }
     return [...all];

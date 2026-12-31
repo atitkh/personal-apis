@@ -42,7 +42,7 @@ const caption = (d: Domain) => {
 
 // Fixed groups, so a row never moves when its state changes; unlisted domains go under Other.
 const GROUPS: [string, string[]][] = [
-  ['Daily life', ['lifelog', 'health', 'digests', 'deadlines', 'preferences', 'places', 'flights', 'trips', 'wardrobe', 'vehicles']],
+  ['Daily life', ['now', 'lifelog', 'health', 'digests', 'deadlines', 'preferences', 'places', 'flights', 'trips', 'wardrobe', 'vehicles']],
   ['Work', ['projects', 'papers', 'machines', 'portfolio', 'screens']],
   ['Knowledge', ['notes', 'entities', 'links']],
 ];
@@ -53,7 +53,7 @@ const grouped = (domains: Domain[]) => {
     .filter((g) => g.rows.length);
 };
 // One hue per domain, as on the old board.
-const HUES: Record<string, string> = { digests: 'amber', portfolio: 'cobalt', flights: 'teal', places: 'plum', deadlines: 'rose', preferences: 'brick', trips: 'indigo', lifelog: 'moss', health: 'rose', entities: 'sky', notes: 'lime', links: 'neutral', projects: 'cobalt', papers: 'plum', machines: 'teal', wardrobe: 'rose', vehicles: 'amber' };
+const HUES: Record<string, string> = { digests: 'amber', portfolio: 'cobalt', flights: 'teal', places: 'plum', deadlines: 'rose', preferences: 'brick', trips: 'indigo', now: 'sky', lifelog: 'moss', health: 'rose', entities: 'sky', notes: 'lime', links: 'neutral', projects: 'cobalt', papers: 'plum', machines: 'teal', wardrobe: 'rose', vehicles: 'amber' };
 const reach = (d: Domain) => (!d.enabled ? 'off' : !d.mcpTool ? 'none' : d.mcpMode);
 
 const useDomains = () => useQuery({ queryKey: ['domains'], queryFn: () => api<{ domains: Domain[] }>('/domains'), refetchInterval: 60_000, refetchOnWindowFocus: true });

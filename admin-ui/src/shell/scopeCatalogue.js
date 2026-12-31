@@ -185,6 +185,15 @@ export const CATALOGUE = [
         ],
     },
     {
+        domain: 'now',
+        title: 'Now',
+        note: 'What is true about you at this moment. A key with "*" (everything) gets Read, never Where.',
+        scopes: [
+            { scope: 'now:read', label: 'Read', text: 'Your local time and time zone, whether you are in a meeting and when the next one starts, probably asleep or up, and whether you are working with an agent. No place, no names, no titles.' },
+            { scope: 'now:where', label: 'Where', text: 'All of Read, and where you are and since when (by the name of a saved place), your trip, the titles of meetings, and which agent and project you work with. Never positions, addresses or Wi-Fi names.' },
+        ],
+    },
+    {
         domain: 'lifelog',
         title: 'Lifelog',
         note: 'The most private domain: a key with "*" (everything) does not get it. Grant Lifelog: everything or the scopes below on purpose.',
@@ -223,7 +232,7 @@ const OLD_NAMES = (scope) => scope.replace(/:write$/, ':api-write').replace(/:ed
 // { scope, domain, title, label, text, write } for any scope string.
 export function explain(scope) {
     if (scope === '*') {
-        return { scope, domain: '*', title: 'Everything', label: 'Everything', text: 'Every domain and every action, including ones added later, except Lifelog (the most private domain), which must be granted on its own. Keep this for your own tools.', write: true };
+        return { scope, domain: '*', title: 'Everything', label: 'Everything', text: 'Every domain and every action, including ones added later, except Lifelog, Health, Papers and Now: where, which must be granted on their own. Keep this for your own tools.', write: true };
     }
     const known = byScope.get(scope) || byScope.get(OLD_NAMES(scope));
     if (known) return known;

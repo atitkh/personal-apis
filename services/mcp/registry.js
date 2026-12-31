@@ -7,6 +7,9 @@
 //   readScope  needed to see the tool at all
 //   actions    { name: { scope, write?, audit?, describe } }; write actions also need the domain's mcp_mode = write;
 //              audit: true records an audit row like a write but needs no write mode (a proposal changes nothing until approved)
+//   levels      optional { name: scope }: scopes that open more of the same answer instead of an action. They are offered, shown and edited
+//              like the scopes of actions; run() looks at key.scopes itself
+//   defaultAction  optional: the action when none is given
 //   input(z, actions)  zod fields besides `action` (actions = what this key may use)
 //   run(action, args, { db, key })  returns a plain object
 //   maxResultChars  optional bigger cap for a tool that returns whole files (default util.MAX_RESULT_CHARS)
@@ -203,7 +206,7 @@ function buildServer(conn, key, report = () => {}, ip = null) {
         server.registerTool(def.tool || def.domain, {
             title: def.title || domains.REGISTRY[def.domain].title,
             description: describe(def, actions),
-            inputSchema: { action: z.enum(actions).describe('What to do'), ...def.input(z, actions) },
+            inputSchema: { action: (def.defaultAction ? z.enum(actions).default(def.defaultAction) : z.enum(actions)).describe('What to do'), ...def.input(z, actions) },
             annotations: { readOnlyHint: !writes, destructiveHint: false, idempotentHint: !writes, openWorldHint: false },
         }, async (args, extra) => {
             try {

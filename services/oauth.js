@@ -305,11 +305,10 @@ function choices(conn) {
     for (const def of registry.TOOLS) {
         if (!domains.isEnabled(conn, def.domain) || domains.mcpMode(conn, def.domain) === 'off') continue;
         const title = domains.REGISTRY[def.domain].title;
-        const sensitive = apiKeys.SENSITIVE_DOMAINS.includes(def.domain);
-        const reads = new Set([def.readScope]);
+        const reads = new Set([def.readScope, ...Object.values(def.levels || {})]);
         const writes = new Set();
         for (const a of Object.values(def.actions)) (a.write ? writes : reads).add(apiKeys.normaliseScope(a.scope));
-        for (const scope of reads) if (!offered.has(scope)) { offered.add(scope); read.push({ scope, label: `${title}: ${scope.split(':')[1]}`, domain: def.domain, checked: !sensitive }); }
+        for (const scope of reads) if (!offered.has(scope)) { offered.add(scope); read.push({ scope, label: `${title}: ${scope.split(':')[1]}`, domain: def.domain, checked: !apiKeys.isSensitive(scope) }); }
         for (const scope of writes) if (!reads.has(scope) && !offered.has(scope)) { offered.add(scope); write.push({ scope, label: `${title}: ${scope.split(':')[1]}`, domain: def.domain, checked: false }); }
     }
     // Connectors (the MCP relay): one read and one write scope each, offered while the connector is on. Never ticked by default:

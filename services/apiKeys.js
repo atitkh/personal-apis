@@ -42,13 +42,19 @@ function parseScopes(scopes) {
 // paper files and the sync, edited by agents). So every key that held "*" before they existed keeps exactly what it had.
 const SENSITIVE_DOMAINS = ['lifelog', 'health', 'papers'];
 
+// Single scopes that are as private, in a domain that "*" does reach: now:where says where Atit is.
+const SENSITIVE_SCOPES = ['now:where'];
+// A higher level that includes a lower one: wanted -> the scopes that give it too.
+const INCLUDED_IN = { 'now:read': ['now:where'] };
+const isSensitive = (scope) => SENSITIVE_DOMAINS.includes(scope.split(':')[0]) || SENSITIVE_SCOPES.includes(scope);
+
 // granted: array of scopes on the key. required: "domain:action" (an old name is read as its new name).
 function hasScope(granted, required) {
     const want = normaliseScope(required);
     const domain = want.split(':')[0];
     // A connector (mcp-<name>) reaches the owner's own outside systems, so `*` never covers it.
-    const starCounts = !SENSITIVE_DOMAINS.includes(domain) && !domain.startsWith('mcp-');
-    return granted.map(normaliseScope).some((g) => (g === '*' && starCounts) || g === want || g === `${domain}:*`);
+    const starCounts = !isSensitive(want) && !domain.startsWith('mcp-');
+    return granted.map(normaliseScope).some((g) => (g === '*' && starCounts) || g === want || g === `${domain}:*` || (INCLUDED_IN[want] || []).includes(g));
 }
 
 function create(db, { name, scopes }) {
@@ -137,4 +143,4 @@ function update(db, id, { name, scopes, confirmAll } = {}) {
     return { key: get(db, id), added, removed, renamedFrom: nextName !== before.name ? before.name : null };
 }
 
-module.exports = { create, verify, list, get, update, diffScopes, revoke, hasScope, parseScopes, normaliseScope, normaliseList, storedScopes, ACTION_ALIASES, SENSITIVE_DOMAINS };
+module.exports = { create, verify, list, get, update, diffScopes, revoke, hasScope, parseScopes, normaliseScope, normaliseList, storedScopes, ACTION_ALIASES, SENSITIVE_DOMAINS, SENSITIVE_SCOPES, isSensitive };
