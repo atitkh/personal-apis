@@ -69,6 +69,33 @@ describe('a forgotten time', () => {
 });
 
 describe('stays and ways', () => {
+    describe('bike and drive in turns', () => {
+        // Parts in a row: [minutes, km/h, what the phone says]
+        const ride = (...parts) => {
+            let [t, x] = [ms('10:01'), 0];
+            const out = [...still('08:00', '10:00', 0)];
+            for (const [min, kmh, motion] of parts) for (let i = 0; i < min * 2; i += 1) { t += MIN / 2; x += kmh / 0.12; out.push(point(t, x, { motion, speed: kmh / 3.6 })); }
+            for (let i = 1; i < 30; i += 1) out.push(point(t + i * 5 * MIN, x, { motion: 'stationary', speed: 0 }));
+            return work(out).trips.map((w) => w.mode);
+        };
+        test('slow traffic that the phone takes for a bike is one drive', () => {
+            expect(ride([5, 12, 'cycling'], [15, 28, 'driving'], [8, 15, 'cycling'], [6, 24, 'driving'])).toEqual(['drive']);
+            expect(ride([12, 15, 'cycling'], [8, 40, 'driving'])).toEqual(['drive']); // also when the phone said bike longer
+        });
+        test('a bike ride with a stretch taken for a drive stays a bike ride, a short wait does not cut it', () => {
+            expect(ride([14, 16, 'cycling'], [4, 22, 'driving'], [10, 16, 'cycling'])).toEqual(['bike']);
+            expect(ride([10, 25, 'driving'], [2, 0, null], [5, 12, 'cycling'])).toEqual(['drive']);
+        });
+        test('from the bike into a car: with a walk or a longer stop between them they are two', () => {
+            expect(ride([10, 16, 'cycling'], [4, 4, 'walking'], [12, 45, 'driving'])).toEqual(['bike', 'walk', 'drive']);
+            expect(ride([10, 16, 'cycling'], [5, 0, null], [12, 45, 'driving'])).toEqual(['bike', 'drive']);
+            expect(ride([20, 45, 'driving'], [40, 16, 'cycling'], [20, 45, 'driving'])).toEqual(['drive', 'bike', 'drive']); // both for long
+        });
+        test('a mode set on the phone is never changed', () => {
+            const r = work([...still('08:00', '10:00', 0), ...move('10:01', '10:11', 0, 3000, 'cycling', { trip_mode: 'bicycle' }), ...move('10:12', '10:32', 3300, 15000, 'driving'), ...still('10:40', '13:22', 15000)]);
+            expect(r.trips.map((w) => w.mode)).toEqual(['bike', 'drive']);
+        });
+    });
     test('a drive between two stays', () => {
         const r = work(drive);
         expect(stays(r)).toEqual([['08:00', '10:01', 'reports'], ['10:21', '13:22', 'reports']].map(([a, b, c]) => [expect.stringMatching(a.slice(0, 3)), expect.stringMatching(b.slice(0, 3)), c]));
