@@ -11,6 +11,7 @@ import { LARGEST_M, PlacePin, SMALLEST_M, sizeWithin } from '../components/Place
 import { howFar, placeKindOf, PoiLine } from '../components/poi';
 import { useAct } from '../components/records';
 import { kindOptions } from '../components/SpotQuestion';
+import { kindOf } from '../components/placeKinds';
 import { onEdge, type Circle } from '../components/viewLayers';
 import { LoadError, onPhone, roomFor } from '../components/whereabouts';
 import WorldMap from '../components/WorldMap';
@@ -26,9 +27,7 @@ interface Found { results: Result[]; osm: 'asked' | 'cached' | 'off' | 'busy' | 
 interface Week { days: { segments: { key?: string }[] }[]; places: { key: string; lat: number | null; lon: number | null }[] }
 type Own = Circle & { id: number };
 
-// How large a circle starts, in metres
-const START_SIZE: Record<string, number> = { campus: 300, transit: 150, other: 100 };
-const sizeOf = (kind: string) => START_SIZE[kind] ?? 75;
+const sizeOf = (kind: string) => kindOf(kind).size ?? 75;
 const RATIO = LARGEST_M / SMALLEST_M; // each step of the slider is the same share larger
 const toSlider = (metres: number) => (Math.log(metres / SMALLEST_M) / Math.log(RATIO)) * 100;
 const fromSlider = (at: number) => sizeWithin(SMALLEST_M * RATIO ** (at / 100));

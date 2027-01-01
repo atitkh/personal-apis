@@ -14,7 +14,7 @@ import { href, navigate, parse } from '../router.js';
 
 const TABS = [['places', 'Places'], ['queue', 'Needs a name']];
 const SHOW = [['pending', 'Waiting'], ['accepted', 'Named'], ['dismissed', 'Dismissed'], ['all', 'All']];
-const KIND_FALLBACK = ['home', 'campus', 'family', 'friend', 'store', 'transit', 'other'];
+const KIND_FALLBACK = ['home', 'family', 'friend', 'work', 'campus', 'cafe', 'restaurant', 'bar', 'store', 'fuel', 'gym', 'park', 'leisure', 'worship', 'health', 'hotel', 'transit', 'other'];
 const RULE_WORD = { street: ['street', 'streets'], zone: ['zone', 'zones'], radius: ['circle', 'circles'] };
 const RULE_TITLE = { street: 'Street', zone: 'Zone', radius: 'Circle' };
 const SOURCE_LABEL = { create: 'Created', import: 'Imported', edit: 'Edited', rule: 'Rules changed', restore: 'Restored', suggestion: 'Named from the queue' };

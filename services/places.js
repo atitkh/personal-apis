@@ -43,7 +43,8 @@ const { needRow, commitRevision, findRevision } = require('./lib/revisions');
 const { clampLimit } = require('./lib/listing');
 const { needConfirm, count } = require('./lib/remove');
 
-const KINDS = ['home', 'campus', 'family', 'friend', 'store', 'transit', 'other'];
+// The admin page has the same list with names, icons and colours: admin-ui/src/components/placeKinds.ts
+const KINDS = ['home', 'family', 'friend', 'work', 'campus', 'cafe', 'restaurant', 'bar', 'store', 'fuel', 'gym', 'park', 'leisure', 'worship', 'health', 'hotel', 'transit', 'other'];
 const SOURCES = ['manual', 'suggested'];
 const RULE_TYPES = ['street', 'zone', 'radius'];
 const STATUSES = ['pending', 'accepted', 'dismissed'];

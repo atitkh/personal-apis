@@ -1,5 +1,5 @@
 import { Alert, Anchor, Badge, Box, Button, Card, Code, CopyButton, Group, Select, SimpleGrid, Skeleton, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
-import { Icon, IconBuildingStore, IconBus, IconHome, IconMap2, IconMapPin, IconPlus, IconSchool, IconSearch, IconUserHeart, IconUsers } from '@tabler/icons-react';
+import { IconMap2, IconMapPin, IconPlus, IconSearch } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -7,6 +7,7 @@ import { Linked } from '../components/notes';
 import { api } from '../api';
 import { Field, RecordForm, valuesOf } from '../components/fields';
 import { Ask, ConfirmModal, DeleteModal, Doomed,  Revision, toast, useAct, HistoryCompare } from '../components/records';
+import { kindOf, PLACE_KIND, PLACE_KINDS } from '../components/placeKinds';
 import { DetailModal } from '../components/DetailModal';
 import { SpotQuestion } from '../components/SpotQuestion';
 import { EmptyState, PageHeader } from '../components/ui';
@@ -18,19 +19,11 @@ interface Queue { suggestions: Suggestion[]; counts: Record<'pending' | 'accepte
 interface Hit { id: number; label: string; kind: string; matched_rule: Rule & { distance_m?: number } }
 interface Resolved { match: Omit<Hit, 'matched_rule'> | null; matched_rule?: Hit['matched_rule']; confidence?: string; alternatives?: Hit[]; excluded?: Hit[] }
 
-const KINDS = ['home', 'campus', 'family', 'friend', 'store', 'transit', 'other'];
-const KIND_META: Record<string, { icon: Icon; color: string; label: string }> = {
-  home: { icon: IconHome, color: 'blue', label: 'Home' }, campus: { icon: IconSchool, color: 'violet', label: 'Campus' },
-  family: { icon: IconUsers, color: 'pink', label: 'Family' }, friend: { icon: IconUserHeart, color: 'teal', label: 'Friends' },
-  store: { icon: IconBuildingStore, color: 'orange', label: 'Stores' }, transit: { icon: IconBus, color: 'cyan', label: 'Transit' },
-  other: { icon: IconMapPin, color: 'gray', label: 'Other' },
-};
-const kindMeta = (k: string) => KIND_META[k] ?? KIND_META.other;
 const onMap = (id: number) => `/places/map?place=${id}`;
 const hasCircle = (p: Place) => p.rules.some((r) => r.type === 'radius' && !r.exclude);
 const ruleChip = (r: Rule) => `${r.exclude ? 'not ' : ''}${r.type === 'radius' ? `${r.radius_m} m circle` : r.type === 'zone' ? String(r.value) : `“${r.value}”`}`;
 const placeFields: Field[] = [
-  { name: 'label', label: 'Name', required: true }, { name: 'kind', label: 'Kind', type: 'select', options: KINDS.map((k) => [k, k]) },
+  { name: 'label', label: 'Name', required: true }, { name: 'kind', label: 'Kind', type: 'select', options: PLACE_KINDS.map((k) => [k, PLACE_KIND[k].label]) },
   { name: 'notes', label: 'Notes', type: 'textarea' },
 ];
 const ruleFields: Field[] = [
@@ -258,7 +251,7 @@ function PlaceWifi({ id }: { id: number }) {
 
 export function Places() {
   const [params, setParams] = useSearchParams();
-  const kind = KINDS.includes(params.get('kind') ?? '') ? params.get('kind')! : '';
+  const kind = PLACE_KINDS.includes(params.get('kind') ?? '') ? params.get('kind')! : '';
   const q = (params.get('q') ?? '').slice(0, 80);
   const queue = params.get('tab') === 'queue';
   const status = ['accepted', 'dismissed', 'all'].includes(params.get('status') ?? '') ? params.get('status')! : 'pending';
@@ -322,11 +315,11 @@ export function Places() {
       {!queue && all.length > 0 && (
         <Group gap="xs" wrap="wrap">
           <Button size="compact-md" radius="xl" variant={kind ? 'default' : 'filled'} onClick={() => set({ kind: '' })}>All <Badge ml={6} size="sm" variant="white" color="dark" circle>{all.length}</Badge></Button>
-          {KINDS.filter((k) => all.some((p) => p.kind === k)).map((k) => {
-            const m = kindMeta(k);
+          {PLACE_KINDS.filter((k) => all.some((p) => p.kind === k)).map((k) => {
+            const m = kindOf(k);
             return (
               <Button key={k} size="compact-md" radius="xl" color={m.color} variant={kind === k ? 'filled' : 'light'} leftSection={<m.icon size={14} />}
-                onClick={() => set({ kind: kind === k ? '' : k })}>{m.label} <Text span ml={6} fw={700}>{all.filter((p) => p.kind === k).length}</Text></Button>
+                onClick={() => set({ kind: kind === k ? '' : k })}>{m.plural} <Text span ml={6} fw={700}>{all.filter((p) => p.kind === k).length}</Text></Button>
             );
           })}
         </Group>
@@ -336,7 +329,7 @@ export function Places() {
           {queue ? <Select aria-label="Status" data={[{ value: 'pending', label: 'Waiting' }, { value: 'accepted', label: 'Named' }, { value: 'dismissed', label: 'Dismissed' }, { value: 'all', label: 'All' }]} value={status} allowDeselect={false} onChange={(x) => set({ status: x ?? '' })} /> : (
             <>
               <TextInput placeholder="Search places" aria-label="Search places" leftSection={<IconSearch size={16} />} value={q} maxLength={80} onChange={(e) => set({ q: e.currentTarget.value })} style={{ flex: 1, minWidth: 200 }} />
-              <Select aria-label="Kind" placeholder="All kinds" clearable data={KINDS} value={kind || null} onChange={(x) => set({ kind: x ?? '' })} />
+              <Select aria-label="Kind" placeholder="All kinds" clearable data={PLACE_KINDS.map((k) => ({ value: k, label: PLACE_KIND[k].label }))} value={kind || null} onChange={(x) => set({ kind: x ?? '' })} />
             </>
           )}
           {queue && (status === 'pending' || status === 'all') && !!counts?.pending && <Button size="compact-sm" variant="default" onClick={() => dismissAll(counts.pending)}>Dismiss all waiting ({counts.pending})</Button>}
@@ -370,7 +363,7 @@ export function Places() {
       ) : !shown.length ? <Card><EmptyState icon={IconMapPin} action={all.length ? undefined : <Button size="xs" onClick={() => set({ new: '1', id: '' })}>New place</Button>}>{all.length ? 'No place matches.' : 'No places yet.'}</EmptyState></Card> : (
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
           {shown.map((p) => {
-            const m = kindMeta(p.kind);
+            const m = kindOf(p.kind);
             const rules = p.rules.slice(0, 3);
             return (
               <Card key={p.id} padding="md" className="place-card" style={{ cursor: 'pointer', borderTop: `3px solid var(--mantine-color-${m.color}-6)` }} onClick={() => set({ id: String(p.id), new: '' })}>

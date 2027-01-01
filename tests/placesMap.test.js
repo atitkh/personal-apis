@@ -54,7 +54,7 @@ describe('names', () => {
         const { body } = await names();
         expect(body.available).toBe(true);
         expect(body.names.map((n) => [n.name, n.place_kind, n.distance_m])).toEqual([
-            ['Reef Cafe', 'other', 40], ['Wave Office', 'other', 30], ['Sea Shop (海の店)', 'store', 60], ['Café Été', 'other', 80],
+            ['Reef Cafe', 'cafe', 40], ['Wave Office', 'other', 30], ['Sea Shop (海の店)', 'store', 60], ['Café Été', 'cafe', 80],
             ['Tide School', 'campus', 100], ['Gull Station', 'transit', 120], ['Far Shop', 'store', 140],
         ]);
         expect(conn().prepare('SELECT COUNT(*) AS n FROM audit_log WHERE action LIKE ?').get('place%').n).toBe(0);
@@ -175,7 +175,7 @@ describe('a circle set by hand', () => {
         expect(titles()[0]).toBe('At a spot without a name');
         expect(JSON.stringify(days.dayOf(conn(), DAY, Date.now()))).not.toContain('Guess');
 
-        const saved = await admin('post', '/locations/spots/save').send({ label: 'Reef Cafe', kind: 'other', ...at(0), radius_m: 100 });
+        const saved = await admin('post', '/locations/spots/save').send({ label: 'Reef Cafe', kind: 'cafe', ...at(0), radius_m: 100 });
         expect(saved.status).toBe(201);
         jest.advanceTimersByTime(days.DELAY_MS);
         expect(titles()[0]).toBe('At Reef Cafe');
