@@ -50,6 +50,9 @@ const WAY_POINTS = 3;                  // and this many of them on the way each 
 const WAY_ON_M = 3;                    // by this much: indoors GPS wanders further, but does not keep going one way
 const WAY_SPEED = 0.5;                 // m/s: going somewhere, when the phone has no word for it
 const FLICKER_MS = 2 * MIN;            // the phone's guess changes for a moment at a light or a turn
+const SWAP_MS = 3 * MIN;               // from a bike into a car he stands still or walks this long; without it the phone guessed wrong in slow traffic
+const SURE_MS = 15 * MIN;              // a bike or a drive this long is no wrong guess
+const FAST = 8.5;                      // m/s: a tenth of a way this fast is no bike, when the phone is not sure
 const STEP_M = 20;                     // shorter steps are GPS noise and would add up to a longer way
 const DRIVE_SPEED = 3;                 // m/s: faster than walking, so not a part of a stay
 const MAX_SPEED = { walk: 3.5, run: 7, bike: 15 }; // m/s: faster, and the phone's word is wrong (walking in a train)
@@ -455,6 +458,31 @@ function pathLength(path) {
     return Math.round(sum);
 }
 
+// Bike and drive in turns without a stop between them are one way, unless both went on for long. What it was: the one the phone said longer, but a drive when it was too fast.
+function sameVehicle(runs) {
+    const VEHICLES = ['bike', 'drive'];
+    const took = (legs) => legs.reduce((n, l) => n + l.ms, 0);
+    const stoodAt = (a, b) => { // how long he stood where one ends and the other begins
+        const slow = (legs) => { const i = legs.findIndex((l) => l.d / l.ms >= 1 / 1000); return took(i < 0 ? legs : legs.slice(0, i)); };
+        return slow([...a.legs].reverse()) + slow(b.legs);
+    };
+    const groups = [];
+    for (const r of runs) {
+        const g = groups[groups.length - 1];
+        const last = g && g[g.length - 1];
+        const sure = (x) => took(x.legs) >= SURE_MS;
+        const joins = last && !(sure(r) && g.some((x) => sure(x) && x.mode !== r.mode)) && [last, r].every((x) => !x.hand && VEHICLES.includes(x.mode)) && stoodAt(last, r) < SWAP_MS;
+        if (joins) g.push(r); else groups.push([r]);
+    }
+    return groups.map((g) => {
+        if (g.length < 2) return g[0];
+        const legs = g.flatMap((r) => r.legs);
+        const time = (mode) => took(g.filter((r) => r.mode === mode).flatMap((r) => r.legs));
+        const fast = took(legs.filter((l) => l.speed > FAST)) * 10 >= took(legs);
+        return { mode: fast || time('drive') >= time('bike') ? 'drive' : 'bike', hand: false, legs };
+    });
+}
+
 // Legs in a row that went the same way: [{ mode, hand, legs }]. `hand` = the mode was set on the phone.
 function runsOf(legs) {
     let runs = [];
@@ -523,7 +551,7 @@ function tripsOf(path, rules, fromStay, toStay) {
         const away = legs.map((l) => dist(legs[0].a, l.b));
         if (!short && Math.max(...away) < TRIP_M) return;
         if (!short && away[away.length - 1] < TRIP_M && away.filter((d) => d >= TRIP_M).length < 2) return; // one report elsewhere and back
-        const runs = runsOf(legs);
+        const runs = sameVehicle(runsOf(legs));
         runs.forEach((run, i) => {
             const nodes = [run.legs[0].a, ...run.legs.map((l) => l.b)];
             const mode = run.mode || 'unknown';
