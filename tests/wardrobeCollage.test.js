@@ -1,4 +1,4 @@
-// Outfit collages: placed items land where they are saved, unplaced ones are stacked, copies are drawn, and the picture
+// Outfit collages: placed items land where they are saved, unplaced ones go where they are worn, copies are drawn, and the picture
 // follows the current photos. Every item and picture is invented and generated here; a temp database file holds the photos.
 const fs = require('fs');
 const os = require('os');
@@ -43,7 +43,7 @@ describe('collage', () => {
         expect(near(await pixel(buffer, 50, 50), [255, 255, 255])).toBe(true); // background
     });
 
-    test('items without a place are stacked: shoes below the trousers, both inside the canvas', async () => {
+    test('items without a place: shoes below the trousers, both inside the canvas', async () => {
         const pants = await item('Blue trousers', 'Trousers', [0, 0, 255]);
         const shoes = await item('Green flats', 'Flats', [0, 255, 0]);
         const o = wardrobe.createOutfit(conn, { items: [pants, shoes] }, ME).id;
@@ -51,7 +51,7 @@ describe('collage', () => {
         const meta = await sharp(buffer).metadata();
         const rows = { blue: null, green: null };
         for (let y = 0; y < meta.height; y += 8) {
-            const p = await pixel(buffer, 200 - 20 > 0 ? 200 : 0, y);
+            const p = await pixel(buffer, 230, y);
             if (near(p, [0, 0, 255]) && rows.blue == null) rows.blue = y;
             if (near(p, [0, 255, 0]) && rows.green == null) rows.green = y;
         }
@@ -87,7 +87,7 @@ describe('collage', () => {
         expect((await collage.render(conn, o)).key).toBe((await collage.render(conn, o)).key);
     });
 
-    test('layoutOf gives saved places, stacks the rest, and auto replaces all of them', async () => {
+    test('layoutOf gives saved places, works out the rest, and auto replaces all of them', async () => {
         const a = await item('Red top', 'Shirts', [255, 0, 0]);
         const b = await item('Green flats', 'Flats', [0, 255, 0]);
         const bare = wardrobe.createItem(conn, { name: 'No photo' }, ME).id;
@@ -99,13 +99,13 @@ describe('collage', () => {
         const shoes = lay.items.find((i) => i.id === b);
         expect(top).toMatchObject({ x: 0.4, y: 0.1, w: 0.3, z: 7, auto: false });
         expect(shoes.auto).toBe(true);
-        expect(shoes.y).toBeGreaterThan(0.7);
+        expect(shoes.y).toBeGreaterThan(0.5);
         const all = await collage.layoutOf(conn, o, { auto: true });
         expect(all.items.every((i) => i.auto)).toBe(true);
         expect(all.items.find((i) => i.id === a).x).not.toBe(0.4);
     });
 
-    test('renderItems draws a list of items on the automatic stack without saving anything', async () => {
+    test('renderItems draws a list of items as they are worn without saving anything', async () => {
         const a = await item('Red top', 'Shirts', [255, 0, 0]);
         const b = await item('Green flats', 'Flats', [0, 255, 0]);
         const before = conn.prepare('SELECT COUNT(*) AS n FROM wardrobe_outfits').get().n;
@@ -116,25 +116,34 @@ describe('collage', () => {
         expect(conn.prepare('SELECT COUNT(*) AS n FROM wardrobe_outfits').get().n).toBe(before);
     });
 
-    test('groupOf reads categories', () => {
-        expect(['Sports shoes', 'Jeans', 'Hats', 'Dresses', 'Jackets', 'T-shirts', 'Flats'].map(collage.groupOf))
-            .toEqual(['shoes', 'bottom', 'accessory', 'full', 'outer', 'top', 'shoes']);
-    });
-    test('a jacket and a top are offset so both stay visible', () => {
-        const place = collage.autoPlaces([{ id: 1, group: 'outer', aspect: 1 }, { id: 2, group: 'top', aspect: 1 }], 1);
-        const jacket = place.get(1);
-        const top = place.get(2);
-        expect(jacket.z).toBeLessThan(top.z);
-        expect(top.x).toBeGreaterThan(jacket.x + 0.1);
-        expect(top.y).toBeGreaterThan(jacket.y);
-        const overlapW = Math.max(0, Math.min(jacket.x + jacket.w, top.x + top.w) - Math.max(jacket.x, top.x));
-        expect(overlapW).toBeLessThan(Math.min(jacket.w, top.w) * 0.6);
+    test('an item without a place goes where it belongs among the others, with its pair', async () => {
+        const top = await item('Red top', 'Shirts', [255, 0, 0]);
+        const shoe = await item('Green flats', 'Flats', [0, 255, 0]);
+        const o = wardrobe.createOutfit(conn, { items: [top, shoe] }, ME).id;
+        const all = (await collage.layoutOf(conn, o, { auto: true })).items.find((i) => i.id === shoe);
+        wardrobe.setOutfitLayout(conn, o, [{ item_id: top, x: 0.3, y: 0.1, w: 0.4 }]);
+        const one = (await collage.layoutOf(conn, o)).items.find((i) => i.id === shoe);
+        expect([one.x, one.y, one.copies]).toEqual([all.x, all.y, all.copies]);
+        expect(one.copies).toMatchObject([{ flip: true }]);
+        const { buffer } = await collage.render(conn, o, { width: 400 });
+        for (const p of [one, one.copies[0]]) expect(near(await pixel(buffer, Math.round((p.x + p.w / 2) * 400), Math.round(p.y * 640 + p.w * 200)), [0, 255, 0])).toBe(true);
     });
 
-    test('a lone jacket keeps its normal place', () => {
-        const place = collage.autoPlaces([{ id: 1, group: 'outer', aspect: 1 }], 1);
-        const jacket = place.get(1);
-        expect(Math.abs(jacket.x + jacket.w / 2 - 0.5)).toBeLessThan(0.01); // centred, as before
-        expect(jacket.y).toBeLessThan(0.1);
+    test('empty margins of a picture do not count; arrange saves the places', async () => {
+        const top = await item('Red top', 'Shirts', [255, 0, 0]);
+        const jeans = wardrobe.createItem(conn, { name: 'Blue jeans', category: 'Jeans' }, ME).id;
+        const file = await sharp({ create: { width: 200, height: 200, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite([{ input: await block(0, 0, 255, 60, 120), left: 70, top: 60 }]).png().toBuffer();
+        await photos.store(conn, jeans, file, ME);
+        const o = wardrobe.createOutfit(conn, { items: [top, jeans] }, ME).id;
+        const saved = await collage.arrange(conn, o);
+        const place = (id) => saved.items.find((i) => i.id === id);
+        const hem = place(top).y + place(top).w * 0.625;
+        const waist = place(jeans).y + place(jeans).w * 0.3 * 0.625;
+        expect(waist - hem).toBeGreaterThan(0);
+        expect(waist - hem).toBeLessThan(0.015);
+        const { buffer } = await collage.render(conn, o, { width: 400 });
+        expect(near(await pixel(buffer, 200, Math.round((waist + 0.02) * 640)), [0, 0, 255])).toBe(true);
+        const bare = wardrobe.createOutfit(conn, { items: [wardrobe.createItem(conn, { name: 'No photo' }, ME).id] }, ME).id;
+        await expect(collage.arrange(conn, bare)).rejects.toMatchObject({ code: 'no_photos' });
     });
 });

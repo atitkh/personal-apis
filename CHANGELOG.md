@@ -5,6 +5,7 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Wardrobe: Auto-arrange lays an outfit out as it is worn: hat, inner top, trousers and a pair of shoes below each other, jackets and small things beside them, without gaps from empty picture margins. Agents can run it too (`arrange` with `auto`).
 - Locations: a short walk from one place to another close by, like the house next door, is a trip on the map and in the lifelog, when the phone recorded the way. Moving about at one place still is not.
 - Agents: "since" beside what an agent does now is when it began, after its last pause, no longer when it claimed the task.
 - Limits per address: only the tunnel's word about who is calling is believed, no longer that of any device in the home network. The port is open over IPv4 only.

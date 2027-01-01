@@ -65,7 +65,7 @@ module.exports = {
         restore: { scope: 'wardrobe:agent-write', write: true, describe: 'restore: put a retired item back on the default list (id; optional note)' },
         add_outfit: { scope: 'wardrobe:agent-write', write: true, describe: 'add_outfit: create an outfit (name; optional notes; items = a list of item ids)' },
         set_outfit_items: { scope: 'wardrobe:agent-write', write: true, describe: 'set_outfit_items: replace the items of an outfit (id; items = the full list of item ids, [] empties it)' },
-        arrange: { scope: 'wardrobe:agent-write', write: true, describe: 'arrange: save where the items sit in an outfit collage (id; layout = [{item_id, x, y, w, angle?, z?, copies?: [{x,y,w,angle?,z?,flip?}] for a second shoe etc}], x y w as fractions of the canvas, x null puts an item back on the automatic stack)' },
+        arrange: { scope: 'wardrobe:agent-write', write: true, describe: 'arrange: save where the items sit in an outfit collage (id; layout = [{item_id, x, y, w, angle?, z?, copies?: [{x,y,w,angle?,z?,flip?}] for a second shoe etc}], x y w as fractions of the canvas, x null lets an item go where it is worn). Or auto = true instead of layout: all places are worked out as the outfit is worn, a pair of shoes included, and saved over the ones there; use it after photos were replaced' },
         proposals: { scope: 'wardrobe:read', describe: 'proposals: suggestions waiting for the owner (status = pending, approved, rejected or all, default pending; kind = new_outfit or item_change; id = one proposal; limit)' },
         propose_outfit: { scope: 'wardrobe:agent-propose', audit: true, describe: 'propose_outfit: suggest a new outfit for the owner to approve (items = active item ids; optional name, notes; reason = why it suits). Changes nothing until approved; you cannot approve it' },
         propose_change: { scope: 'wardrobe:agent-propose', audit: true, describe: 'propose_change: suggest changes to fields of one item for the owner to approve (item_id; changes = an object with any of name, category, colours, occasions, fabrics, tags, size, brand, price, notes; reason = where the value comes from). Changes nothing until approved; you cannot approve it' },
@@ -161,6 +161,7 @@ module.exports = {
                 angle: z.number().nullable().optional(), z: z.number().int().nullable().optional(),
                 copies: z.array(z.object({ x: z.number(), y: z.number(), w: z.number(), angle: z.number().optional(), z: z.number().int().optional(), flip: z.boolean().optional() })).max(5).optional(),
             })).max(wardrobe.OUTFIT_ITEMS_MAX).optional().describe('arrange: the places, one per item');
+            shape.auto = z.boolean().optional().describe('arrange: true = work out all places (instead of layout)');
         }
         if (has('set_photo')) shape.remove_background = z.boolean().optional().describe('set_photo: remove the background (default true); false keeps the photo as it is');
         if (has('retire', 'restore')) shape.note = z.string().max(200).optional().describe('retire, restore: why');
@@ -244,6 +245,11 @@ module.exports = {
                 refuseDuplicate(db, args.items, args.id, args.allow_duplicate);
                 return guard(() => wardrobe.setOutfitItems(db, need(args.id, 'an id'), need(args.items, 'a list of item ids')));
             case 'arrange':
+                if (args.auto === true) {
+                    if (args.layout) throw new ToolError('bad_request', 'arrange takes a layout or auto, not both.');
+                    const id = need(args.id, 'an id');
+                    return wardrobeCollage.arrange(db, id).catch((err) => guard(() => { throw err; }));
+                }
                 return guard(() => wardrobe.setOutfitLayout(db, need(args.id, 'an id'), need(args.layout, 'a layout list')));
             case 'proposals':
                 if (args.id != null) return guard(() => proposals.get(db, args.id));

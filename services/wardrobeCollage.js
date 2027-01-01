@@ -1,12 +1,13 @@
 'use strict';
 // Draws an outfit as one picture: each item's cut-out placed on a canvas. A saved place (x, y, w as fractions of the canvas, angle in
-// radians, z = layer) is used as it is; items without one are laid out by the automatic stack (shoes at the bottom, bottoms in the
-// middle, tops above, accessories to the side). The picture is made from the CURRENT photos, so it never goes out of date.
+// radians, z = layer) is used as it is; items without one go where they are worn (services/wardrobeSilhouette.js). The picture is made
+// from the CURRENT photos, so it never goes out of date.
 const fs = require('fs');
 const crypto = require('crypto');
 const sharp = require('./lib/pictures');
 const photos = require('./wardrobePhotos');
 const wardrobe = require('./wardrobe');
+const { silhouette } = require('./wardrobeSilhouette');
 
 const DEFAULT_RATIO = 0.625;
 const MAX_WIDTH = 1200;
@@ -15,53 +16,29 @@ const CACHE = new Map();
 const CACHE_MAX = 200;
 const BACKGROUND = { r: 255, g: 255, b: 255, alpha: 1 };
 
-const GROUPS = [
-    ['shoes', /shoe|boot|flat|sneaker|sandal|heel|trainer|loafer|slipper/],
-    ['accessory', /hat|cap|scarf|glove|belt|bag|jewel|watch|sunglass|accessor|tie|sock|beanie/],
-    ['full', /dress|jumpsuit|romper|overall/],
-    ['bottom', /trouser|jean|short|skirt|legging|bottom|pant|jogger/],
-];
-const groupOf = (category) => {
-    const c = String(category || '').toLowerCase();
-    for (const [name, re] of GROUPS) if (re.test(c)) return name;
-    return /coat|jacket|blazer|cardigan|hoodie|jumper|sweat|vest/.test(c) ? 'outer' : 'top';
-};
-
-// Boxes (fractions of the canvas) in which the items of each group are fitted side by side.
-const BOXES = {
-    top: { x: 0.08, y: 0.03, w: 0.84, h: 0.36, z: 2 },
-    outer: { x: 0.04, y: 0.03, w: 0.92, h: 0.40, z: 1 },
-    full: { x: 0.12, y: 0.05, w: 0.76, h: 0.66, z: 2 },
-    bottom: { x: 0.12, y: 0.38, w: 0.76, h: 0.38, z: 3 },
-    shoes: { x: 0.10, y: 0.78, w: 0.80, h: 0.19, z: 4 },
-    accessory: { x: 0.64, y: 0.04, w: 0.32, h: 0.20, z: 5 },
-};
-
-// Places for the items that have none. `sized` = [{ id, group, aspect }] (aspect = photo width / height). Returns Map id -> place.
-function autoPlaces(sized, ratio) {
-    const out = new Map();
-    const byGroup = {};
-    for (const s of sized) (byGroup[s.group] = byGroup[s.group] || []).push(s);
-    // A jacket over a top (or a dress) would hide it, so the jacket sits up and to the left, behind, and the top
-    // down and to the right, in front: both stay readable, like the stacked outfits imported from Whering.
-    const boxes = { ...BOXES };
-    if (byGroup.outer && (byGroup.top || byGroup.full)) {
-        boxes.outer = { x: 0.03, y: 0.02, w: 0.66, h: 0.42, z: 1 };
-        boxes.top = { x: 0.31, y: 0.10, w: 0.64, h: 0.34, z: 2 };
-        boxes.full = { x: 0.31, y: 0.08, w: 0.62, h: 0.64, z: 2 };
+// The drawn part of a picture, without its empty margins: { l, t, r, b } as fractions. Kept by file name, which changes with the picture.
+const INK = new Map();
+const INK_PX = 200;
+async function inkOf(name, file) {
+    if (INK.has(name)) return INK.get(name);
+    const alpha = await sharp(await sharp(file).ensureAlpha().resize(INK_PX, INK_PX, { fit: 'fill' }).png().toBuffer()).extractChannel(3).raw().toBuffer();
+    let [l, t, r, b] = [INK_PX, INK_PX, -1, -1];
+    for (let n = 0; n < alpha.length; n += 1) {
+        if (alpha[n] <= 20) continue;
+        const [x, y] = [n % INK_PX, Math.floor(n / INK_PX)];
+        l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y);
     }
-    for (const [group, list] of Object.entries(byGroup)) {
-        const b = boxes[group];
-        const slotW = b.w / list.length;
-        list.forEach((s, i) => {
-            // Fit the picture inside its slot: box sizes are fractions of the canvas, so heights are scaled by the canvas ratio.
-            const maxW = Math.min(slotW, (b.h * s.aspect) / ratio);
-            const w = Math.max(0.05, maxW * 0.96);
-            const h = w / s.aspect * ratio; // height as a fraction of the canvas height
-            out.set(s.id, { x: b.x + slotW * i + (slotW - w) / 2, y: b.y + (b.h - h) / 2, w, angle: 0, z: b.z });
-        });
-    }
-    return out;
+    const ink = r < 0 ? { l: 0, t: 0, r: 1, b: 1 } : { l: l / INK_PX, t: t / INK_PX, r: (r + 1) / INK_PX, b: (b + 1) / INK_PX };
+    INK.set(name, ink);
+    return ink;
+}
+
+// The places by themselves, for every item: one without a saved place goes where it belongs among all of them.
+async function autoPlaces(loaded, ratio, all = false) {
+    if (!loaded.length || (!all && loaded.every((i) => i.x != null))) return new Map();
+    const sized = [];
+    for (const i of loaded) sized.push({ id: i.id, category: i.category, name: i.name, aspect: i.aspect, ink: await inkOf(i.photo, i.file) });
+    return silhouette(sized, ratio);
 }
 
 async function readItem(conn, it) {
@@ -74,7 +51,7 @@ async function readItem(conn, it) {
 
 // Cache key: the outfit's places, ratio and photo names, so a change to any of them makes a new picture.
 function keyOf(outfit, width) {
-    return crypto.createHash('sha1').update(JSON.stringify([width, outfit.canvas_ratio, outfit.items.map((i) => [i.id, i.photo, i.category, i.x, i.y, i.w, i.angle, i.z, i.copies])])).digest('hex').slice(0, 16);
+    return crypto.createHash('sha1').update(JSON.stringify([width, outfit.canvas_ratio, outfit.items.map((i) => [i.id, i.photo, i.category, i.name, i.x, i.y, i.w, i.angle, i.z, i.copies])])).digest('hex').slice(0, 16);
 }
 
 // -> { buffer (WebP), key }. width is the picture width in pixels (default 600, at most 1200).
@@ -94,11 +71,12 @@ async function renderOutfit(conn, outfit, { width = 600 } = {}) {
         const r = await readItem(conn, it);
         if (r) loaded.push({ ...it, ...r });
     }
-    const auto = autoPlaces(loaded.filter((i) => i.x == null).map((i) => ({ id: i.id, group: groupOf(i.category), aspect: i.aspect })), ratio);
+    const auto = await autoPlaces(loaded, ratio);
     const placed = [];
     for (const i of loaded) {
-        placed.push({ i, p: i.x == null ? auto.get(i.id) : { x: i.x, y: i.y, w: i.w, angle: i.angle || 0, z: i.z == null ? 0 : i.z } });
-        if (i.x != null) for (const c of i.copies || []) placed.push({ i, p: c });
+        const p = i.x == null ? auto.get(i.id) : { x: i.x, y: i.y, w: i.w, angle: i.angle || 0, z: i.z == null ? 0 : i.z, copies: i.copies };
+        placed.push({ i, p });
+        for (const c of p.copies || []) placed.push({ i, p: c });
     }
     placed.sort((a, b) => a.p.z - b.p.z);
     const layers = [];
@@ -133,7 +111,7 @@ async function renderOutfit(conn, outfit, { width = 600 } = {}) {
     return { buffer, key };
 }
 
-// Where every item with a photo sits, for the editor: saved places, or the automatic stack for those without (all of them when
+// Where every item with a photo sits, for the editor: saved places, or the worn arrangement for those without (all of them when
 // auto is true). -> { canvas_ratio, items: [{ id, name, photo, aspect, x, y, w, angle, z, flip, copies, auto }] }. Items without a photo are left out.
 async function layoutOf(conn, outfitId, { auto = false } = {}) {
     const outfit = wardrobe.getOutfit(conn, outfitId);
@@ -141,23 +119,30 @@ async function layoutOf(conn, outfitId, { auto = false } = {}) {
     const loaded = [];
     for (const it of outfit.items) {
         const r = await readItem(conn, it);
-        if (r) loaded.push({ ...it, aspect: r.aspect });
+        if (r) loaded.push({ ...it, ...r });
     }
-    const stacked = autoPlaces(loaded.filter((i) => auto || i.x == null).map((i) => ({ id: i.id, group: groupOf(i.category), aspect: i.aspect })), ratio);
+    const worn = await autoPlaces(loaded, ratio, auto);
     return {
         canvas_ratio: ratio,
         items: loaded.map((i) => {
             const useAuto = auto || i.x == null;
-            const p = useAuto ? stacked.get(i.id) : { x: i.x, y: i.y, w: i.w, angle: i.angle || 0, z: i.z == null ? 0 : i.z };
-            return { id: i.id, name: i.name, photo: i.photo, aspect: i.aspect, ...p, flip: false, copies: useAuto ? [] : i.copies, auto: useAuto };
+            const p = useAuto ? worn.get(i.id) : { x: i.x, y: i.y, w: i.w, angle: i.angle || 0, z: i.z == null ? 0 : i.z };
+            return { id: i.id, name: i.name, photo: i.photo, aspect: i.aspect, ...p, flip: false, copies: useAuto ? p.copies : i.copies, auto: useAuto };
         }),
     };
 }
 
-// A proposed outfit (not saved): its items on the automatic stack. ids = item ids.
+// A proposed outfit (not saved): its items as they are worn. ids = item ids.
 async function renderItems(conn, ids, opts = {}) {
     const items = ids.map((id) => wardrobe.getItem(conn, id)).map((i) => ({ id: i.id, name: i.name, photo: i.photo, category: i.category, x: null, y: null, w: null, angle: null, z: null, copies: [] }));
     return renderOutfit(conn, { canvas_ratio: null, items }, opts);
 }
 
-module.exports = { layoutOf, render, renderOutfit, renderItems, groupOf, autoPlaces, keyOf };
+// Works the places of an outfit out again and saves them. Items without a photo keep what they have.
+async function arrange(conn, outfitId) {
+    const { items } = await layoutOf(conn, outfitId, { auto: true });
+    if (!items.length) throw new wardrobe.WardrobeError(409, 'no_photos', 'None of the items of this outfit has a photo.');
+    return wardrobe.setOutfitLayout(conn, outfitId, items.map(({ id, x, y, w, angle, z, copies }) => ({ item_id: id, x, y, w, angle, z, copies })));
+}
+
+module.exports = { layoutOf, arrange, render, renderOutfit, renderItems, keyOf };
