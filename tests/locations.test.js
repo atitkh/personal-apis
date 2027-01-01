@@ -330,6 +330,14 @@ describe('the day on the map', () => {
         expect(trips).toEqual([expect.objectContaining({ id, mode: 'train', mode_by: 'atit', ask: 0 })]);
         const noted = conn().prepare("SELECT detail FROM audit_log WHERE action = 'location_trip_answered'").all();
         expect(noted.map((r) => JSON.parse(r.detail))).toEqual([{ id, mode: 'train' }]);
+        // Changed again, and taken back: the phone's word counts again
+        await admin('post', `/locations/trips/${id}/mode`).send({ mode: 'bus' }).expect(200);
+        for (const expected of [{ mode: 'drive' }, { mode: 'drive' }]) {
+            await admin('post', `/locations/trips/${id}/mode`).send({ mode: 'auto' }).expect(200);
+            const day = (await admin('get', `/locations/day?date=${DAY}`)).body;
+            expect(day.trips).toEqual([expect.objectContaining({ ...expected, mode_by: 'phone' })]);
+            expect(day.visits).toHaveLength(2);
+        }
     });
 
     describe('the week', () => {

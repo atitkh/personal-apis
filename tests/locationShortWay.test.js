@@ -91,4 +91,10 @@ test('on the map and in the lifelog like any other trip', () => {
     const { trips: [trip, ...more] } = map.dayOnMap(conn, DATE, ms('23:00:00'));
     expect([more, trip.exact, trip.line.length > 1]).toEqual([[], true, true]);
     expect(episodes.planFor(conn, DATE, ms('23:00:00')).map((e) => e.title)).toEqual(['At Fern house', 'Walk from Fern house to Mossy home', 'At Mossy home']);
+    // Another answer how he went reaches the lifelog at once, and so does taking it back
+    const filed = () => conn.prepare("SELECT title FROM lifelog_episodes WHERE status = 'active' AND kind != 'stay'").all().map((e) => e.title);
+    map.setMode(conn, trip.id, 'run', ms('23:00:00'));
+    expect(filed()).toEqual(['Run from Fern house to Mossy home']);
+    map.setMode(conn, trip.id, 'auto', ms('23:00:00'));
+    expect(filed()).toEqual(['Walk from Fern house to Mossy home']);
 });
