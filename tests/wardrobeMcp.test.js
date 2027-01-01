@@ -69,6 +69,26 @@ describe('scopes and modes', () => {
         expect(await actionsOf('no-scope')).toBeNull();
     });
 
+    test('arrange with auto works the places out and saves them; not together with a layout, and not for a reader', async () => {
+        domains.setMcpMode(db.get(), 'wardrobe', 'write', 'test');
+        const ids = [];
+        for (const [name, category] of [['Mossy tee', 'T-shirts'], ['Mossy clogs', 'Sports shoes']]) {
+            ids.push(wardrobe.createItem(db.get(), { name, category }, 'test').id);
+            await wardrobePhotos.store(db.get(), ids.at(-1), await sharp({ create: { width: 40, height: 30, channels: 4, background: { r: 9, g: 9, b: 9, alpha: 1 } } }).png().toBuffer(), 'test');
+        }
+        const { id } = wardrobe.createOutfit(db.get(), { name: 'Mossy look', items: ids }, 'test');
+        const places = () => wardrobe.getOutfit(db.get(), id).items.map((i) => [i.x != null, i.copies.length]);
+        for (const [key, args] of [['reader', { auto: true }], ['worker', { auto: true, layout: [] }], ['worker', {}]]) {
+            expect((await call(key, { action: 'arrange', id, ...args })).isError).toBe(true);
+            expect(places()).toEqual([[false, 0], [false, 0]]);
+        }
+        expect((await call('worker', { action: 'arrange', id, auto: true })).isError).toBeFalsy();
+        expect(places().sort()).toEqual([[true, 0], [true, 1]]);
+        const bare = wardrobe.createOutfit(db.get(), { name: 'Bare look', items: [wardrobe.createItem(db.get(), { name: 'Bare thing' }, 'test').id] }, 'test').id;
+        const none = await call('worker', { action: 'arrange', id: bare, auto: true });
+        expect([none.isError, JSON.stringify(none)]).toEqual([true, expect.stringContaining('no_photos')]);
+    });
+
     test('a reader cannot write, even when the domain is in write mode', async () => {
         domains.setMcpMode(db.get(), 'wardrobe', 'write', 'test');
         const r = await call('reader', { action: 'add', name: 'Should not exist' });
