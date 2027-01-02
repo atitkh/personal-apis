@@ -1,22 +1,26 @@
 // Names from the map: their icon, colour and distance, and one line of a list of them.
-import { type Icon, IconBarbell, IconBed, IconBook, IconBuilding, IconBuildingBank, IconBus, IconCar, IconCoffee, IconHeartbeat, IconHome, IconMapPin, IconSchool, IconShoppingBag, IconToolsKitchen2, IconTrees } from '@tabler/icons-react';
+import { type Icon, IconBarbell, IconBed, IconBeer, IconBook, IconBuilding, IconBuildingBank, IconBuildingChurch, IconBus, IconCar, IconCoffee, IconGasStation, IconHeartbeat, IconHome, IconMapPin, IconSchool, IconShoppingBag, IconTicket, IconToolsKitchen2, IconTrees } from '@tabler/icons-react';
 import { miles } from './whereabouts';
 
 // By the kind of the point on the map; the first that fits. The last is the kind of a saved place, as services/mapNames.js has it.
 const LOOKS: [RegExp, Icon, string, string][] = [
   [/bakery|confectionery|pastry/, IconCoffee, '#ffc861', 'store'],
-  [/cafe|coffee|ice_cream/, IconCoffee, '#ffc861', 'other'],
-  [/restaurant|food|^bar$|^pub$|biergarten/, IconToolsKitchen2, '#ff9f5a', 'other'],
+  [/cafe|coffee|ice_cream/, IconCoffee, '#ffc861', 'cafe'],
+  [/^bar$|^pub$|biergarten|nightclub/, IconBeer, '#e58bff', 'bar'],
+  [/restaurant|fast_food|food_court/, IconToolsKitchen2, '#ff9f5a', 'restaurant'],
   [/book/, IconBook, '#8f9bff', 'store'],
   [/library/, IconBook, '#8f9bff', 'other'],
   [/school|college|university|kindergarten|campus/, IconSchool, '#b795ff', 'campus'],
-  [/park$|garden|forest|wood|nature|playground|zoo/, IconTrees, '#7ff0c2', 'other'],
+  [/park$|garden|forest|wood|nature|playground|zoo/, IconTrees, '#7ff0c2', 'park'],
   [/station|airport|aerodrome|terminal|ferry|bus|tram|subway|train/, IconBus, '#6fb7ff', 'transit'],
-  [/hospital|clinic|doctor|dentist|pharmacy|veterinary/, IconHeartbeat, '#ff8fc7', 'other'],
-  [/fuel|car|parking|charging/, IconCar, '#a9b4d0', 'other'],
-  [/gym|fitness|sport|pitch|stadium|swimming/, IconBarbell, '#4fd0e6', 'other'],
-  [/hotel|motel|hostel|guest_house/, IconBed, '#8f9bff', 'other'],
-  [/bank|townhall|courthouse|museum|government/, IconBuildingBank, '#a9b4d0', 'other'],
+  [/hospital|clinic|doctor|dentist|pharmacy|veterinary/, IconHeartbeat, '#ff8fc7', 'health'],
+  [/fuel/, IconGasStation, '#c7d36f', 'fuel'],
+  [/car|parking|charging/, IconCar, '#a9b4d0', 'other'],
+  [/gym|fitness|sport|pitch|stadium|swimming/, IconBarbell, '#4fd0e6', 'gym'],
+  [/hotel|motel|hostel|guest_house/, IconBed, '#8f9bff', 'hotel'],
+  [/cinema|theatre|museum|gallery|arts_centre|bowling|amusement|theme_park|attraction/, IconTicket, '#f2a0e0', 'leisure'],
+  [/worship|temple|church|mosque|monastery|shrine/, IconBuildingChurch, '#e8c48a', 'worship'],
+  [/bank|townhall|courthouse|government/, IconBuildingBank, '#a9b4d0', 'other'],
   [/shop|store|market|mall|supermarket|grocery|convenience|retail/, IconShoppingBag, '#7ff0c2', 'store'],
   [/house|residential|apartment|home/, IconHome, '#7c86ff', 'other'],
   [/building|office/, IconBuilding, '#a9b4d0', 'other'],

@@ -5,6 +5,8 @@ Rule: minor for a new feature or view, patch for fixes. One entry per release, n
 
 ## Unreleased
 
+- Places: more kinds (cafe, restaurant, bar, work, gas station, gym, park, leisure, temple or church, health, hotel), with their own icon and colour. A spot picked from the map gets the fitting one by itself.
+- Map: how you went on a trip can be changed in the day view ("Change how you went"), and left to the hub again. The lifelog follows at once.
 - Locations: a drive in slow traffic is one drive, also when the phone takes parts of it for cycling. Changing from a bike to a car needs a stop or a walk.
 - Wardrobe: Auto-arrange lays an outfit out as it is worn: hat, inner top, trousers and a pair of shoes below each other, jackets and small things beside them, without gaps from empty picture margins. Agents can run it too (`arrange` with `auto`).
 - Locations: a short walk from one place to another close by, like the house next door, is a trip on the map and in the lifelog, when the phone recorded the way. Moving about at one place still is not.

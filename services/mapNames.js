@@ -40,7 +40,15 @@ const STORE = words(`supermarket convenience clothes shoes books gift jewelry je
     frame wholesale trade agrarian farm appliance baby_goods shop food rice erotic hairdresser_supply power_tools fuel ice_cream_shop pottery knives candles model`);
 const LIKELY = new Set([...STORE, ...CAMPUS, ...words('cafe restaurant fast_food bar pub ice_cream food_court biergarten library fitness_centre sports_centre sports_hall swimming_pool gym park garden hotel hostel guest_house cinema place_of_worship community_centre')]);
 
-const placeKind = (kind) => (STORE.has(kind) ? 'store' : CAMPUS.has(kind) ? 'campus' : TRANSIT.has(kind) ? 'transit' : 'other');
+// Kind of the point on the map -> kind of a saved place (services/places.js); the first that has it. Not work: an office there is mostly not his
+const PLACE_KIND = [
+    ['fuel', words('fuel')], ['health', words('hospital clinic doctors doctor dentist pharmacy chemist veterinary')], ['cafe', words('cafe coffee ice_cream ice_cream_shop')],
+    ['restaurant', words('restaurant fast_food food_court')], ['bar', words('bar pub biergarten nightclub')],
+    ['gym', words('gym fitness_centre sports_centre sports_hall swimming_pool stadium pitch')], ['park', words('park garden playground nature_reserve zoo dog_park')],
+    ['leisure', words('cinema theatre museum gallery arts_centre bowling_alley amusement_arcade theme_park attraction')], ['worship', words('place_of_worship temple church mosque monastery shrine')],
+    ['hotel', words('hotel motel hostel guest_house')], ['store', STORE], ['campus', CAMPUS], ['transit', TRANSIT],
+];
+const placeKind = (kind) => PLACE_KIND.find(([, kinds]) => kinds.has(kind))?.[0] ?? 'other';
 const bad = (code, message) => new places.PlaceError(400, code, message);
 const distance = (a, b) => places.haversine(a.lat, a.lon, b.lat, b.lon);
 const lonOf = (lon) => ((((lon + 180) % 360) + 360) % 360) - 180;

@@ -5,7 +5,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import { MapMarker, type ReadyMap } from './MapMarker';
-import { PLACE_KINDS, NEW_SPOT } from './placeColours';
+import { NEW_SPOT } from './placeColours';
+import { PLACE_KIND, PLACE_KINDS } from './placeKinds';
 import { howFar, PoiIcon, PoiLine } from './poi';
 import { useAct } from './records';
 import { addCircles } from './viewLayers';
@@ -22,7 +23,7 @@ const CLOSE_ZOOM = 15; // further out the names would lie on each other
 const HOUR = 3_600_000;
 
 const isClear = ([first, ...others]: Name[]) => !!first && first.distance_m <= SURE_M && others.every((n) => n.distance_m >= SURE_TIMES * Math.max(1, first.distance_m));
-export const kindOptions = PLACE_KINDS.map((k) => <option key={k} value={k}>{k[0].toUpperCase() + k.slice(1)}</option>);
+export const kindOptions = PLACE_KINDS.map((k) => <option key={k} value={k}>{PLACE_KIND[k].label}</option>);
 
 // True from the first time it is on the screen: a long list does not ask for all its names at once
 function useSeen() {

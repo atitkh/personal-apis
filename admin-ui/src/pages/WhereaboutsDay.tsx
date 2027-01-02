@@ -18,7 +18,7 @@ interface Visit {
 }
 interface Airport { iata: string; name: string; lat: number; lon: number }
 interface Trip {
-  id: number; from_visit_id: number | null; to_visit_id: number | null; start_at: number; end_at: number | null; ongoing: boolean; distance: number | null; mode: Mode; ask: number;
+  id: number; from_visit_id: number | null; to_visit_id: number | null; start_at: number; end_at: number | null; ongoing: boolean; distance: number | null; mode: Mode; mode_by: string | null; ask: number;
   line: Line; exact: boolean; parts: Part[] | null; about_m: number | null; airports: { from: Airport; to: Airport } | null;
 }
 interface Day { date: string; today: string; now: number; tz: string; start_at: number; end_at: number; visits: Visit[]; trips: Trip[]; gaps: { start_at: number; end_at: number }[] }
@@ -155,6 +155,33 @@ function TrainQuestion({ trip }: { trip: Trip }) {
   );
 }
 
+const CHOICES: Mode[] = ['walk', 'run', 'bike', 'drive', 'bus', 'train'];
+
+// The phone's guess can be wrong: what it really was, or back to the guess
+function ChangeMode({ trip }: { trip: Trip }) {
+  const act = useAct('whereabouts');
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const mine = trip.mode_by === 'atit';
+  const send = async (mode: Mode | 'auto') => {
+    setBusy(true);
+    await act(() => api(`/locations/trips/${trip.id}/mode`, { method: 'POST', body: JSON.stringify({ mode }) }), mode === 'auto' ? 'Worked out again' : 'Saved');
+    setBusy(false);
+    setOpen(false);
+  };
+  if (!open) {
+    return <div className="wa-small" style={{ marginTop: 8 }}>{mine && <span className="wa-dim">Set by you. </span>}<button type="button" className="wa-link" onClick={() => setOpen(true)}>Change how you went</button></div>;
+  }
+  return (
+    <div className="wa-ask" role="group" aria-label="How you went">
+      <p><b>How did you go?</b></p>
+      {CHOICES.map((m) => <button key={m} type="button" className="wa-button" aria-pressed={m === trip.mode} disabled={busy || (mine && m === trip.mode)} onClick={() => send(m)}>{WAYS[m].noun}</button>)}
+      {mine && <button type="button" className="wa-button" data-quiet disabled={busy} onClick={() => send('auto')}>Let the hub decide</button>}
+      <button type="button" className="wa-button" data-quiet disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+    </div>
+  );
+}
+
 /* ---------- panels ---------- */
 
 function Card({ on, day, items, at, onTime }: { on: ReadyMap | null; day: Day; items: Item[]; at: number; onTime: (ms: number) => void }) {
@@ -189,6 +216,7 @@ function Card({ on, day, items, at, onTime }: { on: ReadyMap | null; day: Day; i
       {item?.kind === 'trip' && item.trip.parts && <div className="wa-small wa-dim">The dashed part is the way you usually take</div>}
       {item?.kind === 'visit' && item.visit.spot && <SpotQuestion key={item.visit.id} spot={item.visit.spot} ask={item.visit.spot.ask} on={on} />}
       {item?.kind === 'trip' && item.trip.ask === 1 && <TrainQuestion key={item.trip.id} trip={item.trip} />}
+      {item?.kind === 'trip' && item.trip.ask !== 1 && item.trip.mode !== 'flight' && !item.trip.ongoing && <ChangeMode key={`change ${item.trip.id}`} trip={item.trip} />}
       {(next || open.length > 0) && (
         <div className="wa-next">
           {next && next.kind !== 'gap' && (

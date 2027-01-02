@@ -151,12 +151,20 @@ function weekOnMap(db, date, now = Date.now()) {
 
 /* ---------- answers ---------- */
 
-function setMode(db, tripId, mode) {
-    if (!ANSWERS.includes(mode)) throw Object.assign(new HubError(400, 'bad_request', `Send { mode } as one of ${ANSWERS.join(', ')}.`), { field: 'mode' });
-    const trip = db.prepare('SELECT id, flight_id FROM location_trips WHERE id = ?').get(Number(tripId));
+// How he went. 'auto' takes an answer back: the hub works it out again from the points. The lifelog follows.
+function setMode(db, tripId, mode, now = Date.now()) {
+    if (mode !== 'auto' && !ANSWERS.includes(mode)) throw Object.assign(new HubError(400, 'bad_request', `Send { mode } as one of ${ANSWERS.join(', ')}, or auto.`), { field: 'mode' });
+    const trip = db.prepare('SELECT id, flight_id, mode_by, start_at, COALESCE(end_at, ?) AS end_at FROM location_trips WHERE id = ?').get(now, Number(tripId));
     if (!trip) throw new HubError(404, 'not_found', 'That trip is not there any more.');
     if (trip.flight_id) throw new HubError(409, 'conflict', 'That trip is one of your flights.');
-    db.prepare("UPDATE location_trips SET mode = ?, mode_by = 'atit', ask = 0, updated_at = ? WHERE id = ?").run(mode, new Date().toISOString(), trip.id);
+    if (mode === 'auto') {
+        if (trip.mode_by !== 'atit') return { id: trip.id, mode };
+        db.prepare("UPDATE location_trips SET mode_by = 'phone', updated_at = ? WHERE id = ?").run(new Date(now).toISOString(), trip.id);
+        locationDays.workOut(db, trip.start_at - 1, trip.end_at + 1, now);
+        return { id: trip.id, mode };
+    }
+    db.prepare("UPDATE location_trips SET mode = ?, mode_by = 'atit', ask = 0, updated_at = ? WHERE id = ?").run(mode, new Date(now).toISOString(), trip.id);
+    require('./locationEpisodes').workedOut(db, trip.start_at, trip.end_at, now); // required here: the files need each other
     return { id: trip.id, mode };
 }
 
